@@ -1,0 +1,116 @@
+<div id="schema-page">
+  <header class="schema-head">
+    <h1>Project and event fields</h1>
+    <p>This page describes the fields and values used in the SciStarter API, field by field.</p>
+    <p>For an API key and the rest of the API, see <a href="/api#docs-adding">SciStarter's API</a>.</p>
+    <nav class="schema-nav" aria-label="On this page">
+      <% for schema in SCHEMAS { %>
+      <div>
+        <a class="schema-nav-kind" href="#<%= schema.id() %>"><%= schema.title() %></a>
+        <ul>
+          <% for section in schema.sections { %>
+          <li><a href="#<%= schema.id() %>-<%= section.id %>"><%= section.title %></a></li>
+          <% } %>
+          <li><a href="#<%= schema.id() %>-example">Example</a></li>
+        </ul>
+      </div>
+      <% } %>
+    </nav>
+  </header>
+
+  <% for schema in SCHEMAS { %>
+  <section class="schema-kind" id="<%= schema.id() %>" aria-labelledby="<%= schema.id() %>-title">
+    <h2 id="<%= schema.id() %>-title"><%= schema.title() %></h2>
+
+    <div class="schema-sending">
+      <p class="schema-endpoint"><code><%= schema.endpoint %></code></p>
+      <% for paragraph in schema.sending { %>
+      <p><%- prose(paragraph) %></p>
+      <% } %>
+      <h3>How it differs from the form</h3>
+      <ul>
+        <% for difference in schema.differences { %>
+        <li><%- prose(difference) %></li>
+        <% } %>
+      </ul>
+    </div>
+
+    <% for section in schema.sections { %>
+    <section class="schema-section" id="<%= schema.id() %>-<%= section.id %>" aria-labelledby="<%= schema.id() %>-<%= section.id %>-title">
+      <h3 id="<%= schema.id() %>-<%= section.id %>-title"><%= section.title %></h3>
+      <% for field in section.fields { %>
+      <article class="schema-field" id="<%= schema.id() %>-<%= field.key %>">
+        <header class="schema-field-head">
+          <h4><code><%= field.key %></code></h4>
+          <% match field.label { Some(label) => { %>
+          <span class="schema-label">“<%= label %>”</span>
+          <% } None => { %>
+          <span class="schema-label schema-label-api">API only</span>
+          <% } } %>
+          <% match field.required { Required::Yes => { %>
+          <span class="schema-badge schema-badge-required">Required</span>
+          <% } Required::When(_) => { %>
+          <span class="schema-badge schema-badge-required">Sometimes required</span>
+          <% } Required::No => {} } %>
+          <% if field.api == Api::Not { %>
+          <span class="schema-badge schema-badge-missing">Not in the API</span>
+          <% } %>
+        </header>
+        <dl>
+          <div><dt>Value</dt><dd><%- prose(field.holds) %></dd></div>
+          <% if let Required::When(case) = field.required { %>
+          <div><dt>Required</dt><dd>When <%- prose(case) %>.</dd></div>
+          <% } %>
+          <% if !field.about.is_empty() { %>
+          <div><dt>Notes</dt><dd><%- prose(field.about) %></dd></div>
+          <% } %>
+          <% if field.api != Api::Not && (field.label.is_some() || field.api != Api::Same) { %>
+          <div><dt>API</dt><dd>
+            <% match field.api { Api::Same => { %>Send it as <code><%= field.key %></code>.<% } Api::Differs(how) => { %><%- prose(how) %><% } Api::Not => {} } %>
+          </dd></div>
+          <% } %>
+          <% if let Some(offered) = Answers::of(field, &self.lists) { %>
+          <div><dt>Values</dt><dd>
+            <% if let Answers::Listed { max: Some(max), .. } = &offered { %><p class="schema-max">Up to <%= max %>.</p><% } %>
+            <% if offered.len() > SHOWN_ANSWERS { %><details class="schema-answers"><summary>All <%= offered.len() %> values</summary><% } %>
+            <% match &offered { Answers::Listed { groups, .. } => { %>
+            <% for (question, values) in groups { %>
+            <% if let Some(question) = question { %><p class="schema-facet"><%= question %></p><% } %>
+            <table class="schema-table">
+              <thead><tr><th scope="col">id</th><th scope="col">Name</th></tr></thead>
+              <tbody>
+                <% for value in values { %>
+                <tr><td><code><%= value.id %></code></td><td><%= value.name %></td></tr>
+                <% } %>
+              </tbody>
+            </table>
+            <% } %>
+            <% } Answers::Fixed(pairs) => { %>
+            <table class="schema-table">
+              <thead><tr><th scope="col">Value</th><th scope="col">Meaning</th></tr></thead>
+              <tbody>
+                <% for (value, meaning) in pairs { %>
+                <tr><td><code><%= value %></code></td><td><%= meaning %></td></tr>
+                <% } %>
+              </tbody>
+            </table>
+            <% } } %>
+            <% if offered.len() > SHOWN_ANSWERS { %></details><% } %>
+          </dd></div>
+          <% } %>
+        </dl>
+      </article>
+      <% } %>
+    </section>
+    <% } %>
+
+    <section class="schema-section" id="<%= schema.id() %>-example" aria-labelledby="<%= schema.id() %>-example-title">
+      <h3 id="<%= schema.id() %>-example-title">Example</h3>
+      <p>Adding <%= schema.kind.with_article() %>:</p>
+      <pre class="schema-example"><code><%= schema.endpoint %>
+
+<%= schema.example %></code></pre>
+    </section>
+  </section>
+  <% } %>
+</div>

@@ -32,6 +32,7 @@ async fn test_wal_table_isolation() -> Result<()> {
         link_type: "external".to_string(),
         program_id: Some("program-123".to_string()),
         geolocation: "POINT(0 0)".to_string(),
+        request: None,
     };
 
     // Insert test data into page_views table
@@ -177,6 +178,7 @@ async fn test_realtime_table_isolation() -> Result<()> {
         link_type: "click-type".to_string(),
         program_id: Some("click-program".to_string()),
         geolocation: "POINT(1 1)".to_string(),
+        request: None,
     };
 
     let page_view_data = PageViewRow {

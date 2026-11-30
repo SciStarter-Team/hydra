@@ -1,0 +1,58 @@
+<%# What a visitor can do with the page: visit its site, save it, share it,
+    and, in the menu, list it, message its organizers and say they joined. %>
+<div id="project-actions" class="flex gap-2 z-40">
+  <% if !self.url.is_empty() { %>
+  <%+ crate::component::detail_page::VisitLinkInclude { url: self.url, label: "Visit", class: "" } %>
+  <% } %>
+
+  <% if let Some(saved) = self.saved { %>
+  <%+ crate::component::detail_page::SaveButtonInclude { saved, target_id: self.target_id } %>
+  <% } %>
+
+  <button class="btn btn-secondary btn-icon btn-thin no-mobile-flex" hx-get="/-detail/<%= self.target_id %>/share" hx-target="body" hx-swap="beforeend">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" class="w-4 fill-primary-action"><path d="M352 224c53 0 96-43 96-96s-43-96-96-96s-96 43-96 96c0 4 .2 8 .7 11.9l-94.1 47C145.4 170.2 121.9 160 96 160c-53 0-96 43-96 96s43 96 96 96c25.9 0 49.4-10.2 66.6-26.9l94.1 47c-.5 3.9-.7 7.8-.7 11.9c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-25.9 0-49.4 10.2-66.6 26.9l-94.1-47c.5-3.9 .7-7.8 .7-11.9s-.2-8-.7-11.9l94.1-47C302.6 213.8 326.1 224 352 224z"/></svg>
+    <span>Share</span>
+  </button>
+
+  <div class="more-actions" hx-on:focusout="var self = this; setTimeout(function(){ if (!self.contains(document.activeElement)) { document.getElementById('actionsMenu').hidden = true; document.getElementById('actionsButton').setAttribute('aria-expanded', 'false'); }}, 0);">
+    <button id="actionsButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="actionsMenu" class="btn btn-secondary btn-icon btn-thin"
+            hx-on:click="var menu = document.getElementById('actionsMenu'), btn = this, open = btn.getAttribute('aria-expanded') === 'true'; menu.hidden = open; btn.setAttribute('aria-expanded', String(!open));">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" class="w-4 fill-primary-action mobile-only"><path d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 144L48 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l144 0 0 144c0 17.7 14.3 32 32 32s32-14.3 32-32l0-144 144 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-144 0 0-144z"/></svg>
+      <span>More Actions</span>
+      <svg class="fill-primary-action" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><path d="M201.4 374.6c12.5 12.5 32.8 12.5 45.3 0l160-160c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L224 306.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l160 160z"/></svg>
+    </button>
+
+    <ul id="actionsMenu" role="menu" aria-labelledby="actionsButton" hidden>
+      <li class="mobile-only-flex" role="none">
+        <button role="menuitem" class="py-4 md:py-2 md:border-b md:border-linework md:hover:text-primary-action-dark md:text-base text-xl text-primary-action md:hover:underline flex items-center gap-2 w-full" hx-get="/-detail/<%= self.target_id %>/share" hx-target="body" hx-swap="beforeend">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" class="h-4 fill-primary-action"><path d="M352 224c53 0 96-43 96-96s-43-96-96-96s-96 43-96 96c0 4 .2 8 .7 11.9l-94.1 47C145.4 170.2 121.9 160 96 160c-53 0-96 43-96 96s43 96 96 96c25.9 0 49.4-10.2 66.6-26.9l94.1 47c-.5 3.9-.7 7.8-.7 11.9c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-25.9 0-49.4 10.2-66.6 26.9l-94.1-47c.5-3.9 .7-7.8 .7-11.9s-.2-8-.7-11.9l94.1-47C302.6 213.8 326.1 224 352 224z"/></svg>
+          Share
+        </button>
+      </li>
+      <% if self.signed_in { %>
+      <li role="none">
+        <button role="menuitem" class="py-4 md:py-2 md:border-b md:border-linework md:hover:text-primary-action-dark md:text-base text-xl text-primary-action md:hover:underline flex items-center gap-2 w-full" hx-get="/-detail/<%= self.target_id %>/lists" hx-target="body" hx-swap="beforeend">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="h-4 fill-primary-action"><path d="M40 48C26.7 48 16 58.7 16 72l0 48c0 13.3 10.7 24 24 24l48 0c13.3 0 24-10.7 24-24l0-48c0-13.3-10.7-24-24-24L40 48zM192 64c-17.7 0-32 14.3-32 32s14.3 32 32 32l288 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L192 64zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l288 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-288 0zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l288 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-288 0zM16 232l0 48c0 13.3 10.7 24 24 24l48 0c13.3 0 24-10.7 24-24l0-48c0-13.3-10.7-24-24-24l-48 0c-13.3 0-24 10.7-24 24zM40 368c-13.3 0-24 10.7-24 24l0 48c0 13.3 10.7 24 24 24l48 0c13.3 0 24-10.7 24-24l0-48c0-13.3-10.7-24-24-24l-48 0z"/></svg>
+          Add to My Lists
+        </button>
+      </li>
+      <% if !self.can_edit { %>
+      <li role="none">
+        <button role="menuitem" class="py-4 md:py-2 md:border-b md:border-linework md:hover:text-primary-action-dark md:text-base text-xl text-primary-action md:hover:underline flex items-center gap-2 w-full" hx-get="/-detail/<%= self.target_id %>/message" hx-target="body" hx-swap="beforeend">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="h-4 fill-primary-action"><path d="M64 0C28.7 0 0 28.7 0 64L0 352c0 35.3 28.7 64 64 64l96 0 0 80c0 6.1 3.4 11.6 8.8 14.3s11.9 2.1 16.8-1.5L309.3 416 448 416c35.3 0 64-28.7 64-64l0-288c0-35.3-28.7-64-64-64L64 0z"/></svg>
+          Message
+        </button>
+      </li>
+      <% } %>
+      <% if self.joined == Some(false) { %>
+      <li role="none">
+        <button role="menuitem" class="py-4 md:py-2 md:border-b md:border-linework md:hover:text-primary-action-dark md:text-base text-xl text-primary-action md:hover:underline flex items-start gap-2 w-full" hx-post="/-detail/<%= self.target_id %>/join" hx-swap="outerHTML">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="h-4 fill-primary-action mt-1"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM232 344l0-64-64 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l64 0 0-64c0-13.3 10.7-24 24-24s24 10.7 24 24l0 64 64 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-64 0 0 64c0 13.3-10.7 24-24 24s-24-10.7-24-24z"/></svg>
+          I already joined (add to my dashboard)
+        </button>
+      </li>
+      <% } %>
+      <% } %>
+    </ul>
+  </div>
+</div>

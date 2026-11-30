@@ -5,15 +5,20 @@ use std::sync::Arc;
 use crate::{
     component::{Component, Head, StandardLayout},
     concierge::ConciergeSection,
+    event::CardDate,
     home::{HomeSettings, UserState, WelcomeMessage},
     middleware::authorization::Authenticated,
-    search::FinderResult,
+    search::{EventCardDates, FinderResult},
 };
 
 /// The "projects & events near you" section shown above the featured list.
+#[derive(sailfish::TemplateOnce)]
+#[template(path = "pages/index_nearby.stpl.html")]
 struct NearbySection {
     heading: String,
     items: Vec<FinderResult>,
+    /// What the cards of the events among `items` tell of their dates.
+    event_dates: EventCardDates,
     see_all_url: String,
 }
 
@@ -107,6 +112,7 @@ async fn build_nearby_section(
     if items.is_empty() {
         return None;
     }
+    let event_dates = EventCardDates::of(&items).await.ok()?;
 
     // Hand the same coordinates to the finder so "see all" continues the search.
     let location_name = location_display_from_ip(location);
@@ -120,6 +126,7 @@ async fn build_nearby_section(
     Some(NearbySection {
         heading: settings.nearby_heading.clone(),
         items,
+        event_dates,
         see_all_url,
     })
 }

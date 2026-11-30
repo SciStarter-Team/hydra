@@ -1,0 +1,12 @@
+<%# What staff are told of the page's standing, and what everyone is told
+    when it isn't active. %>
+<% if self.staff_editor { %>
+<p class="ss-staff-status">
+  <% if self.names_status { %><span><%= self.status.label() %></span><% } %>
+  <span id="staff-publish-status"><%= self.publish_status.label() %></span>
+</p>
+<% } %>
+
+<% if !self.status.is_active() { %>
+<div class="ss-alert"><%= self.status.alert_message() %></div>
+<% } %>

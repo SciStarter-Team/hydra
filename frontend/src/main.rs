@@ -63,7 +63,10 @@ pub mod profile_card;
 pub mod project;
 pub mod region;
 pub mod remote_image;
+pub mod request_kind;
 pub mod schedule;
+pub mod rich_text;
+pub mod schema;
 pub mod search;
 pub mod session;
 pub mod share;
@@ -329,6 +332,8 @@ fn user_facing() -> impl Endpoint {
         .at("/finder", get(search::handle_finder))
         .at("/p/finder", get(search::legacy_api::handle))
         .at("/data", get(pages::data::data_page))
+        .at("/schema", get(schema::schema_page))
+        .at("/schema/:entity_type", get(schema::old_schema_address))
         .at("/-news/:id/content", get(news::news_content))
         .nest("/list", entity_list::page::routes())
         .nest("/communities", communities::routes())
@@ -458,6 +463,15 @@ fn user_facing() -> impl Endpoint {
         .at(
             "/-detail/:id/attendance/edit",
             get(component::detail_page_edit::edit_attendance),
+        )
+        .at(
+            "/-detail/:id/publish",
+            get(component::detail_page_edit::get_publish_switch)
+                .delete(component::detail_page_edit::unpublish_event),
+        )
+        .at(
+            "/-detail/:id/publish/confirm",
+            get(component::detail_page_edit::confirm_unpublish),
         )
         .at(
             "/-detail/:id/part_of",
@@ -1012,7 +1026,7 @@ mod sync {
 
     use crate::{
         choice::{ChoiceList, ChoiceListCopy, ChoiceValue, OrreryChoice, OrreryList},
-        contact::{Contact, ContactRole},
+        contact::{Contact, ContactRole, FlatContacts, FlatPerson},
         entity::Entity,
         event::{EventInstance, all::EventAll},
         page_change::Stored,
@@ -1306,6 +1320,11 @@ mod sync {
 
         #[serde(default)]
         facet: String,
+
+        /// When the value was deprecated, for one forms no longer offer;
+        /// absent from an orrery without core 0299.
+        #[serde(default)]
+        deprecated: Option<jiff::Timestamp>,
     }
 
     /// Bring the copies of orrery's choice lists up to date, so that every
@@ -1343,6 +1362,7 @@ mod sync {
                             id: choice.id,
                             name: choice.name,
                             list,
+                            deprecated: choice.deprecated.map(TimeString::from),
                         }),
                         None => {
                             tracing::warn!(
@@ -1807,85 +1827,43 @@ mod sync {
                 proj.connect_opaque_url1 = data.connect_opaque_url1;
                 proj.connect_opaque_url2 = data.connect_opaque_url2;
 
-                let mut contacts = Vec::with_capacity(5);
-
-                if !data.contact_email.is_empty() {
-                    contacts.push(Contact {
-                        contact_id: Ulid::new(),
-                        role: ContactRole::ContactPerson,
-                        name: data.contact_name.clone().empty_as_none(),
-                        affiliation: data.contact_affiliation.clone().empty_as_none(),
-                        email: data.contact_email.clone(),
-                        phone: data.contact_phone.clone().empty_as_none(),
-                        address: data.contact_address.clone().empty_as_none(),
+                let person = |name: &str, affiliation: &str, email: &str, phone: &str, address: &str| {
+                    FlatPerson {
+                        name: name.to_string(),
+                        affiliation: affiliation.to_string(),
+                        email: email.to_string(),
+                        phone: phone.to_string(),
+                        address: address.to_string(),
                         url: None,
-                    });
-                }
-
-                if data.contact_is_manager {
-                    contacts.push(Contact {
-                        contact_id: Ulid::new(),
-                        role: ContactRole::Manager,
-                        name: data.contact_name.clone().empty_as_none(),
-                        affiliation: data.contact_affiliation.clone().empty_as_none(),
-                        email: data.contact_email.clone(),
-                        phone: data.contact_phone.clone().empty_as_none(),
-                        address: data.contact_address.clone().empty_as_none(),
-                        url: None,
-                    });
-                } else if !data.manager_email.is_empty() {
-                    contacts.push(Contact {
-                        contact_id: Ulid::new(),
-                        role: ContactRole::Manager,
-                        name: data.manager_name.empty_as_none(),
-                        affiliation: data.manager_affiliation.empty_as_none(),
-                        email: data.manager_email,
-                        phone: data.manager_phone.empty_as_none(),
-                        address: data.manager_address.empty_as_none(),
-                        url: None,
-                    });
-                }
-
-                if !data.additional_contact_email.is_empty() {
-                    contacts.push(Contact {
-                        contact_id: Ulid::new(),
-                        role: ContactRole::ContactPerson,
-                        name: data.additional_contact_name.clone().empty_as_none(),
-                        affiliation: data.additional_contact_affiliation.clone().empty_as_none(),
-                        email: data.additional_contact_email.clone(),
-                        phone: data.additional_contact_phone.clone().empty_as_none(),
-                        address: data.additional_contact_address.clone().empty_as_none(),
-                        url: None,
-                    });
-                }
-
-                if !data.technical_contact_email.is_empty() {
-                    contacts.push(Contact {
-                        contact_id: Ulid::new(),
-                        role: ContactRole::Technical,
-                        name: None,
-                        affiliation: None,
-                        email: data.technical_contact_email.clone(),
-                        phone: None,
-                        address: None,
-                        url: None,
-                    });
-                }
-
-                if !data.notification_email.is_empty() {
-                    contacts.push(Contact {
-                        contact_id: Ulid::new(),
-                        role: ContactRole::Notification,
-                        name: None,
-                        affiliation: None,
-                        email: data.notification_email.clone(),
-                        phone: None,
-                        address: None,
-                        url: None,
-                    });
-                }
-
-                proj.contacts = contacts.into_boxed_slice();
+                    }
+                };
+                let flat = FlatContacts {
+                    contact: person(
+                        &data.contact_name,
+                        &data.contact_affiliation,
+                        &data.contact_email,
+                        &data.contact_phone,
+                        &data.contact_address,
+                    ),
+                    contact_is_manager: data.contact_is_manager,
+                    additional: person(
+                        &data.additional_contact_name,
+                        &data.additional_contact_affiliation,
+                        &data.additional_contact_email,
+                        &data.additional_contact_phone,
+                        &data.additional_contact_address,
+                    ),
+                    manager: person(
+                        &data.manager_name,
+                        &data.manager_affiliation,
+                        &data.manager_email,
+                        &data.manager_phone,
+                        &data.manager_address,
+                    ),
+                    technical_email: data.technical_contact_email.clone(),
+                    notification_email: data.notification_email.clone(),
+                };
+                proj.contacts = flat.to_contacts(&proj.contacts);
                 proj.url = data.url;
                 proj.video_url = data.video_url;
                 proj.video_label = data.video_label;
@@ -2150,6 +2128,13 @@ mod sync {
         legacy_id: i32,
         event_id: String, // Ulid,
         slug: String,
+
+        /// The sender's identifier for an event added through the API, by
+        /// which it's updated; blank for one that wasn't. Absent from an
+        /// orrery that predates it.
+        #[serde(default)]
+        guid: String,
+
         created: Timestamp,
         publish: bool,
         published_at: Option<Timestamp>,
@@ -2422,6 +2407,7 @@ mod sync {
                     .into_boxed_slice();
 
                 evt.name = data.name;
+                evt.guid = data.guid;
 
                 // Reviewed unless it is waiting in its exchange's approval
                 // queue, so the queue carries over from orrery.
@@ -2743,7 +2729,7 @@ mod sync {
 
                 let reference_type: ReferenceType = data.reference_type.parse().unwrap_or_default();
 
-                let reference = ProjectReference {
+                let mut reference = ProjectReference {
                     reference_id: Ulid::new(),
                     entity_id,
                     label: data.label,
@@ -2751,8 +2737,18 @@ mod sync {
                     url: data.url,
                     citation: data.citation,
                     detailed_citation: data.detailed_citation,
-                    sort_order: 0,
+                    sort_order: data.id,
+                    orrery_id: Some(data.id.into()),
                 };
+
+                match reference.synced_id(data.id.into()).await {
+                    Ok(Some(held)) => reference.reference_id = held,
+                    Ok(None) => {}
+                    Err(err) => {
+                        tracing::error!("Error finding reference {}: {}", data.id, err);
+                        continue;
+                    }
+                }
 
                 if let Err(err) = reference.store().await {
                     tracing::error!("Error saving reference: {}", err);
@@ -2879,13 +2875,23 @@ mod sync {
                     }
                 };
 
-                let investigator = ProjectInvestigator {
+                let mut investigator = ProjectInvestigator {
                     investigator_id: Ulid::new(),
                     entity_id,
                     name: data.name,
                     affiliation: data.affiliation,
-                    sort_order: 0,
+                    sort_order: data.id,
+                    orrery_id: Some(data.id.into()),
                 };
+
+                match investigator.synced_id(data.id.into()).await {
+                    Ok(Some(held)) => investigator.investigator_id = held,
+                    Ok(None) => {}
+                    Err(err) => {
+                        tracing::error!("Error finding investigator {}: {}", data.id, err);
+                        continue;
+                    }
+                }
 
                 if let Err(err) = investigator.store().await {
                     tracing::error!("Error saving investigator: {}", err);
@@ -3699,6 +3705,29 @@ mod sync {
     mod tests {
         use super::*;
         use assert2::check;
+
+        /// Orrery's choice rows say when a value was deprecated, as Django
+        /// writes a timestamp, or nothing, before core 0299 adds it.
+        #[test]
+        fn a_choice_is_read_with_or_without_its_deprecation() {
+            let rows: Vec<ChoiceData> = serde_json::from_str(
+                r#"[
+                    {"list": "Event type", "id": 205, "name": "Webinar", "position": 24,
+                     "facet": "format", "deprecated": "2026-11-23T18:04:05.123456+00:00"},
+                    {"list": "Event type", "id": 187, "name": "BioBlitz", "position": 1,
+                     "facet": "format", "deprecated": null},
+                    {"list": "Topic", "id": 3, "name": "Birds", "position": 0}
+                ]"#,
+            )
+            .unwrap();
+
+            check!(
+                rows[0].deprecated
+                    == Some("2026-11-23T18:04:05.123456Z".parse::<Timestamp>().unwrap())
+            );
+            check!(rows[1].deprecated.is_none());
+            check!(rows[2].deprecated.is_none());
+        }
 
         #[test]
         fn every_date_slot_is_synchronized_in_date_order() {

@@ -1,0 +1,356 @@
+{
+  "about": [
+    "What kind of request reached a counted address: a go link or a page that counts views.",
+    "orrery's Python (orrery/frontend/request_kinds.py) and Rust (src/request_kind.rs) both read this file, and hydra keeps a copy; each runs `cases` as its tests.",
+    "Header names are matched without regard to case, as HTTP requires. User-agent tokens are lowercase and matched against the lowercased user agent, after each of `agent_token_exceptions` has been removed from it.",
+    "The first rule that matches decides the kind:",
+    "  prefetch:  one of `purpose_headers` is present and not blank. The browser is loading speculatively; nobody asked for it yet.",
+    "  probe:     the method is not one of `click_methods` (HEAD, say).",
+    "  embed:     Sec-Fetch-Dest is one of `embed_destinations`: the address was loaded as a part of some page, as an image in an email is.",
+    "  automated: the User-Agent is absent or blank, or contains one of `automated_agent_tokens`.",
+    "  click:     anything else. A request without Sec-Fetch-* headers (older browsers) or without a browser token in its user agent (iOS in-app web views) is still a click.",
+    "A click is also a page view when Sec-Fetch-Dest is absent or one of `page_destinations`. Whether the page is the HTML one, rather than another representation of it, is for the page to say."
+  ],
+  "purpose_headers": ["sec-purpose", "purpose", "x-purpose", "x-moz"],
+  "click_methods": ["GET", "POST"],
+  "embed_destinations": [
+    "audio",
+    "audioworklet",
+    "embed",
+    "font",
+    "image",
+    "manifest",
+    "object",
+    "paintworklet",
+    "report",
+    "script",
+    "serviceworker",
+    "sharedworker",
+    "style",
+    "track",
+    "video",
+    "worker",
+    "xslt"
+  ],
+  "page_destinations": ["document", "frame", "iframe"],
+  "automated_agent_tokens": [
+    "bot",
+    "crawl",
+    "spider",
+    "slurp",
+    "googlebot",
+    "bingbot",
+    "yandex",
+    "baiduspider",
+    "duckduckbot",
+    "facebookexternalhit",
+    "facebot",
+    "twitterbot",
+    "linkedinbot",
+    "pinterestbot",
+    "whatsapp",
+    "telegrambot",
+    "discordbot",
+    "slackbot",
+    "applebot",
+    "semrush",
+    "ahrefs",
+    "mj12bot",
+    "dotbot",
+    "petalbot",
+    "bytespider",
+    "gptbot",
+    "chatgpt",
+    "claudebot",
+    "anthropic",
+    "ccbot",
+    "dataforseo",
+    "sogou",
+    "exabot",
+    "ia_archiver",
+    "archive.org_bot",
+    "curl",
+    "wget",
+    "httpx",
+    "python-requests",
+    "python-urllib",
+    "go-http-client",
+    "java/",
+    "libwww",
+    "lwp-trivial",
+    "scrapy",
+    "mechanize",
+    "httpclient",
+    "node-fetch",
+    "axios",
+    "headlesschrome",
+    "phantomjs",
+    "selenium",
+    "uptimerobot",
+    "pingdom",
+    "statuscake",
+    "site24x7"
+  ],
+  "agent_token_exceptions": ["cubot"],
+  "cases": [
+    {
+      "name": "a click on a link, in Chrome",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "cross-site",
+        "Sec-Fetch-User": "?1"
+      },
+      "kind": "click",
+      "page_view": true
+    },
+    {
+      "name": "a speculation-rules prefetch",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Sec-Purpose": "prefetch",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "same-origin"
+      },
+      "kind": "prefetch",
+      "page_view": false
+    },
+    {
+      "name": "a speculation-rules prerender",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Sec-Purpose": "prefetch;prerender",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none"
+      },
+      "kind": "prefetch",
+      "page_view": false
+    },
+    {
+      "name": "a prefetch through Chrome's private prefetch proxy, as Google Search asks for",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Sec-Purpose": "prefetch;anonymous-client-ip",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate"
+      },
+      "kind": "prefetch",
+      "page_view": false
+    },
+    {
+      "name": "a prefetch marked only with the old Purpose header",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36",
+        "Purpose": "prefetch"
+      },
+      "kind": "prefetch",
+      "page_view": false
+    },
+    {
+      "name": "a Firefox link prefetch",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+        "X-Moz": "prefetch"
+      },
+      "kind": "prefetch",
+      "page_view": false
+    },
+    {
+      "name": "a Safari preview load",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+        "X-Purpose": "preview"
+      },
+      "kind": "prefetch",
+      "page_view": false
+    },
+    {
+      "name": "a purpose header present but blank",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Purpose": "  ",
+        "Sec-Fetch-Dest": "document"
+      },
+      "kind": "click",
+      "page_view": true
+    },
+    {
+      "name": "a HEAD request from a browser's user agent",
+      "method": "HEAD",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      },
+      "kind": "probe",
+      "page_view": false
+    },
+    {
+      "name": "an image in an email",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Sec-Fetch-Dest": "image",
+        "Sec-Fetch-Mode": "no-cors",
+        "Sec-Fetch-Site": "cross-site"
+      },
+      "kind": "embed",
+      "page_view": false
+    },
+    {
+      "name": "a click inside an iOS app's web view, whose user agent names no browser",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "cross-site"
+      },
+      "kind": "click",
+      "page_view": true
+    },
+    {
+      "name": "a click in an old browser that sends no Sec-Fetch headers",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+      },
+      "kind": "click",
+      "page_view": true
+    },
+    {
+      "name": "a click from a Cubot phone, whose model name contains \"bot\"",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+        "Sec-Fetch-Dest": "document"
+      },
+      "kind": "click",
+      "page_view": true
+    },
+    {
+      "name": "a link followed in a frame",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Sec-Fetch-Dest": "iframe",
+        "Sec-Fetch-Mode": "navigate"
+      },
+      "kind": "click",
+      "page_view": true
+    },
+    {
+      "name": "a fetch() from a page's script, which follows a link without showing it",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-origin"
+      },
+      "kind": "click",
+      "page_view": false
+    },
+    {
+      "name": "a beacon posted by a page's script",
+      "method": "POST",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "same-origin",
+        "Sec-Fetch-Site": "same-origin"
+      },
+      "kind": "click",
+      "page_view": false
+    },
+    {
+      "name": "an empty user agent",
+      "method": "GET",
+      "headers": {
+        "User-Agent": ""
+      },
+      "kind": "automated",
+      "page_view": false
+    },
+    {
+      "name": "a blank user agent",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "   "
+      },
+      "kind": "automated",
+      "page_view": false
+    },
+    {
+      "name": "no user agent at all",
+      "method": "GET",
+      "headers": {},
+      "kind": "automated",
+      "page_view": false
+    },
+    {
+      "name": "Googlebot",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+      },
+      "kind": "automated",
+      "page_view": false
+    },
+    {
+      "name": "Googlebot as a smartphone, which also names Chrome and Safari",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+      },
+      "kind": "automated",
+      "page_view": false
+    },
+    {
+      "name": "curl",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "curl/8.10.1"
+      },
+      "kind": "automated",
+      "page_view": false
+    },
+    {
+      "name": "a link preview fetched for Slack",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)"
+      },
+      "kind": "automated",
+      "page_view": false
+    },
+    {
+      "name": "header names in an unusual case",
+      "method": "GET",
+      "headers": {
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "SEC-PURPOSE": "prefetch"
+      },
+      "kind": "prefetch",
+      "page_view": false
+    },
+    {
+      "name": "an OPTIONS request",
+      "method": "OPTIONS",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      },
+      "kind": "probe",
+      "page_view": false
+    }
+  ]
+}

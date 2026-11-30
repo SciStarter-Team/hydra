@@ -1,0 +1,68 @@
+/* The switch that takes a published event out of the listings, on its page,
+   in the old edit page's words, as orrery's event form draws it: "NOT
+   Published", a sliding track (on is published), "Published", the word in
+   force bold. Turned off, it asks before it takes the event out. */
+
+.publish-switch-area {
+    @apply flex flex-col gap-2 mb-6;
+}
+.publish-switch {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 3);
+    line-height: 1.5rem;
+}
+.publish-switch-word {
+    color: var(--color-neutral-mid);
+    cursor: pointer;
+}
+.publish-switch-word-on {
+    color: var(--color-primary-action);
+    font-weight: 700;
+    cursor: default;
+}
+.publish-switch-control {
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 2.75rem;
+    height: 1.5rem;
+    margin: 0;
+    border-radius: 0.75rem;
+    background: var(--color-neutral-mid);
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+.publish-switch-control::before {
+    content: "";
+    position: absolute;
+    top: 0.1875rem;
+    left: 0.1875rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 50%;
+    background: var(--color-white);
+    transition: transform 0.15s;
+}
+.publish-switch-control:checked {
+    background: var(--color-primary-action);
+}
+.publish-switch-control:checked::before {
+    transform: translateX(1.25rem);
+}
+.publish-switch-control:focus-visible {
+    outline: 2px solid var(--color-primary-action);
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .publish-switch-control,
+    .publish-switch-control::before {
+        transition: none;
+    }
+}
+.publish-switch-confirm {
+    @apply flex flex-col gap-3 p-4 border border-linework rounded-sm bg-primary-light;
+}
+.publish-switch-actions {
+    @apply flex flex-wrap gap-2;
+}

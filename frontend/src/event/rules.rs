@@ -26,10 +26,6 @@ use crate::{
     web_address::is_web_address,
 };
 
-/// The most characters (code points) an event's name may have, as orrery's
-/// `SciStarter.EVENT_NAME_LIMIT`.
-pub const NAME_LIMIT: usize = 100;
-
 /// The most characters (code points) the audience an event is meant for may
 /// have, as orrery's `SciStarter.EVENT_LIMITED_TO_LIMIT`.
 pub const LIMITED_TO_LIMIT: usize = 140;
@@ -173,19 +169,12 @@ fn changed(value: &str, stored: Option<&str>) -> bool {
     stored.is_none_or(|stored| stored.trim() != value.trim())
 }
 
-pub fn name(name: &str, stored: Option<&str>) -> Checked {
-    let name = name.trim();
-    if name.is_empty() {
+/// An event's name is required and, as a project's, may be of any length.
+pub fn name(name: &str) -> Checked {
+    if name.trim().is_empty() {
         return Err(Refusal::new(
             Field::Name,
             "Please enter a name for your event.",
-        ));
-    }
-    // Counted in characters, as the field counts them, not UTF-16 units.
-    if changed(name, stored) && name.chars().count() > NAME_LIMIT {
-        return Err(Refusal::new(
-            Field::Name,
-            format!("Please shorten your event's name to {NAME_LIMIT} characters or fewer."),
         ));
     }
     Ok(())
@@ -848,11 +837,9 @@ mod tests {
     }
 
     #[test]
-    fn an_older_long_name_is_kept_until_it_changes() {
-        let long = "x".repeat(NAME_LIMIT + 1);
-        check!(name(&long, Some(&long)).is_ok());
-        check!(name(&long, None).is_err());
-        check!(name("", Some("")).is_err());
+    fn a_name_is_required_whatever_its_length() {
+        check!(name(&"x".repeat(500)).is_ok());
+        check!(name(" ").is_err());
     }
 
     #[test]

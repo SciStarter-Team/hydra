@@ -1,0 +1,24 @@
+<%# How to take part: the guidance the page gives ahead of the organizer's
+    own instructions, and those. %>
+<% let has_guidance = self.guidance.is_some_and(|guidance| !guidance.is_nothing()); %>
+<% if has_guidance || !self.how_to_join.is_empty() || self.can_edit { %>
+<div class="border border-linework rounded-sm bg-primary-light mb-4<% if !has_guidance && self.how_to_join.is_empty() { %> edit-only<% } %>">
+  <dl>
+    <dt class="ribbon-project bg-primary-dark text-white"><%= self.heading %></dt>
+    <dd class="p-4 get-started">
+      <% match self.guidance { Some(GetStartedGuidance::Custom(html)) => { %>
+      <div class="mb-3"><%- html %></div>
+      <% } Some(GetStartedGuidance::LinkedPlatform(form)) => { %>
+      <%+ form.clone() %>
+      <% } Some(GetStartedGuidance::Affiliate) => { %>
+      <p class="mb-3">Good news! This is a SciStarter Affiliate project. You can earn credit in your <a class="text-primary-action underline" href="/dashboard" target="_blank">SciStarter Dashboard</a> for your participation.</p>
+      <p class="mb-3">Click the <q>Visit</q> button on this page. You will be directed to the project's website or app and invited to create a project account there. <strong>Use the same email address (<em>case sensitive!</em>) you used to create your SciStarter account to join this project.</strong></p>
+      <% } Some(GetStartedGuidance::Nothing) | None => {} } %>
+
+      <% if !self.how_to_join.is_empty() || self.can_edit { %>
+      <%+ self.field.clone() %>
+      <% } %>
+    </dd>
+  </dl>
+</div>
+<% } %>

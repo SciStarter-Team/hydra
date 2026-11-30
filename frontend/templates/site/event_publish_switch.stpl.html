@@ -1,0 +1,46 @@
+<%# The switch is offered only while the event is published: publishing is
+    staff's. Its words are labels only to be clicked, the switch being named
+    "Published" by itself; the one in force is bold. %>
+<% let id = &self.target_id; %>
+<% match self.status { crate::component::detail_page::PublishStatus::Published => { %>
+<div id="event-publish" class="publish-switch-area edit-only">
+  <div class="publish-switch">
+    <% if self.confirming { %>
+    <span class="publish-switch-word publish-switch-word-on" aria-hidden="true">NOT Published</span>
+    <input type="checkbox" role="switch" id="publish-switch" class="publish-switch-control" aria-label="Published" aria-describedby="publish-confirm"
+           hx-get="/-detail/<%= id %>/publish" hx-trigger="change" hx-target="#event-publish" hx-swap="outerHTML">
+    <label for="publish-switch" class="publish-switch-word" aria-hidden="true">Published</label>
+    <% } else { %>
+    <label for="publish-switch" class="publish-switch-word" aria-hidden="true">NOT Published</label>
+    <input type="checkbox" role="switch" id="publish-switch" class="publish-switch-control" aria-label="Published" aria-describedby="publish-help" checked
+           hx-get="/-detail/<%= id %>/publish/confirm" hx-trigger="change" hx-target="#event-publish" hx-swap="outerHTML">
+    <span class="publish-switch-word publish-switch-word-on" aria-hidden="true">Published</span>
+    <% } %>
+  </div>
+  <% if self.confirming { %>
+  <div class="publish-switch-confirm" role="group" aria-labelledby="publish-confirm">
+    <p id="publish-confirm"><strong>Take this event out of public search results?</strong> Once it is out, only SciStarter staff can publish it again.</p>
+    <div class="publish-switch-actions">
+      <button type="button" class="btn btn-primary btn-thin"
+              hx-delete="/-detail/<%= id %>/publish" hx-target="#event-publish" hx-swap="outerHTML">Take it out</button>
+      <button type="button" class="btn btn-secondary btn-thin" autofocus
+              hx-get="/-detail/<%= id %>/publish" hx-target="#event-publish" hx-swap="outerHTML">Keep it published</button>
+    </div>
+  </div>
+  <% } else { %>
+  <p id="publish-help" class="field-help">Toggling to &ldquo;NOT PUBLISHED&rdquo; takes your event out of public search results. Please do this if you are cancelling or postponing your event.</p>
+  <% } %>
+</div>
+<% } crate::component::detail_page::PublishStatus::Unpublished => { %>
+<div id="event-publish" class="publish-switch-area edit-only">
+  <p class="field-help" role="status"><strong>NOT Published.</strong> This event is out of public search results. To publish it again, please contact SciStarter staff.</p>
+</div>
+<% } crate::component::detail_page::PublishStatus::NotYetPublished => { %>
+<div id="event-publish" hidden></div>
+<% } } %>
+<% if let Some(viewer) = self.changed { %>
+<%+ crate::component::detail_page_edit::publish_switch::EventPublishLabel { status: self.status, oob: true } %>
+<% if viewer.is_staff { %>
+<span id="staff-publish-status" hx-swap-oob="true"><%= self.status.label() %></span>
+<% } %>
+<% } %>

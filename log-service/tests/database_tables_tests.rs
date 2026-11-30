@@ -1,4 +1,6 @@
 use anyhow::Result;
+use assert2::check;
+use common::request_kind::{ClassifiedRequest, Evidence, RequestKind};
 use log_service::database::{
     storage::Database,
     table::TableRow,
@@ -162,6 +164,7 @@ async fn test_clickthrough_table() -> Result<()> {
         link_type: "external".to_string(),
         program_id: Some("program-123".to_string()),
         geolocation: "POINT(0 0)".to_string(),
+        request: None,
     };
 
     database.clickthroughs.insert(clickthrough_row).await?;
@@ -169,9 +172,134 @@ async fn test_clickthrough_table() -> Result<()> {
     // Verify table name and schema
     assert_eq!(database.clickthroughs.name(), "clickthroughs");
     let schema = database.clickthroughs.schema();
-    assert_eq!(schema.fields().len(), 10);
+    assert_eq!(schema.fields().len(), 19);
 
     // Clean shutdown
+    let db =
+        Arc::try_unwrap(database).map_err(|_| anyhow::anyhow!("Database still has references"))?;
+    db.shutdown().await?;
+
+    Ok(())
+}
+
+/// A clickthrough of each sort: unclassified, as every hit before requests
+/// were classified is, or found to be `kind`.
+fn hit(when: &str, kind: Option<RequestKind>) -> ClickthroughRow {
+    ClickthroughRow {
+        when: when.to_string(),
+        ip_address: "10.0.0.1".to_string(),
+        device_id: "device".to_string(),
+        interaction_id: "interaction".to_string(),
+        user_id: None,
+        from_path: "/go/example".to_string(),
+        to_url: "/finder".to_string(),
+        link_type: "golink".to_string(),
+        program_id: None,
+        geolocation: "POINT(0 0)".to_string(),
+        request: kind.map(|kind| ClassifiedRequest {
+            kind,
+            evidence: Evidence {
+                method: "GET".to_string(),
+                user_agent: Some("Mozilla/5.0".to_string()),
+                purpose_header: None,
+                purpose: None,
+                sec_fetch_dest: Some("document".to_string()),
+                sec_fetch_mode: None,
+                sec_fetch_site: None,
+                sec_fetch_user: None,
+            },
+        }),
+    }
+}
+
+async fn count(database: &Database, table: &str) -> Result<i64> {
+    let batches = database
+        .context()
+        .sql(&format!("SELECT COUNT(*) FROM {table}"))
+        .await?
+        .collect()
+        .await?;
+
+    Ok(batches[0]
+        .column(0)
+        .as_any()
+        .downcast_ref::<datafusion::arrow::array::Int64Array>()
+        .unwrap()
+        .value(0))
+}
+
+/// Every hit is kept, but only clicks count, and a hit from before there
+/// were kinds counts as one. The Parquet half holds a file written before
+/// the table had its classification columns at all, as the log's older
+/// files are.
+#[tokio::test]
+async fn the_clicks_views_count_clicks_and_unclassified_hits() -> Result<()> {
+    use datafusion::arrow::array::{Array, RecordBatch, StringArray};
+    use datafusion::arrow::datatypes::Schema;
+    use log_service::database::rewrite::{DEFAULT_ROW_GROUP_SIZE, ParquetReplacement};
+
+    let (temp_dir, database) = setup_full_database().await?;
+
+    let older = Schema::new(
+        ClickthroughRow::schema()
+            .fields()
+            .iter()
+            .take(10)
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    check!(older.field(9).name() == "geolocation");
+
+    let columns = older
+        .fields()
+        .iter()
+        .map(|field| {
+            let value = match field.name().as_str() {
+                "when" => "2024-01-15T10:30:45Z",
+                "link_type" => "golink",
+                _ => "old",
+            };
+            Arc::new(StringArray::from(vec![value])) as Arc<dyn Array>
+        })
+        .collect();
+
+    let directory = temp_dir
+        .path()
+        .join("parquet")
+        .join(ClickthroughRow::TABLE_NAME);
+    std::fs::create_dir_all(&directory)?;
+
+    let mut writer = ParquetReplacement::create(
+        &directory.join("2024-01-15.parquet"),
+        &older,
+        DEFAULT_ROW_GROUP_SIZE,
+    )?;
+    writer.write(&RecordBatch::try_new(Arc::new(older.clone()), columns)?)?;
+    writer.finish()?.commit()?;
+
+    database
+        .clickthroughs
+        .insert(hit("2026-11-30T10:00:00Z", Some(RequestKind::Click)))
+        .await?;
+    database
+        .clickthroughs
+        .insert(hit("2026-11-30T10:00:01Z", Some(RequestKind::Prefetch)))
+        .await?;
+    database
+        .clickthroughs
+        .insert(hit("2026-11-30T10:00:02Z", Some(RequestKind::Automated)))
+        .await?;
+    database
+        .clickthroughs
+        .insert(hit("2026-11-30T10:00:03Z", None))
+        .await?;
+
+    sleep(Duration::from_millis(200)).await;
+
+    check!(count(&database, "clickthroughs_realtime").await? == 5);
+    check!(count(&database, ClickthroughRow::CLICKS_REALTIME).await? == 3);
+    check!(count(&database, ClickthroughRow::CLICKS).await? == 1);
+
     let db =
         Arc::try_unwrap(database).map_err(|_| anyhow::anyhow!("Database still has references"))?;
     db.shutdown().await?;
@@ -412,6 +540,7 @@ async fn test_all_tables_concurrent_inserts() -> Result<()> {
                     link_type: "external".to_string(),
                     program_id: None,
                     geolocation: "POINT(0 0)".to_string(),
+                    request: None,
                 };
                 db.clickthroughs.insert(row).await.unwrap();
             }

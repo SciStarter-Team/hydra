@@ -23,8 +23,6 @@ use crate::{
     peering::LoadStorePeered,
 };
 
-const DOMAIN: &str = env!("DOMAIN");
-
 /// Result of checking entity access permissions
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntityAccessResult {
@@ -659,9 +657,8 @@ impl Entity {
                     )
                 })?;
 
-                let detail = crate::component::detail_page::DetailPage {
+                crate::component::detail_page::project::ProjectPage {
                     slug: self.slug.clone(),
-                    kind: crate::component::detail_page::DetailPageKind::Project,
                     target_id,
                     published: self.publish(),
                     return_to: req
@@ -669,36 +666,8 @@ impl Entity {
                         .path_and_query()
                         .map_or("/", |pq| pq.as_str())
                         .to_string(),
-                    new_submission: false,
-                };
-
-                let content = detail.prepare(user_info.clone()).await?;
-                let title = content.name.clone();
-                let can_edit = content.can_edit;
-                let og_title = content.name.clone();
-                let og_description = content.meta_description.clone();
-                let og_image = content.image.clone();
-                let og_url = format!("https://{}{}", DOMAIN, self.canonical_path());
-
-                let layout = StandardLayout::new(self.canonical_path(), content)
-                    .prepare(user_info.clone())
-                    .await?;
-
-                let mut head = Head::default().with_maplibre();
-                if can_edit {
-                    head = head.with_quill();
                 }
-
-                crate::component::detail_page::DetailPageWrapper {
-                    head: head.prepare(None).await?,
-                    layout,
-                    title,
-                    og_title,
-                    og_description,
-                    og_image,
-                    og_url,
-                }
-                .into_response(None)
+                .response(user_info.clone(), self.canonical_path())
                 .await?
             }
             EntityKind::Event => {
@@ -709,50 +678,16 @@ impl Entity {
                     )
                 })?;
 
-                let detail = crate::component::detail_page::DetailPage {
-                    slug: self.slug.clone(),
-                    kind: crate::component::detail_page::DetailPageKind::Event,
+                crate::component::detail_page::event::EventPage {
                     target_id,
                     published: self.publish(),
-                    return_to: req
-                        .uri()
-                        .path_and_query()
-                        .map_or("/", |pq| pq.as_str())
-                        .to_string(),
                     new_submission: req.uri().query().is_some_and(|query| {
                         query
                             .split('&')
                             .any(|pair| pair == crate::event::NEW_SUBMISSION_QUERY)
                     }),
-                };
-
-                let content = detail.prepare(user_info.clone()).await?;
-                let title = content.name.clone();
-                let can_edit = content.can_edit;
-                let og_title = content.name.clone();
-                let og_description = content.meta_description.clone();
-                let og_image = content.image.clone();
-                let og_url = format!("https://{}{}", DOMAIN, self.canonical_path());
-
-                let layout = StandardLayout::new(self.canonical_path(), content)
-                    .prepare(user_info.clone())
-                    .await?;
-
-                let mut head = Head::default().with_maplibre();
-                if can_edit {
-                    head = head.with_quill().with_event_editors();
                 }
-
-                crate::component::detail_page::DetailPageWrapper {
-                    head: head.prepare(None).await?,
-                    layout,
-                    title,
-                    og_title,
-                    og_description,
-                    og_image,
-                    og_url,
-                }
-                .into_response(None)
+                .response(user_info.clone(), self.canonical_path())
                 .await?
             }
             EntityKind::WordPress => {

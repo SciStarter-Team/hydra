@@ -427,6 +427,7 @@ mod tests {
             name: name.to_string(),
             position: id,
             orrery_id: Some(id),
+            deprecated: None,
         }
     }
 

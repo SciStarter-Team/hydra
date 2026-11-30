@@ -533,18 +533,27 @@ impl EventUnit for EventAttendanceDisplay {
     }
 
     async fn open(&mut self, form: AttendanceForm, errors: FormErrors) -> Result<(), Error> {
-        self.editing = Some((form, ChoiceValue::all(ChoiceList::Audience).await?));
+        let kept = ChoiceValue::of_target(ChoiceList::Audience, &self.target_id).await?;
+        self.editing = Some((
+            form,
+            ChoiceValue::offered(ChoiceList::Audience, &kept).await?,
+        ));
         self.errors = errors;
         Ok(())
     }
 
-    /// The ages ticked are read against their list.
+    /// The ages ticked are read against those the form offers the event.
     async fn settle(
         _id: &str,
         form: &AttendanceForm,
         stored: &EventAttendance,
     ) -> Result<Result<EventAttendance, FormErrors>, Error> {
-        let ages = ChoiceValue::known(ChoiceList::Audience, form.audience.iter().cloned()).await?;
+        let ages = ChoiceValue::known(
+            ChoiceList::Audience,
+            form.audience.iter().cloned(),
+            &stored.ages,
+        )
+        .await?;
         Ok(
             rules::attendance(form.attendance, &form.limited_to, ages, Some(stored))
                 .map_err(|refusal| refusal.into_form_error(0).into()),
@@ -787,6 +796,7 @@ mod tests {
             name: name.to_string(),
             position: 0,
             orrery_id: None,
+            deprecated: None,
         }
     }
 

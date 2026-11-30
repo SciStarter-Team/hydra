@@ -1,3 +1,4 @@
+use common::request_kind::{ClassifiedRequest, RequestKind};
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,12 @@ inventory::submit! {
     }
 }
 
+/// One hit on a counted address: a go link, an external link, a project's
+/// Visit button.
+///
+/// Every hit is kept, whatever its kind, so that a better rule can be run
+/// over the old ones later. A reader counting clicks reads the
+/// [`ClickthroughRow::CLICKS`] views instead of the table.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClickthroughRow {
     pub when: String,
@@ -83,6 +90,26 @@ pub struct ClickthroughRow {
     pub link_type: String,
     pub program_id: Option<String>,
     pub geolocation: String,
+    /// The request, as it was found to be. `None` for a hit logged before
+    /// requests were classified, or synced from orrery before orrery
+    /// classified them: no evidence was kept then, so they cannot be sorted,
+    /// and they are counted as clicks so that the history runs on unbroken.
+    #[serde(flatten)]
+    pub request: Option<ClassifiedRequest>,
+}
+
+impl ClickthroughRow {
+    /// The views holding only the hits that count as clicks, over the
+    /// Parquet and over the Parquet and WAL together, as the table itself
+    /// comes in both.
+    pub const CLICKS: &'static str = "clicks";
+    pub const CLICKS_REALTIME: &'static str = "clicks_realtime";
+
+    /// Which rows count as clicks: a click, or a hit that was never
+    /// classified.
+    pub fn counted_sql() -> String {
+        format!(r#""kind" IS NULL OR "kind" = '{}'"#, RequestKind::Click)
+    }
 }
 
 impl TableRow for ClickthroughRow {
@@ -100,6 +127,17 @@ impl TableRow for ClickthroughRow {
             Field::new("link_type", DataType::Utf8, false),
             Field::new("program_id", DataType::Utf8, true),
             Field::new("geolocation", DataType::Utf8, false),
+            // The request's classification, all of it null on a row logged
+            // before there was one.
+            Field::new("kind", DataType::Utf8, true),
+            Field::new("method", DataType::Utf8, true),
+            Field::new("user_agent", DataType::Utf8, true),
+            Field::new("purpose_header", DataType::Utf8, true),
+            Field::new("purpose", DataType::Utf8, true),
+            Field::new("sec_fetch_dest", DataType::Utf8, true),
+            Field::new("sec_fetch_mode", DataType::Utf8, true),
+            Field::new("sec_fetch_site", DataType::Utf8, true),
+            Field::new("sec_fetch_user", DataType::Utf8, true),
         ])
     }
 }

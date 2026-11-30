@@ -16,11 +16,13 @@
             <p class="mt-1 text-sm text-gray-500">
                 The values <%= self.pickers() %> pick from, in the order forms offer them. Any number
                 can be picked. Renaming a value renames it everywhere it is picked; deleting one takes
-                it off everything that picks it.
+                it off everything that picks it. A deprecated value is offered only to what is already
+                saved with it, so that an edit never drops it; everywhere else it shows as before.
             </p>
             <p class="mt-1 text-sm text-gray-500">
                 Until the switch from orrery, this list is copied from orrery&rsquo;s every hour. Each
-                value orrery has takes orrery&rsquo;s name and place, so changes made to those here
+                value orrery has takes orrery&rsquo;s name and place, and is deprecated when orrery&rsquo;s
+                is, so changes made to those here
                 are undone; a value deleted here that orrery still has comes back, though not on what
                 picked it until each of those is next copied; and a value orrery deletes is deleted
                 here. A value added here and unknown to orrery is kept as it is.
@@ -99,6 +101,9 @@
                                 <div>
                                     <div class="lg:hidden text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Picked by</div>
                                     <div class="text-sm text-gray-900"><%= row.uses %></div>
+                                    <% if let Some(since) = &value.deprecated { %>
+                                        <span class="mt-1 inline-block rounded-sm bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700" title="Since <%= since.format_display() %>">Deprecated</span>
+                                    <% } %>
                                 </div>
                                 <div class="flex gap-3">
                                     <% if index > 0 { %>
@@ -123,6 +128,25 @@
                                     <% } %>
                                 </div>
                                 <div class="flex flex-wrap gap-3 lg:justify-end">
+                                    <% if value.deprecated.is_some() { %>
+                                        <button
+                                            hx-delete="<%= base %>/<%= value.slug %>/deprecated"
+                                            hx-target="#choice-list"
+                                            hx-swap="outerHTML"
+                                            class="text-sm font-medium text-gray-600 hover:text-gray-900"
+                                        >
+                                            Offer again<span class="sr-only">, <%= value.name %></span>
+                                        </button>
+                                    <% } else { %>
+                                        <button
+                                            hx-put="<%= base %>/<%= value.slug %>/deprecated"
+                                            hx-target="#choice-list"
+                                            hx-swap="outerHTML"
+                                            class="text-sm font-medium text-gray-600 hover:text-gray-900"
+                                        >
+                                            Deprecate<span class="sr-only">, <%= value.name %></span>
+                                        </button>
+                                    <% } %>
                                     <button
                                         hx-delete="<%= base %>/<%= value.slug %>"
                                         hx-confirm="Delete &ldquo;<%= value.name %>&rdquo;?<% if row.uses == 1 { %> It comes off the one <%= self.picker() %> that picks it.<% } else if row.uses > 1 { %> It comes off the <%= row.uses %> <%= self.pickers() %> that pick it.<% } %>"

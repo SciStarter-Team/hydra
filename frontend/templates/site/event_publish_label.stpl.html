@@ -1,0 +1,1 @@
+<p id="event-publish-label" class="inline-block mb-3 px-2.5 py-1 rounded-sm bg-neutral-light text-neutral-dark text-sm font-bold"<% if self.status.is_published() { %> hidden<% } %><% if self.oob { %> hx-swap-oob="true"<% } %>><%= self.status.label() %></p>

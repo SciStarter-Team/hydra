@@ -66,7 +66,6 @@ impl ProcessedFile {
 
 #[derive(Debug)]
 pub enum FileProcessor {
-    Security(SecurityFilter),
     Svg(SvgSanitizer),
     Image(ImageProcessor),
     Document(DocumentProcessor),
@@ -75,7 +74,6 @@ pub enum FileProcessor {
 impl FileProcessor {
     fn can_process(&self, metadata: &FileMetadata) -> bool {
         match self {
-            FileProcessor::Security(p) => p.can_process(metadata),
             FileProcessor::Svg(p) => p.can_process(metadata),
             FileProcessor::Image(p) => p.can_process(metadata),
             FileProcessor::Document(p) => p.can_process(metadata),
@@ -84,7 +82,6 @@ impl FileProcessor {
 
     async fn process(&self, metadata: &FileMetadata, data: &[u8]) -> Result<Vec<ProcessedFile>> {
         match self {
-            FileProcessor::Security(p) => p.process(metadata, data).await,
             FileProcessor::Svg(p) => p.process(metadata, data).await,
             FileProcessor::Image(p) => p.process(metadata, data).await,
             FileProcessor::Document(p) => p.process(metadata, data).await,
@@ -260,56 +257,6 @@ impl DocumentProcessor {
     }
 }
 
-#[derive(Debug)]
-pub struct SecurityFilter;
-
-impl SecurityFilter {
-    fn can_process(&self, _metadata: &FileMetadata) -> bool {
-        // This processor can handle any file type for security scanning
-        true
-    }
-
-    async fn process(&self, metadata: &FileMetadata, data: &[u8]) -> Result<Vec<ProcessedFile>> {
-        info!(
-            "Security scanning file: {} ({})",
-            metadata.file_id,
-            metadata.original_filename.as_deref().unwrap_or("unknown")
-        );
-
-        // Placeholder for security checks:
-        // - Virus scanning
-        // - Content analysis
-        // - File size limits
-        // - Blocked file types
-
-        // Example: block files over 100MB
-        if data.len() > 100 * 1024 * 1024 {
-            warn!(
-                "File {} rejected: too large ({} bytes)",
-                metadata.file_id,
-                data.len()
-            );
-            return Ok(vec![]); // Return empty vec to block upload
-        }
-
-        // Example: block certain extensions
-        if let Some(filename) = &metadata.original_filename {
-            let lower = filename.to_lowercase();
-            if lower.ends_with(".exe") || lower.ends_with(".bat") || lower.ends_with(".sh") {
-                warn!("File {} rejected: dangerous file type", metadata.file_id);
-                return Ok(vec![]);
-            }
-        }
-
-        // If all checks pass, return the original file
-        let mut processed = ProcessedFile::new(data.to_vec(), None).with_metadata(metadata);
-        // Preserve the original file ID for the main file
-        processed.file_id = metadata.file_id;
-
-        Ok(vec![processed])
-    }
-}
-
 pub struct ProcessingPipeline {
     processors: Vec<FileProcessor>,
 }
@@ -318,7 +265,6 @@ impl ProcessingPipeline {
     pub fn new() -> Self {
         Self {
             processors: vec![
-                FileProcessor::Security(SecurityFilter), // Security filter runs first
                 FileProcessor::Svg(SvgSanitizer),        // Sanitize SVGs before storage
                 FileProcessor::Image(ImageProcessor),
                 FileProcessor::Document(DocumentProcessor),

@@ -1,6 +1,7 @@
 use crate::{
     choice::{ChoiceList, ChoiceValue},
     component::{Component, Head, NumberedPagination, StandardLayout},
+    event::CardDate,
     form::QsQuery,
     local_time::{Clocks, TimeFormat, zoned_time},
     middleware::{
@@ -15,7 +16,7 @@ use crate::{
     },
 };
 use anyhow::Error;
-use common::shared::db;
+use common::{shared::db, timestring::TimeString};
 use jiff::civil::Date;
 use poem::{
     Endpoint, FromRequest, IntoResponse, Request, Response, Result, Route, get, handler,
@@ -24,6 +25,7 @@ use poem::{
 };
 use sailfish::TemplateOnce;
 use serde::Deserialize;
+use std::collections::HashMap;
 
 pub mod legacy_api;
 mod orrery;
@@ -634,37 +636,71 @@ impl FinderResult {
     }
 }
 
-/// The time zones of the venues of the events among `results`, by slug; an
-/// event without a venue has none.
-async fn event_zones(
-    results: &[FinderResult],
-) -> Result<std::collections::HashMap<String, jiff::tz::TimeZone>, Error> {
-    let slugs: Vec<&str> = results
-        .iter()
-        .filter(|result| result.entity_type == "Event")
-        .map(|result| result.slug.as_str())
-        .collect();
-    if slugs.is_empty() {
-        return Ok(Default::default());
+/// What the event cards among a listing's results tell of their events'
+/// dates beyond the date each result carries, by slug.
+#[derive(Debug, Default)]
+pub struct EventCardDates {
+    /// The time zones of the events' venues, which their dates are told in;
+    /// an event without a venue has none.
+    zones: HashMap<String, jiff::tz::TimeZone>,
+    /// When each event next begins ([`crate::event::next_begins`]); an event
+    /// with no date to come has none.
+    next_begins: HashMap<String, TimeString>,
+}
+
+impl EventCardDates {
+    /// Those of the events among `results`.
+    pub async fn of(results: &[FinderResult]) -> Result<Self, Error> {
+        let slugs: Vec<&str> = results
+            .iter()
+            .filter(|result| result.entity_type == "Event")
+            .map(|result| result.slug.as_str())
+            .collect();
+        if slugs.is_empty() {
+            return Ok(Self::default());
+        }
+        let mut qb: sqlx::QueryBuilder<sqlx::Sqlite> = sqlx::QueryBuilder::new(
+            "SELECT e.slug, e.target FROM entities e WHERE e.kind = 'Event' AND e.slug IN (",
+        );
+        let mut separated = qb.separated(", ");
+        for slug in slugs {
+            separated.push_bind(slug);
+        }
+        qb.push(")");
+        let targets = qb
+            .build_query_as::<(String, String)>()
+            .fetch_all(db())
+            .await?;
+        let event_ids = targets.iter().map(|(_, target)| target.as_str());
+        let mut zones = crate::event::zone::of_events(event_ids.clone()).await?;
+        let mut next_begins = crate::event::next_begins(db(), event_ids).await?;
+
+        let mut dates = Self::default();
+        for (slug, target) in targets {
+            if let Some(zone) = zones.remove(&target) {
+                dates.zones.insert(slug.clone(), zone);
+            }
+            if let Some(begin) = next_begins.remove(&target) {
+                dates.next_begins.insert(slug, begin);
+            }
+        }
+        Ok(dates)
     }
-    let mut qb: sqlx::QueryBuilder<sqlx::Sqlite> = sqlx::QueryBuilder::new(
-        "SELECT e.slug, e.target FROM entities e WHERE e.kind = 'Event' AND e.slug IN (",
-    );
-    let mut separated = qb.separated(", ");
-    for slug in slugs {
-        separated.push_bind(slug);
+
+    /// The time zone of the venue of the event `slug`, if it has one.
+    pub fn zone(&self, slug: &str) -> Option<&jiff::tz::TimeZone> {
+        self.zones.get(slug)
     }
-    qb.push(")");
-    let targets = qb
-        .build_query_as::<(String, String)>()
-        .fetch_all(db())
-        .await?;
-    let mut zones =
-        crate::event::zone::of_events(targets.iter().map(|(_, target)| target.as_str())).await?;
-    Ok(targets
-        .into_iter()
-        .filter_map(|(slug, target)| zones.remove(&target).map(|zone| (slug, zone)))
-        .collect())
+
+    /// The banner over the image of the card of the event `slug`
+    /// ([`crate::event::date_banner`]).
+    pub fn banner(&self, slug: &str, card: crate::event::CardDate) -> String {
+        crate::event::date_banner(
+            self.next_begins.get(slug).map(|begin| &**begin),
+            self.zone(slug),
+            card,
+        )
+    }
 }
 
 #[derive(TemplateOnce)]
@@ -678,9 +714,8 @@ struct FinderPage {
 #[template(path = "pages/finder_content.stpl.html")]
 struct FinderContent {
     results: Vec<FinderResult>,
-    /// The time zones of the events' venues, by slug, which their dates are
-    /// told in.
-    event_zones: std::collections::HashMap<String, jiff::tz::TimeZone>,
+    /// What the event cards tell of their events' dates, by slug.
+    event_dates: EventCardDates,
     query: String,
     location_name: String,
     lat: String,
@@ -888,12 +923,9 @@ impl EventWindow {
     fn push_conditions(&self, qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, alias: &str) {
         match self.from {
             // An instance that has begun and not yet ended is still going on,
-            // so the window keeps it. MAX() also rescues an instance whose
-            // stored end precedes its begin, as some imported instances do.
+            // so the window keeps it.
             Some(EventWindowStart::Now) => {
-                qb.push(format!(
-                    " AND MAX({alias}.begin, {alias}.end) >= datetime('now')"
-                ));
+                crate::event::push_unfinished(qb, alias, TimeString::now());
             }
             Some(EventWindowStart::On(date)) => {
                 qb.push(format!(" AND MAX({alias}.begin, {alias}.end) >= "));
@@ -2048,7 +2080,7 @@ pub async fn handle_finder(
     let layout = StandardLayout::new(
         "/finder",
         FinderContent {
-            event_zones: event_zones(&search_result.results).await?,
+            event_dates: EventCardDates::of(&search_result.results).await?,
             results: search_result.results,
             query: q,
             location_name,
@@ -2281,6 +2313,15 @@ mod tests {
         .unwrap();
     }
 
+    /// When the event `name`'s first date begins.
+    async fn first_begin(pool: &SqlitePool, name: &str) -> String {
+        sqlx::query_scalar("SELECT MIN(begin) FROM event_instances WHERE event_id = ?")
+            .bind(name)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
     /// A database holding an event that is over, one under way, and one still
     /// to come.
     async fn three_events() -> SqlitePool {
@@ -2311,6 +2352,42 @@ mod tests {
             matching(&pool, &event_query(None, None, false)).await,
             vec!["to come".to_string(), "under way".to_string()]
         );
+    }
+
+    #[tokio::test]
+    async fn an_event_next_begins_with_its_first_date_not_yet_over() {
+        let pool = three_events().await;
+        // A second date for the event under way, after the one going on.
+        sqlx::query(
+            "INSERT INTO event_instances VALUES ('under way', \
+             strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+5 days'), \
+             strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+6 days'))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let under_way = first_begin(&pool, "under way").await;
+        let to_come = first_begin(&pool, "to come").await;
+
+        let next = crate::event::next_begins(&pool, ["over", "under way", "to come"])
+            .await
+            .unwrap();
+
+        check!(next.len() == 2);
+        check!(next.get("under way").map(|begin| begin.to_string()) == Some(under_way));
+        check!(next.get("to come").map(|begin| begin.to_string()) == Some(to_come));
+    }
+
+    #[tokio::test]
+    async fn an_instance_over_earlier_today_has_passed() {
+        let pool = database().await;
+        add_event(&pool, "this morning", "-2 seconds", "-1 second").await;
+
+        let next = crate::event::next_begins(&pool, ["this morning"])
+            .await
+            .unwrap();
+
+        check!(next.is_empty());
     }
 
     #[tokio::test]

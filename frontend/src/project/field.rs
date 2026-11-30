@@ -16,99 +16,160 @@ use super::{
     field_source::FieldSource,
 };
 
-// Vocabulary constants for controlled fields
-pub const PARTICIPATION_TASKS_VOCABULARY: &[&str] = &[
-    "Joined the project",
-    "Classification / Transcription",
-    "Data collection",
-    "Participated",
-];
+/// A fixed list a project's field picks from, which staff don't edit: each
+/// value by orrery's id for it and its name, in the order orrery offers
+/// them. A project keeps the names it picks, save for
+/// [`TIME_PER_PARTICIPATION`], which it keeps by id, as orrery saves it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Vocabulary(pub &'static [(i64, &'static str)]);
 
-pub const DATA_AGGREGATION_VOCABULARY: &[&str] = &["Raw", "Aggregated"];
+impl Vocabulary {
+    /// Its values' names, in order.
+    pub fn names(self) -> impl Iterator<Item = &'static str> {
+        self.0.iter().map(|&(_, name)| name)
+    }
 
-pub const DATA_CONSENT_VOCABULARY: &[&str] = &[
-    "Not at all",
-    "Through a generic terms of use agreement",
-    "Through signature of an informed consent form",
-    "Other",
-];
+    /// The value with orrery's id `id`.
+    pub fn with_id(self, id: i64) -> Option<(i64, &'static str)> {
+        self.0.iter().copied().find(|&(value, _)| value == id)
+    }
 
-pub const DATA_ACCESS_VOCABULARY: &[&str] = &[
-    "Bulk download of all data at once (e.g. by FTP download)",
-    "User-customizable download of selected parts",
-    "User-customizable services for computation",
-];
+    /// The value named `name`: exactly, or failing that, ignoring case.
+    pub fn named(self, name: &str) -> Option<(i64, &'static str)> {
+        let name = name.trim();
+        self.0
+            .iter()
+            .copied()
+            .find(|&(_, value)| value == name)
+            .or_else(|| {
+                self.0
+                    .iter()
+                    .copied()
+                    .find(|&(_, value)| value.eq_ignore_ascii_case(name))
+            })
+    }
 
-pub const INTENDED_OUTCOMES_VOCABULARY: &[&str] = &[
-    "Civic and community : economic",
-    "Civic and community : empowerment",
-    "Civic and community : media and journalism",
-    "Civic and community : policy",
-    "Civic and community : resilience",
-    "Civic and community : social capital",
-    "Conservation : policy",
-    "Conservation : regulation / mitigation",
-    "Conservation : site management / preservation",
-    "Conservation : species management",
-    "Individual Learning : behavior change",
-    "Individual Learning : interest",
-    "Individual Learning : knowledge",
-    "Individual Learning : motivation",
-    "Individual Learning : self-efficacy (confidence)",
-    "Individual Learning : skills",
-    "Research advancement : baseline monitoring",
-    "Research advancement : build or use sensors / instruments",
-    "Research advancement : data classification",
-    "Research advancement : data gathering",
-    "Research advancement : knowledge generation",
-    "Other : inform public policy",
-    "Other : operational integration or use",
-    "Other : proof of concept",
-    "Other : regulation",
-];
+    /// Whether `name` is one of its values' names.
+    pub fn contains(self, name: &str) -> bool {
+        self.names().any(|value| value == name)
+    }
+}
 
-pub const SPONSORS_VOCABULARY: &[&str] = &[
-    "Other/none",
-    "BLM (Bureau of Land Management)",
-    "CDC (Center for Disease Control and Prevention)",
-    "DHS (Department of Homeland Security)",
-    "DOS (Department of State)",
-    "EPA (Environmental Protection Agency)",
-    "FDA (Food and Drug Administration)",
-    "HHS (Department of Health and Human Services)",
-    "NARA (National Archives and Records Administration)",
-    "NASA (National Aeronautics and Space Administration)",
-    "NIH (National Institute of Health)",
-    "NMFS (National Marine Fisheries Service)",
-    "NOAA (National Oceanic and Atmospheric Administration)",
-    "NPS (National Park Service)",
-    "NSF (National Science Foundation)",
-    "NWS (National Weather Service)",
-    "OSTP (Office of Science and Technology Policy)",
-    "SI (Smithsonian Institution)",
-    "SSA (Social Security Administration)",
-    "USAID (U. S. Agency for International Development)",
-    "USDA (U. S. Department of Agriculture)",
-    "USFS (U. S. Forest Service)",
-    "USFWS (U. S. Fish and Wildlife Service)",
-    "USGS (U. S. Geological Survey)",
-    "Other executive branch agency",
-    "Other independent agency",
-    "Other judicial branch agency",
-    "Other legislative branch agency",
-];
+pub const PARTICIPATION_TASKS_VOCABULARY: Vocabulary = Vocabulary(&[
+    (194, "Joined the project"),
+    (195, "Classification / Transcription"),
+    (196, "Data collection"),
+    (202, "Participated"),
+]);
 
-pub const STAKEHOLDERS_VOCABULARY: &[&str] = &[
-    "College or university",
-    "Community group",
-    "Federal agency",
-    "Formal non-profit/NGO",
-    "For-profit",
-    "K-12 Education",
-    "Museum",
-    "Other",
-    "State or local government",
-];
+pub const DATA_AGGREGATION_VOCABULARY: Vocabulary =
+    Vocabulary(&[(102, "Raw"), (103, "Aggregated")]);
+
+pub const DATA_CONSENT_VOCABULARY: Vocabulary = Vocabulary(&[
+    (104, "Not at all"),
+    (105, "Through a generic terms of use agreement"),
+    (106, "Through signature of an informed consent form"),
+    (107, "Other"),
+]);
+
+pub const DATA_ACCESS_VOCABULARY: Vocabulary = Vocabulary(&[
+    (108, "Bulk download of all data at once (e.g. by FTP download)"),
+    (109, "User-customizable download of selected parts"),
+    (110, "User-customizable services for computation"),
+]);
+
+pub const INTENDED_OUTCOMES_VOCABULARY: Vocabulary = Vocabulary(&[
+    (119, "Civic and community : economic"),
+    (120, "Civic and community : empowerment"),
+    (121, "Civic and community : media and journalism"),
+    (122, "Civic and community : policy"),
+    (123, "Civic and community : resilience"),
+    (124, "Civic and community : social capital"),
+    (125, "Conservation : policy"),
+    (126, "Conservation : regulation / mitigation"),
+    (127, "Conservation : site management / preservation"),
+    (128, "Conservation : species management"),
+    (129, "Individual Learning : behavior change"),
+    (130, "Individual Learning : interest"),
+    (131, "Individual Learning : knowledge"),
+    (132, "Individual Learning : motivation"),
+    (133, "Individual Learning : self-efficacy (confidence)"),
+    (134, "Individual Learning : skills"),
+    (135, "Research advancement : baseline monitoring"),
+    (136, "Research advancement : build or use sensors / instruments"),
+    (137, "Research advancement : data classification"),
+    (138, "Research advancement : data gathering"),
+    (139, "Research advancement : knowledge generation"),
+    (140, "Other : inform public policy"),
+    (141, "Other : operational integration or use"),
+    (142, "Other : proof of concept"),
+    (143, "Other : regulation"),
+]);
+
+pub const SPONSORS_VOCABULARY: Vocabulary = Vocabulary(&[
+    (148, "Other/none"),
+    (149, "BLM (Bureau of Land Management)"),
+    (150, "CDC (Center for Disease Control and Prevention)"),
+    (151, "DHS (Department of Homeland Security)"),
+    (152, "DOS (Department of State)"),
+    (153, "EPA (Environmental Protection Agency)"),
+    (154, "FDA (Food and Drug Administration)"),
+    (155, "HHS (Department of Health and Human Services)"),
+    (156, "NARA (National Archives and Records Administration)"),
+    (157, "NASA (National Aeronautics and Space Administration)"),
+    (158, "NIH (National Institute of Health)"),
+    (159, "NMFS (National Marine Fisheries Service)"),
+    (160, "NOAA (National Oceanic and Atmospheric Administration)"),
+    (161, "NPS (National Park Service)"),
+    (162, "NSF (National Science Foundation)"),
+    (163, "NWS (National Weather Service)"),
+    (164, "OSTP (Office of Science and Technology Policy)"),
+    (165, "SI (Smithsonian Institution)"),
+    (166, "SSA (Social Security Administration)"),
+    (167, "USAID (U. S. Agency for International Development)"),
+    (168, "USDA (U. S. Department of Agriculture)"),
+    (169, "USFS (U. S. Forest Service)"),
+    (170, "USFWS (U. S. Fish and Wildlife Service)"),
+    (171, "USGS (U. S. Geological Survey)"),
+    (172, "Other executive branch agency"),
+    (173, "Other independent agency"),
+    (174, "Other judicial branch agency"),
+    (175, "Other legislative branch agency"),
+]);
+
+pub const STAKEHOLDERS_VOCABULARY: Vocabulary = Vocabulary(&[
+    (176, "College or university"),
+    (177, "Community group"),
+    (178, "Federal agency"),
+    (179, "Formal non-profit/NGO"),
+    (180, "For-profit"),
+    (181, "K-12 Education"),
+    (182, "Museum"),
+    (183, "Other"),
+    (184, "State or local government"),
+]);
+
+/// How long each time taking part in a project takes. A project keeps the
+/// id it picks, as orrery saves it.
+pub const TIME_PER_PARTICIPATION: Vocabulary = Vocabulary(&[
+    (425, "---"),
+    (250, "One minute"),
+    (251, "Three minutes"),
+    (252, "Five minutes"),
+    (209, "Fifteen minutes"),
+    (240, "Half hour"),
+    (210, "1 hour"),
+    (241, "1.5 hours"),
+    (242, "2 hours"),
+    (243, "2.5 hours"),
+    (244, "3 hours"),
+    (245, "3.5 hours"),
+    (211, "4 hours"),
+    (246, "4.5 hours"),
+    (247, "5 hours"),
+    (248, "5.5 hours"),
+    (249, "6 hours"),
+]);
 
 /// How hard a project is, as orrery's choices name it and the sync, the
 /// partner API and the ALA import write it.
@@ -117,17 +178,16 @@ pub const DIFFICULTY_VOCABULARY: &[&str] = &["Easy", "Medium", "Difficult"];
 pub const FIELDS_OF_SCIENCE_VOCABULARY: &[&str] =
     &["Astronomy", "Biology", "Chemistry", "Ecology", "Physics"];
 
-pub const PRACTICES_VOCABULARY: &[&str] = &[
-    "Analyzing and interpreting data",
-    "Asking questions",
-    "Constructing explanations",
-    "Defining problems",
-    "Designing solutions",
-    "Developing and using models",
-    "Planning and carrying out investigations",
-    "Using mathematics and computational thinking",
-];
-
+pub const PRACTICES_VOCABULARY: Vocabulary = Vocabulary(&[
+    (43, "Designing solutions"),
+    (44, "Constructing explanations"),
+    (45, "Using mathematics and computational thinking"),
+    (46, "Analyzing and interpreting data"),
+    (47, "Planning and carrying out investigations"),
+    (48, "Developing and using models"),
+    (49, "Defining problems"),
+    (50, "Asking questions"),
+]);
 pub const GEOGRAPHIC_SCOPE_VOCABULARY: &[&str] =
     &["International", "National", "Regional", "Local"];
 
@@ -395,6 +455,19 @@ impl TryFrom<&ProjectField> for Vec<String> {
 }
 
 impl ProjectFieldValue {
+    /// Whether this is a part of the project's address, a change to which
+    /// moves its point ([`crate::geocode::repin_project`]).
+    pub fn is_address_part(&self) -> bool {
+        matches!(
+            self,
+            ProjectFieldValue::Address(_)
+                | ProjectFieldValue::City(_)
+                | ProjectFieldValue::State(_)
+                | ProjectFieldValue::Zip(_)
+                | ProjectFieldValue::Country(_)
+        )
+    }
+
     /// The value of an array field of type `field_type` holding `items`.
     pub fn array(field_type: ProjectFieldType, items: Vec<String>) -> Result<Self, anyhow::Error> {
         let boxed_items: Box<[String]> = items.into_boxed_slice();
@@ -3762,61 +3835,11 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldValue::SpecialSkills(special_skills) => {
                 self.save_special_skills(special_skills).await
             }
-            ProjectFieldValue::Country(country) => {
-                let result = self.save_country(country).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_project_point(self.project_id).await
-                    {
-                        eprintln!("Geocoding after country save failed: {e}");
-                    }
-                }
-                result
-            }
-            ProjectFieldValue::State(state) => {
-                let result = self.save_state(state).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_project_point(self.project_id).await
-                    {
-                        eprintln!("Geocoding after state save failed: {e}");
-                    }
-                }
-                result
-            }
-            ProjectFieldValue::City(city) => {
-                let result = self.save_city(city).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_project_point(self.project_id).await
-                    {
-                        eprintln!("Geocoding after city save failed: {e}");
-                    }
-                }
-                result
-            }
-            ProjectFieldValue::Zip(zip) => {
-                let result = self.save_zip(zip).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_project_point(self.project_id).await
-                    {
-                        eprintln!("Geocoding after zip save failed: {e}");
-                    }
-                }
-                result
-            }
-            ProjectFieldValue::Address(address) => {
-                let result = self.save_address(address).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_project_point(self.project_id).await
-                    {
-                        eprintln!("Geocoding after address save failed: {e}");
-                    }
-                }
-                result
-            }
+            ProjectFieldValue::Country(country) => self.save_country(country).await,
+            ProjectFieldValue::State(state) => self.save_state(state).await,
+            ProjectFieldValue::City(city) => self.save_city(city).await,
+            ProjectFieldValue::Zip(zip) => self.save_zip(zip).await,
+            ProjectFieldValue::Address(address) => self.save_address(address).await,
             ProjectFieldValue::LocationName(location_name) => {
                 self.save_location_name(location_name).await
             }

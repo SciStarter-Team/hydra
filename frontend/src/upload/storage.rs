@@ -1,3 +1,4 @@
+use super::kind::{UploadKind, Wanted};
 use crate::peering::LoadStorePeered;
 use anyhow::{Context, Result};
 use object_store::{ObjectStore, aws::AmazonS3Builder, path::Path as ObjectPath};
@@ -85,8 +86,25 @@ impl StorageManager {
         })
     }
 
-    pub async fn upload_file(&self, metadata: FileMetadata, data: Vec<u8>) -> Result<String> {
+    /// Keep `data`, the upload `metadata` describes, as the kind of file
+    /// it is ([`UploadKind::admit`]), when it is one the site keeps and what
+    /// it was `wanted` as; refused with [`Refused`] otherwise. Its content
+    /// type becomes its kind's, whatever the uploader said.
+    pub async fn upload_file(
+        &self,
+        mut metadata: FileMetadata,
+        data: Vec<u8>,
+        wanted: Wanted,
+    ) -> Result<String> {
         use super::processing::ProcessingPipeline;
+
+        let kind = UploadKind::admit(metadata.original_filename.as_deref(), &data, wanted)?;
+        metadata.content_type = Some(kind.content_type().to_string());
+        metadata.size = data.len() as u64;
+        if metadata.original_filename.is_none() {
+            // Named for its kind, which the stored object's extension tells.
+            metadata.original_filename = Some(format!("upload.{}", kind.extension()));
+        }
 
         let pipeline = ProcessingPipeline::new();
         let processed_files = pipeline.process_file(&metadata, data).await?;

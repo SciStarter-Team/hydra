@@ -45,7 +45,7 @@ use datafusion::arrow::{
 use datafusion::prelude::SessionContext;
 use futures::TryStreamExt;
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
-use log_service::database::tables::ParticipationRow;
+use log_service::database::tables::{ClickthroughRow, ParticipationRow};
 use ulid::Ulid;
 
 /// Rows asked for per page of a feed from another service.
@@ -449,6 +449,8 @@ async fn count_visits(
     tallies: &mut Tallies,
     native: Option<&str>,
 ) -> Result<()> {
+    const CLICKS_REALTIME: &str = ClickthroughRow::CLICKS_REALTIME;
+
     let since = since_cutover(native);
     let clicks = format!(
         r#"("link_type" = '{ORRERY_VISIT_LINK_TYPE}'
@@ -466,7 +468,7 @@ async fn count_visits(
         ctx,
         &format!(
             r#"SELECT "from_path", substr("when", 1, 10), COUNT(*)
-               FROM clickthroughs_realtime
+               FROM {CLICKS_REALTIME}
                WHERE {clicks}
                GROUP BY "from_path", substr("when", 1, 10)"#
         ),
@@ -491,7 +493,7 @@ async fn count_visits(
         ctx,
         &format!(
             r#"SELECT DISTINCT "from_path", "user_id"
-               FROM clickthroughs_realtime
+               FROM {CLICKS_REALTIME}
                WHERE "user_id" IS NOT NULL AND {clicks}"#
         ),
     )

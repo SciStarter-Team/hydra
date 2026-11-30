@@ -1,5 +1,5 @@
 //! Admin management of the choice lists (see [`crate::choice`]): adding,
-//! renaming, reordering and deleting their values.
+//! renaming, reordering, deprecating and deleting their values.
 //!
 //! Every change answers with the panel re-rendered, which replaces the one on
 //! the page, so the list shown is always the list as it now stands.
@@ -10,7 +10,7 @@ use crate::choice::{ChoiceList, ChoiceValue};
 use crate::component::{AdminLayout, Component};
 use crate::middleware::authorization::Authenticated;
 use crate::peering::LoadStorePeered;
-use common::message::user::BasicInfo;
+use common::{message::user::BasicInfo, timestring::TimeString};
 use poem::{
     Endpoint, Route, get, handler, post,
     web::{Form, Path, Redirect},
@@ -222,6 +222,7 @@ async fn create(
         name: name.clone(),
         position: ChoiceValue::next_position(list).await?,
         orrery_id: None,
+        deprecated: None,
     }
     .store()
     .await?;
@@ -304,6 +305,51 @@ async fn move_value(
     Ok(ChoiceListPanel::current(list).await?)
 }
 
+/// Deprecate the value, when `deprecated`, so that forms offer it only to
+/// what is already saved with it, or offer it again.
+async fn set_deprecated(
+    list: &str,
+    slug: String,
+    deprecated: bool,
+    user_info: &Option<Arc<BasicInfo>>,
+) -> poem::Result<poem::Response> {
+    let list = list_at(list)?;
+
+    let mut value = ChoiceValue::load((list, slug.clone())).await?;
+    if value.deprecated.is_some() != deprecated {
+        value.deprecated = deprecated.then(TimeString::now);
+        value.store().await?;
+        log(
+            user_info,
+            if deprecated {
+                "choice-value-deprecate"
+            } else {
+                "choice-value-restore"
+            },
+            format!("{list:?} {slug}"),
+        )
+        .await?;
+    }
+
+    Ok(ChoiceListPanel::current(list).await?)
+}
+
+#[handler]
+async fn deprecate(
+    Path((list, slug)): Path<(String, String)>,
+    Authenticated(user_info): Authenticated,
+) -> poem::Result<poem::Response> {
+    set_deprecated(&list, slug, true, &user_info).await
+}
+
+#[handler]
+async fn restore(
+    Path((list, slug)): Path<(String, String)>,
+    Authenticated(user_info): Authenticated,
+) -> poem::Result<poem::Response> {
+    set_deprecated(&list, slug, false, &user_info).await
+}
+
 #[handler]
 async fn delete(
     Path((list, slug)): Path<(String, String)>,
@@ -331,6 +377,10 @@ pub fn routes() -> impl Endpoint {
         .at("/:list", get(show).post(create))
         .at("/:list/:slug", poem::put(edit).delete(delete))
         .at("/:list/:slug/move/:direction", post(move_value))
+        .at(
+            "/:list/:slug/deprecated",
+            poem::put(deprecate).delete(restore),
+        )
 }
 
 #[cfg(test)]
@@ -393,9 +443,39 @@ mod tests {
                 name: name.to_string(),
                 position,
                 orrery_id: None,
+                deprecated: None,
             },
             uses,
         }
+    }
+
+    #[test]
+    fn a_deprecated_value_says_so_and_can_be_offered_again() {
+        let mut webinar = row("webinar", "Webinar", 1, 4);
+        webinar.value.deprecated = Some(
+            "2026-11-23T12:00:00Z"
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+                .into(),
+        );
+        let html = ChoiceListPanel {
+            list: ChoiceList::EventFormat,
+            rows: vec![row("bioblitz", "BioBlitz", 0, 3), webinar],
+            name: String::new(),
+            refusal: None,
+        }
+        .render_once()
+        .unwrap();
+
+        check!(html.contains(r#"hx-put="/-admin/choice-lists/event-formats/bioblitz/deprecated""#));
+        check!(
+            !html.contains(r#"hx-delete="/-admin/choice-lists/event-formats/bioblitz/deprecated""#)
+        );
+        check!(
+            html.contains(r#"hx-delete="/-admin/choice-lists/event-formats/webinar/deprecated""#)
+        );
+        check!(!html.contains(r#"hx-put="/-admin/choice-lists/event-formats/webinar/deprecated""#));
+        check!(html.matches("Deprecated").count() == 1);
     }
 
     #[test]

@@ -101,13 +101,15 @@ pub fn plausible_email(email: &str) -> bool {
         && domain.split('.').all(|label| !label.is_empty())
 }
 
-// orrery describes a project's contacts with flat fields: the contact person
-// (`contact_*`), the manager (`manager_*`), and `contact_is_manager`, under
-// which the contact person is the manager and the `manager_*` fields go
-// unused. Here they are a list. The first ContactPerson is orrery's contact
-// person, and `contact_is_manager` is a Manager carrying that person's
-// address. The functions below edit the list as orrery's importers and API
-// edit the flat fields.
+// orrery describes a project's contacts with flat fields ([`FlatContacts`]):
+// the contact person (`contact_*`), `contact_is_manager`, the manager the
+// form asks for when the contact person isn't the manager
+// (`additional_contact_*`), an older manager the form no longer shows
+// (`manager_*`), and the technical and notification addresses. Here they are
+// a list. The first ContactPerson is orrery's contact person, and the
+// Manager is the project manager: a copy of the contact person under
+// `contact_is_manager`. The functions below edit the list as orrery's
+// importers and API edit the flat fields.
 
 /// Whether the project's manager is its contact person (orrery's
 /// `contact_is_manager`).
@@ -201,6 +203,173 @@ pub fn remove_manager(contacts: &mut Box<[Contact]>) {
     *contacts = held.into_boxed_slice();
 }
 
+/// One of orrery's flat contacts: `contact_*`, `additional_contact_*` or
+/// `manager_*`. Blank text is none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FlatPerson {
+    pub name: String,
+    pub affiliation: String,
+    pub email: String,
+    pub phone: String,
+    pub address: String,
+
+    /// The contact form link hydra keeps beside the email, which orrery's
+    /// flat fields don't have; kept through a round trip.
+    pub url: Option<String>,
+}
+
+impl FlatPerson {
+    fn of(contact: &Contact) -> Self {
+        FlatPerson {
+            name: contact.name.clone().unwrap_or_default(),
+            affiliation: contact.affiliation.clone().unwrap_or_default(),
+            email: contact.email.clone(),
+            phone: contact.phone.clone().unwrap_or_default(),
+            address: contact.address.clone().unwrap_or_default(),
+            url: contact.url.clone(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        [
+            &self.name,
+            &self.affiliation,
+            &self.email,
+            &self.phone,
+            &self.address,
+        ]
+        .iter()
+        .all(|part| part.trim().is_empty())
+            && self.url.as_deref().is_none_or(|url| url.trim().is_empty())
+    }
+
+    fn as_contact(&self, role: ContactRole, contact_id: Ulid) -> Contact {
+        let some = |text: &str| Some(text.to_string()).filter(|text| !text.is_empty());
+        Contact {
+            contact_id,
+            role,
+            name: some(&self.name),
+            affiliation: some(&self.affiliation),
+            email: self.email.clone(),
+            phone: some(&self.phone),
+            address: some(&self.address),
+            url: self.url.clone().filter(|url| !url.is_empty()),
+        }
+    }
+}
+
+/// A project's contacts as orrery's flat fields hold them. The one rule for
+/// turning them into hydra's list is [`FlatContacts::to_contacts`], which
+/// the sync and the API both use.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FlatContacts {
+    /// `contact_*`.
+    pub contact: FlatPerson,
+
+    /// `contact_is_manager`: the contact person is the project manager.
+    pub contact_is_manager: bool,
+
+    /// `additional_contact_*`: the project manager, when the contact person
+    /// isn't.
+    pub additional: FlatPerson,
+
+    /// `manager_*`: an older manager the form no longer shows (PPSR Core's
+    /// `ProjectCoordinator`), the project manager only when there's no
+    /// `additional`.
+    pub manager: FlatPerson,
+
+    /// `technical_contact_email`.
+    pub technical_email: String,
+
+    /// `notification_email`.
+    pub notification_email: String,
+}
+
+impl FlatContacts {
+    /// The flat fields `contacts` stands for. The project manager is read
+    /// back as `additional`, unless it's the contact person; a project
+    /// listing a second contact person and no manager of its own, as the
+    /// sync once listed `additional_contact_*`, has that person read so.
+    pub fn of(contacts: &[Contact]) -> Self {
+        let mut people = contacts
+            .iter()
+            .filter(|c| c.role == ContactRole::ContactPerson);
+        let contact = people.next();
+        let second = people.next();
+        let contact_is_manager = manager_is_contact_person(contacts);
+        let manager = contacts.iter().find(|c| c.role == ContactRole::Manager);
+        let additional = match (contact_is_manager, manager) {
+            (true, _) => None,
+            (false, Some(manager)) => Some(manager),
+            (false, None) => second,
+        };
+        let email_of = |role| {
+            contacts
+                .iter()
+                .find(|c| c.role == role)
+                .map(|c| c.email.clone())
+                .unwrap_or_default()
+        };
+
+        FlatContacts {
+            contact: contact.map(FlatPerson::of).unwrap_or_default(),
+            contact_is_manager,
+            additional: additional.map(FlatPerson::of).unwrap_or_default(),
+            manager: FlatPerson::default(),
+            technical_email: email_of(ContactRole::Technical),
+            notification_email: email_of(ContactRole::Notification),
+        }
+    }
+
+    /// The list the flat fields stand for: the contact person; the project
+    /// manager, who is the contact person under `contact_is_manager`, or
+    /// else `additional`, or failing that `manager`; and the technical and
+    /// notification addresses. Each keeps the id of the contact of its role
+    /// in `previous`.
+    pub fn to_contacts(&self, previous: &[Contact]) -> Box<[Contact]> {
+        let id_of = |role| {
+            previous
+                .iter()
+                .find(|c| c.role == role)
+                .map_or_else(Ulid::new, |c| c.contact_id)
+        };
+        let mut contacts = Vec::with_capacity(4);
+
+        if !self.contact.is_empty() {
+            contacts.push(
+                self.contact
+                    .as_contact(ContactRole::ContactPerson, id_of(ContactRole::ContactPerson)),
+            );
+        }
+
+        let manager = if self.contact_is_manager {
+            Some(&self.contact).filter(|contact| !contact.is_empty())
+        } else if !self.additional.is_empty() {
+            Some(&self.additional)
+        } else {
+            Some(&self.manager).filter(|manager| !manager.is_empty())
+        };
+        if let Some(manager) = manager {
+            contacts.push(manager.as_contact(ContactRole::Manager, id_of(ContactRole::Manager)));
+        }
+
+        for (role, email) in [
+            (ContactRole::Technical, &self.technical_email),
+            (ContactRole::Notification, &self.notification_email),
+        ] {
+            if !email.trim().is_empty() {
+                let only_email = FlatPerson {
+                    email: email.clone(),
+                    ..FlatPerson::default()
+                };
+                contacts.push(only_email.as_contact(role, id_of(role)));
+            }
+        }
+
+        contacts.into_boxed_slice()
+    }
+}
+
 /// The address of the project's contact person (orrery's `contact_email`),
 /// read without loading the whole project. Empty when it has none. The rows
 /// are stored in list order, so the first is the contact person.
@@ -250,6 +419,90 @@ mod tests {
             email: email.to_string(),
             ..Contact::new(role)
         }
+    }
+
+    fn person(email: &str) -> FlatPerson {
+        FlatPerson {
+            name: email.split('@').next().unwrap().to_string(),
+            email: email.to_string(),
+            ..FlatPerson::default()
+        }
+    }
+
+    fn roles(contacts: &[Contact]) -> Vec<(ContactRole, &str)> {
+        contacts.iter().map(|c| (c.role, c.email.as_str())).collect()
+    }
+
+    #[test]
+    fn the_additional_contact_is_the_manager_unless_the_contact_person_is() {
+        let flat = FlatContacts {
+            contact: person("contact@example.org"),
+            additional: person("additional@example.org"),
+            manager: person("coordinator@example.org"),
+            notification_email: "notify@example.org".into(),
+            ..FlatContacts::default()
+        };
+        check!(
+            roles(&flat.to_contacts(&[]))
+                == [
+                    (ContactRole::ContactPerson, "contact@example.org"),
+                    (ContactRole::Manager, "additional@example.org"),
+                    (ContactRole::Notification, "notify@example.org"),
+                ]
+        );
+
+        let shared = FlatContacts {
+            contact_is_manager: true,
+            ..flat.clone()
+        };
+        check!(
+            roles(&shared.to_contacts(&[]))[..2]
+                == [
+                    (ContactRole::ContactPerson, "contact@example.org"),
+                    (ContactRole::Manager, "contact@example.org"),
+                ]
+        );
+    }
+
+    #[test]
+    fn the_older_manager_fills_in_only_for_a_missing_additional_contact() {
+        let flat = FlatContacts {
+            contact: person("contact@example.org"),
+            manager: person("coordinator@example.org"),
+            ..FlatContacts::default()
+        };
+        check!(
+            roles(&flat.to_contacts(&[]))
+                == [
+                    (ContactRole::ContactPerson, "contact@example.org"),
+                    (ContactRole::Manager, "coordinator@example.org"),
+                ]
+        );
+    }
+
+    #[test]
+    fn flat_contacts_survive_a_round_trip_keeping_their_ids() {
+        let flat = FlatContacts {
+            contact: person("contact@example.org"),
+            additional: person("additional@example.org"),
+            technical_email: "tech@example.org".into(),
+            ..FlatContacts::default()
+        };
+        let contacts = flat.to_contacts(&[]);
+        check!(FlatContacts::of(&contacts) == flat);
+        let again = FlatContacts::of(&contacts).to_contacts(&contacts);
+        check!(again == contacts);
+    }
+
+    #[test]
+    fn a_second_contact_person_from_the_old_sync_reads_as_the_manager() {
+        let contacts = [
+            contact(ContactRole::ContactPerson, "contact@example.org"),
+            contact(ContactRole::ContactPerson, "additional@example.org"),
+        ];
+        let flat = FlatContacts::of(&contacts);
+        check!(flat.additional.email == "additional@example.org");
+        check!(!flat.contact_is_manager);
     }
 
     fn shared() -> Box<[Contact]> {

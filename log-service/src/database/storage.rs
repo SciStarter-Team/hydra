@@ -493,6 +493,8 @@ impl Database {
             .await?;
         }
 
+        self.register_click_views().await?;
+
         // Register summary and cache tables (these don't use TableRow trait)
         self.register_summary_tables().await?;
         self.register_sqlite_cache_tables().await?;
@@ -567,6 +569,34 @@ impl Database {
                 // - `table_name_wal`: WAL only (fresh data)
                 // - `table_name_realtime`: combined view (complete data)
             }
+        }
+
+        Ok(())
+    }
+
+    /// The views of `clickthroughs` that hold only the hits counting as
+    /// clicks, so that every reader counting them counts the same ones.
+    async fn register_click_views(&self) -> Result<()> {
+        use crate::database::table::TableRow;
+        use crate::database::tables::ClickthroughRow;
+
+        let counted = ClickthroughRow::counted_sql();
+
+        for (view, table) in [
+            (
+                ClickthroughRow::CLICKS,
+                ClickthroughRow::TABLE_NAME.to_string(),
+            ),
+            (
+                ClickthroughRow::CLICKS_REALTIME,
+                format!("{}_realtime", ClickthroughRow::TABLE_NAME),
+            ),
+        ] {
+            self.session_context
+                .sql(&format!(
+                    "CREATE VIEW {view} AS SELECT * FROM {table} WHERE {counted}"
+                ))
+                .await?;
         }
 
         Ok(())

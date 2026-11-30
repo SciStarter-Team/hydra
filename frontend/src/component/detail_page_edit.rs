@@ -9,7 +9,7 @@ use sailfish::TemplateOnce;
 use std::sync::Arc;
 use ulid::Ulid;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 
 use common::message::user::{UserByEmailRequest, UserByEmailResponse};
@@ -39,10 +39,12 @@ use crate::project::field::{
     DIFFICULTY_VOCABULARY, ProjectField, ProjectFieldType, ProjectFieldValue,
 };
 use crate::project::field_source::FieldSource;
+use crate::project::rules::Summary;
 
 use super::detail_page::DetailPageKind;
 
 mod event_editors;
+pub mod publish_switch;
 mod units;
 
 pub use event_editors::EventEditors;
@@ -178,7 +180,7 @@ async fn refuse_event_value(
             crate::choice::distinct_picks(values),
             Some(ChoiceValue::of_target(ChoiceList::Topic, id).await?.len()),
         ),
-        "name" => rules::name(value, Some(&stored().await?)),
+        "name" => rules::name(value),
         "description" => rules::description(&rich_text_words(value)),
         "image" => rules::image(value, Some(&stored().await?)),
         // A virtual event keeps a way to join: its instructions, its
@@ -206,6 +208,22 @@ async fn refuse_event_value(
         _ => Ok(()),
     };
     Ok(checked.err().map(|refusal| refusal.message.into_owned()))
+}
+
+/// Why `values` can't be saved as the project `id`'s `field_type`, by the
+/// rules orrery's project forms keep (see [`crate::project::rules`]), or
+/// `None` when they can.
+async fn refuse_project_value(
+    id: &str,
+    field_type: &str,
+    values: &[String],
+) -> Result<Option<String>, Error> {
+    let Some(summary) = Summary::of_field(field_type) else {
+        return Ok(None);
+    };
+    let value = values.first().map(String::as_str).unwrap_or("");
+    let stored = read_project_field(id, field_type).await?;
+    Ok(summary.problem(value, Some(&stored)))
 }
 
 /// The words of rich text as the editor submits it (Quill Delta, or older
@@ -1201,7 +1219,12 @@ async fn save_project_field(
             ProjectFieldValue::Tags(tags)
         }
         "audiences" => ProjectFieldValue::Audience(
-            ChoiceValue::known(ChoiceList::Audience, values.iter().cloned()).await?,
+            ChoiceValue::known_for(
+                ChoiceList::Audience,
+                &project_id.to_string(),
+                values.iter().cloned(),
+            )
+            .await?,
         ),
         // Additional fields
         "status" => {
@@ -1274,8 +1297,12 @@ async fn save_project_field(
         _ => return Err(anyhow::anyhow!("Unknown project field: {}", field_type)),
     };
 
+    let moves_point = field_value.is_address_part();
     let field = ProjectField::with_source(project_id, field_value, source);
     field.store().await?;
+    if moves_point {
+        crate::geocode::repin_project(project_id, Some(source)).await?;
+    }
     Ok(())
 }
 
@@ -1286,7 +1313,8 @@ async fn save_event_field(
 ) -> Result<(), Error> {
     let value = values.first().map(|s| s.as_str()).unwrap_or("");
     let field_value = if let Some(list) = choice_field(field_type, DetailPageKind::Event) {
-        let mut slugs = ChoiceValue::known(list, values.iter().cloned()).await?;
+        let mut slugs =
+            ChoiceValue::known_for(list, &event_id.to_string(), values.iter().cloned()).await?;
         // Online comes from where the event is held alone.
         if let Some(online) = OrreryValue::EVENT_ONLINE.find().await?
             && online.list == list
@@ -1331,8 +1359,12 @@ async fn save_event_field(
         }
     };
 
+    let moves_point = field_value.is_address_part();
     let field = EventField::new(event_id, field_value);
     field.store().await?;
+    if moves_point {
+        crate::geocode::repin_event(event_id).await?;
+    }
     Ok(())
 }
 
@@ -1389,15 +1421,18 @@ impl FieldEditForm {
                     .filter(|slug| !slug.is_empty())
                     .map(str::to_string)
                     .collect();
+                // Offered as to the page as it's saved, which a refused
+                // change hasn't touched.
+                let kept = ChoiceValue::of_target(list, &target_id).await?;
                 let (heading, values) = match kind {
                     // As the event forms offer them.
                     DetailPageKind::Event => (
                         crate::event::choice_legend(list),
-                        crate::event::offered(list).await?,
+                        crate::event::offered(list, &kept).await?,
                     ),
                     DetailPageKind::Project => (
                         limited_heading(meta.label, limit),
-                        ChoiceValue::all(list).await?,
+                        ChoiceValue::offered(list, &kept).await?,
                     ),
                 };
                 (
@@ -1787,7 +1822,9 @@ pub async fn save_field(
         None if kind == DetailPageKind::Event => refuse_event_value(&id, &field_type, &form.value)
             .await
             .map_err(internal_error)?,
-        None => None,
+        None => refuse_project_value(&id, &field_type, &form.value)
+            .await
+            .map_err(internal_error)?,
     };
 
     // Refused, the form comes back as submitted, beside the reason.
@@ -2042,7 +2079,10 @@ async fn picked_values(list: ChoiceList, value: &str, kind: DetailPageKind) -> V
     }
 
     let values = match kind {
-        DetailPageKind::Event => crate::event::offered(list).await,
+        DetailPageKind::Event => {
+            let picked = slugs.iter().map(|slug| slug.to_string()).collect();
+            crate::event::offered(list, &picked).await
+        }
         DetailPageKind::Project => ChoiceValue::all(list).await,
     };
     match values {
@@ -2086,7 +2126,7 @@ fn choice_row(list: ChoiceList, picked: &[ChoiceValue], can_edit: bool) -> Strin
 
 /// Render the inner content HTML for a field — everything inside the `#field-X`
 /// wrapper, excluding the wrapper div and edit button. This is the single source
-/// of truth for field display: both the full page (via `DetailPageContent::field`)
+/// of truth for field display: both the full page (via `EditableFields`)
 /// and the inline-edit partial (`save_field`/`get_display`) render through it, so
 /// a saved value always matches a full page render.
 async fn format_display_value(
@@ -2176,10 +2216,7 @@ async fn format_display_value(
             if empty {
                 ribbon_box(heading, not_set())
             } else {
-                let html = common::quill::content_to_html(value)
-                    .map(|(h, _)| h)
-                    .unwrap_or_else(|_| value.to_string());
-                ribbon_box(heading, &html)
+                ribbon_box(heading, &crate::rich_text::html(value))
             }
         }
         // Inside the page's "How to Get Started" box, which also carries the
@@ -2188,9 +2225,7 @@ async fn format_display_value(
             if empty {
                 not_set().to_string()
             } else {
-                common::quill::content_to_html(value)
-                    .map(|(h, _)| h)
-                    .unwrap_or_else(|_| value.to_string())
+                crate::rich_text::html(value)
             }
         }
 
@@ -2938,8 +2973,13 @@ impl LocationForm {
         })
     }
 
-    /// The add event form's location section, holding this location.
-    async fn picker(&self, errors: &FormErrors) -> Result<LocationPicker, Error> {
+    /// The add event form's location section, holding this location, for an
+    /// event saved with the kinds of venue `kept`.
+    async fn picker(
+        &self,
+        kept: &BTreeSet<String>,
+        errors: &FormErrors,
+    ) -> Result<LocationPicker, Error> {
         Ok(LocationPicker::build(
             &self.location_mode,
             &self.location_name,
@@ -2957,7 +2997,7 @@ impl LocationForm {
         .with_place_query(&self.place_query)
         .for_events()
         .with_venues(
-            crate::event::offered(ChoiceList::EventVenue).await?,
+            crate::event::offered(ChoiceList::EventVenue, kept).await?,
             &self.venue,
         )
         .errors(errors))
@@ -3068,7 +3108,8 @@ impl EventUnit for EventLocationDisplay {
     }
 
     async fn open(&mut self, form: LocationForm, errors: FormErrors) -> Result<(), Error> {
-        self.editing = Some(form.picker(&errors).await?);
+        let kept = ChoiceValue::of_target(ChoiceList::EventVenue, &self.target_id).await?;
+        self.editing = Some(form.picker(&kept, &errors).await?);
         self.errors = errors;
         Ok(())
     }
@@ -3076,15 +3117,23 @@ impl EventUnit for EventLocationDisplay {
     async fn settle(
         id: &str,
         form: &LocationForm,
-        _stored: &EventLocation,
+        stored: &EventLocation,
     ) -> Result<Result<EventLocation, FormErrors>, Error> {
         let saved = SavedAddress::of_event(id).await?;
-        let venues = ChoiceValue::known(ChoiceList::EventVenue, answered_venue(&form.venue))
-            .await?
-            .into_iter()
-            .collect::<Vec<_>>();
+        let venues = ChoiceValue::known(
+            ChoiceList::EventVenue,
+            answered_venue(&form.venue),
+            &stored.venues,
+        )
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
         let ways = WaysToJoin::of_event(id).await?;
-        Ok(form.settle(&saved, &venues, ways))
+        // Placed before it's stored, so the event's peers are given the point.
+        Ok(match form.settle(&saved, &venues, ways) {
+            Ok(location) => Ok(location.placed().await),
+            Err(errors) => Err(errors),
+        })
     }
 
     fn change(value: EventLocation) -> EventFieldValue {
@@ -3217,6 +3266,34 @@ pub async fn save_attendance(
     crate::form::QsForm(form): crate::form::QsForm<units::AttendanceForm>,
 ) -> poem::Result<poem::Response> {
     units::save::<EventAttendanceDisplay>(&id, user_info.as_deref(), form).await
+}
+
+/// GET /-detail/:id/publish — the switch taking a published event out of the
+/// listings
+#[handler]
+pub async fn get_publish_switch(
+    Path(id): Path<String>,
+    Authenticated(user_info): Authenticated,
+) -> poem::Result<poem::Response> {
+    publish_switch::show(&id, user_info.as_deref()).await
+}
+
+/// GET /-detail/:id/publish/confirm — the switch turned off, asking first
+#[handler]
+pub async fn confirm_unpublish(
+    Path(id): Path<String>,
+    Authenticated(user_info): Authenticated,
+) -> poem::Result<poem::Response> {
+    publish_switch::confirm(&id, user_info.as_deref()).await
+}
+
+/// DELETE /-detail/:id/publish — take the event out of the listings
+#[handler]
+pub async fn unpublish_event(
+    Path(id): Path<String>,
+    Authenticated(user_info): Authenticated,
+) -> poem::Result<poem::Response> {
+    publish_switch::unpublish(&id, user_info.as_deref()).await
 }
 
 /// GET /-detail/:id/part_of — the larger event the event is part of
@@ -4476,6 +4553,7 @@ mod choice_field_tests {
             name: name.to_string(),
             position: 0,
             orrery_id: None,
+            deprecated: None,
         }
     }
 

@@ -32,9 +32,8 @@ pub struct EventLocation {
     /// The area a region covers, or a note like "meet at the north
     /// entrance"; an online event isn't held anywhere, and has none.
     pub location_description: String,
-    /// Where the event is pinned, as GeoJSON: a picked place's point. `None`
-    /// leaves the save to place the event at its address, or in the middle of
-    /// its region, or nowhere.
+    /// Where the event is pinned, as GeoJSON: a picked place's point, or,
+    /// once [placed](Self::placed), where it is otherwise found.
     pub point: Option<String>,
     pub regions: Option<String>,
     /// The kinds of venue (slugs) an event held at an address is held at.
@@ -112,7 +111,7 @@ impl SavedAddress {
 impl EventLocation {
     /// Settle `input` as orrery's event form settles its location. A picked
     /// place pins the point; an address typed or corrected by hand doesn't,
-    /// and the save geocodes it instead. `saved` is the address the event was
+    /// and [`Self::placed`] looks it up instead. `saved` is the address the event was
     /// saved at, if any: a point that was only ever the saved address's is
     /// dropped when the address changes, even if the form kept it.
     pub fn settle(input: LocationInput<'_>, saved: Option<&SavedAddress>) -> Self {
@@ -185,6 +184,25 @@ impl EventLocation {
         event.regions = self.regions;
     }
 
+    /// This location, placed where [`unpinned_point`] places it when no
+    /// place was picked.
+    pub async fn placed(mut self) -> Self {
+        if self.point.is_none() {
+            self.point = unpinned_point(
+                self.regions.as_deref(),
+                [
+                    &self.address,
+                    &self.city,
+                    &self.state,
+                    &self.zip,
+                    &self.country,
+                ],
+            )
+            .await;
+        }
+        self
+    }
+
     /// Whether the event is held at an address, any part of which there is.
     pub fn has_address(&self) -> bool {
         [
@@ -237,7 +255,7 @@ impl EventLocation {
 
     /// Save the location of the event `event_id`, and its kinds of venue and
     /// whether it is of the Online type with it, in one transaction. Then
-    /// place it where [`place_event`] does.
+    /// work out again which regions it falls in.
     pub async fn save(&self, event_id: Ulid) -> Result<(), Error> {
         let id = event_id.to_string();
         let online = OrreryValue::EVENT_ONLINE.find().await?;
@@ -278,13 +296,11 @@ impl EventLocation {
         }
         tx.commit().await?;
 
-        place_event(
-            event_id,
-            self.point.is_some(),
-            self.regions.is_some(),
-            self.has_address(),
-        )
-        .await;
+        // A failure leaves the cache stale until the next rebuild, rather
+        // than failing a save that has already been committed.
+        if let Err(e) = crate::region::refresh_event(&id).await {
+            eprintln!("Region refresh for event {event_id} failed: {e}");
+        }
         Ok(())
     }
 }
@@ -300,35 +316,30 @@ pub fn settle_online(picked: &mut BTreeSet<String>, online: &ChoiceValue, entire
     }
 }
 
-/// Place the event `event_id`, just saved, when its save didn't pin it:
-/// in the middle of its region, or at its address, or nowhere. Then work out
-/// again which regions it falls in, which both its point and its area decide.
-/// A failure leaves the event unplaced, or the cache stale until the next
-/// rebuild, rather than failing a save that has already been committed.
-pub async fn place_event(event_id: Ulid, pinned: bool, has_regions: bool, has_address: bool) {
-    let id = event_id.to_string();
-    if !pinned {
-        if has_regions {
-            if let Err(e) = sqlx::query!(
-                r#"UPDATE events SET point = ST_Centroid(regions)
-                   WHERE event_id = ? AND point IS NULL AND regions IS NOT NULL"#,
-                id
-            )
-            .execute(db())
-            .await
-            {
-                eprintln!("Region-centroid point for event {event_id} failed: {e}");
-            }
-        } else if has_address {
-            if let Err(e) = crate::geocode::geocode_and_update_event_point(event_id).await {
-                eprintln!("Auto-geocode for event {event_id} failed: {e}");
-            }
-        }
+/// Where an event that no place was picked for is placed, as GeoJSON: in the
+/// middle of its `regions`, or at its `address` (address, city, state, zip
+/// and country) as [`crate::geocode::geocode_address`] finds it, or nowhere
+/// (an entirely-online event, or an address found nowhere).
+pub async fn unpinned_point(regions: Option<&str>, address: [&str; 5]) -> Option<String> {
+    if let Some(regions) = regions {
+        return sqlx::query_scalar!(
+            r#"SELECT AsGeoJSON(ST_Centroid(CASE
+                   WHEN substr(?1, 1, 1) = '{' THEN SetSRID(GeomFromGeoJSON(?1), 4326)
+                   ELSE GeomFromEWKT(?1)
+               END)) AS "point: String""#,
+            regions
+        )
+        .fetch_one(db())
+        .await
+        .inspect_err(|e| eprintln!("Finding the middle of an event's region failed: {e}"))
+        .ok()
+        .flatten();
     }
-
-    if let Err(e) = crate::region::refresh_event(&id).await {
-        eprintln!("Region refresh for event {event_id} failed: {e}");
+    if address.iter().all(|part| part.trim().is_empty()) {
+        return None;
     }
+    let [address, city, state, zip, country] = address;
+    crate::geocode::geocode_address(address, city, state, zip, country).await
 }
 
 /// The GeoJSON point a place picked in the place search pins, from its

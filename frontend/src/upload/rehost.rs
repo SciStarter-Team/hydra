@@ -9,6 +9,7 @@ use ulid::Ulid;
 
 use super::{
     STORAGE,
+    kind::{MAX_UPLOAD_BYTES, UploadKind, Wanted},
     storage::{FileAccess, FileMetadata},
 };
 
@@ -21,53 +22,58 @@ pub async fn rehost_image_url(url: &str, uploaded_by: Ulid) -> Option<String> {
     if !response.status().is_success() {
         return None;
     }
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
-    let data = response.bytes().await.ok()?.to_vec();
+    // Read no further than an upload may hold.
+    let mut response = response;
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        data.extend_from_slice(&chunk);
+        if data.len() > MAX_UPLOAD_BYTES {
+            return None;
+        }
+    }
     if data.is_empty() {
         return None;
     }
 
     let metadata = FileMetadata {
         file_id: Ulid::new(),
-        original_filename: rehosted_filename(url, content_type.as_deref()),
-        content_type,
+        original_filename: rehosted_filename(url, UploadKind::of_signature(&data)),
+        content_type: None,
         size: data.len() as u64,
         uploaded_by: Some(uploaded_by),
         access: FileAccess::Untracked,
         variant: None,
         force_download: false,
     };
-    STORAGE.upload_file(metadata, data).await.ok()
+    STORAGE
+        .upload_file(metadata, data, Wanted::Image)
+        .await
+        .ok()
 }
 
 /// The name a re-hosted image is stored under: the last segment of its URL,
-/// as orrery's `url_to_file` names it. The name's extension becomes the stored
-/// object's, which is what lets the thumbnail service resize the image, so a
-/// name without one takes it from the image's content type.
-fn rehosted_filename(url: &str, content_type: Option<&str>) -> Option<String> {
+/// as orrery's `url_to_file` names it. A URL doesn't say what it serves the
+/// way a file's name does, so the image's `kind`, as its bytes tell, decides
+/// the name's extension, which is also the stored object's, and lets the
+/// thumbnail service resize it.
+fn rehosted_filename(url: &str, kind: Option<UploadKind>) -> Option<String> {
     let url = url::Url::parse(url).ok()?;
     let name = url
         .path_segments()
         .and_then(|mut segments| segments.next_back())
         .filter(|name| !name.is_empty())
         .unwrap_or("image");
-    if std::path::Path::new(name).extension().is_some() {
+    let Some(kind) = kind else {
+        return Some(name.to_string());
+    };
+    if UploadKind::of_name(name) == Some(kind) {
         return Some(name.to_string());
     }
-    let essence = content_type?.split(';').next()?.trim().to_ascii_lowercase();
-    let extension = match essence.as_str() {
-        "image/jpeg" => "jpg",
-        "image/png" => "png",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        "image/avif" => "avif",
-        _ => return Some(name.to_string()),
-    };
-    Some(format!("{name}.{extension}"))
+    let stem = std::path::Path::new(name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("image");
+    Some(format!("{stem}.{}", kind.extension()))
 }
 
 #[cfg(test)]
@@ -79,24 +85,28 @@ mod tests {
         assert_eq!(
             rehosted_filename(
                 "https://example.org/a/b/photo.JPG?size=big",
-                Some("image/jpeg")
+                Some(UploadKind::Jpeg)
             ),
             Some("photo.JPG".to_string())
         );
     }
 
     #[test]
-    fn a_name_without_an_extension_takes_one_from_the_content_type() {
+    fn the_bytes_decide_the_extension() {
         assert_eq!(
-            rehosted_filename("https://cdn.example.org/img/12345", Some("image/png; q=1")),
+            rehosted_filename("https://cdn.example.org/img/12345", Some(UploadKind::Png)),
             Some("12345.png".to_string())
         );
         assert_eq!(
-            rehosted_filename("https://cdn.example.org/", Some("image/webp")),
+            rehosted_filename("https://cdn.example.org/", Some(UploadKind::Webp)),
             Some("image.webp".to_string())
         );
         assert_eq!(
-            rehosted_filename("https://cdn.example.org/doc", Some("application/pdf")),
+            rehosted_filename("https://cdn.example.org/show.php", Some(UploadKind::Jpeg)),
+            Some("show.jpg".to_string())
+        );
+        assert_eq!(
+            rehosted_filename("https://cdn.example.org/doc", None),
             Some("doc".to_string())
         );
     }

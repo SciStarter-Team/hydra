@@ -50,12 +50,19 @@
 // Views of pages the browser fetched speculatively.
 //
 // A prefetched or prerendered page is requested before anyone decides to look
-// at it, so the server does not count that request (is_page_request in
+// at it, so the server does not count that request (PageRequest in
 // src/middleware/analytics.rs). When the page is then shown, the browser uses
-// the response it already has and asks the server for nothing, so the view is
-// reported to /-pageview from here instead.
+// the response it already has and asks the server for nothing. So the server
+// answers such a request with a signed view beacon in the page's head, and
+// this posts it to /-pageview once the page is shown.
+//
+// Only a page served for a prefetch carries a beacon: every other page was
+// counted by the server when it was served.
 (function () {
   if (!navigator.sendBeacon) return;
+
+  var beacon = document.querySelector('meta[name="view-beacon"]');
+  if (!beacon) return;
 
   function report() {
     try {
@@ -64,8 +71,9 @@
         new Blob(
           [
             JSON.stringify({
-              path: location.pathname,
-              query: location.search.slice(1),
+              path: beacon.dataset.path,
+              query: beacon.dataset.query,
+              signature: beacon.content,
               referrer: document.referrer,
             }),
           ],
@@ -81,26 +89,11 @@
     return;
   }
 
+  // A page brought back by Back or Forward is a revisit, which is never
+  // counted, even when the copy the browser kept is the one it prefetched.
   var nav =
     performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
-  if (!nav) return;
+  if (nav && nav.type === "back_forward") return;
 
-  // A prerendered page this script only ran in after it was shown.
-  var prerendered = nav.activationStart > 0;
-
-  // Prefetched by speculation rules or a prefetch proxy.
-  var prefetched = nav.deliveryType === "navigational-prefetch";
-
-  // Taken from the HTTP cache without asking the server. Pages are sent with
-  // no freshness lifetime and no validators, so for a fresh navigation this
-  // happens only when Chrome reuses a <link rel=prefetch> response, which it
-  // does for a few minutes regardless of cacheability. Other browsers keep
-  // ordinary cache semantics and fetch the page again, which the server
-  // counts. Giving pages a freshness lifetime would break that: a browser
-  // without `deliveryType` could then show a prefetched page that neither
-  // side counts. Back/forward loads are excluded: those are revisits, which
-  // the server has never counted.
-  var cached = nav.deliveryType === "cache" && nav.type === "navigate";
-
-  if (prerendered || prefetched || cached) report();
+  report();
 })();

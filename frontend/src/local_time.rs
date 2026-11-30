@@ -10,6 +10,8 @@ pub enum TimeFormat {
     Month,
     Day,
     Year,
+    /// The month and day, without the year: "APR 15".
+    MonthDay,
 }
 
 impl TimeFormat {
@@ -22,6 +24,7 @@ impl TimeFormat {
             TimeFormat::Month => "month",
             TimeFormat::Day => "day",
             TimeFormat::Year => "year",
+            TimeFormat::MonthDay => "month-day",
         }
     }
 }
@@ -63,6 +66,7 @@ fn fallback(ts: Timestamp, format: TimeFormat) -> String {
         TimeFormat::Month => utc.strftime("%b").to_string().to_uppercase(),
         TimeFormat::Day => utc.strftime("%-d").to_string(),
         TimeFormat::Year => utc.strftime("%Y").to_string(),
+        TimeFormat::MonthDay => utc.strftime("%b %-d").to_string().to_uppercase(),
     }
 }
 
@@ -141,6 +145,7 @@ impl<'a> Clocks<'a> {
             TimeFormat::Month => return zoned.strftime("%b").to_string().to_uppercase(),
             TimeFormat::Day => "%-d",
             TimeFormat::Year => "%Y",
+            TimeFormat::MonthDay => return zoned.strftime("%b %-d").to_string().to_uppercase(),
         };
         zoned.strftime(pattern).to_string()
     }

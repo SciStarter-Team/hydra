@@ -12,7 +12,7 @@ use crate::project::field::{
     DIFFICULTY_VOCABULARY, FIELDS_OF_SCIENCE_VOCABULARY, GEOGRAPHIC_SCOPE_VOCABULARY,
     INTENDED_OUTCOMES_VOCABULARY, PARTICIPATION_TASKS_VOCABULARY, PRACTICES_VOCABULARY,
     ProjectField, ProjectFieldType, ProjectFieldValue, SPONSORS_VOCABULARY,
-    STAKEHOLDERS_VOCABULARY, SUSTAINABLE_DEVELOPMENT_GOALS_VOCABULARY,
+    STAKEHOLDERS_VOCABULARY, SUSTAINABLE_DEVELOPMENT_GOALS_VOCABULARY, Vocabulary,
 };
 use crate::project::field_source::FieldSource;
 use crate::project::{ProjectRejectionReason, SUBMISSION_REJECTION_NOTICES};
@@ -27,7 +27,7 @@ use poem::{
 };
 use sailfish::TemplateOnce;
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use ulid::Ulid;
 
@@ -333,6 +333,10 @@ impl AdminProjectFull {
         .fetch_one(db())
         .await?;
 
+        let topic_choices = ChoiceValue::offered(ChoiceList::Topic, &project.topics).await?;
+        let audience_choices =
+            ChoiceValue::offered(ChoiceList::Audience, &project.audience).await?;
+
         Ok(AdminProjectFull {
             id: project.project_id.to_string(),
             title: project.name,
@@ -392,7 +396,7 @@ impl AdminProjectFull {
             connect_opaque_url2: project.connect_opaque_url2,
             contacts: serde_json::to_string(&project.contacts.to_vec()).unwrap_or_default(),
             topics: project.topics,
-            topic_choices: ChoiceValue::all(ChoiceList::Topic).await?,
+            topic_choices,
             fields_of_science: project.fields_of_science.to_vec(),
             practices: project.practices.to_vec(),
             practices_how: project.practices_how,
@@ -400,7 +404,7 @@ impl AdminProjectFull {
             difficulty: project.difficulty,
             diy: project.diy,
             audience: project.audience,
-            audience_choices: ChoiceValue::all(ChoiceList::Audience).await?,
+            audience_choices,
             signup_url: project.signup_url,
             prefix_how_to_logged_in: project.prefix_how_to_logged_in,
             prefix_how_to_logged_out: project.prefix_how_to_logged_out,
@@ -969,7 +973,7 @@ impl ArrayItems {
     ) -> Result<Self, anyhow::Error> {
         use crate::admin::autocomplete::{resolve_project_names, resolve_user_names};
 
-        let vocabulary = Self::get_vocabulary(field_type).await?;
+        let vocabulary = Self::get_vocabulary(field_type, &items.iter().cloned().collect()).await?;
 
         let resolved_items = if field_type == ProjectFieldType::AssociatedProjects {
             // Parse ULIDs and resolve project names
@@ -1039,17 +1043,24 @@ impl ArrayItems {
         })
     }
 
-    /// The values of a choice list, by slug, with their names.
-    async fn choices(list: ChoiceList) -> Result<Vec<(String, String)>, anyhow::Error> {
-        Ok(ChoiceValue::all(list)
+    /// The values of a choice list offered to a project holding `kept`, by
+    /// slug, with their names.
+    async fn choices(
+        list: ChoiceList,
+        kept: &BTreeSet<String>,
+    ) -> Result<Vec<(String, String)>, anyhow::Error> {
+        Ok(ChoiceValue::offered(list, kept)
             .await?
             .into_iter()
             .map(|value| (value.slug, value.name))
             .collect())
     }
 
+    /// What an item of a field of `field_type` may be, for a project whose
+    /// field holds `kept`, when the field picks from a vocabulary.
     async fn get_vocabulary(
         field_type: ProjectFieldType,
+        kept: &BTreeSet<String>,
     ) -> Result<Option<Vec<(String, String)>>, anyhow::Error> {
         let fixed = |words: &[&str]| {
             Some(
@@ -1059,21 +1070,29 @@ impl ArrayItems {
                     .collect(),
             )
         };
+        let listed = |vocabulary: Vocabulary| {
+            Some(
+                vocabulary
+                    .names()
+                    .map(|name| (name.to_string(), name.to_string()))
+                    .collect(),
+            )
+        };
 
         Ok(match field_type {
-            ProjectFieldType::ParticipationTasks => fixed(PARTICIPATION_TASKS_VOCABULARY),
-            ProjectFieldType::Activities => Some(Self::choices(ChoiceList::Activity).await?),
-            ProjectFieldType::Topics => Some(Self::choices(ChoiceList::Topic).await?),
-            ProjectFieldType::Audience => Some(Self::choices(ChoiceList::Audience).await?),
-            ProjectFieldType::DataAggregation => fixed(DATA_AGGREGATION_VOCABULARY),
-            ProjectFieldType::DataConsent => fixed(DATA_CONSENT_VOCABULARY),
-            ProjectFieldType::DataAccess => fixed(DATA_ACCESS_VOCABULARY),
-            ProjectFieldType::IntendedOutcomes => fixed(INTENDED_OUTCOMES_VOCABULARY),
-            ProjectFieldType::Sponsors => fixed(SPONSORS_VOCABULARY),
-            ProjectFieldType::Stakeholders => fixed(STAKEHOLDERS_VOCABULARY),
+            ProjectFieldType::ParticipationTasks => listed(PARTICIPATION_TASKS_VOCABULARY),
+            ProjectFieldType::Activities => Some(Self::choices(ChoiceList::Activity, kept).await?),
+            ProjectFieldType::Topics => Some(Self::choices(ChoiceList::Topic, kept).await?),
+            ProjectFieldType::Audience => Some(Self::choices(ChoiceList::Audience, kept).await?),
+            ProjectFieldType::DataAggregation => listed(DATA_AGGREGATION_VOCABULARY),
+            ProjectFieldType::DataConsent => listed(DATA_CONSENT_VOCABULARY),
+            ProjectFieldType::DataAccess => listed(DATA_ACCESS_VOCABULARY),
+            ProjectFieldType::IntendedOutcomes => listed(INTENDED_OUTCOMES_VOCABULARY),
+            ProjectFieldType::Sponsors => listed(SPONSORS_VOCABULARY),
+            ProjectFieldType::Stakeholders => listed(STAKEHOLDERS_VOCABULARY),
             ProjectFieldType::Difficulty => fixed(DIFFICULTY_VOCABULARY),
             ProjectFieldType::FieldsOfScience => fixed(FIELDS_OF_SCIENCE_VOCABULARY),
-            ProjectFieldType::Practices => fixed(PRACTICES_VOCABULARY),
+            ProjectFieldType::Practices => listed(PRACTICES_VOCABULARY),
             ProjectFieldType::GeographicScope => fixed(GEOGRAPHIC_SCOPE_VOCABULARY),
             ProjectFieldType::SustainableDevelopmentGoals => {
                 fixed(SUSTAINABLE_DEVELOPMENT_GOALS_VOCABULARY)
@@ -2261,7 +2280,12 @@ async fn projects_update_field(
                     })?
                 };
                 crate::project::field::ProjectFieldValue::Topics(
-                    ChoiceValue::known(ChoiceList::Topic, topics).await?,
+                    ChoiceValue::known_for(
+                        ChoiceList::Topic,
+                        &parsed_project_id.to_string(),
+                        topics,
+                    )
+                    .await?,
                 )
             }
             crate::project::field::ProjectFieldType::FieldsOfScience => {
@@ -2310,7 +2334,12 @@ async fn projects_update_field(
                     })?
                 };
                 crate::project::field::ProjectFieldValue::Audience(
-                    ChoiceValue::known(ChoiceList::Audience, audience).await?,
+                    ChoiceValue::known_for(
+                        ChoiceList::Audience,
+                        &parsed_project_id.to_string(),
+                        audience,
+                    )
+                    .await?,
                 )
             }
             crate::project::field::ProjectFieldType::SignupUrl => {
@@ -2596,7 +2625,12 @@ async fn projects_update_field(
                     })?
                 };
                 crate::project::field::ProjectFieldValue::Activities(
-                    ChoiceValue::known(ChoiceList::Activity, activities).await?,
+                    ChoiceValue::known_for(
+                        ChoiceList::Activity,
+                        &parsed_project_id.to_string(),
+                        activities,
+                    )
+                    .await?,
                 )
             }
             crate::project::field::ProjectFieldType::SpecialSkills => {
@@ -2714,8 +2748,12 @@ async fn projects_update_field(
     );
 
     // Store the field using the LoadStorePeered implementation
+    let moves_point = project_field.field.is_address_part();
     match project_field.store().await {
         Ok(_) => {
+            if moves_point {
+                crate::geocode::repin_project(parsed_project_id, Some(FieldSource::Staff)).await?;
+            }
             if let Some(user_info) = &user_info {
                 common::service::log_activity(
                     None,
@@ -2850,16 +2888,18 @@ async fn projects_update_multiselect_field(
     };
 
     let field_value = match field_type_enum {
-        ProjectFieldType::Topics => {
-            ProjectFieldValue::Topics(ChoiceValue::known(ChoiceList::Topic, form.value).await?)
-        }
+        ProjectFieldType::Topics => ProjectFieldValue::Topics(
+            ChoiceValue::known_for(ChoiceList::Topic, &project_ulid.to_string(), form.value)
+                .await?,
+        ),
         ProjectFieldType::FieldsOfScience => {
             ProjectFieldValue::FieldsOfScience(form.value.into_boxed_slice())
         }
         ProjectFieldType::Practices => ProjectFieldValue::Practices(form.value.into_boxed_slice()),
-        ProjectFieldType::Audience => {
-            ProjectFieldValue::Audience(ChoiceValue::known(ChoiceList::Audience, form.value).await?)
-        }
+        ProjectFieldType::Audience => ProjectFieldValue::Audience(
+            ChoiceValue::known_for(ChoiceList::Audience, &project_ulid.to_string(), form.value)
+                .await?,
+        ),
         ProjectFieldType::SustainableDevelopmentGoals => {
             ProjectFieldValue::SustainableDevelopmentGoals(form.value.join(","))
         }
@@ -2957,10 +2997,11 @@ async fn projects_add_array_item(
     let new_item = form.value.trim().to_string();
 
     // A field with a vocabulary takes only what the vocabulary offers.
-    let offered = match ArrayItems::get_vocabulary(field_enum).await? {
-        Some(vocabulary) => vocabulary.iter().any(|(value, _)| *value == new_item),
-        None => true,
-    };
+    let offered =
+        match ArrayItems::get_vocabulary(field_enum, &items.iter().cloned().collect()).await? {
+            Some(vocabulary) => vocabulary.iter().any(|(value, _)| *value == new_item),
+            None => true,
+        };
 
     if offered && !new_item.is_empty() && !items.contains(&new_item) {
         items.push(new_item.clone());

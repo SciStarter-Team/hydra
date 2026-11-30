@@ -1,9 +1,11 @@
 use anyhow::Error;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use common::{
     insensitivestring::InsensitiveString, timestring::TimeString, transaction::Immediate,
 };
+
+use crate::local_time::{Clocks, TimeFormat, zoned_time};
 
 use crate::choice::{ChoiceCheckboxes, ChoiceList, ChoiceValue, OrreryValue};
 use crate::event::attendance::Attendance;
@@ -69,6 +71,85 @@ pub fn last_end(instances: &[EventInstance]) -> Option<jiff::Timestamp> {
         .iter()
         .filter_map(|instance| instance.end.parse::<jiff::Timestamp>().ok())
         .max()
+}
+
+/// Push the condition an `event_instances` row under `alias` meets while it
+/// is still to come or under way at `now`, introduced by ` AND `. An
+/// instance whose stored end precedes its begin, as some imported ones do,
+/// is over once both have passed.
+pub fn push_unfinished(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, alias: &str, now: TimeString) {
+    qb.push(format!(" AND MAX({alias}.begin, {alias}.end) >= "));
+    qb.push_bind(now);
+}
+
+/// When each of the events `event_ids` next begins: the first of its dates
+/// not yet over, which may be under way, by event id. An event with no date
+/// to come is left out.
+pub async fn next_begins<'e, E, I>(
+    executor: E,
+    event_ids: I,
+) -> Result<HashMap<String, TimeString>, Error>
+where
+    E: sqlx::SqliteExecutor<'e>,
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT i.event_id, MIN(i.begin) FROM event_instances i WHERE i.event_id IN (",
+    );
+    let mut ids = query.separated(", ");
+    let mut any = false;
+    for id in event_ids {
+        ids.push_bind(id.as_ref().to_string());
+        any = true;
+    }
+    if !any {
+        return Ok(HashMap::new());
+    }
+    query.push(")");
+    push_unfinished(&mut query, "i", TimeString::now());
+    query.push(" GROUP BY i.event_id");
+
+    Ok(query
+        .build_query_as::<(String, TimeString)>()
+        .fetch_all(executor)
+        .await?
+        .into_iter()
+        .collect())
+}
+
+/// Whether an event card tells its event's date anywhere but its
+/// [`date_banner`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardDate {
+    /// The card tells it elsewhere too, so screen readers skip the banner.
+    Elsewhere,
+    /// The banner is the only place the card tells it.
+    BannerOnly,
+}
+
+/// The banner over an event card's image naming the day the event next
+/// begins, `next_begin` ("APR 15", no year, Darlene's mockup), on its
+/// venue's clocks, `zone`, or the viewer's when it has none, as every other
+/// date of the event is told; nothing for an event with no date to come. The
+/// card's image link is what it is placed in.
+pub fn date_banner(
+    next_begin: Option<&str>,
+    zone: Option<&jiff::tz::TimeZone>,
+    card: CardDate,
+) -> String {
+    let Some(next_begin) = next_begin else {
+        return String::new();
+    };
+    let time = zoned_time(next_begin, TimeFormat::MonthDay, Clocks::of(zone));
+    if time.is_empty() {
+        return String::new();
+    }
+    let hidden = match card {
+        CardDate::Elsewhere => r#" aria-hidden="true""#,
+        CardDate::BannerOnly => "",
+    };
+    format!(r#"<span class="event-date-banner"{hidden}>{time}</span>"#)
 }
 
 /// The dates of the event `event_id`, in date order.
@@ -170,12 +251,11 @@ pub enum EventStatus {
 }
 
 /// The question the event forms ask of `list`, as orrery's event form asks
-/// it. The ages and the program are asked in words of their own; every
-/// other list by the heading it has everywhere.
+/// it. The ages are asked in words of their own; every other list by the
+/// heading it has everywhere.
 pub fn choice_question(list: ChoiceList) -> &'static str {
     match list {
         ChoiceList::Audience => "What ages is this event suitable for?",
-        ChoiceList::EventProgram => "Is your event part of a SciStarter program or campaign?",
         _ => list.heading(),
     }
 }
@@ -185,8 +265,9 @@ pub fn choice_question(list: ChoiceList) -> &'static str {
 pub fn choice_help(list: ChoiceList) -> Option<&'static str> {
     match list {
         ChoiceList::Topic => Some(TOPIC_HELP),
-        ChoiceList::EventFormat => Some("Select the format that best describes your event."),
-        ChoiceList::Audience | ChoiceList::EventProgram => Some("Select all that apply."),
+        ChoiceList::Audience | ChoiceList::EventFormat | ChoiceList::EventProgram => {
+            Some("Select all that apply.")
+        }
         ChoiceList::EventVenue | ChoiceList::Activity => None,
     }
 }
@@ -303,48 +384,32 @@ pub fn type_is_chosen(value: &ChoiceValue) -> bool {
     !OrreryValue::EVENT_ONLINE.is(value)
 }
 
-/// The values of `list` the event forms offer, in the order they offer them,
-/// which is the order the event page lists an event's picks in: all but
-/// Online ([`type_is_chosen`]), the formats, programs and kinds of venue
-/// alphabetically with the catch-all Other last ([`in_type_order`]), and any
-/// other list in its own order, as orrery's `event_type_choices` orders them.
-pub async fn offered(list: ChoiceList) -> Result<Vec<ChoiceValue>, Error> {
-    let values = ChoiceValue::all(list)
+/// The values of `list` the event forms offer an event saved with `kept`,
+/// in list order, as orrery's `event_type_choices` gives them: all but
+/// Online ([`type_is_chosen`]), and but those deprecated that `kept` doesn't
+/// hold ([`ChoiceValue::offered_to`]). The event page lists an event's picks
+/// as the forms offer them to it, with its picks as `kept`, so a deprecated
+/// value still shows there.
+pub async fn offered(list: ChoiceList, kept: &BTreeSet<String>) -> Result<Vec<ChoiceValue>, Error> {
+    Ok(ChoiceValue::offered(list, kept)
         .await?
         .into_iter()
         .filter(type_is_chosen)
-        .collect();
-    Ok(if ChoiceList::EVENT_TYPES.contains(&list) {
-        in_type_order(values)
-    } else {
-        values
-    })
+        .collect())
 }
 
-/// The first of `picked`, slugs of `list`, in the order the event forms offer
-/// them ([`offered`]): what a form asking for one answer shows of an event
-/// saved with several, and saves.
+/// The first of `picked`, slugs of `list` an event is saved with, in the
+/// order the event forms offer them ([`offered`]): what a form asking for
+/// one answer shows of an event saved with several, and saves.
 pub async fn first_offered(
     list: ChoiceList,
-    picked: &std::collections::BTreeSet<String>,
+    picked: &BTreeSet<String>,
 ) -> Result<Option<String>, Error> {
-    Ok(offered(list)
+    Ok(offered(list, picked)
         .await?
         .into_iter()
         .map(|value| value.slug)
         .find(|slug| picked.contains(slug)))
-}
-
-/// Event types (formats, programs, kinds of venue) as the event forms offer
-/// them: alphabetically, with the catch-all Other last.
-pub fn in_type_order(mut types: Vec<ChoiceValue>) -> Vec<ChoiceValue> {
-    types.sort_by_cached_key(|value| {
-        (
-            OrreryValue::EVENT_OTHER.is(value),
-            value.name.to_lowercase(),
-        )
-    });
-    types
 }
 
 #[cfg(test)]
@@ -354,6 +419,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_date_banner_names_the_day_on_the_venues_clocks() {
+        let los_angeles = jiff::tz::TimeZone::get("America/Los_Angeles").unwrap();
+
+        // Two in the morning in London is still the evening before in Los
+        // Angeles.
+        let banner = date_banner(
+            Some("2027-04-16T02:00:00Z"),
+            Some(&los_angeles),
+            CardDate::Elsewhere,
+        );
+
+        check!(banner.starts_with(r#"<span class="event-date-banner" aria-hidden="true"><time "#));
+        check!(banner.contains(r#"data-format="month-day""#));
+        check!(banner.contains(r#"data-zone="America/Los_Angeles""#));
+        check!(banner.contains(">APR 15</time>"));
+    }
+
+    #[test]
+    fn a_banner_that_is_the_cards_only_date_is_read_out() {
+        let banner = date_banner(Some("2027-04-16T02:00:00Z"), None, CardDate::BannerOnly);
+
+        check!(!banner.contains("aria-hidden"));
+        // On the viewer's clocks, which only the browser knows.
+        check!(!banner.contains("data-zone="));
+        check!(banner.contains(">APR 16</time>"));
+    }
+
+    #[test]
+    fn an_event_with_no_date_to_come_has_no_banner() {
+        check!(date_banner(None, None, CardDate::Elsewhere).is_empty());
+    }
+
+    #[test]
     fn online_is_no_type_an_organizer_chooses() {
         let format = |orrery_id| ChoiceValue {
             list: ChoiceList::EventFormat,
@@ -361,9 +459,10 @@ mod tests {
             name: "X".to_string(),
             position: 0,
             orrery_id,
+            deprecated: None,
         };
         check!(!type_is_chosen(&format(Some(OrreryValue::EVENT_ONLINE.id))));
-        check!(type_is_chosen(&format(Some(OrreryValue::EVENT_OTHER.id))));
+        check!(type_is_chosen(&format(Some(208))));
         check!(type_is_chosen(&format(None)));
     }
 
@@ -382,6 +481,7 @@ mod tests {
             name: slug.to_string(),
             position: 0,
             orrery_id,
+            deprecated: None,
         }
     }
 

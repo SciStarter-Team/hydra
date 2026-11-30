@@ -57,6 +57,11 @@ pub struct EventAll {
     pub tags: HashSet<InsensitiveString>,
     pub description: String,
     pub origin: String,
+
+    /// The identifier a partner gave the event when it added it through the
+    /// API, by which it updates it; blank for one that wasn't.
+    pub guid: String,
+
     pub contacts: Box<[Contact]>,
     pub presenter: String,
     pub url: String,
@@ -124,6 +129,67 @@ pub struct EventAll {
     pub facebook_event: FacebookEvent,
 }
 
+/// Save a new event, made by `creator`: placed, stored, given its page
+/// (public at once only when `published`), recorded, and announced to its
+/// reviewers and its exchange's, as each way of adding one does. The event's
+/// page is returned.
+pub async fn persist_new_event(
+    mut event: EventAll,
+    creator: Ulid,
+    exchange: Option<&crate::exchange::SubmissionExchange>,
+    published: bool,
+    submission: &crate::submission::Submission,
+) -> Result<crate::entity::Entity, anyhow::Error> {
+    use crate::entity::{Entity, EntityKind, EntityTarget};
+    use crate::submission::{Arrival, SubmissionKind, announce};
+
+    let name = event.name.clone();
+    let event_id = event.event_id;
+
+    // Placed before it's stored, so its peers are given the point.
+    event.place().await;
+    // Persist (and distribute to peers) via LoadStorePeered.
+    event.store().await?;
+
+    // Create the page entity. Unless it is published as it arrives, it
+    // becomes publicly resolvable at /events/<slug> only once its reviewer
+    // publishes it.
+    let entity =
+        Entity::new_by_name(&name, EntityKind::Event, EntityTarget::Ulid(event_id)).await?;
+    let entity = Entity::new_with_publish(
+        entity.slug(),
+        *entity.kind(),
+        entity.target().clone(),
+        published,
+    );
+    entity.store().await?;
+
+    common::service::log_activity(
+        None,
+        common::message::log::PageChange::EventCreate,
+        creator,
+        event_id,
+        format!("name={name}"),
+    )
+    .await?;
+
+    let arrival = Arrival {
+        kind: SubmissionKind::Event,
+        id: event_id,
+        creator,
+        exchange,
+        published,
+        submission,
+    };
+
+    // The event exists whether or not the mail about it could be queued.
+    if let Err(err) = announce(arrival).await {
+        tracing::error!(%event_id, ?err, "Could not tell everyone of a new event");
+    }
+
+    Ok(entity)
+}
+
 impl EventAll {
     /// This event with what does not tell one version of it from another set
     /// aside, so that two versions are the same event exactly when their
@@ -136,6 +202,26 @@ impl EventAll {
             contact.contact_id = Ulid::nil();
         }
         self
+    }
+
+    /// Place this event where [`crate::event::location::unpinned_point`]
+    /// does, when it isn't pinned. Done by whatever makes the event, before
+    /// it is stored, so that its peers are given the point rather than each
+    /// looking for it, and an event copied from orrery keeps orrery's.
+    pub async fn place(&mut self) {
+        if self.point.is_none() {
+            self.point = crate::event::location::unpinned_point(
+                self.regions.as_deref(),
+                [
+                    &self.address,
+                    &self.city,
+                    &self.state,
+                    &self.zip,
+                    &self.country,
+                ],
+            )
+            .await;
+        }
     }
 
     /// The lists an event picks from.
@@ -238,7 +324,8 @@ impl LoadStorePeered for EventAll {
               "limited_to",
               "published_at",
               "admission",
-              "registration"
+              "registration",
+              "guid"
             )
             values (
               ?1,
@@ -296,7 +383,8 @@ impl LoadStorePeered for EventAll {
               ?39,
               ?40,
               ?41,
-              ?42
+              ?42,
+              ?43
             )"#,
             event_id,
             self.created,
@@ -340,6 +428,7 @@ impl LoadStorePeered for EventAll {
             self.published_at,
             admission,
             registration,
+            self.guid,
         )
         .execute(&mut tx)
         .await?;
@@ -434,23 +523,12 @@ impl LoadStorePeered for EventAll {
 
         tx.commit().await?;
 
-        // Place the event when the save didn't pin it: in the middle of its
-        // region, or at its address, or nowhere (an entirely-online event).
-        crate::event::location::place_event(
-            self.event_id,
-            self.point.is_some(),
-            self.regions.is_some(),
-            [
-                &self.address,
-                &self.city,
-                &self.state,
-                &self.zip,
-                &self.country,
-            ]
-            .iter()
-            .any(|part| !part.trim().is_empty()),
-        )
-        .await;
+        // Which regions the event falls in, which both its point and its
+        // area decide. A failure leaves the cache stale until the next
+        // rebuild, rather than failing a save that has been committed.
+        if let Err(e) = crate::region::refresh_event(&event_id).await {
+            eprintln!("Region refresh for event {} failed: {e}", self.event_id);
+        }
 
         Ok(())
     }
@@ -476,7 +554,7 @@ impl LoadStorePeered for EventAll {
                 facebook_event_url,
                 facebook_event_requested as "facebook_event_requested: bool",
                 also_online as "also_online: bool", ticket_url, cost, limited_to,
-                published_at, admission, registration
+                published_at, admission, registration, guid
             FROM events WHERE event_id = ?"#,
             event_id_str
         )
@@ -562,6 +640,7 @@ impl LoadStorePeered for EventAll {
             tags,
             description: event_row.description,
             origin: event_row.origin,
+            guid: event_row.guid,
             contacts: contacts.into_boxed_slice(),
             presenter: event_row.presenter,
             url: event_row.url,

@@ -289,7 +289,11 @@ const TARGETS: &[Target] = &[
              alongside them. Each event table comes in three forms: `<name>` is the compacted \
              Parquet, `<name>_wal` is what has been written since the last compaction, and \
              `<name>_realtime` is the union of the two — query the realtime view unless you \
-             specifically want one half. This target speaks DataFusion SQL, not SQLite SQL.",
+             specifically want one half. `clickthroughs` keeps every hit on a counted address \
+             with its `kind` (click, prefetch, probe, embed, automated; null for hits from \
+             before requests were classified) and the headers it was judged on; count clicks \
+             from `clicks_realtime` (or `clicks`), which hold only kind click or null. This \
+             target speaks DataFusion SQL, not SQLite SQL.",
     },
 ];
 

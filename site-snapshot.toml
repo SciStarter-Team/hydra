@@ -26001,3 +26001,55 @@ pages = []
 [[map]]
 files = ["frontend/templates/site/timezone_field.stpl.html"]
 pages = []
+
+[[map]]
+files = ["frontend/static/js/event-answers.js"]
+pages = []
+
+[[map]]
+files = ["frontend/static/js/tags-input.js"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/admission_fields.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/attendance_fields.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/choice_radios.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/form_error_messages.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/form_error_notice.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/part_of_field.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/part_of_picked.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/part_of_results.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/part_of_selected.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/registration_fields.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/tag_input.stpl.html"]
+pages = []

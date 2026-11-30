@@ -104,6 +104,9 @@
           case 'year':
             text = String(day.year);
             break;
+          case 'month-day':
+            text = MONTHS_SHORT[day.month - 1] + ' ' + day.day;
+            break;
           default:
             return;
         }

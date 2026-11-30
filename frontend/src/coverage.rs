@@ -108,6 +108,25 @@ pub async fn multipolygon(pool: &SqlitePool, coverage: &Value) -> Result<String,
     }
 }
 
+/// The Point, as EWKT in SRID 4326, that a geometry describes, as one is
+/// sent for an event's venue. Anything but a point is refused.
+pub async fn point(pool: &SqlitePool, given: &Value) -> Result<String, CoverageError> {
+    let geometry = geometry(pool, given).await?;
+
+    let kind: Option<String> = sqlx::query_scalar("SELECT GeometryType(GeomFromEWKT(?))")
+        .bind(&geometry)
+        .fetch_one(pool)
+        .await?;
+
+    match kind
+        .as_deref()
+        .and_then(|kind| kind.split_whitespace().next())
+    {
+        Some("POINT") => Ok(geometry),
+        _ => Err(CoverageError::UnrecognizedType),
+    }
+}
+
 /// The geometry a coverage describes, as EWKT in SRID 4326, whatever its type.
 async fn geometry(pool: &SqlitePool, coverage: &Value) -> Result<String, CoverageError> {
     match coverage {

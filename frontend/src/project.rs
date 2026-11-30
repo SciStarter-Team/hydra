@@ -10,6 +10,7 @@ pub mod location;
 pub mod participants;
 pub mod publish;
 pub mod reference;
+pub mod rules;
 pub mod stats;
 
 /// Join `user_id` to `project_id`, on the evidence `source` names.
@@ -106,6 +107,23 @@ impl ProjectStatus {
             ProjectStatus::Expired => None,
         }
     }
+
+    /// The status orrery numbers `code` ([`ProjectStatus::orrery_code`]).
+    pub fn from_orrery_code(code: i64) -> Option<ProjectStatus> {
+        ProjectStatus::ALL
+            .into_iter()
+            .find(|status| status.orrery_code() == Some(code))
+    }
+
+    pub const ALL: [ProjectStatus; 7] = [
+        ProjectStatus::Pending,
+        ProjectStatus::Active,
+        ProjectStatus::PeriodicallyActive,
+        ProjectStatus::Hiatus,
+        ProjectStatus::Complete,
+        ProjectStatus::Hidden,
+        ProjectStatus::Expired,
+    ];
 }
 
 /// Narrow a query over `projects p` to the projects that may be listed, and

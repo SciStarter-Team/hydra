@@ -78,3 +78,10 @@
 }
 
 
+
+/** DATE BANNER **/
+/* The day an event card's event next begins, over the top left corner of
+   its image (Darlene's mockup); the image link is what it is placed in. */
+.event-date-banner {
+    @apply absolute top-0 left-0 z-1 px-3 py-1.5 bg-accent1-action text-white text-sm font-bold uppercase leading-[1.2] tracking-[0.05em];
+}

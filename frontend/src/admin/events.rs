@@ -638,8 +638,12 @@ async fn events_update_field(
         _ => return Err(anyhow::anyhow!("Unknown field type: {}", field_type)),
     };
 
+    let moves_point = field_value.is_address_part();
     let event_field = EventField::new(event_ulid, field_value);
     event_field.store().await?;
+    if moves_point {
+        crate::geocode::repin_event(event_ulid).await?;
+    }
 
     // Log the activity
     if let Some(user_info) = &user_info {

@@ -1,7 +1,6 @@
 use anyhow::Error;
 use common::{
     message::log::{ProjectLikesResponse, RatingSetRequest},
-    quill::content_to_html,
     service::request,
     shared::db,
     timestring::TimeString,
@@ -993,12 +992,8 @@ async fn load_exchange_event_detail(id: Ulid, slug: &str) -> Result<ExchangeEven
         image: row.image,
         image_credit: row.image_credit,
         url: (!row.url.is_empty()).then_some(row.url),
-        description: content_to_html(&row.description)
-            .map(|(html, _)| html)
-            .unwrap_or(row.description),
-        how_to_join: content_to_html(&row.how_to_join)
-            .map(|(html, _)| html)
-            .unwrap_or(row.how_to_join),
+        description: crate::rich_text::html(&row.description),
+        how_to_join: crate::rich_text::html(&row.how_to_join),
         event_types,
         instances,
         zone: crate::event::zone::of_event(&id_str).await?,
@@ -1392,12 +1387,8 @@ async fn load_exchange_project_detail(
         // Render rich-text fields through the sanitizing quill renderer so the
         // template can emit them without exposing stored XSS (the same path the
         // main detail page uses).
-        description: content_to_html(&row.description)
-            .map(|(html, _)| html)
-            .unwrap_or(row.description),
-        how_to_join: content_to_html(&row.how_to_join)
-            .map(|(html, _)| html)
-            .unwrap_or(row.how_to_join),
+        description: crate::rich_text::html(&row.description),
+        how_to_join: crate::rich_text::html(&row.how_to_join),
         presenter: row.presenter,
         url,
         twitter_name,

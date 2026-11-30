@@ -40,6 +40,8 @@ use poem::{
 };
 use sailfish::TemplateOnce;
 
+use crate::middleware::html::take_html_body;
+
 /// A YouTube video, by its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YouTubeVideo {
@@ -294,15 +296,9 @@ impl<E: Endpoint> Endpoint for VideoPreviewsEndpoint<E> {
     async fn call(&self, req: Request) -> poem::Result<Self::Output> {
         let mut response = self.wrapped.call(req).await?.into_response();
 
-        let is_html = response
-            .content_type()
-            .is_some_and(|content_type| content_type.starts_with("text/html"));
-
-        if !is_html {
+        let Some(body) = take_html_body(&mut response).await? else {
             return Ok(response);
-        }
-
-        let body = response.take_body().into_string().await?;
+        };
 
         match rewrite_embeds(&body) {
             Ok(Some(rewritten)) => response.set_body(rewritten),

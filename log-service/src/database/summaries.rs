@@ -1,4 +1,5 @@
 use crate::database::storage::Database;
+use crate::database::tables::ClickthroughRow;
 use crate::error::Result;
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::functions::expr_fn::date_trunc;
@@ -104,7 +105,7 @@ impl SummaryGenerator {
             .checked_sub(Span::new().days(1))
             .unwrap();
 
-        self.update_table_summaries("clickthroughs", "clickthrough", yesterday)
+        self.update_table_summaries(ClickthroughRow::CLICKS, "clickthrough", yesterday)
             .await?;
         self.update_table_summaries("join_table", "join", yesterday)
             .await?;
@@ -130,7 +131,7 @@ impl SummaryGenerator {
             yesterday
         );
 
-        self.update_table_summaries("clickthroughs", "clickthrough", yesterday)
+        self.update_table_summaries(ClickthroughRow::CLICKS, "clickthrough", yesterday)
             .await?;
         self.update_table_summaries("join_table", "join", yesterday)
             .await?;

@@ -12,7 +12,13 @@ use poem::{
 use serde::Deserialize;
 use ulid::Ulid;
 
+mod view_beacon;
+
 use super::authorization::Authenticated;
+use super::html::take_html_body;
+use crate::request_kind::{Hit, evidence};
+use common::request_kind::RequestKind;
+use view_beacon::ViewBeacon;
 
 #[derive(Debug, Clone)]
 pub struct Interaction(Arc<String>);
@@ -98,7 +104,9 @@ impl<E: Endpoint> Endpoint for AnalyticsMiddlewareEndpoint<E> {
         let device = session_device(session);
         let interaction = session_interaction(session);
 
-        let view = if is_page_request(&req) {
+        let page_request = PageRequest::of(&req);
+
+        let view = if page_request == PageRequest::Viewed {
             let uri = req.uri();
             Some(PageView {
                 ip_address: RealIp::from_request_without_body(&req)
@@ -123,11 +131,14 @@ impl<E: Endpoint> Endpoint for AnalyticsMiddlewareEndpoint<E> {
             None
         };
 
+        let beacon = (page_request == PageRequest::Speculative)
+            .then(|| ViewBeacon::new(req.uri().path(), req.uri().query().unwrap_or_default()));
+
         let extensions = req.extensions_mut();
         extensions.insert(Device(Arc::new(device)));
         extensions.insert(Interaction(Arc::new(interaction)));
 
-        let response = self.wrapped.call(req).await?.into_response();
+        let mut response = self.wrapped.call(req).await?.into_response();
 
         // Only a page that was actually served counts: a redirect is counted
         // at its destination, and an error showed the visitor nothing.
@@ -140,6 +151,22 @@ impl<E: Endpoint> Endpoint for AnalyticsMiddlewareEndpoint<E> {
             && response.status().is_success()
         {
             view.record();
+        }
+
+        if let Some(beacon) = beacon
+            && response.status().is_success()
+            && let Some(page) = take_html_body(&mut response).await?
+        {
+            // A page the beacon can't be placed in is served as it is: its
+            // view goes uncounted, which is better than no page at all.
+            match beacon.place_in(&page) {
+                Ok(Some(with_beacon)) => response.set_body(with_beacon),
+                Ok(None) => response.set_body(page),
+                Err(error) => {
+                    tracing::error!("Placing a view beacon in {} failed: {error:#}", beacon.path);
+                    response.set_body(page);
+                }
+            }
         }
 
         Ok(response)
@@ -188,10 +215,9 @@ impl PageView {
 /// fetched speculatively is shown.
 #[derive(Debug, Deserialize)]
 pub struct ActivationBeacon {
-    /// `location.pathname` of the page.
-    path: String,
-    /// `location.search` without its leading `?`; empty when there is none.
-    query: String,
+    /// The page's beacon, as the page carried it.
+    #[serde(flatten)]
+    beacon: ViewBeacon,
     /// `document.referrer` of the page; empty when there is none.
     referrer: String,
 }
@@ -199,31 +225,29 @@ pub struct ActivationBeacon {
 /// Counts a view of a page that reached the browser through a prefetch or a
 /// prerender.
 ///
-/// [`is_page_request`] refuses to count those requests when they are served,
-/// since nobody may ever look at the result, and the browser makes no further
-/// request when somebody does. So the page reports it from the client instead,
-/// and this records it as the middleware would have. The beacon's own request
-/// is a POST, which the middleware never counts.
+/// Those requests are not counted when they are served, since nobody may
+/// ever look at the result, and the browser makes no further request when
+/// somebody does. So the page was served with a [`ViewBeacon`], which
+/// `pagelife.js` posts here once the page is shown, and this records the
+/// view as the middleware would have. The beacon's own request is a POST,
+/// which the middleware never counts.
+///
+/// A beacon this site did not sign is refused. One it did sign is believed
+/// only from one of the site's own pages, as orrery's view beacon is.
 #[handler]
 pub async fn record_activated_view(
-    req: &poem::Request,
     user: Authenticated,
     RealIp(ip_address): RealIp,
     device: Device,
     interaction: Interaction,
-    Json(beacon): Json<ActivationBeacon>,
+    hit: Hit,
+    Json(ActivationBeacon { beacon, referrer }): Json<ActivationBeacon>,
 ) -> StatusCode {
-    if !beacon.path.starts_with('/') {
-        return StatusCode::BAD_REQUEST;
+    if !beacon.is_genuine() {
+        return StatusCode::FORBIDDEN;
     }
 
-    let user_agent = req
-        .headers()
-        .get("User-Agent")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
-
-    if is_human_browser(user_agent) {
+    if hit.evidence().is_own_page_report() {
         let non_empty = |s: String| (!s.is_empty()).then_some(s);
         PageView {
             ip_address,
@@ -232,7 +256,7 @@ pub async fn record_activated_view(
             user_id: user.user_id(),
             path: beacon.path,
             query: non_empty(beacon.query),
-            referrer: non_empty(beacon.referrer),
+            referrer: non_empty(referrer),
         }
         .record();
     }
@@ -240,126 +264,47 @@ pub async fn record_activated_view(
     StatusCode::NO_CONTENT
 }
 
-/// Whether `req` is a person's browser asking for a page to look at, as
-/// opposed to a crawler, a script, a background fetch from a page that is
-/// already open, a form submission or a speculative prefetch. Only such
-/// requests are counted as page views.
-fn is_page_request(req: &poem::Request) -> bool {
-    let headers = req.headers();
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+/// What a request for a page does about counting a view of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PageRequest {
+    /// Somebody is looking at the page: count it when it is served.
+    Viewed,
 
-    if req.method() != Method::GET {
-        return false;
-    }
+    /// A browser loading the page in case it's wanted: the page carries a
+    /// [`ViewBeacon`], which counts the view if and when it is shown.
+    Speculative,
 
-    // An htmx request swaps a fragment into a page that has already been
-    // counted. Browsers that send `Sec-Fetch-Dest` would also mark it `empty`
-    // below, but older ones send nothing.
-    if headers.contains_key("HX-Request") {
-        return false;
-    }
-
-    // Navigations are `document` (or a frame, when a page is embedded), while
-    // fetch and XHR are `empty`. Its absence says nothing either way, since
-    // browsers predating Fetch Metadata never send it.
-    if let Some(dest) = header("Sec-Fetch-Dest")
-        && !matches!(dest, "document" | "iframe" | "frame")
-    {
-        return false;
-    }
-
-    // A prefetched or prerendered page may never be shown at all. `Purpose`
-    // is the older spelling of `Sec-Purpose`.
-    if [header("Sec-Purpose"), header("Purpose")]
-        .into_iter()
-        .flatten()
-        .any(|purpose| purpose.contains("prefetch"))
-    {
-        return false;
-    }
-
-    is_human_browser(header("User-Agent").unwrap_or_default())
+    /// Nobody is looking at a page: a crawler, a script, a background fetch
+    /// from a page that is already open, a form submission.
+    Unseen,
 }
 
-/// Known browser engine tokens (lowercase). If none of these appear in the
-/// user-agent the request is almost certainly not from a real browser.
-///
-/// This list and [`SCRAPER_TOKENS`] are kept identical to orrery's
-/// (`is_human_browser` in its `src/common.rs`), so that view counts from the
-/// two sites measure the same thing.
-const BROWSER_TOKENS: &[&str] = &[
-    "chrome/", "firefox/", "safari/", "edg/", "opr/", "opera/", "msie ", "trident/", "crios/",
-    "fxios/",
-];
+impl PageRequest {
+    /// Which requests are somebody looking at a page is the shared rule of
+    /// [`Evidence::is_page_view`](common::request_kind::Evidence::is_page_view),
+    /// which orrery counts by too. Whether what a request is answered with
+    /// is the page is each site's own call, and here only a GET that is not
+    /// htmx is: a form's POST is answered with a redirect, and an htmx
+    /// request swaps a fragment into a page that has already been counted.
+    /// Browsers that send `Sec-Fetch-Dest` mark that one `empty` anyway, but
+    /// older ones send nothing.
+    fn of(req: &poem::Request) -> Self {
+        if req.method() != Method::GET || req.headers().contains_key("HX-Request") {
+            return PageRequest::Unseen;
+        }
 
-/// Known scraper/bot tokens (lowercase). If any of these appear in the
-/// user-agent the request is from an automated client, not a human.
-const SCRAPER_TOKENS: &[&str] = &[
-    "bot",
-    "crawl",
-    "spider",
-    "slurp",
-    "googlebot",
-    "bingbot",
-    "yandex",
-    "baiduspider",
-    "duckduckbot",
-    "facebookexternalhit",
-    "facebot",
-    "twitterbot",
-    "linkedinbot",
-    "pinterestbot",
-    "whatsapp",
-    "telegrambot",
-    "discordbot",
-    "slackbot",
-    "applebot",
-    "semrush",
-    "ahrefs",
-    "mj12bot",
-    "dotbot",
-    "petalbot",
-    "bytespider",
-    "gptbot",
-    "chatgpt",
-    "claudebot",
-    "anthropic",
-    "ccbot",
-    "dataforseo",
-    "sogou",
-    "exabot",
-    "ia_archiver",
-    "archive.org_bot",
-    "curl",
-    "wget",
-    "httpx",
-    "python-requests",
-    "python-urllib",
-    "go-http-client",
-    "java/",
-    "libwww",
-    "lwp-trivial",
-    "scrapy",
-    "mechanize",
-    "httpclient",
-    "node-fetch",
-    "axios",
-    "headlesschrome",
-    "phantomjs",
-    "selenium",
-    "uptimerobot",
-    "pingdom",
-    "statuscake",
-    "site24x7",
-];
+        let evidence = evidence(req);
 
-/// Whether `user_agent` names a browser driven by a person: it identifies a
-/// browser engine and nothing that marks it as automated.
-fn is_human_browser(user_agent: &str) -> bool {
-    let ua = user_agent.to_lowercase();
-    let is_browser = BROWSER_TOKENS.iter().any(|t| ua.contains(t));
-    let is_scraper = SCRAPER_TOKENS.iter().any(|t| ua.contains(t));
-    is_browser && !is_scraper
+        if !evidence.is_for_a_page() {
+            return PageRequest::Unseen;
+        }
+
+        match evidence.kind() {
+            RequestKind::Click => PageRequest::Viewed,
+            RequestKind::Prefetch => PageRequest::Speculative,
+            RequestKind::Probe | RequestKind::Embed | RequestKind::Automated => PageRequest::Unseen,
+        }
+    }
 }
 
 /// Ensures that the session contains a unique interaction id, and
@@ -409,40 +354,19 @@ mod tests {
     use assert2::check;
     use poem::{Request, http::Method};
 
-    use super::{is_human_browser, is_page_request};
+    use super::PageRequest;
+
+    fn is_page_request(req: &Request) -> bool {
+        PageRequest::of(req) == PageRequest::Viewed
+    }
 
     const DESKTOP_CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
          (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
-    const IPHONE_SAFARI: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) \
-         AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
-    const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0";
+    const IOS_APP_WEB_VIEW: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) \
+         AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
     const GOOGLEBOT_SMARTPHONE: &str = "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) \
          AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36 \
          (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
-    const GPTBOT: &str = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; \
-         GPTBot/1.2; +https://openai.com/gptbot)";
-    const CLAUDEBOT: &str = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; \
-         ClaudeBot/1.0; +claudebot@anthropic.com)";
-    const HEADLESS_CHROME: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
-         (KHTML, like Gecko) HeadlessChrome/130.0.0.0 Safari/537.36";
-
-    #[test]
-    fn browsers_are_human() {
-        check!(is_human_browser(DESKTOP_CHROME));
-        check!(is_human_browser(IPHONE_SAFARI));
-        check!(is_human_browser(FIREFOX));
-    }
-
-    #[test]
-    fn crawlers_and_scripts_are_not_human() {
-        check!(!is_human_browser(GOOGLEBOT_SMARTPHONE));
-        check!(!is_human_browser(GPTBOT));
-        check!(!is_human_browser(CLAUDEBOT));
-        check!(!is_human_browser(HEADLESS_CHROME));
-        check!(!is_human_browser("curl/8.10.1"));
-        check!(!is_human_browser("python-requests/2.32.3"));
-        check!(!is_human_browser(""));
-    }
 
     fn navigation(user_agent: &str) -> poem::RequestBuilder {
         Request::builder()
@@ -466,10 +390,22 @@ mod tests {
         ));
     }
 
+    /// An app's web view names no browser in its user agent, and is somebody
+    /// looking all the same.
+    #[test]
+    fn a_navigation_in_an_apps_web_view_is_a_page_request() {
+        check!(is_page_request(
+            &navigation(IOS_APP_WEB_VIEW)
+                .header("Sec-Fetch-Dest", "document")
+                .finish()
+        ));
+    }
+
     #[test]
     fn a_crawler_navigation_is_not_a_page_request() {
         check!(!is_page_request(&navigation(GOOGLEBOT_SMARTPHONE).finish()));
-        check!(!is_page_request(&navigation(GPTBOT).finish()));
+        check!(!is_page_request(&navigation("curl/8.10.1").finish()));
+        check!(!is_page_request(&navigation("").finish()));
     }
 
     #[test]
@@ -486,19 +422,42 @@ mod tests {
         ));
     }
 
+    /// A prefetch is put off until the page is shown, whichever header
+    /// says it is one.
     #[test]
-    fn a_prefetch_is_not_a_page_request() {
-        check!(!is_page_request(
-            &navigation(DESKTOP_CHROME)
+    fn a_prefetch_of_a_page_is_speculative() {
+        for (name, value) in [
+            ("Sec-Purpose", "prefetch;prerender"),
+            ("Purpose", "prefetch"),
+            ("X-Moz", "prefetch"),
+        ] {
+            let req = navigation(DESKTOP_CHROME)
                 .header("Sec-Fetch-Dest", "document")
-                .header("Sec-Purpose", "prefetch;prerender")
-                .finish()
-        ));
-        check!(!is_page_request(
-            &navigation(DESKTOP_CHROME)
-                .header("Purpose", "prefetch")
-                .finish()
-        ));
+                .header(name, value)
+                .finish();
+            check!(PageRequest::of(&req) == PageRequest::Speculative, "{name}");
+        }
+    }
+
+    /// Only a page gets a beacon: a prefetched script or image never shows.
+    #[test]
+    fn a_prefetch_of_anything_else_is_unseen() {
+        let req = navigation(DESKTOP_CHROME)
+            .header("Sec-Fetch-Dest", "script")
+            .header("Sec-Purpose", "prefetch")
+            .finish();
+
+        check!(PageRequest::of(&req) == PageRequest::Unseen);
+    }
+
+    #[test]
+    fn an_htmx_prefetch_is_unseen() {
+        let req = navigation(DESKTOP_CHROME)
+            .header("HX-Request", "true")
+            .header("Sec-Purpose", "prefetch")
+            .finish();
+
+        check!(PageRequest::of(&req) == PageRequest::Unseen);
     }
 
     #[test]
@@ -508,6 +467,7 @@ mod tests {
                 .method(method)
                 .uri_str("/projects/example")
                 .header("User-Agent", DESKTOP_CHROME)
+                .header("Sec-Fetch-Dest", "document")
                 .finish();
             check!(!is_page_request(&req));
         }

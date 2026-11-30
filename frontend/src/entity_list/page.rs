@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use anyhow::{Error, anyhow};
+use common::message::dashboard::EntitySummaryKind;
 use common::message::user::BasicInfo;
 use common::service::log_activity;
 use common::shared::db;
@@ -26,6 +27,7 @@ use crate::component::{Component, Head, StandardLayout};
 use crate::dashboard::EntityCardModel;
 use crate::dashboard::entity_summary;
 use crate::entity_list::{EntityList, EntityListEntry, EntityListIdentity, EntityListViewer};
+use crate::event::CardDate;
 use crate::middleware::authorization::Authenticated;
 use crate::peering::LoadStorePeered;
 
@@ -128,6 +130,14 @@ pub async fn page(
     let entries = EntityListEntry::get_published_entries(list.list_id).await?;
     let slugs: Vec<String> = entries.iter().map(|e| e.entity_slug.clone()).collect();
     let summaries = entity_summary::lookup_batch_by_slug(&slugs).await?;
+    let mut next_begins = crate::event::next_begins(
+        db(),
+        summaries
+            .iter()
+            .filter(|summary| summary.kind == EntitySummaryKind::Event)
+            .map(|summary| summary.id.to_string()),
+    )
+    .await?;
 
     let cards = entries
         .into_iter()
@@ -136,6 +146,7 @@ pub async fn page(
             ListPageEntry {
                 note: entry.note,
                 link: entry.link,
+                next_begin: summary.and_then(|summary| next_begins.remove(&summary.id.to_string())),
                 card: summary.map(EntityCardModel::from_summary),
             }
         })
@@ -150,7 +161,7 @@ pub async fn page(
     let content = ListPageContent {
         list_id: list.list_id,
         name: list.name,
-        note_html: crate::badge::markdown_to_html(&list.note),
+        note_html: crate::markdown::user_content_html(&list.note),
         sidebar: list.sidebar,
         image: Some(list.image).filter(|image| !image.is_empty()),
         entries: cards,
@@ -213,6 +224,9 @@ pub struct ListPageEntry {
     pub note: String,
     pub link: String,
     pub card: Option<EntityCardModel>,
+    /// When the entry's event next begins ([`crate::event::next_begins`]);
+    /// none for a project, or an event with no date to come.
+    pub next_begin: Option<TimeString>,
 }
 
 #[derive(TemplateOnce)]

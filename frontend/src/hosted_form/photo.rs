@@ -146,7 +146,17 @@ pub(super) async fn upload(
             continue;
         }
 
-        let path = crate::upload::store_untracked(part, uploaded_by).await?;
+        let stored =
+            crate::upload::store_untracked(part, uploaded_by, crate::upload::kind::Wanted::Image)
+                .await;
+        let path = match stored {
+            Ok(path) => path,
+            Err(err) if crate::upload::kind::Refused::of(&err).is_some() => {
+                refused = true;
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
         photos.push(PhotoItem {
             name: control_name(&field.key),
             url: hosted_url(&path),

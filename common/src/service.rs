@@ -7,7 +7,7 @@ use std::time::Duration;
 use tracing::{debug, warn};
 use ulid::Ulid;
 
-use crate::{shared::nats, timestring::TimeString, ulid::AsUlid};
+use crate::{request_kind::ClassifiedRequest, shared::nats, timestring::TimeString, ulid::AsUlid};
 
 /// Handler helper for duplex request-response service endpoints
 #[macro_export]
@@ -451,6 +451,10 @@ pub async fn log_pageview(
 
 /// A convenience wrapper around [`common::service::send`] for sending
 /// clickthrough logging messages. Automatically resolves geolocation from IP address if not provided.
+///
+/// `hit` is the request that reached the counted address, as it was
+/// found to be. Every hit is logged, whatever its kind; a reader counting
+/// clicks leaves out the ones that are not.
 pub async fn log_clickthrough(
     when: impl Into<Option<TimeString>>,
     ip_address: impl Into<String>,
@@ -462,8 +466,10 @@ pub async fn log_clickthrough(
     link_type: impl Into<String>,
     program_id: impl Into<Option<String>>,
     geolocation: impl Into<Option<String>>,
+    hit: ClassifiedRequest,
 ) -> Result<(), Error> {
     use crate::message::location::LocationInfo;
+    use crate::message::log::ClickthroughMessage;
 
     let when: String = when.into().unwrap_or_else(|| TimeString::now()).into();
     let ip_address: String = ip_address.into();
@@ -494,7 +500,7 @@ pub async fn log_clickthrough(
 
     send(
         "log.clickthrough",
-        (
+        ClickthroughMessage {
             when,
             ip_address,
             device_id,
@@ -505,7 +511,8 @@ pub async fn log_clickthrough(
             link_type,
             program_id,
             geolocation,
-        ),
+            request: hit,
+        },
     )
     .await
 }

@@ -600,6 +600,9 @@ async fn write(
         let name = project.name.clone();
         let before = Stored::of_project(project_id).await;
         project.store().await?;
+        if let Err(e) = crate::geocode::place_project(project_id, Some(FieldSource::Api)).await {
+            tracing::warn!("ALA import: placing {project_id} failed: {e}");
+        }
 
         let target = project_id.to_string();
         let has_page = sqlx::query_scalar!(

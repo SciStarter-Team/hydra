@@ -61,9 +61,22 @@ const SUPERSEDED_EVENT_TYPES: &[(&str, ChoiceList, &[&str])] = &[(
 
 /// Event type names the scanner may still send for values that have since
 /// been renamed, with the name each has now. Orrery's events import maps
-/// the same names (its core 0294 renamed them).
-const RENAMED_EVENT_TYPES: &[(&str, &str)] =
-    &[("Museum event", "Museum"), ("School event", "School")];
+/// the same names (its core 0294, 0301 and 0302 renamed them).
+const RENAMED_EVENT_TYPES: &[(&str, &str)] = &[
+    ("Museum event", "Museum"),
+    ("School event", "School"),
+    ("Nature monitoring", "Hands-on Citizen Science"),
+    ("BioBlitz", "BioBlitz / Field Event"),
+    ("Talk/science cafe", "Lecture / Presentation"),
+    ("Training", "Workshop / Training"),
+    ("Science festival", "Festival / Community Gathering"),
+    ("Do NASA Science Live", "Do NASA Science LIVE!"),
+    ("SciStarter Library Network", "Hosted by a Library"),
+    (
+        "Ambassador",
+        "Hosted by a SciStarter Ambassador or Champion",
+    ),
+];
 
 /// What the scanner's event type names stand for, as orrery reads them: an
 /// event type is named as it is called, in any case, in whichever of the
@@ -350,6 +363,8 @@ async fn import_single_event(event: ImportEvent) -> Result<(), Error> {
             .apply(&mut event_all);
     }
 
+    // Placed before it's stored, so its peers are given the point.
+    event_all.place().await;
     // store() (not save_to_database) so the write is distributed to all peer
     // frontend instances, per the LoadStorePeered contract.
     event_all.store().await?;
@@ -394,6 +409,7 @@ mod tests {
             name: name.to_string(),
             position: 0,
             orrery_id: None,
+            deprecated: None,
         }
     }
 
@@ -461,6 +477,72 @@ mod tests {
         read.apply(&mut event);
 
         check!(event.venues == slugs(&["school-event"]));
+    }
+
+    /// Darlene's names for the formats (orrery core 0301), which the scanner
+    /// doesn't know yet.
+    #[test]
+    fn a_format_renamed_to_darlenes_label_is_found_by_its_old_name() {
+        let lists = ChoiceLists::of([
+            value(
+                ChoiceList::EventFormat,
+                "bioblitz",
+                "BioBlitz / Field Event",
+            ),
+            value(
+                ChoiceList::EventFormat,
+                "talk-science-cafe",
+                "Lecture / Presentation",
+            ),
+        ]);
+        let mut event = EventAll::default();
+
+        let read = ScannerChoices::read(&lists, &names(&["bioblitz", "Talk/Science Cafe"]), "e");
+        read.apply(&mut event);
+
+        check!(event.formats == slugs(&["bioblitz", "talk-science-cafe"]));
+    }
+
+    #[test]
+    fn a_program_renamed_to_darlenes_label_is_found_by_its_old_name() {
+        let lists = ChoiceLists::of([
+            value(
+                ChoiceList::EventProgram,
+                "do-nasa-science-live",
+                "Do NASA Science LIVE!",
+            ),
+            value(
+                ChoiceList::EventProgram,
+                "scistarter-library-network",
+                "Hosted by a Library",
+            ),
+            value(
+                ChoiceList::EventProgram,
+                "ambassador",
+                "Hosted by a SciStarter Ambassador or Champion",
+            ),
+        ]);
+        let mut event = EventAll::default();
+
+        let read = ScannerChoices::read(
+            &lists,
+            &names(&[
+                "Do NASA Science Live",
+                "scistarter library network",
+                "Ambassador",
+            ]),
+            "e",
+        );
+        read.apply(&mut event);
+
+        check!(
+            event.programs
+                == slugs(&[
+                    "ambassador",
+                    "do-nasa-science-live",
+                    "scistarter-library-network"
+                ])
+        );
     }
 
     #[test]

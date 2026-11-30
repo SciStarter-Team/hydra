@@ -1,10 +1,12 @@
 use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
+use crate::request_kind::{Hit, counted_redirect, refuse_prefetch};
 use anyhow::Context;
 use common::message::log::{ExternalLinkClickthroughRequest, ExternalLinkClickthroughResponse};
+use common::request_kind::RequestKind;
 use common::service::{log_clickthrough, request};
 use poem::{
-    Body, IntoResponse, Response, handler,
+    IntoResponse, Response, handler,
     http::StatusCode,
     web::{Json, Path, RealIp},
 };
@@ -13,14 +15,21 @@ use std::net::IpAddr;
 use tracing::error;
 use ulid::Ulid;
 
+/// Follow an external link, logging the hit.
+///
+/// A counted address like a go link: every hit is logged with its kind, a
+/// prefetch is refused, and anything else is redirected.
 #[handler]
 pub async fn handle_external_link(
     Authenticated(user_info): Authenticated,
     RealIp(ip_address): RealIp,
     device: Device,
     interaction: Interaction,
+    hit: Hit,
     Path(link_id): Path<Ulid>,
-) -> Result<impl IntoResponse, poem::Error> {
+) -> Result<Response, poem::Error> {
+    let kind = hit.kind();
+
     let ip_str = ip_address
         .unwrap_or_else(|| IpAddr::from([0, 0, 0, 0]))
         .to_string();
@@ -35,6 +44,7 @@ pub async fn handle_external_link(
         link_type: "external_link".to_string(),
         program_id: None,
         geolocation: None, // Will be resolved from IP by log service
+        request: hit.into(),
     };
 
     // Call log service to record clickthrough and get URL
@@ -46,18 +56,17 @@ pub async fn handle_external_link(
             poem::Error::from_string("Link not found", StatusCode::NOT_FOUND)
         })?;
 
-    // If URL found, redirect to it
-    if let Some(url) = response.url {
-        Ok(Response::builder()
-            .status(StatusCode::FOUND)
-            .header("Location", url)
-            .body(Body::empty()))
-    } else {
-        Err(poem::Error::from_string(
+    let Some(url) = response.url else {
+        return Err(poem::Error::from_string(
             "Link not found",
             StatusCode::NOT_FOUND,
-        ))
-    }
+        ));
+    };
+
+    Ok(match kind {
+        RequestKind::Prefetch => refuse_prefetch(),
+        _ => counted_redirect(&url),
+    })
 }
 
 /// Body of an outbound-link click beacon.
@@ -75,6 +84,9 @@ pub struct ClickthroughBeacon {
 
 /// Record an outbound external-link click reported by `static/js/pagelife.js`.
 ///
+/// Only a report one of the site's own pages sent is believed; anything else
+/// posting here is answered the same way and recorded nowhere.
+///
 /// This replaces the old server-side href rewriting. Links stay direct; a
 /// delegated `sendBeacon` handler posts here on external-link clicks. It records
 /// the same `clickthroughs` data the `/-link` redirect path produces — IP,
@@ -87,10 +99,15 @@ pub async fn record_clickthrough(
     RealIp(ip_address): RealIp,
     device: Device,
     interaction: Interaction,
+    hit: Hit,
     Json(beacon): Json<ClickthroughBeacon>,
 ) -> Result<impl IntoResponse, poem::Error> {
     if !(beacon.to_url.starts_with("http://") || beacon.to_url.starts_with("https://")) {
         return Ok(StatusCode::BAD_REQUEST);
+    }
+
+    if !hit.evidence().is_own_page_report() {
+        return Ok(StatusCode::NO_CONTENT);
     }
 
     let ip_str = ip_address
@@ -112,6 +129,7 @@ pub async fn record_clickthrough(
         },
         None, // program_id
         None, // geolocation - resolved from IP
+        hit.into(),
     )
     .await
     {

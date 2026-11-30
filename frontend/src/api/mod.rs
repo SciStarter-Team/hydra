@@ -2,6 +2,7 @@ use poem::{Endpoint, EndpointExt, IntoEndpoint, Route, get, post};
 
 pub mod analytics;
 pub mod docs;
+pub mod fields;
 pub mod import;
 pub mod me;
 pub mod middleware;
@@ -81,7 +82,19 @@ pub(crate) async fn key_may_write_project(
     validation: &common::message::user::ValidateApiKeyResponse,
     project_id: &str,
 ) -> Result<bool, anyhow::Error> {
-    use crate::edit_access::{Editor, Page, may_edit};
+    let Ok(project_id) = ulid::Ulid::from_string(project_id) else {
+        return Ok(false);
+    };
+    key_may_write(validation, crate::edit_access::Page::Project(project_id)).await
+}
+
+/// Whether the user of an API key, already validated, may write to `page`,
+/// by the rule every edit follows ([`crate::edit_access`]).
+pub(crate) async fn key_may_write(
+    validation: &common::message::user::ValidateApiKeyResponse,
+    page: crate::edit_access::Page,
+) -> Result<bool, anyhow::Error> {
+    use crate::edit_access::{Editor, may_edit};
 
     if !validation.valid {
         return Ok(false);
@@ -95,16 +108,12 @@ pub(crate) async fn key_may_write_project(
         return Ok(false);
     };
 
-    let Ok(project_id) = ulid::Ulid::from_string(project_id) else {
-        return Ok(false);
-    };
-
     let editor = Editor {
         user_id,
         is_staff: validation.is_staff || validation.is_superuser,
     };
 
-    may_edit(Page::Project(project_id), editor).await
+    may_edit(page, editor).await
 }
 
 /// Wrap a user-facing page endpoint in the same session/authorization stack

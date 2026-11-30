@@ -1,3 +1,4 @@
+use crate::request_kind::ClassifiedRequest;
 use crate::timestring::TimeString;
 use serde::{Deserialize, Serialize};
 use ulid::Ulid;
@@ -394,6 +395,24 @@ pub struct ExternalLinksResponse {
     pub links: std::collections::HashMap<String, ulid::Ulid>, // URL -> ULID
 }
 
+/// One hit on a counted address, for `log.clickthrough`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClickthroughMessage {
+    pub when: String,
+    pub ip_address: String,
+    pub device_id: String,
+    pub interaction_id: String,
+    pub user_id: Option<String>,
+    pub from_path: String,
+    pub to_url: String,
+    pub link_type: String,
+    pub program_id: Option<String>,
+    /// A GeoJSON point.
+    pub geolocation: String,
+    /// The request that reached the address, as it was found to be.
+    pub request: ClassifiedRequest,
+}
+
 // External Link Clickthrough - Get URL for ULID and record click
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExternalLinkClickthroughRequest {
@@ -406,6 +425,8 @@ pub struct ExternalLinkClickthroughRequest {
     pub link_type: String, // Type of link (e.g., "external_link")
     pub program_id: Option<String>,
     pub geolocation: Option<String>, // Optional GeoJSON point, will be resolved from IP if not provided
+    /// The request that followed the link, as it was found to be.
+    pub request: ClassifiedRequest,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

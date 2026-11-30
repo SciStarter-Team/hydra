@@ -106,8 +106,7 @@ async fn lookup_one_by_slug(
 }
 
 /// Fill in the `zone` of the events among `summaries`, as each one's page
-/// finds it: outside the transaction they were read in, since an event with
-/// no point is placed by its address, which may be looked up.
+/// finds it.
 async fn attach_zones(summaries: &mut [EntitySummary]) -> Result<(), Error> {
     let events = summaries
         .iter()

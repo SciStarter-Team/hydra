@@ -69,6 +69,7 @@
 @import "./components/feature-panel.css" layer(hydra);
 @import "./components/notifications.css" layer(hydra);
 @import "./components/add-form.css" layer(hydra);
+@import "./components/publish-switch.css" layer(hydra);
 @import "./components/hosted-form.css" layer(hydra);
 
 @import "./components/flip.css" layer(hydra);
@@ -85,6 +86,7 @@
 @import "./pages/project.css" layer(hydra);
 @import "./pages/api.css" layer(hydra);
 @import "./pages/data.css" layer(hydra);
+@import "./pages/schema.css" layer(hydra);
 @import "./pages/project-stats.css" layer(hydra);
 @import "./pages/project-participants.css" layer(hydra);
 @import "./pages/finder.css" layer(hydra);

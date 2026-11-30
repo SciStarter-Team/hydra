@@ -1,0 +1,266 @@
+/* The schema page (/schema, src/schema.rs): the project and event fields,
+   in the look of the event and project pages, whose colours and type it
+   borrows. Ported from orrery's templates/schema/page.css. */
+
+#schema-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+    font-size: 17px;
+    line-height: 1.6;
+}
+
+#schema-page h1,
+#schema-page h2,
+#schema-page h3,
+#schema-page h4 {
+    color: var(--color-primary-dark);
+    line-height: 1.25;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#schema-page h1 {
+    font-size: 36px;
+    font-weight: 800;
+    margin: 0 0 16px;
+}
+
+#schema-page h2 {
+    font-size: 30px;
+    font-weight: 800;
+    margin: 0 0 16px;
+    padding-top: 16px;
+    border-top: 4px solid var(--color-linework);
+}
+
+#schema-page h3 {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 0 0 12px;
+}
+
+#schema-page h4 {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+}
+
+#schema-page p {
+    margin: 0 0 12px;
+}
+
+#schema-page a {
+    color: var(--color-primary-action);
+    text-decoration: underline;
+}
+
+#schema-page a:hover {
+    color: var(--color-primary-action-dark);
+}
+
+#schema-page code {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 0.88em;
+    background: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    padding: 1px 5px;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+}
+
+/* What's on the page, both kinds side by side. */
+#schema-page .schema-head {
+    margin-bottom: 40px;
+}
+
+#schema-page .schema-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 24px;
+    margin-top: 24px;
+    padding: 20px 24px;
+    background: var(--color-primary-light);
+    border-radius: 12px;
+}
+
+#schema-page .schema-nav ul {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    font-size: 15px;
+}
+
+#schema-page .schema-nav li {
+    margin: 2px 0;
+}
+
+#schema-page .schema-nav-kind {
+    font-weight: 700;
+    font-size: 18px;
+}
+
+#schema-page .schema-kind {
+    margin-bottom: 56px;
+}
+
+#schema-page .schema-sending {
+    margin-bottom: 32px;
+}
+
+#schema-page .schema-sending ul {
+    margin: 0;
+    padding-left: 24px;
+    list-style: disc;
+}
+
+#schema-page .schema-sending li {
+    margin: 4px 0;
+}
+
+#schema-page .schema-endpoint code {
+    font-size: 16px;
+    padding: 6px 10px;
+    display: inline-block;
+}
+
+#schema-page .schema-section {
+    margin-top: 40px;
+    scroll-margin-top: calc(var(--site-notice-height, 0px) + 80px);
+}
+
+/* A field: its key and the form's words for it, then what to know. */
+#schema-page .schema-field {
+    border: 1px solid var(--color-linework);
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin: 12px 0;
+    scroll-margin-top: calc(var(--site-notice-height, 0px) + 80px);
+}
+
+#schema-page .schema-field:target {
+    border-color: var(--color-primary-action);
+    box-shadow: 0 0 0 2px var(--color-primary-light);
+}
+
+#schema-page .schema-field-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    margin-bottom: 10px;
+}
+
+#schema-page .schema-field-head code {
+    font-size: 17px;
+}
+
+#schema-page .schema-label {
+    color: var(--color-neutral-dark);
+}
+
+#schema-page .schema-label-api {
+    font-style: italic;
+}
+
+#schema-page .schema-badge {
+    font-size: 13px;
+    font-weight: 700;
+    padding: 1px 10px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+}
+
+#schema-page .schema-badge-required {
+    color: var(--color-primary-dark);
+    background: var(--color-primary-light);
+    border-color: var(--color-linework);
+}
+
+#schema-page .schema-badge-missing {
+    color: var(--color-alert);
+}
+
+#schema-page dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 16px;
+    font-size: 16px;
+}
+
+#schema-page dl > div {
+    display: contents;
+}
+
+#schema-page dt {
+    font-weight: 700;
+    color: var(--color-neutral-dark);
+}
+
+#schema-page dd {
+    margin: 0;
+}
+
+@media (max-width: 600px) {
+    #schema-page dl {
+        grid-template-columns: 1fr;
+        gap: 2px;
+    }
+
+    #schema-page dd {
+        margin-bottom: 8px;
+    }
+}
+
+#schema-page .schema-answers summary {
+    cursor: pointer;
+    color: var(--color-primary-action);
+    font-weight: 600;
+}
+
+#schema-page .schema-answers[open] summary {
+    margin-bottom: 8px;
+}
+
+#schema-page .schema-max,
+#schema-page .schema-facet {
+    font-weight: 600;
+    margin: 8px 0 4px;
+}
+
+#schema-page .schema-table {
+    border-collapse: collapse;
+    margin: 0 0 8px;
+    font-size: 15px;
+}
+
+#schema-page .schema-table th,
+#schema-page .schema-table td {
+    text-align: left;
+    padding: 3px 16px 3px 0;
+    border-bottom: 1px solid var(--color-linework);
+    vertical-align: top;
+}
+
+#schema-page .schema-table th {
+    color: var(--color-neutral-dark);
+    font-weight: 600;
+}
+
+#schema-page .schema-example {
+    margin: 0;
+    padding: 16px 20px;
+    background: var(--color-primary-light);
+    border-radius: 10px;
+    overflow-x: auto;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+#schema-page .schema-example code {
+    background: none;
+    padding: 0;
+    font-size: inherit;
+    overflow-wrap: normal;
+}

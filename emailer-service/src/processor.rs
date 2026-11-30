@@ -16,7 +16,7 @@ use crate::{
     ratelimit::{mark_sent, wait_until_can_send},
     sends::send_email_queued,
     ses::{SendFailure, from_email, send_email},
-    template::merge_template,
+    template::{Merged, merge_template},
     triggers::resolve_trigger_recipients,
 };
 
@@ -349,10 +349,15 @@ async fn process_next_email(ses_client: &SesClient) -> Result<QueueStep, Error> 
         all_field_values.push(unsubscribe_url.clone());
 
         // Merge template
-        let merged_html = merge_template(&item.template_html, &all_field_names, &all_field_values)?;
+        let merged_html = merge_template(
+            &item.template_html,
+            &all_field_names,
+            &all_field_values,
+            Merged::Html,
+        )?;
 
         // Merge subject
-        let merged_subject = merge_template(&item.subject, &all_field_names, &all_field_values)?;
+        let merged_subject = merge_template(&item.subject, &all_field_names, &all_field_values, Merged::Text)?;
 
         // An email its recipient cannot opt out of offers no way to
         // unsubscribe: not in the footer, and not in the headers below.

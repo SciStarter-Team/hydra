@@ -141,6 +141,12 @@ source page and a link target
 - **Click-to-participation conversion** — proportion of external
   clickthroughs that are followed by a participation record for the
   same user and project
+- **Request classification** — every hit on a go link or external
+  link is kept with what it was found to be (a click, a browser
+  prefetch, a HEAD probe, an embed such as an image in an email, or a
+  crawler or script) and the request headers it was judged on, by
+  rules shared with orrery. Every count above includes only clicks,
+  and hits from before classification began, which can't be sorted
 
 ## Participation & Contributions
 

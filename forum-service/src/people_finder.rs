@@ -30,7 +30,7 @@ use tokio::sync::Notify;
 use ulid::Ulid;
 
 use crate::messaging::{
-    NameAudience, check_sender_may_send, create_conversation, escape_html, resolve_participant_name,
+    NameAudience, check_sender_may_send, create_conversation, resolve_participant_name,
 };
 
 /// Where staff review requests.
@@ -77,12 +77,6 @@ fn audience_from_row(
     Ok(PeopleFinderAudience { area, filters })
 }
 
-/// Plain text as it should read in an HTML email: escaped, with its line
-/// breaks kept.
-fn text_html(text: &str) -> String {
-    escape_html(text).replace('\n', "<br>")
-}
-
 /// `forum.people_finder.submit`: hold a request for review, and tell the
 /// reviewers. Whoever binds the `people-finder-new-request` trigger is told;
 /// the binding seeded by emailer-service names orrery's approvers.
@@ -124,17 +118,16 @@ pub async fn submit(req: &Request) -> Result<PeopleFinderSubmitted, Error> {
         .await
         .unwrap_or_else(|| sender_id.clone());
 
+    // Merge values are text: the emailer writes them into the mail escaped,
+    // and the body's line breaks as breaks.
     let fields = [
-        ("sender".to_string(), escape_html(&sender)),
+        ("sender".to_string(), sender),
         (
             "audience".to_string(),
-            escape_html(&submission.audience.describe(submission.reach)),
+            submission.audience.describe(submission.reach),
         ),
-        (
-            "message_subject".to_string(),
-            escape_html(&submission.subject),
-        ),
-        ("message_body".to_string(), text_html(&submission.body)),
+        ("message_subject".to_string(), submission.subject.clone()),
+        ("message_body".to_string(), submission.body.clone()),
         ("review_url".to_string(), REVIEW_URL.to_string()),
     ];
 
@@ -383,10 +376,5 @@ mod tests {
             audience_from_row(39.0, -98.0, 50.0, &filters).unwrap(),
             audience
         );
-    }
-
-    #[test]
-    fn message_text_is_escaped_and_keeps_its_lines() {
-        assert_eq!(text_html("a < b\nc & d"), "a &lt; b<br>c &amp; d");
     }
 }

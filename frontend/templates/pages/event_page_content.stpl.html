@@ -1,0 +1,118 @@
+<div class="page-content<% if self.can_edit { %> edit-mode<% } %>">
+  <% if self.can_edit { %>
+  <%+ crate::component::detail_page::EditModeToggle %>
+  <% } %>
+  <div class="ss-container mx-auto py-4!">
+
+    <%+ crate::component::detail_page::PageStatus { staff_editor: self.is_staff_editor, status: &self.status, names_status: false, publish_status: self.publish_status } %>
+
+    <%# Straight after an event is submitted for review, its submitter, who
+        sees it before anyone else can, is thanked for it. %>
+    <% if self.new_submission && self.can_edit && !self.publish_status.is_published() { %>
+    <p class="mb-4 p-4 border border-linework rounded-sm bg-primary-light" role="status">Thank you for submitting your event. SciStarter staff will review it before publishing it on the public calendar, and will contact you if they have questions.</p>
+    <% } %>
+
+    <%# A published event can be taken out of the listings by its organizer. %>
+    <% if self.can_edit { %>
+    <%+ crate::component::detail_page_edit::publish_switch::EventPublishSwitch { target_id: self.target_id.clone(), status: self.publish_status, confirming: false, changed: None } %>
+    <% } %>
+
+    <div class="flex flex-col md:flex-row gap-8">
+      <%+ crate::component::detail_page::DetailImage { target_id: &self.target_id, image: &self.image, image_credit: &self.image_credit, name: &self.name, can_edit: self.can_edit } %>
+      <%# An event's details follow its name in the order the event form
+          asks them, as orrery's event page lists them, under the image. %>
+      <div>
+        <%# An event that isn't listed says so over its name, to those who
+            can see it (Darlene's review). %>
+        <%+ crate::component::detail_page_edit::publish_switch::EventPublishLabel { status: self.publish_status, oob: false } %>
+        <%+ self.fields.get("name") %>
+
+        <div class="mb-4">
+          <%+ crate::component::detail_page::LikeButtonInclude { like_count: self.like_count, user_has_liked: self.user_has_liked, target_id: &self.target_id } %>
+        </div>
+
+        <%+ crate::component::detail_page::DetailActions { target_id: &self.target_id, url: &self.url, saved: None, signed_in: self.user_info.is_some(), can_edit: self.can_edit, joined: None } %>
+      </div>
+    </div>
+
+    <div class="max-w-[1000px] mx-auto my-8">
+
+      <% if !self.description.is_empty() || self.can_edit { %>
+      <%+ self.fields.get("description") %>
+      <% } %>
+
+      <%# An event's sections are the event form's, in its order: about it,
+          when and where, who can participate, how to participate, its links
+          and registration, admission, and what helps people discover it, the
+          larger event it's part of last. %>
+      <% if !self.presenter.is_empty() || self.can_edit { %>
+      <div class="mb-4">
+        <%+ self.fields.get("presenter") %>
+      </div>
+      <% } %>
+
+      <% if !self.instances.is_empty() || self.can_edit { %>
+      <div class="border border-linework rounded-sm bg-primary-light mb-4">
+        <dl>
+          <dt class="ribbon-project bg-primary-dark text-white">Date and time</dt>
+          <dd class="p-4">
+            <%+ crate::component::detail_page_edit::InstancesDisplay::new(self.target_id.to_string(), self.instances.clone(), self.can_edit, self.event_zone.clone()) %>
+          </dd>
+        </dl>
+      </div>
+      <% } %>
+
+      <%+ crate::component::detail_page_edit::EventLocationDisplay::new(self.target_id.to_string(), self.can_edit, |part| self.fields.get(part), &self.location_type, self.entirely_online, self.also_online, self.has_point, self.region_geojson.clone()) %>
+      <div class="mb-4">
+        <%+ self.fields.get("venues") %>
+      </div>
+      <div class="mb-4">
+        <%+ crate::component::detail_page_edit::EventAttendanceDisplay::new(self.target_id.to_string(), self.can_edit, self.limited_to.clone(), self.ages.clone()) %>
+      </div>
+
+      <%+ crate::component::detail_page::HowToJoinBox { heading: "How to participate", guidance: None, how_to_join: &self.how_to_join, field: self.fields.get("how_to_join"), can_edit: self.can_edit } %>
+
+      <div class="mb-4">
+        <% if !self.url.is_empty() || self.can_edit { %>
+        <%+ self.fields.get("url") %>
+        <% } %>
+        <%+ crate::component::detail_page_edit::EventRegistrationDisplay::new(self.target_id.to_string(), self.can_edit, self.registration.clone(), self.event_zone.clone(), &self.instances) %>
+      </div>
+      <div class="mb-4">
+        <%+ crate::component::detail_page_edit::EventAdmissionDisplay::new(self.target_id.to_string(), self.can_edit, self.admission.clone()) %>
+      </div>
+      <div class="mb-4">
+        <%+ self.fields.get("topics") %>
+        <%+ self.fields.get("formats") %>
+        <%+ self.fields.get("programs") %>
+        <% if !self.tags.is_empty() || self.can_edit { %>
+        <%+ self.fields.get("tags") %>
+        <% } %>
+        <%+ crate::component::detail_page_edit::EventPartOfDisplay::new(self.target_id.to_string(), self.can_edit, self.is_staff_editor, self.part_of, self.larger_event.clone()) %>
+      </div>
+
+      <%/* Organizer contact(s) — private, editors only (never public) */%>
+      <% if self.can_edit { %>
+      <%+ crate::component::detail_page_edit::ContactsDisplay { target_id: self.target_id.clone(), contacts: self.contacts.clone(), can_edit: self.can_edit } %>
+      <% } %>
+
+      <%/* Non-staff page managers — private, editors only (never public) */%>
+      <% if self.can_edit { %>
+      <%+ crate::component::detail_page_edit::ManagersDisplay { target_id: self.target_id.clone(), managers: self.managers.clone(), can_edit: self.can_edit, error: None } %>
+      <% } %>
+
+      <%/* Facebook promotion answers — private, editors only (never public) */%>
+      <% if self.can_edit { %>
+      <%+ crate::component::detail_page_edit::FacebookEventDisplay { target_id: self.target_id.clone(), facebook_event: self.facebook_event.clone(), refused: None } %>
+      <% } %>
+
+      <%/* Additional Fields accordion (editors only) */%>
+      <% if self.can_edit { %>
+      <div class="edit-only">
+      <%+ crate::component::detail_page_edit::AdditionalFieldsDisplay { target_id: self.target_id.clone(), fields: self.additional_fields.clone() } %>
+      </div>
+      <% } %>
+
+    </div>
+  </div>
+</div>

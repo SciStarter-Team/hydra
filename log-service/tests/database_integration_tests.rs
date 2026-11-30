@@ -89,6 +89,7 @@ async fn populate_test_data(database: &Arc<Database>) -> Result<()> {
                 None
             },
             geolocation: "POINT(0 0)".to_string(),
+            request: None,
         };
         database.clickthroughs.insert(clickthrough).await?;
     }
@@ -243,6 +244,7 @@ async fn test_full_pipeline_with_compaction() -> Result<()> {
         link_type: "external".to_string(),
         program_id: Some("program-123".to_string()),
         geolocation: "POINT(0 0)".to_string(),
+        request: None,
     })?;
 
     // Write test WAL files with yesterday's date in subdirectories per table

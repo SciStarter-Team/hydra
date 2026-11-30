@@ -46,6 +46,9 @@ struct OpenCageComponents {
     hamlet: String,
     #[serde(default)]
     state: String,
+    /// The state's code within its country (`AZ`), where OpenCage knows it.
+    #[serde(default)]
+    state_code: String,
     #[serde(default)]
     country: String,
     #[serde(default)]
@@ -282,43 +285,77 @@ pub async fn reverse_lookup(
     Ok(result)
 }
 
+/// `user.geocode.forward`: where OpenCage finds the place a query names
+/// first, searching only the country `within` names, if any. A place found
+/// outside the state `within` names, if any, is no answer, as no place found
+/// at all is none: the caller then looks again with less to go on. A result
+/// that names no state isn't held to one.
 pub async fn forward(req: &Request) -> Result<GeocodeForwardResponse, Error> {
     let message: GeocodeForwardRequest = decode_structured_message(req.message.clone())?;
 
-    let normalized = message.query.trim().to_lowercase();
-    if normalized.len() < 3 {
+    let query = message.query.trim().to_lowercase();
+    if query.len() < 3 {
         anyhow::bail!("Query too short");
     }
+    let country = message
+        .within
+        .as_ref()
+        .map(|within| within.country.trim().to_lowercase())
+        .unwrap_or_default();
 
-    // Check cache first
-    let cached = sqlx::query!(
-        r#"SELECT latitude, longitude
-           FROM geocode_cache
-           WHERE query = ?
-           LIMIT 1"#,
-        normalized
+    let found = match sqlx::query_as!(
+        Found,
+        r#"SELECT latitude, longitude, state_code
+           FROM geocode_forward_cache
+           WHERE query = ? AND country = ?"#,
+        query,
+        country
     )
     .fetch_optional(db())
-    .await?;
+    .await?
+    {
+        Some(found) => found,
+        None => look_up(&query, &country).await?,
+    };
 
-    if let Some(row) = cached {
-        return Ok(GeocodeForwardResponse {
-            latitude: row.latitude,
-            longitude: row.longitude,
-        });
+    if let Some(state) = message.within.as_ref().and_then(|within| within.state.as_deref())
+        && !found.state_code.is_empty()
+        && !found.state_code.eq_ignore_ascii_case(state.trim())
+    {
+        anyhow::bail!("Found in {}, not {state}", found.state_code);
     }
 
-    // Call OpenCageData API
+    Ok(GeocodeForwardResponse {
+        latitude: found.latitude,
+        longitude: found.longitude,
+    })
+}
+
+/// Where a forward geocode found its place.
+struct Found {
+    latitude: f64,
+    longitude: f64,
+    /// The code of the state the place is in, or empty when OpenCage named
+    /// none.
+    state_code: String,
+}
+
+/// Ask OpenCage where `query` is, in `country` (a code) or, empty, anywhere,
+/// and keep what it says.
+async fn look_up(query: &str, country: &str) -> Result<Found, Error> {
     let api_key = env!("OPENCAGEDATA_KEY");
-    let client = reqwest::Client::new();
-    let response = client
+    let mut params = vec![
+        ("q", query),
+        ("key", api_key),
+        ("limit", "1"),
+        ("no_annotations", "1"),
+    ];
+    if !country.is_empty() {
+        params.push(("countrycode", country));
+    }
+    let response = reqwest::Client::new()
         .get("https://api.opencagedata.com/geocode/v1/json")
-        .query(&[
-            ("q", normalized.as_str()),
-            ("key", api_key),
-            ("limit", "1"),
-            ("no_annotations", "1"),
-        ])
+        .query(&params)
         .send()
         .await?
         .error_for_status()?
@@ -332,24 +369,25 @@ pub async fn forward(req: &Request) -> Result<GeocodeForwardResponse, Error> {
         .ok_or_else(|| anyhow::anyhow!("No geocode results"))?;
 
     let now = TimeString::now().to_string();
-    let id = ulid::Ulid::new().to_string();
-
     sqlx::query!(
-        r#"INSERT INTO geocode_cache (id, query, formatted, latitude, longitude, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT (query, formatted) DO NOTHING"#,
-        id,
-        normalized,
+        r#"INSERT INTO geocode_forward_cache
+               (query, country, formatted, latitude, longitude, state_code, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (query, country) DO NOTHING"#,
+        query,
+        country,
         result.formatted,
         result.geometry.lat,
         result.geometry.lng,
+        result.components.state_code,
         now
     )
     .execute(db())
     .await?;
 
-    Ok(GeocodeForwardResponse {
+    Ok(Found {
         latitude: result.geometry.lat,
         longitude: result.geometry.lng,
+        state_code: result.components.state_code,
     })
 }

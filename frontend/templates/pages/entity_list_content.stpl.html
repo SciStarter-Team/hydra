@@ -82,7 +82,10 @@
                     <% if let Some(card) = &entry.card { %>
                     <div class="flex gap-4">
                         <% if let Some(image) = &card.image { %>
-                        <img src="<%= image %>" alt="" class="w-24 h-24 object-cover rounded flex-none" />
+                        <div class="relative flex-none">
+                            <%- crate::event::date_banner(entry.next_begin.as_deref(), card.zone.as_ref(), CardDate::BannerOnly) %>
+                            <img src="<%= image %>" alt="" class="w-24 h-24 object-cover rounded" />
+                        </div>
                         <% } %>
                         <div class="min-w-0">
                             <span class="text-xs text-gray-500"><%= card.kind_label() %></span>

@@ -48,6 +48,7 @@ async fn test_wal_table_schema_alignment() -> Result<()> {
         link_type: "external".to_string(),
         program_id: Some("program-123".to_string()),
         geolocation: "POINT(0 0)".to_string(),
+        request: None,
     })?;
 
     let sample_page_view = serde_json::to_string(&PageViewRow {
@@ -205,6 +206,7 @@ async fn test_wal_nullable_fields() -> Result<()> {
         link_type: "external".to_string(),
         program_id: None, // nullable
         geolocation: "POINT(0 0)".to_string(),
+        request: None,
     })?;
 
     // Write to WAL file in subdirectory

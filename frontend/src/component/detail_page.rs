@@ -12,9 +12,8 @@ use common::{
             ProjectReviewsResponse, RatingSetRequest, ReviewEntry, ReviewSetRequest, SharePlatform,
         },
         user::{
-            BasicInfo, BookmarkCheckRequest, BookmarkCheckResponse, BookmarkCreateRequest,
-            BookmarkCreateResponse, BookmarkDeleteRequest, JoinSource, ProjectJoinCheckRequest,
-            ProjectJoinCheckResponse, UserDisplayInfoBatchRequest, UserDisplayInfoBatchResponse,
+            BasicInfo, BookmarkCreateRequest, BookmarkCreateResponse, BookmarkDeleteRequest,
+            JoinSource, UserDisplayInfoBatchRequest, UserDisplayInfoBatchResponse,
         },
     },
     service::{log_share, request},
@@ -30,19 +29,18 @@ use sailfish::TemplateOnce;
 use std::collections::HashMap;
 use ulid::Ulid;
 
-use crate::choice::ChoiceList;
 use crate::component::Component;
-use crate::component::detail_page_edit::choice_field_value;
 use crate::event::EventStatus;
 use crate::lazy_cache::{LazyCached, get_cached};
 use crate::local_time::{TimeFormat, local_time};
 use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
-use crate::participant_file::ParticipantFile;
 use crate::peering::LoadStorePeered;
 use crate::project::ProjectStatus;
 use crate::project::linked_platform::{NamedAccount, name_account};
-use common::quill::content_to_html;
+
+pub mod event;
+pub mod project;
 
 const DOMAIN: &str = env!("DOMAIN");
 
@@ -79,14 +77,6 @@ impl DetailPageKind {
             DetailPageKind::Project => crate::edit_access::Page::Project(target),
             DetailPageKind::Event => crate::edit_access::Page::Event(target),
         }
-    }
-
-    pub fn is_project(self) -> bool {
-        matches!(self, Self::Project)
-    }
-
-    pub fn is_event(self) -> bool {
-        matches!(self, Self::Event)
     }
 
     pub fn label(self) -> &'static str {
@@ -332,25 +322,6 @@ pub(crate) async fn cached_project_reviews(
 }
 
 // ---------------------------------------------------------------------------
-// Unprepared component
-// ---------------------------------------------------------------------------
-
-pub struct DetailPage {
-    pub slug: String,
-    pub kind: DetailPageKind,
-    pub target_id: Ulid,
-    /// Whether the page is published, which staff are shown.
-    pub published: bool,
-    /// The path and query the page was requested at, which signing in from
-    /// it comes back to.
-    pub return_to: String,
-    /// Whether the page was opened straight after its event was submitted
-    /// for review ([`crate::event::NEW_SUBMISSION_QUERY`]), which thanks the
-    /// submitter.
-    pub new_submission: bool,
-}
-
-// ---------------------------------------------------------------------------
 // Prepared struct (template)
 // ---------------------------------------------------------------------------
 
@@ -408,158 +379,46 @@ impl PublishStatus {
     }
 }
 
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_content.stpl.html")]
-pub struct DetailPageContent {
-    pub kind: DetailPageKind,
-    pub slug: String,
-    pub target_id: String,
-    pub publish_status: PublishStatus,
-    /// Whether the page thanks the person who just submitted it for review.
-    pub new_submission: bool,
-
-    // Hero
-    pub name: String,
-    pub presenter: String,
-    pub image: String,
-    pub image_credit: String,
-    pub url: String,
-    pub status: DetailPageStatus,
-
-    // Engagement
-    pub like_count: i64,
-    pub user_has_liked: bool,
-    pub saved: bool,
-    pub joined: bool,
-
-    // Info cards
-    pub goal: String,
-    pub task: String,
-    pub description: String,
-    /// Plain-text excerpt of the description, for the og:description share tag.
-    pub meta_description: String,
-    pub how_to_join: String,
-    /// Whether the project credits participation to the participant's
-    /// SciStarter account.
-    pub is_affiliate: bool,
-    /// What the "How to Get Started" box says ahead of `how_to_join`.
-    pub guidance: GetStartedGuidance,
-
-    // Location
-    pub location_type: String,
-    pub entirely_online: bool,
-    /// An event held at its address that can also be joined online. Always
-    /// false for projects.
-    pub also_online: bool,
-    pub location_name: String,
-    /// Name of the geographic area a NEAR-located project covers ("Middleborough,
-    /// MA"). Projects imported without an address carry their only human-readable
-    /// location here, so the Where card must show it. Always empty for events.
-    pub regions_description: String,
-    pub location_description: String,
-    pub address: String,
-    pub city: String,
-    pub state: String,
-    pub zip: String,
-    pub country: String,
-    pub has_point: bool,
-
-    // More Info accordion (project only)
-    pub total_expense: String,
-    pub time_per_participation: String,
-    /// The slugs of the project's audiences, as its choice field holds them.
-    pub audiences: String,
-    pub participation_schedule: String,
-    pub mobile_app_url: String,
-    pub mobile_app_url_ios: String,
-    pub mobile_app_url_android: String,
-    pub training_materials: String,
-    pub classroom_materials: String,
-    pub participant_files: Vec<ParticipantFile>,
-    pub video_url: String,
-
-    // Social media
-    pub twitter_name: String,
-    pub facebook_page: String,
-    pub instagram_page: String,
-
-    // Tags
-    pub tags: Vec<String>,
-
-    // Metadata
-    pub last_updated: Option<TimeString>,
-    pub member_count: i64,
-
-    // Event-specific
-    pub instances: Box<[crate::event::EventInstance]>,
-    /// The event's venue's time zone, which its dates are shown on; `None`
-    /// shows them on the viewer's clocks.
-    pub event_zone: Option<jiff::tz::TimeZone>,
-    /// How people sign up for an event.
-    pub registration: crate::event::registration::EventRegistration,
-    /// What attending an event costs.
-    pub admission: crate::event::admission::EventAdmission,
-    /// The group an event is limited to, in the organizer's words; empty
-    /// when it's open to everyone, and always for projects.
-    pub limited_to: String,
-    /// The values of the ages an event suits, in list order; none for
-    /// projects.
-    pub ages: Vec<crate::choice::ChoiceValue>,
-    /// The larger event an event is part of, as it is saved.
-    pub part_of: Option<Ulid>,
-    /// It, while it is published.
-    pub larger_event: Option<crate::event::part_of::LargerEvent>,
-    /// The event's region as a GeoJSON string, for the inline map.
-    pub region_geojson: Option<String>,
-    pub contacts: Vec<ContactDisplay>,
-    /// Non-staff page managers (editors), shown to editors only.
-    pub managers: Vec<ManagerDisplay>,
-
-    // User state
-    pub user_info: Option<Arc<BasicInfo>>,
-
-    // Reviews
-    pub reviews: Vec<ReviewForDisplay>,
-    pub review_count: i64,
-
-    // Editing permissions
-    pub can_edit: bool,
-    pub is_staff_editor: bool,
-
-    // Additional editable fields (populated only when can_edit)
-    pub additional_fields: Vec<super::detail_page_edit::AdditionalField>,
-
-    /// What an event's organizer said about promoting it on Facebook, shown
-    /// to editors only. Always unanswered for a project.
-    pub facebook_event: crate::event::facebook::FacebookEvent,
-
-    /// A project's hosted forms, for its editors, who may see what was sent
-    /// through them. `None` for anyone else, and for an event.
-    pub forms: Option<crate::hosted_form::FormLinks>,
-
-    // Pre-rendered per-field display partials, keyed by field_type. The full page
-    // renders each editable field through the same partial as an inline save, so
-    // a saved field always matches a full page render.
-    pub editable_fields: HashMap<String, super::detail_page_edit::FieldDisplay>,
+/// A page's editable fields, each rendered through the display partial an
+/// inline save renders it with, so that a saved field always matches the
+/// field on a full page render.
+pub struct EditableFields {
+    target_id: String,
+    kind: DetailPageKind,
+    can_edit: bool,
+    rendered: HashMap<String, super::detail_page_edit::FieldDisplay>,
 }
 
-impl DetailPageContent {
+impl EditableFields {
+    /// The fields of the page `target_id`, from their saved `values`.
+    pub async fn render(
+        target_id: &str,
+        kind: DetailPageKind,
+        can_edit: bool,
+        values: &HashMap<&'static str, String>,
+    ) -> Self {
+        EditableFields {
+            target_id: target_id.to_string(),
+            kind,
+            can_edit,
+            rendered: super::detail_page_edit::render_fields(target_id, kind, can_edit, values)
+                .await,
+        }
+    }
+
     /// The display partial for an editable field, for inclusion via `<%+ %>`.
-    pub fn field(&self, field_type: &str) -> super::detail_page_edit::FieldDisplay {
-        self.editable_fields
-            .get(field_type)
-            .cloned()
-            .unwrap_or_else(|| {
-                super::detail_page_edit::FieldDisplay::build(
-                    self.target_id.clone(),
-                    field_type,
-                    self.kind,
-                    String::new(),
-                    self.can_edit,
-                    String::new(),
-                    true,
-                )
-            })
+    pub fn get(&self, field_type: &str) -> super::detail_page_edit::FieldDisplay {
+        self.rendered.get(field_type).cloned().unwrap_or_else(|| {
+            super::detail_page_edit::FieldDisplay::build(
+                self.target_id.clone(),
+                field_type,
+                self.kind,
+                String::new(),
+                self.can_edit,
+                String::new(),
+                true,
+            )
+        })
     }
 }
 
@@ -814,15 +673,75 @@ pub struct ReviewEntryInclude<'a> {
     pub oob: bool,
 }
 
+/// Switches an editor's view of a page between editing and previewing it.
+#[derive(TemplateOnce)]
+#[template(path = "pages/detail_page_edit_toggle.stpl.html")]
+pub struct EditModeToggle;
+
+/// What staff are told of a page's standing, and what everyone is told when
+/// it isn't active.
+#[derive(TemplateOnce)]
+#[template(path = "pages/detail_page_status.stpl.html")]
+pub struct PageStatus<'a> {
+    pub staff_editor: bool,
+    pub status: &'a DetailPageStatus,
+    /// Whether staff are told the page's status as well as whether it's
+    /// published.
+    pub names_status: bool,
+    pub publish_status: PublishStatus,
+}
+
+/// A page's image and its credit.
+#[derive(TemplateOnce)]
+#[template(path = "pages/detail_page_image.stpl.html")]
+pub struct DetailImage<'a> {
+    pub target_id: &'a str,
+    pub image: &'a str,
+    pub image_credit: &'a str,
+    /// The page's name, which describes the image.
+    pub name: &'a str,
+    pub can_edit: bool,
+}
+
+/// What a visitor can do with a page, beside its name.
+#[derive(TemplateOnce)]
+#[template(path = "pages/detail_page_actions.stpl.html")]
+pub struct DetailActions<'a> {
+    pub target_id: &'a str,
+    /// The page's own site, which the visit button goes to; none when empty.
+    pub url: &'a str,
+    /// Whether the visitor saved the page, for a page that can be saved.
+    pub saved: Option<bool>,
+    pub signed_in: bool,
+    pub can_edit: bool,
+    /// Whether the visitor joined, for a page that can be joined.
+    pub joined: Option<bool>,
+}
+
+/// How to take part, under the page's description.
+#[derive(TemplateOnce)]
+#[template(path = "pages/detail_page_how_to_join.stpl.html")]
+pub struct HowToJoinBox<'a> {
+    pub heading: &'a str,
+    /// What the page says ahead of the organizer's instructions, for a page
+    /// that gives guidance.
+    pub guidance: Option<&'a GetStartedGuidance>,
+    /// The organizer's instructions, as HTML.
+    pub how_to_join: &'a str,
+    /// Their editable field.
+    pub field: super::detail_page_edit::FieldDisplay,
+    pub can_edit: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Page wrapper (outermost template)
 // ---------------------------------------------------------------------------
 
 #[derive(TemplateOnce)]
 #[template(path = "pages/detail_page.stpl.html")]
-pub struct DetailPageWrapper {
+pub struct DetailPageWrapper<C: TemplateOnce> {
     pub head: <crate::component::Head as Component>::Prepared,
-    pub layout: <crate::component::StandardLayout<DetailPageContent> as Component>::Prepared,
+    pub layout: crate::component::layout::StandardLayoutPrepared<C>,
     pub title: String,
     /// Open Graph metadata so social shares use the entity's own uploaded image
     /// and details, rather than scraping the SciStarter logo from the header.
@@ -833,236 +752,95 @@ pub struct DetailPageWrapper {
     pub og_url: String,
 }
 
-// ---------------------------------------------------------------------------
-// Component impl
-// ---------------------------------------------------------------------------
-
-impl Component for DetailPage {
-    type Param = Option<Arc<BasicInfo>>;
-    type Prepared = DetailPageContent;
-
-    async fn prepare(self, param: Self::Param) -> Result<Self::Prepared, Error> {
-        match self.kind {
-            DetailPageKind::Project => self.prepare_project(param).await,
-            DetailPageKind::Event => self.prepare_event(param).await,
-        }
-    }
+/// What a page tells the sites it's shared on about itself.
+pub struct OpenGraph {
+    pub title: String,
+    pub description: String,
+    /// Absolute URL of the page's uploaded image; empty when none was.
+    pub image: String,
 }
 
-impl DetailPage {
-    async fn prepare_project(
-        self,
-        user_info: Option<Arc<BasicInfo>>,
-    ) -> Result<DetailPageContent, Error> {
-        let id_str = self.target_id.to_string();
-
-        let row = sqlx::query!(
-            r#"
-            SELECT
-                name,
-                published_at IS NOT NULL as "ever_published!: bool",
-                status as "status: ProjectStatus",
-                presenter,
-                goal,
-                task,
-                description,
-                image,
-                image_credit,
-                url,
-                video_url,
-                twitter_name,
-                facebook_page,
-                instagram_page,
-                how_to_join,
-                location_type,
-                entirely_online as "entirely_online: bool",
-                location_name,
-                regions_description,
-                location_description,
-                address,
-                city,
-                state,
-                zip,
-                country,
-                total_expense,
-                time_per_participation,
-                training_materials,
-                classroom_materials,
-                mobile_app_url,
-                mobile_app_url_android,
-                mobile_app_url_ios,
-                participation_schedule,
-                point IS NOT NULL as "has_point: bool",
-                created,
-                is_affiliate as "is_affiliate: bool",
-                is_inaturalist as "is_inaturalist: bool",
-                prefix_how_to_logged_in,
-                prefix_how_to_logged_out
-            FROM projects
-            WHERE project_id = ?
-            "#,
-            id_str
-        )
-        .fetch_optional(db())
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Project not found: {}", self.target_id))?;
-
-        // Concurrent secondary queries
-        let project_id = self.target_id;
-        let id_str2 = id_str.clone();
-        let id_str3 = id_str.clone();
-        let id_str4 = id_str.clone();
-        let id_str6 = id_str.clone();
-        let user_info_clone = user_info.clone();
-        let user_info_clone2 = user_info.clone();
-
-        let linked_platform = crate::project::linked_platform::for_project(
-            project_id,
-            row.is_affiliate,
-            row.is_inaturalist,
-        )
+/// A whole project or event page at `path`: `content` in the site's layout,
+/// under `head` and the tags a share is drawn from.
+async fn page_response<C: TemplateOnce>(
+    content: C,
+    head: crate::component::Head,
+    open_graph: OpenGraph,
+    path: String,
+    user_info: Option<Arc<BasicInfo>>,
+) -> Result<poem::Response, Error> {
+    let og_url = format!("https://{}{}", DOMAIN, path);
+    let layout = crate::component::StandardLayout::new(path, content)
+        .prepare(user_info)
         .await?;
 
-        let (
-            tags,
-            audiences,
-            participant_files,
-            likes,
-            engagement,
-            reviews_and_count,
-            member_count,
-            last_edited_str,
-            edit_permission,
-            platform_username,
-        ) = tokio::try_join!(
-            // Tags
-            async {
-                sqlx::query_scalar!(
-                    "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY tag",
-                    id_str2
-                )
-                .fetch_all(db())
-                .await
-                .map_err(Error::from)
-            },
-            // Audiences, as the editor's choice field holds them
-            choice_field_value(ChoiceList::Audience, &id_str3),
-            // Participant files (additional resources): a list of name -> URL pairs.
-            async {
-                sqlx::query!(
-                    "SELECT name, url FROM project_participant_files WHERE project_id = ? ORDER BY name, url",
-                    id_str6
-                )
-                .fetch_all(db())
-                .await
-                .map(|rows| {
-                    rows.into_iter()
-                        .map(|row| ParticipantFile {
-                            name: row.name,
-                            url: row.url,
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .map_err(Error::from)
-            },
-            // Likes: count is cached per-project; per-user liked is fetched live.
-            async {
-                let count = cached_like_count(project_id).await?;
-                let liked = if let Some(ref user) = user_info_clone {
-                    user_has_liked(project_id, user.user_id).await?
-                } else {
-                    false
-                };
-                Ok::<_, Error>((count, liked))
-            },
-            // User-specific engagement (saved, joined)
-            async {
-                if let Some(ref user) = user_info_clone {
-                    let (saved, joined) = tokio::try_join!(
-                        async {
-                            let resp: BookmarkCheckResponse = request(
-                                "user.bookmarks.check",
-                                BookmarkCheckRequest {
-                                    user_id: user.user_id,
-                                    project_id: id_str4.clone(),
-                                },
-                            )
-                            .await?;
-                            Ok::<_, Error>(resp.has_bookmark)
-                        },
-                        async {
-                            let resp: ProjectJoinCheckResponse = request(
-                                "user.joins.check",
-                                ProjectJoinCheckRequest {
-                                    user_id: user.user_id,
-                                    project_id: id_str4.clone(),
-                                },
-                            )
-                            .await?;
-                            Ok::<_, Error>(resp.has_joined)
-                        },
-                    )?;
-                    Ok((saved, joined))
-                } else {
-                    Ok((false, false))
-                }
-            },
-            // Reviews: cached per-project (public list + total public count).
-            async {
-                let resp = cached_project_reviews(project_id).await?;
-                let reviews = enrich_reviews(resp.reviews).await?;
-                Ok::<_, Error>((reviews, resp.count))
-            },
-            // Member count (lazy cached)
-            async {
-                let cached = get_cached(&ParticipantCount { project_id }).await?;
-                cached
-                    .parse::<i64>()
-                    .map_err(|e| anyhow::anyhow!("parse member count: {e}"))
-            },
-            // Last changed (lazy cached)
-            async {
-                let cached = get_cached(&LastChanged {
-                    target_id: project_id,
-                })
-                .await?;
-                Ok::<_, Error>(cached)
-            },
-            // Edit permission check
-            edit_permission(
-                user_info_clone2.as_deref(),
-                DetailPageKind::Project.page(project_id)
-            ),
-            // The visitor's username on the platform that credits this project
-            async {
-                match (linked_platform, &user_info_clone) {
-                    (Some(platform), Some(user)) => {
-                        Ok::<_, Error>(Some(saved_platform_username(user.user_id, platform).await?))
-                    }
-                    _ => Ok(None),
-                }
-            },
-        )?;
+    DetailPageWrapper {
+        head: head.prepare(None).await?,
+        layout,
+        title: open_graph.title.clone(),
+        og_title: open_graph.title,
+        og_description: open_graph.description,
+        og_image: open_graph.image,
+        og_url,
+    }
+    .into_response(None)
+    .await
+}
 
-        let (saved, joined) = engagement;
-        let (reviews, review_count) = reviews_and_count;
-        let (like_count, user_has_liked) = likes;
-        let (can_edit, is_staff_editor) = edit_permission;
+// ---------------------------------------------------------------------------
+// What both pages load
+// ---------------------------------------------------------------------------
 
-        // Staff's own tags are shown to staff alone.
-        let tags = tags
-            .into_iter()
-            .filter(|tag| crate::tag::shown_to(tag, is_staff_editor))
-            .collect::<Vec<_>>();
+/// The like count of the page `target`, which is cached on each frontend,
+/// and whether `user` likes it, which is asked live.
+async fn likes(target: Ulid, user: Option<&BasicInfo>) -> Result<(i64, bool), Error> {
+    let count = cached_like_count(target).await?;
+    let liked = match user {
+        Some(user) => user_has_liked(target, user.user_id).await?,
+        None => false,
+    };
+    Ok((count, liked))
+}
 
-        // Organizer contacts (rendered only for editors — see the template).
-        let contacts = sqlx::query!(
+/// The tags of a page that the viewer is shown: staff's own tags are shown
+/// to staff alone.
+fn shown_tags(tags: Vec<String>, is_staff_editor: bool) -> Vec<String> {
+    tags.into_iter()
+        .filter(|tag| crate::tag::shown_to(tag, is_staff_editor))
+        .collect()
+}
+
+struct ContactRow {
+    contact_id: String,
+    name: Option<String>,
+    affiliation: Option<String>,
+    email: String,
+    phone: Option<String>,
+    url: Option<String>,
+}
+
+/// The organizer contacts of the page `id`, which only its editors are shown.
+async fn contacts(kind: DetailPageKind, id: &str) -> Result<Vec<ContactDisplay>, Error> {
+    let rows = match kind {
+        DetailPageKind::Project => sqlx::query_as!(
+            ContactRow,
             r#"SELECT contact_id AS "contact_id!", name, affiliation, email AS "email!", phone, url
-               FROM project_contacts WHERE project_id = ? ORDER BY role"#,
-            id_str
+                   FROM project_contacts WHERE project_id = ? ORDER BY role"#,
+            id
         )
         .fetch_all(db())
-        .await?
+        .await?,
+        DetailPageKind::Event => sqlx::query_as!(
+            ContactRow,
+            r#"SELECT contact_id AS "contact_id!", name, affiliation, email AS "email!", phone, url
+                   FROM event_contacts WHERE event_id = ? ORDER BY role"#,
+            id
+        )
+        .fetch_all(db())
+        .await?,
+    };
+
+    Ok(rows
         .into_iter()
         .map(|c| ContactDisplay {
             contact_id: c.contact_id,
@@ -1072,595 +850,50 @@ impl DetailPage {
             phone: c.phone.unwrap_or_default(),
             url: c.url.unwrap_or_default(),
         })
-        .collect::<Vec<_>>();
+        .collect())
+}
 
-        // Non-staff page managers, resolved to emails (editors only).
-        let managers = if can_edit {
-            let user_ids: Vec<Ulid> = sqlx::query_scalar!(
+/// The non-staff managers of the page `id`, by email, for its editors.
+async fn managers(kind: DetailPageKind, id: &str) -> Result<Vec<ManagerDisplay>, Error> {
+    let user_ids =
+        match kind {
+            DetailPageKind::Project => sqlx::query_scalar!(
                 r#"SELECT user_id FROM project_page_editors WHERE project_id = ? ORDER BY user_id"#,
-                id_str
+                id
             )
             .fetch_all(db())
-            .await?
-            .into_iter()
-            .filter_map(|s| s.parse::<Ulid>().ok())
-            .collect();
-
-            let resolved: HashMap<Ulid, String> =
-                crate::admin::autocomplete::resolve_user_names(user_ids.clone())
-                    .await
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
-
-            user_ids
-                .into_iter()
-                .map(|uid| ManagerDisplay {
-                    user_id: uid.to_string(),
-                    email: resolved
-                        .get(&uid)
-                        .cloned()
-                        .unwrap_or_else(|| uid.to_string()),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        let additional_fields = if can_edit {
-            super::detail_page_edit::load_additional_fields(
-                &self.target_id.to_string(),
-                DetailPageKind::Project,
-            )
-            .await
-            .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-
-        // Render editable fields from the row we already loaded — no extra queries.
-        let field_values: HashMap<&'static str, String> = HashMap::from([
-            ("presenter", row.presenter.clone()),
-            ("name", row.name.clone()),
-            ("url", row.url.clone()),
-            ("goal", row.goal.clone()),
-            ("task", row.task.clone()),
-            ("description", row.description.clone()),
-            (
-                "entirely_online",
-                (if row.entirely_online { "true" } else { "false" }).to_string(),
-            ),
-            ("location_name", row.location_name.clone()),
-            ("regions_description", row.regions_description.clone()),
-            ("location_description", row.location_description.clone()),
-            ("address", row.address.clone()),
-            ("city", row.city.clone()),
-            ("state", row.state.clone()),
-            ("zip", row.zip.clone()),
-            ("country", row.country.clone()),
-            ("how_to_join", row.how_to_join.clone()),
-            ("video_url", row.video_url.clone()),
-            (
-                "total_expense",
-                row.total_expense.map(|v| v.to_string()).unwrap_or_default(),
-            ),
-            ("time_per_participation", row.time_per_participation.clone()),
-            ("audiences", audiences.clone()),
-            ("participation_schedule", row.participation_schedule.clone()),
-            ("mobile_app_url_android", row.mobile_app_url_android.clone()),
-            ("mobile_app_url_ios", row.mobile_app_url_ios.clone()),
-            ("mobile_app_url", row.mobile_app_url.clone()),
-            ("training_materials", row.training_materials.clone()),
-            ("classroom_materials", row.classroom_materials.clone()),
-            ("facebook_page", row.facebook_page.clone()),
-            ("twitter_name", row.twitter_name.clone()),
-            ("instagram_page", row.instagram_page.clone()),
-            ("tags", tags.join(", ")),
-        ]);
-        let editable_fields = super::detail_page_edit::render_fields(
-            &id_str,
-            DetailPageKind::Project,
-            can_edit,
-            &field_values,
-        )
-        .await;
-
-        let forms = if can_edit {
-            Some(crate::hosted_form::FormLinks::of_project(self.target_id).await)
-        } else {
-            None
-        };
-
-        let status: DetailPageStatus = row.status.into();
-        let last_updated = if last_edited_str.is_empty() {
-            TimeString::try_from(row.created).ok()
-        } else {
-            TimeString::try_from(last_edited_str).ok()
-        };
-
-        let (description_html, description_delta) =
-            content_to_html(&row.description).unwrap_or_else(|_| (row.description.clone(), None));
-        let (how_to_join_html, how_to_join_delta) =
-            content_to_html(&row.how_to_join).unwrap_or_else(|_| (row.how_to_join.clone(), None));
-
-        let meta_description = common::quill::delta_to_excerpt(
-            description_delta.as_deref().unwrap_or(&row.description),
-            200,
-        );
-
-        // Save back normalized Delta so future renders skip conversion
-        if description_delta.is_some() || how_to_join_delta.is_some() {
-            let project_id = self.target_id;
-            tokio::spawn(async move {
-                if let Some(delta) = description_delta {
-                    let field = crate::project::field::ProjectField {
-                        project_id,
-                        field: crate::project::field::ProjectFieldValue::Description(delta),
-                        source: None,
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized description delta: {e}");
-                    }
-                }
-                if let Some(delta) = how_to_join_delta {
-                    let field = crate::project::field::ProjectField {
-                        project_id,
-                        field: crate::project::field::ProjectFieldValue::HowToJoin(delta),
-                        source: None,
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized how_to_join delta: {e}");
-                    }
-                }
-            });
-        }
-
-        let guidance = GetStartedGuidance::for_project(
-            user_info.is_some(),
-            row.prefix_how_to_logged_in,
-            row.prefix_how_to_logged_out,
-            row.is_affiliate,
-            linked_platform.map(|platform| PlatformAccountForm {
-                target_id: self.target_id.to_string(),
-                platform,
-                project_name: row.name.clone(),
-                project_url: row.url.clone(),
-                visitor: match platform_username {
-                    Some(saved) => PlatformAccountVisitor::SignedIn { saved },
-                    None => PlatformAccountVisitor::SignedOut {
-                        return_to: self.return_to.clone(),
-                    },
-                },
-                changing: false,
-                outcome: PlatformAccountOutcome::Unsubmitted,
-            }),
-        );
-
-        Ok(DetailPageContent {
-            kind: DetailPageKind::Project,
-            editable_fields,
-            slug: self.slug,
-            publish_status: PublishStatus::of(self.published, row.ever_published),
-            new_submission: self.new_submission,
-            target_id: self.target_id.to_string(),
-            name: row.name,
-            presenter: row.presenter,
-            image: row.image,
-            image_credit: row.image_credit,
-            url: row.url,
-            status,
-            like_count,
-            user_has_liked,
-            saved,
-            joined,
-            goal: row.goal,
-            task: row.task,
-            description: description_html,
-            meta_description,
-            how_to_join: how_to_join_html,
-            is_affiliate: row.is_affiliate,
-            guidance,
-            location_type: row.location_type,
-            entirely_online: row.entirely_online,
-            also_online: false,
-            location_name: row.location_name,
-            regions_description: row.regions_description,
-            location_description: row.location_description,
-            address: row.address,
-            city: row.city,
-            state: row.state,
-            zip: row.zip,
-            country: row.country,
-            has_point: row.has_point,
-            total_expense: row
-                .total_expense
-                .map(|v| {
-                    if v == 0.0 {
-                        "Free".to_string()
-                    } else {
-                        format!("${:.2}", v)
-                    }
-                })
-                .unwrap_or_default(),
-            time_per_participation: row.time_per_participation,
-            audiences,
-            participation_schedule: row.participation_schedule,
-            mobile_app_url: row.mobile_app_url,
-            mobile_app_url_ios: row.mobile_app_url_ios,
-            mobile_app_url_android: row.mobile_app_url_android,
-            training_materials: row.training_materials,
-            classroom_materials: row.classroom_materials,
-            participant_files,
-            video_url: row.video_url,
-            twitter_name: row.twitter_name,
-            facebook_page: row.facebook_page,
-            instagram_page: row.instagram_page,
-            tags,
-            last_updated,
-            member_count,
-            instances: Box::new([]),
-            event_zone: None,
-            registration: Default::default(),
-            admission: Default::default(),
-            limited_to: String::new(),
-            ages: Vec::new(),
-            part_of: None,
-            larger_event: None,
-            region_geojson: None,
-            contacts,
-            managers,
-            user_info,
-            reviews,
-            review_count,
-            can_edit,
-            is_staff_editor,
-            additional_fields,
-            facebook_event: crate::event::facebook::FacebookEvent::Unanswered,
-            forms,
-        })
-    }
-
-    async fn prepare_event(
-        self,
-        user_info: Option<Arc<BasicInfo>>,
-    ) -> Result<DetailPageContent, Error> {
-        let id_str = self.target_id.to_string();
-
-        let row = sqlx::query!(
-            r#"
-            SELECT
-                name,
-                published_at IS NOT NULL as "ever_published!: bool",
-                status as "status: EventStatus",
-                presenter,
-                description,
-                image,
-                image_credit,
-                url,
-                how_to_join,
-                location_type,
-                entirely_online as "entirely_online: bool",
-                also_online as "also_online: bool",
-                location_name,
-                location_description,
-                address,
-                city,
-                state,
-                zip,
-                country,
-                ticketing_begins,
-                ticket_url,
-                registration,
-                admission,
-                cost,
-                limited_to,
-                part_of,
-                AsGeoJSON(regions) as "region_geojson: Option<String>",
-                point IS NOT NULL as "has_point: bool",
-                ST_Y(point) as "latitude: f64",
-                ST_X(point) as "longitude: f64",
-                facebook_event as "facebook_event: bool",
-                facebook_event_url,
-                facebook_event_requested as "facebook_event_requested: bool"
-            FROM events
-            WHERE event_id = ?
-            "#,
-            id_str
-        )
-        .fetch_optional(db())
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Event not found: {}", self.target_id))?;
-
-        let id_str2 = id_str.clone();
-        let id_str3 = id_str.clone();
-        let event_id = self.target_id;
-        let user_info_clone = user_info.clone();
-        let user_info_likes = user_info.clone();
-
-        let (tags, instances, likes, edit_permission) = tokio::try_join!(
-            // Tags
-            async {
+            .await?,
+            DetailPageKind::Event => {
                 sqlx::query_scalar!(
-                    "SELECT tag FROM event_tags WHERE event_id = ? ORDER BY tag",
-                    id_str2
+                    r#"SELECT user_id FROM event_page_editors WHERE event_id = ? ORDER BY user_id"#,
+                    id
                 )
                 .fetch_all(db())
-                .await
-                .map_err(Error::from)
-            },
-            // Instances
-            crate::event::read_instances(db(), &id_str3),
-            // Likes: count is cached per-project; per-user liked is fetched live.
-            async {
-                let count = cached_like_count(event_id).await?;
-                let liked = if let Some(ref user) = user_info_likes {
-                    user_has_liked(event_id, user.user_id).await?
-                } else {
-                    false
-                };
-                Ok::<_, Error>((count, liked))
-            },
-            // Edit permission check
-            edit_permission(
-                user_info_clone.as_deref(),
-                DetailPageKind::Event.page(event_id)
-            ),
-        )?;
-
-        let (like_count, user_has_liked) = likes;
-        let (can_edit, is_staff_editor) = edit_permission;
-
-        // Staff's own tags are shown to staff alone.
-        let tags = tags
-            .into_iter()
-            .filter(|tag| crate::tag::shown_to(tag, is_staff_editor))
-            .collect::<Vec<_>>();
-
-        // The larger event this one is part of, linked while published.
-        let part_of = row.part_of.as_deref().map(str::parse::<Ulid>).transpose()?;
-        let larger_event = match part_of {
-            Some(part_of) => crate::event::part_of::LargerEvent::published(part_of).await?,
-            None => None,
+                .await?
+            }
         };
-        let ages =
-            crate::choice::ChoiceValue::picked_by(crate::choice::ChoiceList::Audience, &id_str)
-                .await?;
-
-        // Organizer contacts (rendered only for editors — see the template).
-        let contacts = sqlx::query!(
-            r#"SELECT contact_id AS "contact_id!", name, affiliation, email AS "email!", phone, url
-               FROM event_contacts WHERE event_id = ? ORDER BY role"#,
-            id_str
-        )
-        .fetch_all(db())
-        .await?
+    let user_ids: Vec<Ulid> = user_ids
         .into_iter()
-        .map(|c| ContactDisplay {
-            contact_id: c.contact_id,
-            name: c.name.unwrap_or_default(),
-            affiliation: c.affiliation.unwrap_or_default(),
-            email: c.email,
-            phone: c.phone.unwrap_or_default(),
-            url: c.url.unwrap_or_default(),
-        })
-        .collect::<Vec<_>>();
+        .filter_map(|s| s.parse::<Ulid>().ok())
+        .collect();
 
-        // Non-staff page managers, resolved to emails (editors only).
-        let managers = if can_edit {
-            let user_ids: Vec<Ulid> = sqlx::query_scalar!(
-                r#"SELECT user_id FROM event_page_editors WHERE event_id = ? ORDER BY user_id"#,
-                id_str
-            )
-            .fetch_all(db())
-            .await?
-            .into_iter()
-            .filter_map(|s| s.parse::<Ulid>().ok())
-            .collect();
-
-            let resolved: HashMap<Ulid, String> =
-                crate::admin::autocomplete::resolve_user_names(user_ids.clone())
-                    .await
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
-
-            user_ids
-                .into_iter()
-                .map(|uid| ManagerDisplay {
-                    user_id: uid.to_string(),
-                    email: resolved
-                        .get(&uid)
-                        .cloned()
-                        .unwrap_or_else(|| uid.to_string()),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        let additional_fields = if can_edit {
-            super::detail_page_edit::load_additional_fields(
-                &self.target_id.to_string(),
-                DetailPageKind::Event,
-            )
+    let resolved: HashMap<Ulid, String> =
+        crate::admin::autocomplete::resolve_user_names(user_ids.clone())
             .await
             .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+            .into_iter()
+            .collect();
 
-        // Render editable fields from the row we already loaded — no extra queries.
-        let mut field_values: HashMap<&'static str, String> = HashMap::from([
-            ("presenter", row.presenter.clone()),
-            ("name", row.name.clone()),
-            ("url", row.url.clone()),
-            ("description", row.description.clone()),
-            (
-                "entirely_online",
-                (if row.entirely_online { "true" } else { "false" }).to_string(),
-            ),
-            ("location_name", row.location_name.clone()),
-            ("location_description", row.location_description.clone()),
-            ("address", row.address.clone()),
-            ("city", row.city.clone()),
-            ("state", row.state.clone()),
-            ("zip", row.zip.clone()),
-            ("country", row.country.clone()),
-            ("how_to_join", row.how_to_join.clone()),
-            ("tags", tags.join(", ")),
-        ]);
-        for &field in super::detail_page_edit::editable_field_list(DetailPageKind::Event) {
-            if let Some(list) = super::detail_page_edit::choice_field(field, DetailPageKind::Event)
-            {
-                field_values.insert(field, choice_field_value(list, &id_str).await?);
-            }
-        }
-        let editable_fields = super::detail_page_edit::render_fields(
-            &id_str,
-            DetailPageKind::Event,
-            can_edit,
-            &field_values,
-        )
-        .await;
-
-        let status: DetailPageStatus = row.status.into();
-
-        let (description_html, description_delta) =
-            content_to_html(&row.description).unwrap_or_else(|_| (row.description.clone(), None));
-        let (how_to_join_html, how_to_join_delta) =
-            content_to_html(&row.how_to_join).unwrap_or_else(|_| (row.how_to_join.clone(), None));
-
-        let meta_description = common::quill::delta_to_excerpt(
-            description_delta.as_deref().unwrap_or(&row.description),
-            200,
-        );
-
-        // Save back normalized Delta so future renders skip conversion
-        if description_delta.is_some() || how_to_join_delta.is_some() {
-            let event_id = self.target_id;
-            tokio::spawn(async move {
-                if let Some(delta) = description_delta {
-                    let field = crate::event::field::EventField {
-                        event_id,
-                        field: crate::event::field::EventFieldValue::Description(delta),
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized event description delta: {e}");
-                    }
-                }
-                if let Some(delta) = how_to_join_delta {
-                    let field = crate::event::field::EventField {
-                        event_id,
-                        field: crate::event::field::EventFieldValue::HowToJoin(delta),
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized event how_to_join delta: {e}");
-                    }
-                }
-            });
-        }
-
-        let event_zone = crate::event::zone::EventVenue {
-            latitude: row.latitude,
-            longitude: row.longitude,
-            location_type: &row.location_type,
-            entirely_online: row.entirely_online,
-            address: &row.address,
-            city: &row.city,
-            state: &row.state,
-            zip: &row.zip,
-            country: &row.country,
-        }
-        .zone()
-        .await;
-
-        Ok(DetailPageContent {
-            kind: DetailPageKind::Event,
-            editable_fields,
-            slug: self.slug,
-            publish_status: PublishStatus::of(self.published, row.ever_published),
-            new_submission: self.new_submission,
-            target_id: self.target_id.to_string(),
-            name: row.name,
-            presenter: row.presenter,
-            image: row.image,
-            image_credit: row.image_credit,
-            url: row.url,
-            status,
-            like_count,
-            user_has_liked,
-            saved: false,
-            joined: false,
-            goal: String::new(),
-            task: String::new(),
-            description: description_html,
-            meta_description,
-            how_to_join: how_to_join_html,
-            is_affiliate: false,
-            guidance: GetStartedGuidance::Nothing,
-            location_type: row.location_type,
-            entirely_online: row.entirely_online,
-            also_online: row.also_online,
-            location_name: row.location_name,
-            regions_description: String::new(),
-            location_description: row.location_description,
-            address: row.address,
-            city: row.city,
-            state: row.state,
-            zip: row.zip,
-            country: row.country,
-            has_point: row.has_point,
-            total_expense: String::new(),
-            time_per_participation: String::new(),
-            audiences: String::new(),
-            participation_schedule: String::new(),
-            mobile_app_url: String::new(),
-            mobile_app_url_ios: String::new(),
-            mobile_app_url_android: String::new(),
-            training_materials: String::new(),
-            classroom_materials: String::new(),
-            participant_files: Vec::new(),
-            video_url: String::new(),
-            twitter_name: String::new(),
-            facebook_page: String::new(),
-            instagram_page: String::new(),
-            tags,
-            last_updated: None,
-            member_count: 0,
-            instances,
-            event_zone,
-            registration: crate::event::registration::EventRegistration {
-                registration: crate::event::registration::Registration::parse(&row.registration),
-                ticket_url: row.ticket_url,
-                ticketing_begins: row
-                    .ticketing_begins
-                    .and_then(|s| TimeString::try_from(s).ok()),
-            },
-            admission: crate::event::admission::EventAdmission {
-                admission: crate::event::admission::Admission::parse(&row.admission),
-                cost: row.cost,
-            },
-            limited_to: row.limited_to,
-            ages,
-            part_of,
-            larger_event,
-            region_geojson: row.region_geojson.flatten(),
-            contacts,
-            managers,
-            user_info,
-            reviews: Vec::new(),
-            review_count: 0,
-            can_edit,
-            is_staff_editor,
-            additional_fields,
-            facebook_event: crate::event::facebook::FacebookEvent::from_columns(
-                row.facebook_event,
-                row.facebook_event_url,
-                row.facebook_event_requested,
-            ),
-            forms: None,
+    Ok(user_ids
+        .into_iter()
+        .map(|uid| ManagerDisplay {
+            user_id: uid.to_string(),
+            email: resolved
+                .get(&uid)
+                .cloned()
+                .unwrap_or_else(|| uid.to_string()),
         })
-    }
+        .collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -2729,6 +1962,67 @@ mod tests {
     use assert2::check;
 
     use super::*;
+
+    fn actions(saved: Option<bool>, joined: Option<bool>) -> String {
+        DetailActions {
+            target_id: "01JN83CEPG945JDYRZAJT1BQRW",
+            url: "https://example.org",
+            saved,
+            signed_in: true,
+            can_edit: false,
+            joined,
+        }
+        .render_once()
+        .unwrap()
+    }
+
+    #[test]
+    fn a_page_offers_saving_and_joining_only_when_it_can_be() {
+        let event = actions(None, None);
+        check!(!event.contains(r#"id="save-button""#));
+        check!(!event.contains("I already joined"));
+
+        let project = actions(Some(false), Some(false));
+        check!(project.contains(r#"id="save-button""#));
+        check!(project.contains("I already joined"));
+
+        check!(!actions(Some(true), Some(true)).contains("I already joined"));
+    }
+
+    fn how_to_join(
+        guidance: Option<&GetStartedGuidance>,
+        how_to_join: &str,
+        can_edit: bool,
+    ) -> String {
+        HowToJoinBox {
+            heading: "How to participate",
+            guidance,
+            how_to_join,
+            field: crate::component::detail_page_edit::FieldDisplay::build(
+                "01JN83CEPG945JDYRZAJT1BQRW".into(),
+                "how_to_join",
+                DetailPageKind::Event,
+                String::new(),
+                can_edit,
+                how_to_join.into(),
+                how_to_join.is_empty(),
+            ),
+            can_edit,
+        }
+        .render_once()
+        .unwrap()
+    }
+
+    #[test]
+    fn nothing_on_how_to_join_is_shown_to_editors_alone() {
+        check!(!how_to_join(None, "", false).contains("How to participate"));
+        check!(how_to_join(None, "", true).contains("edit-only"));
+        check!(!how_to_join(None, "<p>Come</p>", false).contains("edit-only"));
+        check!(
+            how_to_join(Some(&GetStartedGuidance::Affiliate), "", false)
+                .contains("SciStarter Affiliate project")
+        );
+    }
 
     #[test]
     fn an_unlisted_page_says_whether_it_was_ever_listed() {

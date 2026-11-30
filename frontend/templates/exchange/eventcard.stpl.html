@@ -4,6 +4,7 @@
   <% } %>
   <figure class="section project-image overflow-hidden u-txt-c u-mb-sm">
     <a href="/exchange/<%= self.exchange.exchange_id() %>/<%= &self.event.slug %>/event.html" class="project-frame project-frame-rect full-width">
+      <%- crate::event::date_banner(self.event.session.as_ref().map(|session| session.begin.as_str()), self.event.zone.as_ref(), crate::event::CardDate::Elsewhere) %>
       <img loading="lazy" src="<%= &self.event.image %>" alt="event image" class="u-p-sm">
     </a>
     <figcaption><% if !self.event.image_credit.is_empty() { %><span title="<%= &self.event.image_credit %>"><%= self.event.image_credit.chars().take(32).collect::<String>() %></span><% } %></figcaption>

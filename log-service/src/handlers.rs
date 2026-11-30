@@ -116,43 +116,23 @@ pub async fn handle_page_view(req: &async_nats::service::Request) -> Result<()> 
 }
 
 pub async fn handle_clickthrough(req: &async_nats::service::Request) -> Result<()> {
-    let (
-        when,
-        ip_address,
-        device_id,
-        interaction_id,
-        user_id,
-        from_path,
-        to_url,
-        link_type,
-        program_id,
-        geolocation,
-    ): (
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-        String,
-        String,
-        String,
-        Option<String>,
-        String,
-    ) = decode_structured_message(req.message.clone())?;
-
+    use common::message::log::ClickthroughMessage;
     use log_service::database::tables::ClickthroughRow;
 
+    let message: ClickthroughMessage = decode_structured_message(req.message.clone())?;
+
     let row = ClickthroughRow {
-        when,
-        ip_address,
-        device_id,
-        interaction_id,
-        user_id,
-        from_path,
-        to_url,
-        link_type,
-        program_id,
-        geolocation,
+        when: message.when,
+        ip_address: message.ip_address,
+        device_id: message.device_id,
+        interaction_id: message.interaction_id,
+        user_id: message.user_id,
+        from_path: message.from_path,
+        to_url: message.to_url,
+        link_type: message.link_type,
+        program_id: message.program_id,
+        geolocation: message.geolocation,
+        request: Some(message.request),
     };
 
     // Clone database reference and drop it immediately after use
@@ -1185,6 +1165,7 @@ pub async fn handle_external_link_clickthrough(
             link_type: request.link_type,
             program_id: request.program_id,
             geolocation,
+            request: Some(request.request),
         };
 
         let database = DATABASE

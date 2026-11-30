@@ -23,6 +23,7 @@ pub mod quill;
 pub mod redirect;
 pub mod referrals;
 pub mod report_kit;
+pub mod request_kind;
 pub mod sequence;
 pub mod serde_utils;
 pub mod service;

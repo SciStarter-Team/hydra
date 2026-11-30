@@ -1,16 +1,21 @@
 use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
 use crate::peering::LoadStorePeered;
+use crate::request_kind::{Hit, counted_redirect, refuse_prefetch};
 use crate::session::pending_transitions;
 use crate::upload::storage::FileMetadata;
 use anyhow::{Context, Result};
 use common::message::user::{
     BasicInfo, WorkflowProgressRequest, WorkflowProgressResponse, WorkflowType,
 };
+use common::request_kind::RequestKind;
 use common::service::log_clickthrough;
 use poem::{
-    Body, IntoResponse, Response, handler,
-    http::{StatusCode, header::CONTENT_TYPE},
+    Body, Response, handler,
+    http::{
+        StatusCode,
+        header::{CACHE_CONTROL, CONTENT_TYPE},
+    },
     session::Session,
     web::{Path, Query, RealIp},
 };
@@ -464,14 +469,20 @@ pub async fn handle_go_url(
     RealIp(ip_address): RealIp,
     device: Device,
     interaction: Interaction,
+    hit: Hit,
     Path(slug): Path<String>,
     Query(query): Query<ProgramQuery>,
-) -> Result<impl IntoResponse, poem::Error> {
+) -> Result<Response, poem::Error> {
     // Log the access with user information if available
     if let Some(ref user) = user_info {
-        info!("User {} accessing go URL: {}", user.user_id, slug);
+        info!(
+            "User {} accessing go URL: {} ({})",
+            user.user_id,
+            slug,
+            hit.kind()
+        );
     } else {
-        info!("Anonymous user accessing go URL: {}", slug);
+        info!("Anonymous user accessing go URL: {} ({})", slug, hit.kind());
     }
 
     let query_string = req.uri().query().unwrap_or("");
@@ -481,115 +492,103 @@ pub async fn handle_go_url(
         format!("/go/{}?{}", slug, query_string)
     };
 
-    // Look up the GoUrl entry
-    match GoUrl::load(slug.clone()).await {
-        Ok(go_url) => {
+    let go_url = GoUrl::load(slug.clone()).await.map_err(|e| {
+        error!("Failed to find go URL {}: {}", slug, e);
+        poem::Error::from_string("URL not found", StatusCode::NOT_FOUND)
+    })?;
+
+    // Every hit is logged, whatever its kind, and whoever reads the log
+    // decides which ones count. A file is logged once it is found.
+    let log_hit = |to_url: String, program_id: Option<String>| {
+        log_clickthrough(
+            None, // when
+            ip_address
+                .unwrap_or_else(|| IpAddr::from([0, 0, 0, 0]))
+                .to_string(), // ip_address
+            device.clone(), // device_id
+            interaction.clone(), // interaction_id
+            user_info.as_ref().map(|u| u.user_id), // user_id
+            from_path.clone(), // from_path
+            to_url, // to_url
+            "golink", // link_type
+            program_id, // program_id
+            None, // geolocation - will be resolved
+            hit.0.clone(),
+        )
+    };
+
+    match hit.kind() {
+        RequestKind::Prefetch => {
+            let to_url = match &go_url.url_type {
+                GoUrlType::TrackedFile { file_id } => format!("file:{}", file_id),
+                GoUrlType::Redirect { target_url } => target_url.clone(),
+            };
+
+            if let Err(e) = log_hit(to_url, query.program.clone()).await {
+                error!("Failed to log prefetch of go URL {}: {}", slug, e);
+            }
+
+            return Ok(refuse_prefetch());
+        }
+        // Only somebody following the link takes the step it records or
+        // carries the session value it sets.
+        RequestKind::Click => {
             record_tracked_transition(&go_url, user_info.as_ref(), session).await;
             apply_session_set(&go_url, session);
-
-            match go_url.url_type {
-                GoUrlType::TrackedFile { file_id } => {
-                    // Handle tracked file
-                    use crate::upload::STORAGE;
-                    match STORAGE
-                        .get_file(file_id, user_info.as_ref().map(|u| u.user_id))
-                        .await
-                    {
-                        Ok((metadata, data)) => {
-                            // Log the file access via friendly URL as clickthrough
-                            let program_id = query
-                                .program
-                                .as_ref()
-                                .map(|p| p.clone())
-                                .or_else(|| Some(file_id.to_string())); // Use file_id if no program specified
-
-                            if let Err(e) = log_clickthrough(
-                                None, // when
-                                ip_address
-                                    .unwrap_or_else(|| IpAddr::from([0, 0, 0, 0]))
-                                    .to_string(), // ip_address
-                                device, // device_id
-                                interaction, // interaction_id
-                                user_info.as_ref().map(|u| u.user_id), // user_id
-                                from_path.clone(), // from_path
-                                format!("file:{}", file_id), // to_url
-                                "golink", // link_type
-                                program_id, // program_id
-                                None, // geolocation - will be resolved
-                            )
-                            .await
-                            {
-                                error!("Failed to log file clickthrough: {}", e);
-                            }
-
-                            let content_type = metadata
-                                .content_type
-                                .unwrap_or_else(|| "application/octet-stream".to_string());
-
-                            let mut response = Response::builder()
-                                .status(StatusCode::OK)
-                                .header(CONTENT_TYPE, content_type);
-
-                            // Add attachment headers if force_download is true
-                            if metadata.force_download {
-                                response = response.header(
-                                    "Content-Disposition",
-                                    if let Some(filename) = &metadata.original_filename {
-                                        format!("attachment; filename=\"{}\"", filename)
-                                    } else {
-                                        "attachment".to_string()
-                                    },
-                                );
-                            }
-
-                            Ok(response.body(Body::from_bytes(data.into())))
-                        }
-                        Err(e) => {
-                            error!("Failed to retrieve file via go URL {}: {}", slug, e);
-                            Err(poem::Error::from_string(
-                                "File not found",
-                                StatusCode::NOT_FOUND,
-                            ))
-                        }
-                    }
-                }
-                GoUrlType::Redirect { target_url } => {
-                    // Log the redirect access as clickthrough
-                    let program_id = query.program.as_ref().map(|p| p.clone());
-
-                    if let Err(e) = log_clickthrough(
-                        None, // when
-                        ip_address
-                            .unwrap_or_else(|| IpAddr::from([0, 0, 0, 0]))
-                            .to_string(), // ip_address
-                        device, // device_id
-                        interaction, // interaction_id
-                        user_info.as_ref().map(|u| u.user_id), // user_id
-                        from_path.clone(), // from_path
-                        target_url.clone(), // to_url
-                        "golink", // link_type
-                        program_id, // program_id from query
-                        None, // geolocation - will be resolved
-                    )
-                    .await
-                    {
-                        error!("Failed to log redirect clickthrough: {}", e);
-                    }
-
-                    // Return redirect response
-                    Ok(Response::builder()
-                        .status(StatusCode::FOUND)
-                        .header("Location", target_url)
-                        .body(Body::empty()))
-                }
-            }
         }
-        Err(e) => {
-            error!("Failed to find go URL {}: {}", slug, e);
-            Err(poem::Error::from_string(
-                "URL not found",
-                StatusCode::NOT_FOUND,
-            ))
+        RequestKind::Probe | RequestKind::Embed | RequestKind::Automated => {}
+    }
+
+    match go_url.url_type {
+        GoUrlType::TrackedFile { file_id } => {
+            // Handle tracked file
+            use crate::upload::STORAGE;
+            let (metadata, data) = STORAGE
+                .get_file(file_id, user_info.as_ref().map(|u| u.user_id))
+                .await
+                .map_err(|e| {
+                    error!("Failed to retrieve file via go URL {}: {}", slug, e);
+                    poem::Error::from_string("File not found", StatusCode::NOT_FOUND)
+                })?;
+
+            // Use file_id if no program specified
+            let program_id = query.program.clone().or_else(|| Some(file_id.to_string()));
+
+            if let Err(e) = log_hit(format!("file:{}", file_id), program_id).await {
+                error!("Failed to log file clickthrough: {}", e);
+            }
+
+            let content_type = metadata
+                .content_type
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+
+            // `no-store`, as for a redirect: the next time somebody follows
+            // the link, it reaches the server and is counted.
+            let mut response = Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, content_type)
+                .header(CACHE_CONTROL, "no-store");
+
+            // Add attachment headers if force_download is true
+            if metadata.force_download {
+                response = response.header(
+                    "Content-Disposition",
+                    if let Some(filename) = &metadata.original_filename {
+                        format!("attachment; filename=\"{}\"", filename)
+                    } else {
+                        "attachment".to_string()
+                    },
+                );
+            }
+
+            Ok(response.body(Body::from_bytes(data.into())))
+        }
+        GoUrlType::Redirect { target_url } => {
+            if let Err(e) = log_hit(target_url.clone(), query.program.clone()).await {
+                error!("Failed to log redirect clickthrough: {}", e);
+            }
+
+            Ok(counted_redirect(&target_url))
         }
     }
 }

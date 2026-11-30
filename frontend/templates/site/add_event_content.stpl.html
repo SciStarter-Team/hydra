@@ -23,25 +23,11 @@
       <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &self.values.exchange %>">
       <p class="field-help add-area-note">Fields marked <span aria-hidden="true">*</span> are required.</p>
 
-      <section class="add-section" aria-labelledby="add-section-about">
-        <h2 id="add-section-about" class="add-section-title">About your event</h2>
-
-        <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint("Enter event name").required().limit(crate::event::rules::NAME_LIMIT).errors(errors) %>
-
-        <div class="add-stack">
-          <%+ self.image %>
-        </div>
-
-        <div>
-          <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "Event description", self.values.description.as_str()).id("event-description").required().described_by("description-help").errors(errors) %>
-          <p id="description-help" class="field-help">What is your event about? What will people learn or do? Why should they attend?</p>
-        </div>
-
-        <div>
-          <%+ FloatingField::new(FieldKind::Text, "presenter", crate::event::PRESENTER_LABEL, self.values.presenter.as_str()).hint("Organization name").described_by("presenter-help") %>
-          <p id="presenter-help" class="field-help">Who is hosting this event? This information will appear publicly.</p>
-        </div>
-      </section>
+      <%# The event's name comes first, on its own, and then when and where
+          it is, before what it's about. %>
+      <div class="add-area add-area-name">
+        <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint("Enter event name").required().errors(errors) %>
+      </div>
 
       <section class="add-section" aria-labelledby="add-section-when">
         <h2 id="add-section-when" class="add-section-title">When and where</h2>
@@ -63,10 +49,28 @@
         <%+ self.location %>
       </section>
 
+      <section class="add-section" aria-labelledby="add-section-about">
+        <h2 id="add-section-about" class="add-section-title">About your event</h2>
+
+        <div class="add-stack">
+          <%+ self.image %>
+        </div>
+
+        <div>
+          <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "Event description", self.values.description.as_str()).id("event-description").required().described_by("description-help").errors(errors) %>
+          <p id="description-help" class="field-help">What is your event about? What will people learn or do? Why should they attend?</p>
+        </div>
+
+        <div>
+          <%+ FloatingField::new(FieldKind::Text, "presenter", crate::event::PRESENTER_LABEL, self.values.presenter.as_str()).hint("Organization name").described_by("presenter-help") %>
+          <p id="presenter-help" class="field-help">Who is hosting this event? This information will appear publicly.</p>
+        </div>
+      </section>
+
       <%# Everyone is welcome unless the organizer says otherwise; an event
           for a specific audience names it, which the event page and the
           finder's cards show, and what ages it suits. Asked straight after
-          when and where, as Darlene's latest review places it. %>
+          what the event is about, as Darlene's latest review places it. %>
       <section class="add-section" aria-labelledby="add-section-who">
         <h2 id="add-section-who" class="add-section-title">Who can participate?<span class="pill-required" aria-hidden="true"> *</span></h2>
         <%+ crate::component::event_answers::AttendanceFields { attendance: self.values.attendance, limited_to: &self.values.limited_to, ages: self.audience, legend_shown: false, errors } %>

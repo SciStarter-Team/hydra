@@ -1081,8 +1081,8 @@
         <div class="md:col-span-2">
           <form hx-put="/-admin/projects/<%= self.project.id %>/multiselect/practices" hx-target="this" hx-swap="none">
             <wa-select name="value[]" label="Practices" multiple with-clear>
-              <% for option in crate::project::field::PRACTICES_VOCABULARY { %>
-                <wa-option value="<%= option %>"<% if self.project.practices.contains(&(*option).to_string()) { %> selected<% } %>><%= option %></wa-option>
+              <% for option in crate::project::field::PRACTICES_VOCABULARY.names() { %>
+                <wa-option value="<%= option %>"<% if self.project.practices.iter().any(|picked| picked == option) { %> selected<% } %>><%= option %></wa-option>
               <% } %>
             </wa-select>
             <button type="submit" class="mt-2 inline-flex items-center px-3 py-2 border border-gray-300 rounded-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700">Save Practices</button>

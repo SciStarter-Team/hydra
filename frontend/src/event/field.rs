@@ -91,6 +91,19 @@ pub enum EventFieldValue {
 }
 
 impl EventFieldValue {
+    /// Whether this is a part of the event's address, a change to which
+    /// moves its point ([`crate::geocode::repin_event`]).
+    pub fn is_address_part(&self) -> bool {
+        matches!(
+            self,
+            EventFieldValue::Address(_)
+                | EventFieldValue::City(_)
+                | EventFieldValue::State(_)
+                | EventFieldValue::Zip(_)
+                | EventFieldValue::Country(_)
+        )
+    }
+
     /// The group an editor gave the event as limited to, as it is kept:
     /// without the space around it.
     pub fn limited_to(group: &str) -> Self {
@@ -1487,61 +1500,11 @@ impl LoadStorePeered for EventField {
             EventFieldValue::LocationDescription(location_description) => {
                 self.save_location_description(location_description).await
             }
-            EventFieldValue::Address(address) => {
-                let result = self.save_address(address).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_event_point(self.event_id).await
-                    {
-                        eprintln!("Geocoding after address save failed: {e}");
-                    }
-                }
-                result
-            }
-            EventFieldValue::City(city) => {
-                let result = self.save_city(city).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_event_point(self.event_id).await
-                    {
-                        eprintln!("Geocoding after city save failed: {e}");
-                    }
-                }
-                result
-            }
-            EventFieldValue::Zip(zip) => {
-                let result = self.save_zip(zip).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_event_point(self.event_id).await
-                    {
-                        eprintln!("Geocoding after zip save failed: {e}");
-                    }
-                }
-                result
-            }
-            EventFieldValue::State(state) => {
-                let result = self.save_state(state).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_event_point(self.event_id).await
-                    {
-                        eprintln!("Geocoding after state save failed: {e}");
-                    }
-                }
-                result
-            }
-            EventFieldValue::Country(country) => {
-                let result = self.save_country(country).await;
-                if result.is_ok() {
-                    if let Err(e) =
-                        crate::geocode::geocode_and_update_event_point(self.event_id).await
-                    {
-                        eprintln!("Geocoding after country save failed: {e}");
-                    }
-                }
-                result
-            }
+            EventFieldValue::Address(address) => self.save_address(address).await,
+            EventFieldValue::City(city) => self.save_city(city).await,
+            EventFieldValue::Zip(zip) => self.save_zip(zip).await,
+            EventFieldValue::State(state) => self.save_state(state).await,
+            EventFieldValue::Country(country) => self.save_country(country).await,
             EventFieldValue::Formats(slugs) => {
                 self.save_choices(crate::choice::ChoiceList::EventFormat, slugs)
                     .await

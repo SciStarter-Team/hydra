@@ -41,6 +41,28 @@ pub enum ReferenceType {
     PublicationsList,
 }
 
+impl ReferenceType {
+    /// The kinds, in orrery's numbering (`Reference.REFERENCE_TYPE_CHOICES`):
+    /// each one's number is its place here.
+    pub const ALL: [ReferenceType; 8] = [
+        ReferenceType::Blog,
+        ReferenceType::PopularPublication,
+        ReferenceType::PeerReviewed,
+        ReferenceType::Reports,
+        ReferenceType::OtherMedia,
+        ReferenceType::OtherPublications,
+        ReferenceType::MediaCoverageList,
+        ReferenceType::PublicationsList,
+    ];
+
+    /// The kind orrery numbers `code`.
+    pub fn from_orrery_code(code: i64) -> Option<ReferenceType> {
+        usize::try_from(code)
+            .ok()
+            .and_then(|code| ReferenceType::ALL.get(code).copied())
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectReference {
     pub reference_id: Ulid,
@@ -51,6 +73,11 @@ pub struct ProjectReference {
     pub citation: String,
     pub detailed_citation: String,
     pub sort_order: i32,
+
+    /// orrery's id for it, which the sync finds it by; none for one made
+    /// here. Absent from peers that predate it.
+    #[serde(default)]
+    pub orrery_id: Option<i64>,
 }
 
 struct ProjectReferenceDB {
@@ -62,6 +89,7 @@ struct ProjectReferenceDB {
     citation: String,
     detailed_citation: String,
     sort_order: i64,
+    orrery_id: Option<i64>,
 }
 
 impl TryFrom<ProjectReferenceDB> for ProjectReference {
@@ -77,6 +105,7 @@ impl TryFrom<ProjectReferenceDB> for ProjectReference {
             citation: value.citation,
             detailed_citation: value.detailed_citation,
             sort_order: value.sort_order as i32,
+            orrery_id: value.orrery_id,
         })
     }
 }
@@ -86,7 +115,7 @@ impl ProjectReference {
         let entity_id_str = entity_id.to_string();
         let items = sqlx::query_as!(
             ProjectReferenceDB,
-            r#"SELECT reference_id, entity_id, label, reference_type, url, citation, detailed_citation, sort_order
+            r#"SELECT reference_id, entity_id, label, reference_type, url, citation, detailed_citation, sort_order, orrery_id
                FROM project_references
                WHERE entity_id = ?
                ORDER BY sort_order ASC"#,
@@ -102,6 +131,57 @@ impl ProjectReference {
     }
 }
 
+impl ProjectReference {
+    /// The id of the reference the sync is sending as orrery's `orrery_id`:
+    /// the one already held under that id, or else one of the same project
+    /// held without an id that says the same, as the sync stored them before
+    /// it kept orrery's ids; `None` for one not yet held.
+    pub async fn synced_id(&self, orrery_id: i64) -> Result<Option<Ulid>, Error> {
+        let entity_id = self.entity_id.to_string();
+        let reference_type = self.reference_type.to_string();
+        let found = sqlx::query_scalar!(
+            r#"SELECT reference_id AS "reference_id!" FROM project_references
+               WHERE orrery_id = ?1
+                  OR (orrery_id IS NULL AND entity_id = ?2 AND label = ?3
+                      AND reference_type = ?4 AND url = ?5 AND citation = ?6
+                      AND detailed_citation = ?7)
+               ORDER BY orrery_id IS NULL, reference_id
+               LIMIT 1"#,
+            orrery_id,
+            entity_id,
+            self.label,
+            reference_type,
+            self.url,
+            self.citation,
+            self.detailed_citation,
+        )
+        .fetch_optional(db())
+        .await?;
+        Ok(found.map(|id| id.parse()).transpose()?)
+    }
+
+    /// Give `entity_id` just `references`, in their order, in place of
+    /// those it had, as orrery's `Reference.replace_for` does.
+    pub async fn replace_for(
+        entity_id: Ulid,
+        references: Vec<ProjectReference>,
+    ) -> Result<(), Error> {
+        for held in ProjectReference::get_for_entity(entity_id).await? {
+            ProjectReference::delete(held.reference_id).await?;
+        }
+        for (position, reference) in references.into_iter().enumerate() {
+            ProjectReference {
+                entity_id,
+                sort_order: position as i32,
+                ..reference
+            }
+            .store()
+            .await?;
+        }
+        Ok(())
+    }
+}
+
 impl LoadStorePeered for ProjectReference {
     type DatabaseKey = Ulid;
 
@@ -112,7 +192,7 @@ impl LoadStorePeered for ProjectReference {
         let reference_id_str = reference_id.to_string();
         Ok(sqlx::query_as!(
             ProjectReferenceDB,
-            r#"SELECT reference_id, entity_id, label, reference_type, url, citation, detailed_citation, sort_order
+            r#"SELECT reference_id, entity_id, label, reference_type, url, citation, detailed_citation, sort_order, orrery_id
                FROM project_references
                WHERE reference_id = ?"#,
             reference_id_str,
@@ -131,9 +211,10 @@ impl LoadStorePeered for ProjectReference {
 
         sqlx::query!(
             r#"INSERT INTO project_references (
-                 reference_id, entity_id, label, reference_type, url, citation, detailed_citation, sort_order
+                 reference_id, entity_id, label, reference_type, url, citation, detailed_citation, sort_order,
+               orrery_id
                )
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (reference_id) DO UPDATE SET
                  entity_id = excluded.entity_id,
                  label = excluded.label,
@@ -141,7 +222,8 @@ impl LoadStorePeered for ProjectReference {
                  url = excluded.url,
                  citation = excluded.citation,
                  detailed_citation = excluded.detailed_citation,
-                 sort_order = excluded.sort_order"#,
+                 sort_order = excluded.sort_order,
+                 orrery_id = excluded.orrery_id"#,
             reference_id_str,
             entity_id_str,
             self.label,
@@ -150,6 +232,7 @@ impl LoadStorePeered for ProjectReference {
             self.citation,
             self.detailed_citation,
             sort_order_i64,
+            self.orrery_id,
         )
         .execute(db())
         .await?;

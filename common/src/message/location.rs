@@ -98,6 +98,23 @@ pub struct GeocodeResolveResponse {
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct GeocodeForwardRequest {
     pub query: String,
+
+    /// Where the place must be, or `None` for anywhere in the world.
+    #[serde(default)]
+    pub within: Option<GeocodeWithin>,
+}
+
+/// Where a forward geocode must find its place. A place found elsewhere is no
+/// answer, so the caller can look again with less to go on.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct GeocodeWithin {
+    /// The country searched, as its ISO 3166-1 alpha-2 code (`us`).
+    pub country: String,
+
+    /// The state, province or the like that the place must be in, as the
+    /// code its ISO 3166-2 subdivision has within the country (`AZ`), or
+    /// `None` for anywhere in the country.
+    pub state: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]

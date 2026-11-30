@@ -252,13 +252,13 @@ impl Footprint {
 /// measures one footprint against the region list rather than the region
 /// list against the catalogue.
 ///
-/// Three places write what a project's footprint is made of -- its
+/// Two places write what a project's footprint is made of -- its
 /// geometry, and the `location_type` that decides whether the geometry
-/// counts -- and all three call this: `ProjectAll::save_to_database` for a
-/// whole-project save, the `Point`, `Regions` and `LocationType` field
-/// savers for a single edited field, and
-/// `geocode::geocode_and_update_project_point` for a point derived from an
-/// address. A fourth writer would need to call it too.
+/// counts -- and both call this: `ProjectAll::save_to_database` for a
+/// whole-project save, and the `Point`, `Regions` and `LocationType` field
+/// savers for a single edited field, a point derived from an address among
+/// them (`geocode::repin_project`). A third writer would need to call it
+/// too.
 pub async fn refresh_project(project_id: &str) -> Result<(), Error> {
     refresh(Footprint::Project, project_id).await
 }
@@ -267,9 +267,9 @@ pub async fn refresh_project(project_id: &str) -> Result<(), Error> {
 /// for a project.
 ///
 /// The writers of an event's footprint mirror a project's, and all of them
-/// call this: `EventAll::save_to_database`, including the point it derives
-/// from the event's area, the `Point`, `Regions` and `LocationType` field
-/// savers, and `geocode::geocode_and_update_event_point`.
+/// call this: `EventAll::save_to_database`, `EventLocation::save`, and the
+/// `Point`, `Regions` and `LocationType` field savers, a point derived from
+/// an address among them (`geocode::repin_event`).
 pub async fn refresh_event(event_id: &str) -> Result<(), Error> {
     refresh(Footprint::Event, event_id).await
 }

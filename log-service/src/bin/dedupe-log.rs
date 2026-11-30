@@ -1,9 +1,13 @@
 //! One-shot repair for events that were logged more than once.
 //!
-//! Two importers used to write a row per *delivery* rather than per event
+//! Three importers used to write a row per *delivery* rather than per event
 //! (see the module docs in `sync.rs`), so a join that orrery re-delivered 715
 //! times became 715 rows carrying the identical microsecond timestamp. The
 //! importers no longer do that; this removes the rows they already wrote.
+//!
+//! The golink importer's cursor kept only `when`, never the id, so on every
+//! poll orrery sent its last row again and it was logged again: one extra
+//! copy of one hit an hour, for as long as the importer ran.
 //!
 //! It is a repair, not a maintenance job. The compactor is deliberately left
 //! alone: collapsing "identical events" is a claim about what the source
@@ -23,7 +27,8 @@
 //! meets a row it has no record of it and logs it once -- correctly, as far as
 //! it can tell. Every event can therefore gain one further copy after the fix
 //! ships, and exactly one: from the second delivery onward the ledger
-//! recognises it. Running this before that wave has passed leaves those
+//! recognises it. For golinks the wave is a single poll: the first one after
+//! the fix still has no id to send, and is handed the last row once more. Running this before that wave has passed leaves those
 //! second copies behind and needs another pass later; running it afterwards
 //! settles the table for good. Running it early is still useful -- it reclaims
 //! the space immediately -- it just is not the final pass.
@@ -37,7 +42,7 @@
 use anyhow::{Context, Result};
 use datafusion::arrow::array::{Array, BooleanArray, RecordBatch, StringArray};
 use datafusion::arrow::compute::filter_record_batch;
-use datafusion::arrow::datatypes::Schema;
+use datafusion::arrow::record_batch::RecordBatchReader;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -54,26 +59,27 @@ struct Repair {
     /// on all of them are the same event logged twice: no user joins the same
     /// project twice in the same microsecond.
     key: &'static [&'static str],
-    /// When set, only rows whose `.0` column equals `.1` are considered.
-    /// Everything else is kept untouched.
-    scope: Option<(&'static str, &'static str)>,
+    /// Only rows whose `.0` column equals `.1`, for every pair, are
+    /// considered. Everything else is kept untouched.
+    scope: &'static [(&'static str, &'static str)],
 }
 
-/// The three populations the two broken importers wrote.
+/// The four populations the three broken importers wrote.
 ///
-/// `clickthroughs` is scoped to `link_type = 'join'` because that is the part
-/// `join_synchronize` wrote. Golink and external-link clickthroughs come from
-/// importers that page on an immutable column and are left alone.
+/// `clickthroughs` is repaired in two parts, each scoped to what one importer
+/// wrote: `link_type = 'join'` from `join_synchronize`, and the golink rows
+/// the golink sync marks with `device_id = 'sync'`. Golinks hydra serves
+/// itself, and external-link clickthroughs, are left alone.
 const REPAIRS: &[Repair] = &[
     Repair {
         table: JoinRow::TABLE_NAME,
         key: &["when", "entity_id", "user_id"],
-        scope: None,
+        scope: &[],
     },
     Repair {
         table: BookmarkRow::TABLE_NAME,
         key: &["when", "entity_id", "user_id"],
-        scope: None,
+        scope: &[],
     },
     Repair {
         table: ClickthroughRow::TABLE_NAME,
@@ -81,7 +87,15 @@ const REPAIRS: &[Repair] = &[
         // project's URL can change between deliveries -- so the entity the
         // clickthrough points at is what identifies it.
         key: &["when", "user_id", "program_id"],
-        scope: Some(("link_type", "join")),
+        scope: &[("link_type", "join")],
+    },
+    Repair {
+        table: ClickthroughRow::TABLE_NAME,
+        // As for joins, `to_url` is the link's target copied at delivery
+        // time, and a link can be retargeted between deliveries. The hit is
+        // the moment, the link and who followed it.
+        key: &["when", "from_path", "user_id"],
+        scope: &[("link_type", "golink"), ("device_id", "sync")],
     },
 ];
 
@@ -136,12 +150,11 @@ fn main() -> Result<()> {
 /// the WAL is read last and shares the same set of seen events -- otherwise
 /// the next compaction would put duplicates straight back.
 fn run(base: &Path, repair: &Repair, dry_run: bool) -> Result<Counts> {
-    let schema = rewrite::schema_for(repair.table)?;
     let mut seen: HashSet<String> = HashSet::new();
     let mut counts = Counts::default();
 
     for path in rewrite::parquet_files(base, repair.table)? {
-        rewrite_parquet(&path, &schema, repair, &mut seen, &mut counts, dry_run)
+        rewrite_parquet(&path, repair, &mut seen, &mut counts, dry_run)
             .with_context(|| format!("rewriting {}", path.display()))?;
     }
 
@@ -153,15 +166,20 @@ fn run(base: &Path, repair: &Repair, dry_run: bool) -> Result<Counts> {
     Ok(counts)
 }
 
+/// Rewrite one Parquet file without the copies of events already seen.
+///
+/// The replacement keeps the file's own schema rather than the table's:
+/// a file written before the table gained a column has none, which the
+/// table reads as null, and taking rows out of it is no reason to add one.
 fn rewrite_parquet(
     path: &Path,
-    schema: &Schema,
     repair: &Repair,
     seen: &mut HashSet<String>,
     counts: &mut Counts,
     dry_run: bool,
 ) -> Result<()> {
     let reader = rewrite::read_parquet(path, None)?;
+    let schema = reader.schema();
 
     let mut kept_batches = Vec::new();
     let mut file_dropped = 0usize;
@@ -184,7 +202,7 @@ fn rewrite_parquet(
         return Ok(());
     }
 
-    let mut writer = ParquetReplacement::create(path, schema, DEFAULT_ROW_GROUP_SIZE)?;
+    let mut writer = ParquetReplacement::create(path, &schema, DEFAULT_ROW_GROUP_SIZE)?;
     let mut rows_written = 0usize;
 
     for batch in kept_batches {
@@ -275,20 +293,18 @@ fn keep_mask(
         .map(|name| column(batch, name))
         .collect::<Result<Vec<_>>>()?;
 
-    let scope_column = repair
+    let scope_columns = repair
         .scope
-        .map(|(name, _)| column(batch, name))
-        .transpose()?;
+        .iter()
+        .map(|(name, wanted)| Ok((column(batch, name)?, *wanted)))
+        .collect::<Result<Vec<_>>>()?;
 
     let mut keep = Vec::with_capacity(batch.num_rows());
 
     for row in 0..batch.num_rows() {
-        let in_scope = match (scope_column, repair.scope) {
-            (Some(values), Some((_, wanted))) => {
-                !values.is_null(row) && values.value(row) == wanted
-            }
-            _ => true,
-        };
+        let in_scope = scope_columns
+            .iter()
+            .all(|(values, wanted)| !values.is_null(row) && values.value(row) == *wanted);
 
         if !in_scope {
             keep.push(true);
@@ -312,9 +328,12 @@ fn keep_mask(
 }
 
 fn keep_json_row(row: &serde_json::Value, repair: &Repair, seen: &mut HashSet<String>) -> bool {
-    if let Some((name, wanted)) = repair.scope
-        && row.get(name).and_then(|value| value.as_str()) != Some(wanted)
-    {
+    let in_scope = repair
+        .scope
+        .iter()
+        .all(|(name, wanted)| row.get(name).and_then(|value| value.as_str()) == Some(wanted));
+
+    if !in_scope {
         return true;
     }
 
@@ -341,6 +360,7 @@ fn column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a StringArray> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use assert2::check;
     use datafusion::arrow::array::StringArray;
     use datafusion::arrow::datatypes::{DataType, Field, Schema};
     use std::sync::Arc;
@@ -369,7 +389,7 @@ mod tests {
     const JOIN_REPAIR: Repair = Repair {
         table: "join_table",
         key: &["when", "entity_id", "user_id"],
-        scope: None,
+        scope: &[],
     };
 
     fn kept(batch: &RecordBatch, repair: &Repair, seen: &mut HashSet<String>) -> Vec<bool> {
@@ -436,7 +456,7 @@ mod tests {
         let repair = Repair {
             table: "clickthroughs",
             key: &["when"],
-            scope: Some(("link_type", "join")),
+            scope: &[("link_type", "join")],
         };
 
         let schema = Schema::new(vec![
@@ -459,12 +479,57 @@ mod tests {
         assert_eq!(kept(&batch, &repair, &mut seen), [true, true, true]);
     }
 
+    /// Every condition of the scope has to hold: hydra's own golink hits carry
+    /// a real device id, and two of them in the same microsecond are not the
+    /// sync's doing.
+    #[test]
+    fn a_scope_of_several_conditions_needs_all_of_them() {
+        let repair = Repair {
+            table: "clickthroughs",
+            key: &["when", "from_path"],
+            scope: &[("link_type", "golink"), ("device_id", "sync")],
+        };
+
+        let schema = Schema::new(vec![
+            Field::new("when", DataType::Utf8, false),
+            Field::new("from_path", DataType::Utf8, false),
+            Field::new("link_type", DataType::Utf8, false),
+            Field::new("device_id", DataType::Utf8, false),
+        ]);
+
+        let column = |values: Vec<&str>| Arc::new(StringArray::from(values)) as Arc<dyn Array>;
+
+        let batch = RecordBatch::try_new(
+            Arc::new(schema),
+            vec![
+                column(vec!["t", "t", "t", "t"]),
+                column(vec!["/go/x", "/go/x", "/go/x", "/go/x"]),
+                column(vec!["golink", "golink", "golink", "golink"]),
+                column(vec!["sync", "sync", "device", "device"]),
+            ],
+        )
+        .expect("batch should build");
+
+        let mut seen = HashSet::new();
+        assert_eq!(kept(&batch, &repair, &mut seen), [true, false, true, true]);
+
+        let native = serde_json::json!({
+            "when": "t", "from_path": "/go/x", "link_type": "golink", "device_id": "device",
+        });
+        let synced = serde_json::json!({
+            "when": "t", "from_path": "/go/x", "link_type": "golink", "device_id": "sync",
+        });
+
+        assert!(keep_json_row(&native, &repair, &mut seen));
+        assert!(!keep_json_row(&synced, &repair, &mut seen));
+    }
+
     #[test]
     fn a_missing_field_does_not_collide_with_a_present_one() {
         let repair = Repair {
             table: "clickthroughs",
             key: &["when", "user_id", "program_id"],
-            scope: None,
+            scope: &[],
         };
 
         let anonymous = serde_json::json!({"when": "t", "program_id": "x"});
@@ -473,6 +538,55 @@ mod tests {
         let mut seen = HashSet::new();
         assert!(keep_json_row(&anonymous, &repair, &mut seen));
         assert!(keep_json_row(&identified, &repair, &mut seen));
+    }
+
+    /// A file written before the table gained columns is rewritten in its
+    /// own shape; writing it in the table's would fail on the first batch.
+    #[test]
+    fn a_file_older_than_the_tables_schema_keeps_its_own() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("2025-06-16.parquet");
+
+        let older = Schema::new(vec![
+            Field::new("when", DataType::Utf8, false),
+            Field::new("from_path", DataType::Utf8, false),
+            Field::new("link_type", DataType::Utf8, false),
+            Field::new("device_id", DataType::Utf8, false),
+        ]);
+
+        let column = |values: Vec<&str>| Arc::new(StringArray::from(values)) as Arc<dyn Array>;
+
+        let batch = RecordBatch::try_new(
+            Arc::new(older.clone()),
+            vec![
+                column(vec!["t", "t"]),
+                column(vec!["/go/x", "/go/x"]),
+                column(vec!["golink", "golink"]),
+                column(vec!["sync", "sync"]),
+            ],
+        )
+        .unwrap();
+
+        let mut writer = ParquetReplacement::create(&path, &older, DEFAULT_ROW_GROUP_SIZE).unwrap();
+        writer.write(&batch).unwrap();
+        writer.finish().unwrap().commit().unwrap();
+
+        let repair = Repair {
+            table: "clickthroughs",
+            key: &["when", "from_path"],
+            scope: &[("link_type", "golink"), ("device_id", "sync")],
+        };
+
+        let mut seen = HashSet::new();
+        let mut counts = Counts::default();
+        rewrite_parquet(&path, &repair, &mut seen, &mut counts, false).unwrap();
+
+        check!(counts.read == 2);
+        check!(counts.kept == 1);
+
+        let reader = rewrite::read_parquet(&path, None).unwrap();
+        check!(*reader.schema() == older);
+        check!(reader.map(|batch| batch.unwrap().num_rows()).sum::<usize>() == 1);
     }
 
     #[test]

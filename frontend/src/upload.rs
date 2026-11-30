@@ -17,11 +17,13 @@ use crate::middleware::authorization::Authenticated;
 use common::service::log_activity;
 use sailfish::TemplateOnce;
 
+pub mod kind;
 pub mod processing;
 pub mod rehost;
 pub mod storage;
 
 use crate::middleware::error_pages::error_response;
+use kind::{MAX_UPLOAD_BYTES, Refused, UploadKind, Wanted};
 use storage::{FileAccess, FileMetadata, StorageManager};
 
 type SharedStorage = Arc<StorageManager>;
@@ -43,20 +45,37 @@ pub fn anonymous_routes() -> impl Endpoint {
     Route::new().at("/:file_id", get(get_untracked_file))
 }
 
+/// The bytes a multipart `field` carries, refused ([`Refused`]) as soon as
+/// they pass [`MAX_UPLOAD_BYTES`], rather than read in whole first.
+async fn read_upload(field: poem::web::Field) -> Result<Vec<u8>, anyhow::Error> {
+    let mut data = Vec::new();
+    field
+        .into_async_read()
+        .take(MAX_UPLOAD_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .await?;
+    if data.len() > MAX_UPLOAD_BYTES {
+        return Err(Refused::too_large().into());
+    }
+    Ok(data)
+}
+
 /// Keep the file a multipart `field` carries as an untracked upload, one
 /// anyone may fetch, and give its path (`/-uploaded/<id>`). `uploaded_by`
-/// is `None` for someone not signed in.
+/// is `None` for someone not signed in. An upload that isn't a kind of file
+/// the site keeps, or not what it's `wanted` as, is refused with
+/// [`Refused`], whose reason [`Refused::of`] finds.
 ///
 /// Every form that takes an upload keeps it through here.
 pub async fn store_untracked(
     field: poem::web::Field,
     uploaded_by: Option<Ulid>,
+    wanted: Wanted,
 ) -> Result<String, anyhow::Error> {
     let original_filename = field.file_name().map(str::to_string);
     let content_type = field.content_type().map(str::to_string);
 
-    let mut data = Vec::new();
-    field.into_async_read().read_to_end(&mut data).await?;
+    let data = read_upload(field).await?;
 
     let metadata = FileMetadata {
         file_id: Ulid::new(),
@@ -69,7 +88,7 @@ pub async fn store_untracked(
         force_download: false,
     };
 
-    STORAGE.upload_file(metadata, data).await
+    STORAGE.upload_file(metadata, data, wanted).await
 }
 
 #[handler]
@@ -80,6 +99,14 @@ async fn upload_tracked_file(
     let user_info = user_info.ok_or_else(|| {
         poem::Error::from_string("Authentication required", StatusCode::UNAUTHORIZED)
     })?;
+    // A tracked upload is a staff file behind a go link, which it may take
+    // over, so only staff may make one, as only staff may change one.
+    if !(user_info.is_staff || user_info.is_superuser) {
+        return Err(poem::Error::from_string(
+            "Only staff may upload files here",
+            StatusCode::FORBIDDEN,
+        ));
+    }
 
     let mut file_data: Option<(String, Option<String>, Vec<u8>)> = None; // (filename, content_type, data)
     let mut slug: Option<String> = None;
@@ -94,14 +121,8 @@ async fn upload_tracked_file(
                     let filename = field.file_name().map(|s| s.to_string());
                     let content_type = field.content_type().map(|s| s.to_string());
 
-                    let mut data = Vec::new();
-                    let mut reader = field.into_async_read();
-                    reader.read_to_end(&mut data).await.map_err(|e| {
-                        error!("Failed to read uploaded file: {}", e);
-                        poem::Error::from_string(
-                            "Failed to read file",
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                        )
+                    let data = read_upload(field).await.map_err(|e| {
+                        upload_failure("Failed to read uploaded file", &e)
                     })?;
 
                     file_data = Some((
@@ -159,7 +180,7 @@ async fn upload_tracked_file(
     };
 
     // Upload the file
-    match STORAGE.upload_file(metadata, data).await {
+    match STORAGE.upload_file(metadata, data, Wanted::Any).await {
         Ok(_file_path) => {
             // Create the go URL
             use crate::gourl::GoUrl;
@@ -219,11 +240,17 @@ async fn upload_tracked_file(
         }
         Err(e) => {
             error!("Failed to upload tracked file: {:#}", e);
-            Err(poem::Error::from_string(
-                "Upload failed",
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ))
+            Err(upload_failure("Upload failed", &e))
         }
+    }
+}
+
+/// The error answering an upload that failed: its reason, when it was
+/// refused, or `what` went wrong otherwise.
+fn upload_failure(what: &str, err: &anyhow::Error) -> poem::Error {
+    match Refused::of(err) {
+        Some(reason) => poem::Error::from_string(reason, StatusCode::BAD_REQUEST),
+        None => poem::Error::from_string(what, StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 
@@ -240,7 +267,7 @@ async fn upload_untracked_file(
         let name = field.name().map(|s| s.to_string());
 
         if name.as_deref() == Some("file") {
-            return match store_untracked(field, Some(user_info.user_id)).await {
+            return match store_untracked(field, Some(user_info.user_id), Wanted::Any).await {
                 Ok(file_path) => {
                     let file_id = storage::untracked_file_id(&file_path)
                         .map(|file_id| file_id.to_string())
@@ -265,10 +292,7 @@ async fn upload_untracked_file(
                 }
                 Err(e) => {
                     error!("Failed to upload untracked file: {:#}", e);
-                    Err(poem::Error::from_string(
-                        "Upload failed",
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                    ))
+                    Err(upload_failure("Upload failed", &e))
                 }
             };
         }
@@ -308,36 +332,7 @@ async fn get_tracked_file(
                 error!("Failed to log file view: {}", e);
             }
 
-            let content_type = metadata
-                .content_type
-                .unwrap_or_else(|| "application/octet-stream".to_string());
-
-            // Never let the browser MIME-sniff uploaded bytes into an active
-            // type, and force download for content types that execute inline.
-            let force_download = metadata.force_download || is_active_content_type(&content_type);
-            let is_svg = is_svg_content_type(&content_type);
-
-            let mut response = Response::builder()
-                .status(StatusCode::OK)
-                .header("X-Content-Type-Options", "nosniff")
-                .header(CONTENT_TYPE, content_type);
-
-            if is_svg {
-                response = response.header("Content-Security-Policy", svg_inline_csp());
-            }
-
-            if force_download {
-                response = response.header(
-                    "Content-Disposition",
-                    if let Some(filename) = &metadata.original_filename {
-                        format!("attachment; filename=\"{}\"", filename)
-                    } else {
-                        "attachment".to_string()
-                    },
-                );
-            }
-
-            Ok(response.body(Body::from_bytes(data.into())))
+            Ok(served(metadata, data))
         }
         Err(e) => {
             error!("Failed to retrieve tracked file {}: {}", file_id, e);
@@ -349,43 +344,53 @@ async fn get_tracked_file(
     }
 }
 
-/// Content types a browser will render as active content (executing embedded
-/// script) when served inline. Uploaded files carry a caller-supplied
-/// content type, so any of these must be forced to download rather than served
-/// inline on our own origin, otherwise an uploaded HTML file becomes stored XSS.
-///
-/// `image/svg+xml` is intentionally NOT in this list: SVG uploads are sanitized
-/// through an allowlist filter at upload time (see the upload processing
-/// pipeline), so the stored bytes are inert and safe to serve inline as an
-/// image. They are additionally served with a restrictive Content-Security-Policy
-/// (see [`svg_inline_csp`]) as defense in depth.
-fn is_active_content_type(content_type: &str) -> bool {
-    let ct = content_type
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
-    matches!(
-        ct.as_str(),
-        "text/html"
-            | "application/xhtml+xml"
-            | "text/xml"
-            | "application/xml"
-            | "text/xsl"
-            | "application/mathml+xml"
-    )
+/// A stored upload as it is served. It is shown in place, under its kind's
+/// content type, only when that type is one of [`UploadKind`]'s and the kind
+/// is one a browser may show ([`UploadKind::shown_inline`]), and the file
+/// isn't set to download; anything else, a file stored before uploads were
+/// held to those kinds included, is downloaded as bare bytes. The browser is
+/// never let to sniff it into anything else.
+fn served(metadata: FileMetadata, data: Vec<u8>) -> Response {
+    let kind = metadata
+        .content_type
+        .as_deref()
+        .and_then(UploadKind::of_content_type);
+    let content_type = kind.map_or("application/octet-stream", UploadKind::content_type);
+    let inline = kind.is_some_and(UploadKind::shown_inline) && !metadata.force_download;
+
+    let mut response = Response::builder()
+        .status(StatusCode::OK)
+        .header("X-Content-Type-Options", "nosniff")
+        .header(CONTENT_TYPE, content_type);
+
+    if kind == Some(UploadKind::Svg) {
+        response = response.header("Content-Security-Policy", svg_inline_csp());
+    }
+
+    if !inline {
+        response = response.header(
+            "Content-Disposition",
+            match &metadata.original_filename {
+                Some(filename) => format!("attachment; filename=\"{}\"", header_filename(filename)),
+                None => "attachment".to_string(),
+            },
+        );
+    }
+
+    response.body(Body::from_bytes(data.into()))
 }
 
-/// Whether a stored file is an SVG that we serve inline (and therefore want to
-/// harden with a Content-Security-Policy).
-fn is_svg_content_type(content_type: &str) -> bool {
-    content_type
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .eq_ignore_ascii_case("image/svg+xml")
+/// `filename` as it may stand quoted in a header: without quotes,
+/// backslashes, or anything that isn't printable ASCII.
+fn header_filename(filename: &str) -> String {
+    filename
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' => '_',
+            c if c.is_ascii_graphic() || c == ' ' => c,
+            _ => '_',
+        })
+        .collect()
 }
 
 /// A restrictive Content-Security-Policy for inline SVG responses. Even though
@@ -405,36 +410,7 @@ async fn get_untracked_file(Path(file_id): Path<String>) -> Result<impl IntoResp
 
     match STORAGE.get_file(file_id, None).await {
         Ok((metadata, data)) => {
-            let content_type = metadata
-                .content_type
-                .unwrap_or_else(|| "application/octet-stream".to_string());
-
-            // Never let the browser MIME-sniff uploaded bytes into an active
-            // type, and force download for content types that execute inline.
-            let force_download = metadata.force_download || is_active_content_type(&content_type);
-            let is_svg = is_svg_content_type(&content_type);
-
-            let mut response = Response::builder()
-                .status(StatusCode::OK)
-                .header("X-Content-Type-Options", "nosniff")
-                .header(CONTENT_TYPE, content_type);
-
-            if is_svg {
-                response = response.header("Content-Security-Policy", svg_inline_csp());
-            }
-
-            if force_download {
-                response = response.header(
-                    "Content-Disposition",
-                    if let Some(filename) = &metadata.original_filename {
-                        format!("attachment; filename=\"{}\"", filename)
-                    } else {
-                        "attachment".to_string()
-                    },
-                );
-            }
-
-            Ok(response.body(Body::from_bytes(data.into())))
+            Ok(served(metadata, data))
         }
         Err(e) => {
             error!("Failed to retrieve untracked file {}: {}", file_id, e);

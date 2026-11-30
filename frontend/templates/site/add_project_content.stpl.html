@@ -28,8 +28,8 @@
       <div class="add-area add-area-details">
         <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "What are the details?", self.values.description.as_str()).id("project-description").required().described_by("review-note").errors(errors) %>
         <div class="field-pair">
-          <%+ FloatingField::new(FieldKind::Text, "goal", "Scientific goal", self.values.goal.as_str()).id("project-goal") %>
-          <%+ FloatingField::new(FieldKind::Text, "task", "What participants do", self.values.task.as_str()).id("project-task") %>
+          <%+ FloatingField::new(FieldKind::Text, "goal", "Scientific goal", self.values.goal.as_str()).id("project-goal").required().limit(crate::project::rules::SUMMARY_LIMIT).errors(errors) %>
+          <%+ FloatingField::new(FieldKind::Text, "task", "What participants do", self.values.task.as_str()).id("project-task").required().limit(crate::project::rules::SUMMARY_LIMIT).errors(errors) %>
         </div>
 
         <p id="review-note" class="field-help">Your project will be reviewed by SciStarter staff before it appears publicly.</p>

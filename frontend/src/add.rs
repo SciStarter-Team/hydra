@@ -1,4 +1,3 @@
-use common::message::log::PageChange;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -16,13 +15,15 @@ use ulid::Ulid;
 use common::{
     message::location::{GeocodeReverseRequest, GeocodeReverseResponse},
     message::user::{BasicInfo, UserEmailInfo, UserEmailInfoRequest},
-    service::{log_activity, request},
+    service::request,
     shared::db,
     timestring::TimeString,
 };
 
 use crate::{
-    choice::{ChoiceCheckboxes, ChoiceList, ChoiceValue, OrreryValue, limited_heading},
+    choice::{
+        ChoiceCheckboxes, ChoiceList, ChoiceValue, NOTHING_KEPT, OrreryValue, limited_heading,
+    },
     component::{
         Component, Head, StandardLayout,
         date_row::DateRowValues,
@@ -32,10 +33,10 @@ use crate::{
     },
     contact::{Contact, ContactRole},
     edit_access::Editor,
-    entity::{Entity, EntityKind, EntityTarget},
+    entity::EntityKind,
     event::{
         admission::Admission,
-        all::EventAll,
+        all::{EventAll, persist_new_event},
         attendance::Attendance,
         choice_checkboxes,
         location::{EventLocation, LocationInput, answered_venue, picked_point, settle_online},
@@ -46,14 +47,14 @@ use crate::{
     exchange::SubmissionExchange,
     form::QsForm,
     middleware::authorization::Authenticated,
-    peering::LoadStorePeered,
     project::{
         all::ProjectAll,
         location::{
             ANYWHERE, AT_AN_ADDRESS, IN_A_RANGE, LocationMode, PlaceGiven, PlaceOf, missing_place,
         },
+        rules::Summary,
     },
-    submission::{Arrival, Submission, SubmissionKind, announce},
+    submission::Submission,
 };
 
 // ---------------------------------------------------------------------------
@@ -464,9 +465,14 @@ impl ChoiceGroup {
     ) -> Result<Self, anyhow::Error> {
         let mut checkboxes = Vec::with_capacity(lists.len());
         for (list, field, picked) in lists.iter().copied() {
-            let boxes =
-                ChoiceCheckboxes::load(field, list, picked.iter().cloned().collect(), limit(list))
-                    .await?;
+            let boxes = ChoiceCheckboxes::load(
+                field,
+                list,
+                picked.iter().cloned().collect(),
+                NOTHING_KEPT,
+                limit(list),
+            )
+            .await?;
             checkboxes.push(if lists.len() > 1 {
                 boxes.with_legend(limited_heading(list.heading(), limit(list)))
             } else {
@@ -746,65 +752,46 @@ pub async fn add_event_submit(
             }
             let mut types = event_type_picks(&form, online.as_ref());
             let mut picked = |list| types.remove(&list).unwrap_or_default();
-            event.formats =
-                ChoiceValue::known(ChoiceList::EventFormat, picked(ChoiceList::EventFormat))
-                    .await?;
-            event.programs =
-                ChoiceValue::known(ChoiceList::EventProgram, picked(ChoiceList::EventProgram))
-                    .await?;
-            event.venues =
-                ChoiceValue::known(ChoiceList::EventVenue, picked(ChoiceList::EventVenue)).await?;
+            event.formats = ChoiceValue::known(
+                ChoiceList::EventFormat,
+                picked(ChoiceList::EventFormat),
+                NOTHING_KEPT,
+            )
+            .await?;
+            event.programs = ChoiceValue::known(
+                ChoiceList::EventProgram,
+                picked(ChoiceList::EventProgram),
+                NOTHING_KEPT,
+            )
+            .await?;
+            event.venues = ChoiceValue::known(
+                ChoiceList::EventVenue,
+                picked(ChoiceList::EventVenue),
+                NOTHING_KEPT,
+            )
+            .await?;
             event.topics =
-                ChoiceValue::known(ChoiceList::Topic, form.topics.iter().cloned()).await?;
+                ChoiceValue::known(ChoiceList::Topic, form.topics.iter().cloned(), NOTHING_KEPT)
+                    .await?;
             event.audience = crate::event::ages_for_new_event(
                 Attendance::of(&event.limited_to),
-                ChoiceValue::known(ChoiceList::Audience, std::mem::take(&mut event.audience))
-                    .await?,
+                ChoiceValue::known(
+                    ChoiceList::Audience,
+                    std::mem::take(&mut event.audience),
+                    NOTHING_KEPT,
+                )
+                .await?,
             )
             .await?;
 
-            let name = event.name.clone();
-            let event_id = event.event_id;
-
-            // Persist (and distribute to peers) via LoadStorePeered.
-            event.store().await?;
-
-            // Create the page entity. Unless it is published as it arrives,
-            // it becomes publicly resolvable at /events/<slug> only once its
-            // reviewer publishes it.
-            let entity =
-                Entity::new_by_name(&name, EntityKind::Event, EntityTarget::Ulid(event_id)).await?;
-            let entity = Entity::new_with_publish(
-                entity.slug(),
-                *entity.kind(),
-                entity.target().clone(),
-                published,
-            );
-            entity.store().await?;
-
-            log_activity(
-                None,
-                PageChange::EventCreate,
+            let entity = persist_new_event(
+                event,
                 user_info.user_id,
-                event_id,
-                format!("name={name}"),
+                exchange.as_ref(),
+                published,
+                &Submission::Submitted,
             )
             .await?;
-
-            let arrival = Arrival {
-                kind: SubmissionKind::Event,
-                id: event_id,
-                creator: user_info.user_id,
-                exchange: exchange.as_ref(),
-                published,
-                submission: &Submission::Submitted,
-            };
-
-            // The event exists whether or not the mail about it could be
-            // queued.
-            if let Err(err) = announce(arrival).await {
-                tracing::error!(%event_id, ?err, "Could not tell everyone of a new event");
-            }
 
             // Its page is the submitter's to see, published or not, as its
             // creator; one waiting for review thanks them for it.
@@ -825,7 +812,7 @@ pub async fn add_event_submit(
 /// The contact of an event added by the account `user_id`: the account
 /// itself, by its full name, or its email address when it gave no name, as
 /// orrery's `entity_save` makes the adding account an added event's contact.
-async fn account_contact(user_id: Ulid) -> Result<Contact, anyhow::Error> {
+pub(crate) async fn account_contact(user_id: Ulid) -> Result<Contact, anyhow::Error> {
     let info: UserEmailInfo =
         request("user.info.email_info", UserEmailInfoRequest { user_id }).await?;
     Ok(contact_of_account(&info))
@@ -873,7 +860,7 @@ async fn render_event_form(
     .with_place_query(&values.place_query)
     .for_events()
     .with_venues(
-        crate::event::offered(ChoiceList::EventVenue).await?,
+        crate::event::offered(ChoiceList::EventVenue, NOTHING_KEPT).await?,
         &values.venue,
     )
     .errors(&errors);
@@ -893,27 +880,27 @@ async fn render_event_form(
     let audience = choice_checkboxes(
         "audience",
         ChoiceList::Audience,
-        ChoiceValue::all(ChoiceList::Audience).await?,
+        ChoiceValue::offered(ChoiceList::Audience, NOTHING_KEPT).await?,
         &values.audience,
     );
     let discover = vec![
         choice_checkboxes(
             "topics",
             ChoiceList::Topic,
-            ChoiceValue::all(ChoiceList::Topic).await?,
+            ChoiceValue::offered(ChoiceList::Topic, NOTHING_KEPT).await?,
             &values.topics,
         )
         .errors(&errors),
         choice_checkboxes(
             "formats",
             ChoiceList::EventFormat,
-            crate::event::offered(ChoiceList::EventFormat).await?,
+            crate::event::offered(ChoiceList::EventFormat, NOTHING_KEPT).await?,
             &values.formats,
         ),
         choice_checkboxes(
             "programs",
             ChoiceList::EventProgram,
-            crate::event::offered(ChoiceList::EventProgram).await?,
+            crate::event::offered(ChoiceList::EventProgram, NOTHING_KEPT).await?,
             &values.programs,
         ),
     ];
@@ -1095,7 +1082,25 @@ pub async fn add_upload_image(
                 layout = field.text().await?.parse()?;
             }
             Some("file") if url.is_none() => {
-                url = Some(crate::upload::store_untracked(field, Some(user.user_id)).await?);
+                let stored = crate::upload::store_untracked(
+                    field,
+                    Some(user.user_id),
+                    crate::upload::kind::Wanted::Image,
+                )
+                .await;
+                match stored {
+                    Ok(stored) => url = Some(stored),
+                    Err(err) => match crate::upload::kind::Refused::of(&err) {
+                        // The upload control's status line says why.
+                        Some(reason) => {
+                            return Ok(html_fragment(format!(
+                                r#"<span class="text-alert">{}</span>"#,
+                                crate::component::html_escape(reason)
+                            )));
+                        }
+                        None => return Err(err),
+                    },
+                }
             }
             _ => {}
         }
@@ -1501,14 +1506,8 @@ fn validate_and_build(form: &AddEventForm, author: Editor) -> Result<EventAll, F
     let user_id = author.user_id;
     let mut errors = FormErrors::new();
 
-    errors.take(rules::name(&form.name, None).map_err(refused));
+    errors.take(rules::name(&form.name).map_err(refused));
     let name = form.name.trim();
-
-    errors.take(rules::image(&form.image, None).map_err(refused));
-    let image = form.image.trim();
-
-    errors.take(rules::description(&form.description).map_err(refused));
-    let description = form.description.trim();
 
     // Resolve the date/time rows that carry a start, each with the row it's
     // in, noting whether any was filled in at all, passing or not.
@@ -1567,7 +1566,14 @@ fn validate_and_build(form: &AddEventForm, author: Editor) -> Result<EventAll, F
         errors.take(rules::location_note(mode, &form.location_description).map_err(refused));
     }
 
-    // Who can participate, the section after "When and where". The ages
+    // About your event, the section after "When and where".
+    errors.take(rules::image(&form.image, None).map_err(refused));
+    let image = form.image.trim();
+
+    errors.take(rules::description(&form.description).map_err(refused));
+    let description = form.description.trim();
+
+    // Who can participate, the section after "About your event". The ages
     // ticked are read against their list, and an event ticking none given
     // its ages, once it's built.
     let attendance = errors.take(
@@ -1920,11 +1926,20 @@ pub async fn add_project_submit(
             project.update_source = Some(crate::project::field_source::FieldSource::Form);
 
             project.topics =
-                ChoiceValue::known(ChoiceList::Topic, form.topics.iter().cloned()).await?;
-            project.audience =
-                ChoiceValue::known(ChoiceList::Audience, form.audience.iter().cloned()).await?;
-            project.activities =
-                ChoiceValue::known(ChoiceList::Activity, form.activities.iter().cloned()).await?;
+                ChoiceValue::known(ChoiceList::Topic, form.topics.iter().cloned(), NOTHING_KEPT)
+                    .await?;
+            project.audience = ChoiceValue::known(
+                ChoiceList::Audience,
+                form.audience.iter().cloned(),
+                NOTHING_KEPT,
+            )
+            .await?;
+            project.activities = ChoiceValue::known(
+                ChoiceList::Activity,
+                form.activities.iter().cloned(),
+                NOTHING_KEPT,
+            )
+            .await?;
 
             let name = project.name.clone();
             let slug = crate::project::all::persist_new_project(
@@ -2066,6 +2081,16 @@ fn validate_and_build_project(
             "description",
             "Please add a description of your project.",
         ));
+    }
+
+    for summary in [Summary::Goal, Summary::Task] {
+        let value = match summary {
+            Summary::Goal => &form.goal,
+            Summary::Task => &form.task,
+        };
+        if let Some(message) = summary.problem(value, None) {
+            return Err(FormError::at(summary.field(), message));
+        }
     }
 
     let mode = form.location_mode.ok_or_else(|| {
@@ -2687,14 +2712,14 @@ mod tests {
         let html = event_form(fresh_event(), None);
         let at = |text: &str| html.find(text).unwrap();
         let order = [
-            ">About your event</h2>",
             "Event name",
-            "Event cover image",
-            "Event description",
-            "Host organization",
             ">When and where</h2>",
             "Start date",
             "How will people attend?",
+            ">About your event</h2>",
+            "Event cover image",
+            "Event description",
+            "Host organization",
             ">Who can participate?<span",
             "What ages is this event suitable for?",
             ">How to participate</h2>",
@@ -2918,9 +2943,9 @@ mod tests {
         .unwrap_err();
         let fields = [
             "name",
-            "description",
             "instances[0][begin_time]",
             "location_mode",
+            "description",
             "admission",
         ];
         check!(refused.len() == fields.len());
@@ -3020,7 +3045,6 @@ mod tests {
         // The name, then the dates, then the audience, then the webpage's
         // shape, then admission, then the topics, then when registration
         // opens.
-        let long_name = "n".repeat(rules::NAME_LIMIT + 1);
         let changes = [
             ("attendance", "limited"),
             ("ticketing_date", "2099-10-01"),
@@ -3028,7 +3052,7 @@ mod tests {
             ("admission", ""),
             ("url", "example.org"),
             ("instances[0][repeat_frequency]", "weekly"),
-            ("name", long_name.as_str()),
+            ("name", " "),
         ];
         let fields = [
             "name",
@@ -3062,15 +3086,10 @@ mod tests {
     }
 
     #[test]
-    fn a_new_events_name_is_held_to_the_limit_in_characters() {
-        let at_limit = "é".repeat(rules::NAME_LIMIT);
-        let event = submit_event(&[("name", &at_limit)]).unwrap();
-        check!(event.name == at_limit);
-
-        let over = format!("{at_limit}!");
-        let refused = submit_event(&[("name", &over)]).unwrap_err();
-        check!(refused.is_about("name"));
-        check!(refused.message == "Please shorten your event's name to 100 characters or fewer.");
+    fn a_new_events_name_may_be_of_any_length() {
+        let long = "é".repeat(500);
+        let event = submit_event(&[("name", &long)]).unwrap();
+        check!(event.name == long);
     }
 
     #[test]
@@ -3202,6 +3221,7 @@ mod tests {
             name: name.to_string(),
             position: 0,
             orrery_id,
+            deprecated: None,
         }
     }
 
@@ -3284,56 +3304,6 @@ mod tests {
         let picks = types_ticked_in("online", &moved);
         check!(saved(&picks, ChoiceList::EventProgram) == ["city-nature-challenge", "online"]);
         check!(saved(&picks, ChoiceList::EventFormat) == ["bioblitz"]);
-    }
-
-    #[test]
-    fn event_types_are_alphabetical_with_other_last() {
-        let formats = crate::event::in_type_order(vec![
-            choice(ChoiceList::EventFormat, "other", "Other", Some(208)),
-            choice(ChoiceList::EventFormat, "webinar", "Webinar", Some(205)),
-            choice(ChoiceList::EventFormat, "hackfest", "hackfest", Some(188)),
-            choice(ChoiceList::EventFormat, "bioblitz", "BioBlitz", Some(187)),
-            choice(ChoiceList::EventFormat, "outreach", "Outreach", None),
-        ]);
-        let names = formats
-            .iter()
-            .map(|value| value.name.as_str())
-            .collect::<Vec<_>>();
-        check!(names == ["BioBlitz", "hackfest", "Outreach", "Webinar", "Other"]);
-
-        // Programs too, which their list keeps in another order.
-        let programs = crate::event::in_type_order(
-            [
-                "Acts of Science Connected",
-                "NASA Night Sky Network",
-                "Ambassador",
-                "City Nature Challenge",
-                "Do NASA Science Live",
-                "International Monarch Monitoring Blitz",
-                "Citizen Science Month",
-                "SciStarter Library Network",
-            ]
-            .into_iter()
-            .map(|name| choice(ChoiceList::EventProgram, name, name, None))
-            .collect(),
-        );
-        let names = programs
-            .iter()
-            .map(|value| value.name.as_str())
-            .collect::<Vec<_>>();
-        check!(
-            names
-                == [
-                    "Acts of Science Connected",
-                    "Ambassador",
-                    "Citizen Science Month",
-                    "City Nature Challenge",
-                    "Do NASA Science Live",
-                    "International Monarch Monitoring Blitz",
-                    "NASA Night Sky Network",
-                    "SciStarter Library Network",
-                ]
-        );
     }
 
     #[test]
@@ -3562,11 +3532,33 @@ mod tests {
     }
 
     fn submit_project(extra: &str) -> Result<ProjectAll, FormError> {
-        let body = format!("name=Bugs&description=Count+bugs{extra}");
+        submit_project_summed_up("Map+bugs", "Count+bugs", extra)
+    }
+
+    /// A project submission with the goal and task given.
+    fn submit_project_summed_up(
+        goal: &str,
+        task: &str,
+        extra: &str,
+    ) -> Result<ProjectAll, FormError> {
+        let body = format!("name=Bugs&description=Count+bugs&goal={goal}&task={task}{extra}");
         let form: AddProjectForm = serde_qs::Config::new(10, false)
             .deserialize_bytes(body.as_bytes())
             .unwrap();
         validate_and_build_project(&form, test_author())
+    }
+
+    #[test]
+    fn a_new_projects_goal_and_task_are_short_and_given() {
+        let online = "&location_mode=online&url=https://example.org/bugs";
+        let refused = submit_project_summed_up("+", "Count+bugs", online).unwrap_err();
+        check!(refused.is_about("goal"));
+        check!(refused.message == "What is the project's goal?");
+
+        let long = "x".repeat(crate::project::rules::SUMMARY_LIMIT + 1);
+        let refused = submit_project_summed_up("Map+bugs", &long, online).unwrap_err();
+        check!(refused.is_about("task"));
+        check!(refused.message == "Please enter a shorter description of the task (64 characters)");
     }
 
     #[test]

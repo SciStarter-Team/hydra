@@ -9,7 +9,11 @@
 //! *arrive* in; one that follows any other order passes over every row that
 //! arrives behind it, for good. Golinks, ratings and reviews page on `when`,
 //! which orrery stamps as the row is created, so for them it is arrival order
-//! and each row crosses exactly once: every delivery is a new event.
+//! and each row crosses exactly once -- provided the cursor carries the row's
+//! id as well. Rows can share a `when`, so orrery pages on `(when, id)` and
+//! re-sends any row at the bookmarked `when` whose id is past the one given.
+//! A cursor that keeps only the `when` is handed its own last row again on
+//! every poll.
 //!
 //! Participation does not. Its `when` is the moment the contribution was
 //! made, which imports set from the past -- and one row dated in the future
@@ -38,6 +42,7 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
 use anyhow::Context;
+use common::request_kind::{ClassifiedRequest, Evidence, RequestKind};
 use futures::TryStreamExt;
 use jiff::Timestamp;
 use log_service::database::tables::ParticipationRow;
@@ -79,15 +84,6 @@ pub struct JoinData {
     pub reason: String,
     pub url: Option<String>,
     pub slug: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GolinkData {
-    pub when: String,
-    pub slug: String,
-    pub target: String,
-    pub file: String,
-    pub user_ulid: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -808,110 +804,6 @@ pub async fn review_synchronize(database: Arc<Database>, cancellation_token: Can
     }
 }
 
-/// Watermark: the immutable `when`, so every delivery is a new event.
-pub async fn golink_synchronize(database: Arc<Database>, cancellation_token: CancellationToken) {
-    loop {
-        // Check for cancellation at start of loop
-        if cancellation_token.is_cancelled() {
-            println!("Golink sync cancelled, exiting gracefully");
-            return;
-        }
-        let last = get_sync_bookmark(&database, "golink-sync-bookmark")
-            .await
-            .unwrap_or_else(|_| String::from("1900-01-01T00:00:00Z"));
-        let last_id = get_sync_last_id(&database, "golink-sync-last-id")
-            .await
-            .unwrap_or_else(|_| 0);
-
-        println!("Syncing golinks since {} with last_id {}", last, last_id);
-
-        let sync_token = env!("SYNC_TOKEN");
-        let client = reqwest::Client::new();
-
-        let golinks: Vec<GolinkData> = match client
-            .get("https://scistarter.org/staff/sync/golinks")
-            .bearer_auth(sync_token)
-            .query(&[("since", &last), ("last_id", &last_id.to_string())])
-            .send()
-            .await
-        {
-            Ok(response) => match response.error_for_status() {
-                Ok(resp) => {
-                    let response_text = match resp.text().await {
-                        Ok(text) => text,
-                        Err(e) => {
-                            eprintln!("Failed to read response body: {}", e);
-                            sleep(Duration::from_secs(60)).await;
-                            continue;
-                        }
-                    };
-
-                    match serde_json::from_str(&response_text) {
-                        Ok(events) => events,
-                        Err(e) => {
-                            eprintln!("JSON parsing error: {}", e);
-                            eprintln!("Response body: {}", response_text);
-                            sleep(Duration::from_secs(60)).await;
-                            continue;
-                        }
-                    }
-                }
-                Err(e) => {
-                    eprintln!("HTTP error: {}", e);
-                    sleep(Duration::from_secs(60)).await;
-                    continue;
-                }
-            },
-            Err(e) => {
-                eprintln!("Request error: {}", e);
-                sleep(Duration::from_secs(60)).await;
-                continue;
-            }
-        };
-
-        let got_golinks = golinks.len();
-
-        if got_golinks == 0 {
-            println!("No new golinks to sync");
-        } else {
-            let mut bookmark = last.clone();
-
-            for golink in golinks {
-                if let Err(e) = insert_golink_as_clickthrough(&database, &golink).await {
-                    eprintln!("Failed to insert golink as clickthrough: {}", e);
-                    continue;
-                }
-
-                // Update bookmark to the latest timestamp
-                if golink.when > bookmark {
-                    bookmark = golink.when.clone();
-                }
-
-                println!("Inserted golink {} as clickthrough", golink.slug);
-            }
-
-            set_sync_bookmark(&database, "golink-sync-bookmark", &bookmark)
-                .await
-                .expect("Failed to save sync bookmark");
-        }
-
-        let sleep_duration = if got_golinks == 500 {
-            Duration::from_secs(60)
-        } else {
-            Duration::from_secs(60 * 60)
-        };
-
-        // Use cancellation-aware sleep
-        tokio::select! {
-            _ = sleep(sleep_duration) => {}
-            _ = cancellation_token.cancelled() => {
-                println!("Golink sync cancelled during sleep, exiting gracefully");
-                return;
-            }
-        }
-    }
-}
-
 /// Note that the row's account has participated in the row's project. A
 /// synced row is not announced as a first contribution: orrery, which
 /// recorded it, has already sent that mail.
@@ -1038,6 +930,8 @@ async fn insert_join_as_clickthrough(database: &Database, join: &JoinData) -> Re
         link_type: common::message::project_stats::ORRERY_VISIT_LINK_TYPE.to_string(),
         program_id: Some(join.entity_ulid.clone()),
         geolocation: r#"{"type":"Point","coordinates":[0,0]}"#.to_string(),
+        // Orrery's joins feed says nothing of the request that made them.
+        request: None,
     };
 
     database.clickthroughs.insert(row).await?;
@@ -1225,26 +1119,6 @@ async fn insert_act_of_science(act: &ActsOfScienceData) -> Result<()> {
     .execute(common::shared::db())
     .await?;
 
-    Ok(())
-}
-
-async fn insert_golink_as_clickthrough(database: &Database, golink: &GolinkData) -> Result<()> {
-    use log_service::database::tables::ClickthroughRow;
-
-    let row = ClickthroughRow {
-        when: golink.when.clone(),
-        ip_address: "0.0.0.0".to_string(),
-        device_id: "sync".to_string(),
-        interaction_id: "sync".to_string(),
-        user_id: golink.user_ulid.clone(),
-        from_path: format!("/go/{}", golink.slug),
-        to_url: golink.target.clone(),
-        link_type: "golink".to_string(),
-        program_id: None,
-        geolocation: r#"{"type":"Point","coordinates":[0,0]}"#.to_string(),
-    };
-
-    database.clickthroughs.insert(row).await?;
     Ok(())
 }
 
@@ -1442,9 +1316,11 @@ trait OrreryFeedRow: serde::de::DeserializeOwned + Send {
     /// The (watermark, id) cursor the row leaves.
     fn cursor(&self) -> (String, i32);
 
-    /// Keep the row. Storing a row again must change nothing, since a row
-    /// that fails holds the cursor back and is delivered again.
-    fn store(&self) -> impl std::future::Future<Output = Result<()>> + Send;
+    /// Keep the row. Storing a row again must change nothing: a row that
+    /// fails holds the cursor back and is delivered again, and so is every
+    /// row of a page the importer stopped partway through, since the cursor
+    /// is saved only once the page is stored.
+    fn store(&self, database: &Database) -> impl std::future::Future<Output = Result<()>> + Send;
 }
 
 /// Carry one of orrery's feeds in, page by page, until cancelled.
@@ -1517,7 +1393,7 @@ async fn store_orrery_feed_page<T: OrreryFeedRow>(database: &Database, page: Vec
     for row in page {
         let cursor = row.cursor();
 
-        if let Err(e) = row.store().await {
+        if let Err(e) = row.store(database).await {
             failure = Some(e.context(format!("storing row {}", cursor.1)));
             break;
         }
@@ -1562,7 +1438,7 @@ impl OrreryFeedRow for VisitClicksData {
         (self.as_of.clone(), self.id)
     }
 
-    async fn store(&self) -> Result<()> {
+    async fn store(&self, _database: &Database) -> Result<()> {
         sqlx::query!(
             r#"INSERT INTO orrery_visit_clicks (window_id, project_id, as_of, clicks)
                VALUES (?, ?, ?, ?)
@@ -1614,7 +1490,7 @@ impl OrreryFeedRow for ProjectViewsData {
         (self.day.clone(), self.entity_id)
     }
 
-    async fn store(&self) -> Result<()> {
+    async fn store(&self, _database: &Database) -> Result<()> {
         sqlx::query!(
             r#"INSERT INTO orrery_project_views (project_id, day, views)
                VALUES (?, ?, ?)
@@ -1663,7 +1539,7 @@ impl OrreryFeedRow for ProjectShareData {
         (self.when.clone(), self.id)
     }
 
-    async fn store(&self) -> Result<()> {
+    async fn store(&self, _database: &Database) -> Result<()> {
         sqlx::query!(
             r#"INSERT INTO orrery_shares (click_id, entity_id, platform, "when")
                VALUES (?, ?, ?, ?)
@@ -1688,6 +1564,129 @@ pub async fn project_share_synchronize(
     synchronize_orrery_feed::<ProjectShareData>(database, cancellation_token).await
 }
 
+/// A visit to one of orrery's go links, `/go/<slug>`, as
+/// `/staff/sync/golinks` sends it.
+#[derive(Debug, Deserialize)]
+pub struct GolinkData {
+    /// The hit's id in orrery's `frontend_countedredirecthit`.
+    pub id: i32,
+    pub when: String,
+    pub slug: String,
+    /// Where the link redirects; empty for a link that serves a file.
+    pub target: String,
+    /// The file a link serves, as orrery stores it; empty for a redirect.
+    pub file: String,
+    pub user_ulid: Option<String>,
+    /// What orrery found the request to be. `None` for a hit orrery
+    /// recorded before it classified them, which it sends as
+    /// `"unclassified"`.
+    #[serde(deserialize_with = "kind_or_unclassified")]
+    pub kind: Option<RequestKind>,
+    /// What the request said about itself, which orrery sends for every
+    /// classified hit and leaves null on the others.
+    #[serde(flatten)]
+    pub evidence: Option<Evidence>,
+}
+
+/// A kind as orrery's feeds send it: the name of a kind, or `"unclassified"`
+/// for a hit recorded before there were kinds.
+fn kind_or_unclassified<'de, D>(deserializer: D) -> Result<Option<RequestKind>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let name = String::deserialize(deserializer)?;
+
+    if name == "unclassified" {
+        return Ok(None);
+    }
+
+    name.parse()
+        .map(Some)
+        .map_err(|_| serde::de::Error::custom(format!("{name:?} is not a kind of request")))
+}
+
+impl GolinkData {
+    /// The request as orrery found it to be, if it was classified.
+    fn request(&self) -> Result<Option<ClassifiedRequest>> {
+        match (self.kind, &self.evidence) {
+            (None, _) => Ok(None),
+            (Some(kind), Some(evidence)) => Ok(Some(ClassifiedRequest {
+                kind,
+                evidence: evidence.clone(),
+            })),
+            (Some(kind), None) => Err(anyhow::anyhow!(
+                "orrery sent golink hit {} as {kind} with no evidence",
+                self.id
+            )),
+        }
+    }
+
+    /// Where the hit led: the link's target, or the file it serves. This is
+    /// the destination the frontend's `golink_records` sync gives the link
+    /// itself.
+    fn destination(&self) -> &str {
+        if self.target.is_empty() {
+            &self.file
+        } else {
+            &self.target
+        }
+    }
+}
+
+/// Carry orrery's go-link hits into `clickthroughs`, where hydra logs its
+/// own.
+///
+/// Watermark: `when`, which never changes, so every delivery is a new event.
+/// The hit is appended to the log, though, which storing again would do
+/// twice, so it is claimed through [`ledger::claim`] before being logged.
+impl OrreryFeedRow for GolinkData {
+    const FEED: &'static str = "golinks";
+    const NAME: &'static str = "Golink";
+    const BOOKMARK: &'static str = "golink-sync-bookmark";
+    const LAST_ID: &'static str = "golink-sync-last-id";
+    const START: &'static str = "1900-01-01T00:00:00Z";
+    const PAGE: usize = 500;
+
+    fn cursor(&self) -> (String, i32) {
+        (self.when.clone(), self.id)
+    }
+
+    async fn store(&self, database: &Database) -> Result<()> {
+        use log_service::database::tables::ClickthroughRow;
+
+        let request = self.request()?;
+
+        if !ledger::claim(Feed::Golinks, self.id.into()).await? {
+            return Ok(());
+        }
+
+        let row = ClickthroughRow {
+            when: self.when.clone(),
+            ip_address: "0.0.0.0".to_string(),
+            device_id: "sync".to_string(),
+            interaction_id: "sync".to_string(),
+            user_id: self.user_ulid.clone(),
+            from_path: format!("/go/{}", self.slug),
+            to_url: self.destination().to_string(),
+            link_type: "golink".to_string(),
+            program_id: None,
+            geolocation: r#"{"type":"Point","coordinates":[0,0]}"#.to_string(),
+            request,
+        };
+
+        if let Err(e) = database.clickthroughs.insert(row).await {
+            ledger::release(Feed::Golinks, self.id.into()).await;
+            return Err(e.into());
+        }
+
+        Ok(())
+    }
+}
+
+pub async fn golink_synchronize(database: Arc<Database>, cancellation_token: CancellationToken) {
+    synchronize_orrery_feed::<GolinkData>(database, cancellation_token).await
+}
+
 #[cfg(test)]
 mod tests {
     use assert2::check;
@@ -1709,6 +1708,119 @@ mod tests {
             feed_cursor::<VisitClicksData>(&database).await
                 == (String::from("1900-01-01T00:00:00Z"), 0)
         );
+    }
+
+    /// A row of orrery's golinks feed, for a hit recorded before orrery
+    /// classified them, with `changes` laid over it.
+    fn golink(changes: serde_json::Value) -> serde_json::Value {
+        let mut row = serde_json::json!({
+            "id": 7,
+            "when": "2026-11-30T12:00:00.123456Z",
+            "slug": "example",
+            "target": "/finder",
+            "file": "",
+            "user_ulid": null,
+            "kind": "unclassified",
+            "method": null,
+            "user_agent": null,
+            "purpose_header": null,
+            "purpose": null,
+            "sec_fetch_dest": null,
+            "sec_fetch_mode": null,
+            "sec_fetch_site": null,
+            "sec_fetch_user": null,
+        });
+
+        for (name, value) in changes.as_object().unwrap() {
+            row[name] = value.clone();
+        }
+
+        row
+    }
+
+    /// The cursor has to carry the id: orrery re-sends every row at the
+    /// bookmarked `when` whose id is past the one given.
+    #[test]
+    fn a_golink_leaves_its_when_and_id_as_the_cursor() {
+        let golink: GolinkData = serde_json::from_value(golink(serde_json::json!({}))).unwrap();
+
+        check!(golink.cursor() == (String::from("2026-11-30T12:00:00.123456Z"), 7));
+    }
+
+    /// A hit on a link that serves a file led to the file.
+    #[test]
+    fn a_golink_to_a_file_leads_to_the_file() {
+        let golink: GolinkData = serde_json::from_value(golink(serde_json::json!({
+            "target": "",
+            "file": "uploads/guide.pdf",
+        })))
+        .unwrap();
+
+        check!(golink.destination() == "uploads/guide.pdf");
+    }
+
+    /// Orrery adds to the feed before hydra reads what it adds.
+    #[test]
+    fn a_golink_row_may_carry_fields_hydra_does_not_read() {
+        let golink = serde_json::from_value::<GolinkData>(golink(serde_json::json!({
+            "something_new": true,
+        })));
+
+        check!(golink.is_ok());
+    }
+
+    /// A hit recorded before orrery kept any evidence can't be sorted, and
+    /// is logged with no kind, as hydra's own old hits are.
+    #[test]
+    fn an_unclassified_golink_has_no_kind() {
+        let golink: GolinkData = serde_json::from_value(golink(serde_json::json!({}))).unwrap();
+
+        check!(golink.request().unwrap() == None);
+    }
+
+    #[test]
+    fn a_classified_golink_keeps_its_kind_and_evidence() {
+        let golink: GolinkData = serde_json::from_value(golink(serde_json::json!({
+            "kind": "prefetch",
+            "method": "GET",
+            "user_agent": "Mozilla/5.0",
+            "purpose_header": "sec-purpose",
+            "purpose": "prefetch",
+            "sec_fetch_dest": "document",
+        })))
+        .unwrap();
+
+        let request = golink.request().unwrap().unwrap();
+
+        check!(request.kind == RequestKind::Prefetch);
+        check!(request.evidence.purpose_header.as_deref() == Some("sec-purpose"));
+        check!(request.evidence.sec_fetch_dest.as_deref() == Some("document"));
+        check!(request.evidence.sec_fetch_mode == None);
+    }
+
+    /// A blank header is evidence too, and is not the same as no header.
+    #[test]
+    fn a_blank_header_stays_blank() {
+        let golink: GolinkData = serde_json::from_value(golink(serde_json::json!({
+            "kind": "automated",
+            "method": "GET",
+            "user_agent": "",
+        })))
+        .unwrap();
+
+        let request = golink.request().unwrap().unwrap();
+
+        check!(request.evidence.user_agent.as_deref() == Some(""));
+    }
+
+    #[test]
+    fn a_kind_hydra_does_not_know_is_refused() {
+        let golink = serde_json::from_value::<GolinkData>(golink(serde_json::json!({
+            "kind": "teleport",
+            "method": "GET",
+        })));
+
+        check!(golink.is_err());
     }
 
     #[tokio::test]

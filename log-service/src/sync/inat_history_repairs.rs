@@ -70,7 +70,7 @@ impl OrreryFeedRow for InatHistoryRepairData {
         (self.repaired_at.clone(), self.id)
     }
 
-    async fn store(&self) -> Result<()> {
+    async fn store(&self, _database: &Database) -> Result<()> {
         let mut tx = Immediate::begin_with_retry(db(), None, None).await?;
         let mut deleted = 0;
 

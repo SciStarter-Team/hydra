@@ -1245,24 +1245,6 @@ impl ProjectAll {
 
         tx.commit().await?;
 
-        // Auto-geocode if point is missing but address fields exist
-        if self.point.is_none()
-            && [
-                &self.address,
-                &self.city,
-                &self.state,
-                &self.zip,
-                &self.country,
-            ]
-            .iter()
-            .any(|part| !part.trim().is_empty())
-        {
-            if let Err(e) = crate::geocode::geocode_and_update_project_point(self.project_id).await
-            {
-                eprintln!("Auto-geocode for project {} failed: {e}", self.project_id);
-            }
-        }
-
         // Refreshed unconditionally rather than only when the footprint
         // moved: measuring one project against the region list costs a
         // couple of milliseconds here, and a save that quietly left the
@@ -2029,7 +2011,11 @@ pub async fn persist_new_project(
     project.reviewed |= publish;
 
     // Save (and distribute to peers) via LoadStorePeered.
+    let source = project.update_source;
     project.store().await?;
+    if let Err(e) = crate::geocode::place_project(project_id, source).await {
+        eprintln!("Placing new project {project_id} failed: {e}");
+    }
 
     let slug = create_page_entity(project_id, &name, publish).await?;
 

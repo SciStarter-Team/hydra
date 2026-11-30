@@ -21,7 +21,7 @@ use std::{
 };
 
 use anyhow::Error;
-use common::{shared::db, transaction::Immediate};
+use common::{shared::db, timestring::TimeString, transaction::Immediate};
 
 use crate::{component::floating_field::FormErrors, peering::LoadStorePeered};
 
@@ -29,6 +29,10 @@ use crate::{component::floating_field::FormErrors, peering::LoadStorePeered};
 /// Science Month finder marks as signature events and can be narrowed to.
 pub const ACTS_OF_SCIENCE_CONNECTED: (ChoiceList, &str) =
     (ChoiceList::EventProgram, "acts-of-science-connected");
+
+/// What a project or event not yet saved keeps from a list, to be offered
+/// it: nothing ([`ChoiceValue::offered_to`]).
+pub const NOTHING_KEPT: &BTreeSet<String> = &BTreeSet::new();
 
 /// A list of values to choose from.
 #[derive(
@@ -89,7 +93,7 @@ impl ChoiceList {
     pub fn heading(self) -> &'static str {
         match self {
             ChoiceList::EventFormat => "Event format",
-            ChoiceList::EventProgram => "Program or campaign",
+            ChoiceList::EventProgram => "Featured events & programs",
             ChoiceList::EventVenue => "Kind of venue",
             ChoiceList::Topic => "Topics",
             ChoiceList::Activity => "Activities",
@@ -217,13 +221,6 @@ impl OrreryValue {
         id: 405,
     };
 
-    /// The catch-all event type, which the add-event form offers after the
-    /// formats it lists alphabetically.
-    pub const EVENT_OTHER: OrreryValue = OrreryValue {
-        from: OrreryList::EventType,
-        id: 208,
-    };
-
     /// The ages an event added with none is saved with: every school level
     /// (elementary, middle and high school), and adults. Orrery's
     /// `EVENT_AGES_WHEN_NONE` names the same four.
@@ -258,7 +255,8 @@ impl OrreryValue {
 
         Ok(sqlx::query_as!(
             ChoiceValue,
-            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id"
+            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
+                      "deprecated" AS "deprecated: TimeString"
                FROM choice_values
                WHERE "list" IN (SELECT "value" FROM json_each(?)) AND "orrery_id" = ?"#,
             lists,
@@ -281,9 +279,34 @@ pub struct ChoiceValue {
 
     /// Orrery's id for the value, for one orrery has.
     pub orrery_id: Option<i64>,
+
+    /// When the value was deprecated, for one forms no longer offer, except
+    /// to what is already saved with it ([`ChoiceValue::offered_to`]).
+    /// Everything else reads it like any other.
+    pub deprecated: Option<TimeString>,
 }
 
 impl ChoiceValue {
+    /// Whether forms offer the value to a project or event saved with
+    /// `kept`, slugs of its list: unless it is deprecated, or `kept` holds
+    /// it, so that an edit never drops a saved answer.
+    pub fn offered_to(&self, kept: &BTreeSet<String>) -> bool {
+        self.deprecated.is_none() || kept.contains(&self.slug)
+    }
+
+    /// The values of the list that forms offer to a project or event saved
+    /// with `kept` ([`ChoiceValue::offered_to`]), in list order.
+    pub async fn offered(
+        list: ChoiceList,
+        kept: &BTreeSet<String>,
+    ) -> Result<Vec<ChoiceValue>, Error> {
+        Ok(Self::all(list)
+            .await?
+            .into_iter()
+            .filter(|value| value.offered_to(kept))
+            .collect())
+    }
+
     /// Every value of the list, in list order.
     pub async fn all(list: ChoiceList) -> Result<Vec<ChoiceValue>, Error> {
         Self::all_from(db(), list).await
@@ -295,7 +318,8 @@ impl ChoiceValue {
     ) -> Result<Vec<ChoiceValue>, Error> {
         Ok(sqlx::query_as!(
             ChoiceValue,
-            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id"
+            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
+                      "deprecated" AS "deprecated: TimeString"
                FROM choice_values WHERE "list" = ? ORDER BY "position", "name""#,
             list
         )
@@ -307,7 +331,8 @@ impl ChoiceValue {
     pub async fn named(list: ChoiceList, name: &str) -> Result<Option<ChoiceValue>, Error> {
         Ok(sqlx::query_as!(
             ChoiceValue,
-            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id"
+            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
+                      "deprecated" AS "deprecated: TimeString"
                FROM choice_values WHERE "list" = ? AND "name" = ?"#,
             list,
             name
@@ -320,7 +345,8 @@ impl ChoiceValue {
     pub async fn with_slug(list: ChoiceList, slug: &str) -> Result<Option<ChoiceValue>, Error> {
         Ok(sqlx::query_as!(
             ChoiceValue,
-            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id"
+            r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
+                      "deprecated" AS "deprecated: TimeString"
                FROM choice_values WHERE "list" = ? AND "slug" = ?"#,
             list,
             slug
@@ -341,24 +367,39 @@ impl ChoiceValue {
         .await?)
     }
 
-    /// Those of `slugs` that name a value of the list, so that what a form
-    /// submits can only pick values that exist.
+    /// Those of `slugs` that name a value of the list forms offer to a
+    /// project or event saved with `kept` ([`ChoiceValue::offered_to`]), so
+    /// that what a form submits can only pick values it could have offered.
     pub async fn known(
         list: ChoiceList,
         slugs: impl IntoIterator<Item = String>,
+        kept: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, Error> {
         let slugs = serde_json::to_string(&slugs.into_iter().collect::<Vec<_>>())?;
+        let kept = serde_json::to_string(kept)?;
 
         Ok(sqlx::query_scalar!(
             r#"SELECT "slug" AS "slug!" FROM choice_values
-               WHERE "list" = ? AND "slug" IN (SELECT "value" FROM json_each(?))"#,
+               WHERE "list" = ? AND "slug" IN (SELECT "value" FROM json_each(?))
+                 AND ("deprecated" IS NULL OR "slug" IN (SELECT "value" FROM json_each(?)))"#,
             list,
-            slugs
+            slugs,
+            kept
         )
         .fetch_all(db())
         .await?
         .into_iter()
         .collect())
+    }
+
+    /// Those of `slugs` that name a value of the list forms offer to
+    /// `target`, a project or event, as it is saved now.
+    pub async fn known_for(
+        list: ChoiceList,
+        target: &str,
+        slugs: impl IntoIterator<Item = String>,
+    ) -> Result<BTreeSet<String>, Error> {
+        Self::known(list, slugs, &Self::of_target(list, target).await?).await
     }
 
     /// The names of the values among `slugs`, in list order.
@@ -394,7 +435,8 @@ impl ChoiceValue {
     pub async fn picked_by(list: ChoiceList, target: &str) -> Result<Vec<ChoiceValue>, Error> {
         Ok(sqlx::query_as!(
             ChoiceValue,
-            r#"SELECT v."list" AS "list: ChoiceList", v."slug", v."name", v."position", v."orrery_id"
+            r#"SELECT v."list" AS "list: ChoiceList", v."slug", v."name", v."position", v."orrery_id",
+                      v."deprecated" AS "deprecated: TimeString"
                FROM choice_assignments a
                JOIN choice_values v ON v."list" = a."list" AND v."slug" = a."value"
                WHERE a."target" = ? AND a."list" = ?
@@ -481,7 +523,7 @@ impl ChoiceValue {
 
         let rows = sqlx::query!(
             r#"SELECT a."target" AS "target!", v."list" AS "list: ChoiceList", v."slug", v."name",
-                      v."position", v."orrery_id"
+                      v."position", v."orrery_id", v."deprecated" AS "deprecated: TimeString"
                FROM choice_assignments a
                JOIN choice_values v ON v."list" = a."list" AND v."slug" = a."value"
                WHERE a."list" = ? AND a."target" IN (SELECT "value" FROM json_each(?))
@@ -500,6 +542,7 @@ impl ChoiceValue {
                 name: row.name,
                 position: row.position,
                 orrery_id: row.orrery_id,
+                deprecated: row.deprecated,
             });
         }
 
@@ -511,7 +554,8 @@ impl ChoiceValue {
     pub async fn in_use(list: ChoiceList) -> Result<Vec<ChoiceValue>, Error> {
         Ok(sqlx::query_as!(
             ChoiceValue,
-            r#"SELECT v."list" AS "list: ChoiceList", v."slug", v."name", v."position", v."orrery_id"
+            r#"SELECT v."list" AS "list: ChoiceList", v."slug", v."name", v."position", v."orrery_id",
+                      v."deprecated" AS "deprecated: TimeString"
                FROM choice_values v
                WHERE v."list" = ?1
                  AND EXISTS (SELECT 1 FROM choice_assignments a
@@ -645,16 +689,18 @@ impl ChoiceCheckboxes {
         }
     }
 
-    /// Checkboxes for every value of `list`.
+    /// Checkboxes for every value of `list` forms offer to a project or
+    /// event saved with `kept` ([`ChoiceValue::offered`]).
     pub async fn load(
         field: impl Into<String>,
         list: ChoiceList,
         picked: BTreeSet<String>,
+        kept: &BTreeSet<String>,
         limit: Option<usize>,
     ) -> Result<Self, Error> {
         Ok(Self::new(
             field,
-            ChoiceValue::all(list).await?,
+            ChoiceValue::offered(list, kept).await?,
             picked,
             limit,
         ))
@@ -846,17 +892,19 @@ impl LoadStorePeered for ChoiceValue {
     #[tracing::instrument]
     async fn save_to_database(&self) -> Result<(), Error> {
         sqlx::query!(
-            r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id")
-               VALUES (?, ?, ?, ?, ?)
+            r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id", "deprecated")
+               VALUES (?, ?, ?, ?, ?, ?)
                ON CONFLICT ("list", "slug") DO UPDATE SET
                  "name" = excluded."name",
                  "position" = excluded."position",
-                 "orrery_id" = excluded."orrery_id""#,
+                 "orrery_id" = excluded."orrery_id",
+                 "deprecated" = excluded."deprecated""#,
             self.list,
             self.slug,
             self.name,
             self.position,
-            self.orrery_id
+            self.orrery_id,
+            self.deprecated
         )
         .execute(db())
         .await?;
@@ -888,6 +936,9 @@ pub struct OrreryChoice {
     pub id: i64,
     pub name: String,
     pub list: ChoiceList,
+
+    /// When orrery deprecated the value, for one it has.
+    pub deprecated: Option<TimeString>,
 }
 
 /// Orrery's whole list, in its order, which the lists here copied from it
@@ -896,7 +947,8 @@ pub struct OrreryChoice {
 /// A value orrery has is found by its id, in whichever of the lists it is,
 /// or else by name among the values of its list that orrery has not given an
 /// id. It takes orrery's name and position, and moves to the list orrery's
-/// facet for it says, taking what picks it along; it keeps its slug unless
+/// facet for it says, taking what picks it along, and is deprecated when
+/// orrery's is; it keeps its slug unless
 /// that list has the slug already. A value orrery has no longer is deleted,
 /// along with every pick of it. A value made here and unknown to orrery
 /// keeps its name, and comes after orrery's in its list in the order they
@@ -1083,17 +1135,19 @@ impl ChoiceListCopy {
 
             let position = positions.entry(list).or_default();
             sqlx::query!(
-                r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id")
-                   VALUES (?, ?, ?, ?, ?)
+                r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id", "deprecated")
+                   VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT ("list", "slug") DO UPDATE SET
                      "name" = excluded."name",
                      "position" = excluded."position",
-                     "orrery_id" = excluded."orrery_id""#,
+                     "orrery_id" = excluded."orrery_id",
+                     "deprecated" = excluded."deprecated""#,
                 list,
                 slug,
                 choice.name,
                 *position,
-                choice.id
+                choice.id,
+                choice.deprecated
             )
             .execute(&mut tx)
             .await?;
@@ -1140,6 +1194,7 @@ impl ChoiceListCopy {
                             id,
                             name: value.name,
                             list: value.list,
+                            deprecated: value.deprecated,
                         })
                     }),
             );
@@ -1470,6 +1525,7 @@ mod tests {
             id,
             name: name.to_string(),
             list,
+            deprecated: None,
         }
     }
 
@@ -1491,7 +1547,7 @@ mod tests {
     async fn audience(pool: &SqlitePool) {
         for statement in [
             r#"DELETE FROM choice_values WHERE "list" = 'Audience'"#,
-            r#"INSERT INTO choice_values VALUES
+            r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id") VALUES
                  ('Audience', 'adults', 'Adults', 0, 116),
                  ('Audience', 'families', 'Families', 1, 117),
                  ('Audience', 'robots', 'Robots', 2, NULL)"#,
@@ -1622,7 +1678,7 @@ mod tests {
     async fn event_types(pool: &SqlitePool) {
         for statement in [
             r#"DELETE FROM choice_values WHERE "list" IN ('EventFormat', 'EventProgram', 'EventVenue')"#,
-            r#"INSERT INTO choice_values VALUES
+            r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id") VALUES
                  ('EventFormat', 'bioblitz', 'BioBlitz', 0, 187),
                  ('EventFormat', 'library', 'Library talk', 1, NULL),
                  ('EventProgram', 'ambassador', 'Ambassador', 0, 424),
@@ -1715,6 +1771,80 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn the_copy_deprecates_what_orrery_deprecates_and_offers_it_again() {
+        let pool = database(None).await;
+        audience(&pool).await;
+
+        let since: TimeString = "2026-11-23T12:00:00Z"
+            .parse::<jiff::Timestamp>()
+            .unwrap()
+            .into();
+        let deprecated = |copy: ChoiceListCopy| {
+            let mut copy = copy;
+            copy.values[1].deprecated = Some(since.clone());
+            copy
+        };
+        let deprecations = async || {
+            ChoiceValue::all_from(&pool, ChoiceList::Audience)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|value| (value.slug, value.deprecated))
+                .collect::<Vec<_>>()
+        };
+
+        let copy = deprecated(audience_copy(&[(116, "Adults"), (117, "Families")]));
+        copy.save_into(&pool).await.unwrap();
+        check!(
+            deprecations().await
+                == vec![
+                    ("adults".to_string(), None),
+                    ("families".to_string(), Some(since.clone())),
+                    ("robots".to_string(), None),
+                ]
+        );
+        // Read back as saved, so the sync sends it once.
+        check!(
+            ChoiceListCopy::read_from(&pool, OrreryList::Audience)
+                .await
+                .unwrap()
+                == copy
+        );
+
+        audience_copy(&[(116, "Adults"), (117, "Families")])
+            .save_into(&pool)
+            .await
+            .unwrap();
+        check!(
+            deprecations()
+                .await
+                .iter()
+                .all(|(_, deprecated)| deprecated.is_none())
+        );
+    }
+
+    /// A deprecated value is offered only to what is saved with it, so an
+    /// edit never drops a saved answer.
+    #[test]
+    fn a_deprecated_value_is_offered_only_to_what_keeps_it() {
+        let mut webinar = ChoiceValue {
+            list: ChoiceList::EventFormat,
+            slug: "webinar".to_string(),
+            name: "Webinar".to_string(),
+            position: 0,
+            orrery_id: Some(205),
+            deprecated: None,
+        };
+        let keeps = BTreeSet::from(["webinar".to_string()]);
+        check!(webinar.offered_to(NOTHING_KEPT));
+
+        webinar.deprecated = Some(TimeString::now());
+        check!(!webinar.offered_to(NOTHING_KEPT));
+        check!(!webinar.offered_to(&BTreeSet::from(["bioblitz".to_string()])));
+        check!(webinar.offered_to(&keeps));
+    }
+
     #[test]
     fn a_copy_leaves_out_a_value_that_belongs_in_no_list_of_it() {
         let copy = ChoiceListCopy::new(
@@ -1735,6 +1865,7 @@ mod tests {
             name: "Adults".to_string(),
             position: 0,
             orrery_id: Some(116),
+            deprecated: None,
         };
         let robots = ChoiceValue {
             slug: "robots".to_string(),
