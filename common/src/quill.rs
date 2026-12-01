@@ -23,10 +23,36 @@ pub enum Insert {
     Embed(HashMap<String, serde_json::Value>),
 }
 
+/// Where the links in a Delta's HTML open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// In place of the page.
+    SameTab,
+    /// In a new tab, with no hold on the page that opened it: the links in
+    /// what people write on a page that leads out of it, as a detail
+    /// page's own links out do.
+    NewTab,
+}
+
+impl LinkTarget {
+    /// The attributes a link opening here carries, after its `href`.
+    fn attributes(self) -> &'static str {
+        match self {
+            LinkTarget::SameTab => "",
+            LinkTarget::NewTab => r#" target="_blank" rel="noopener noreferrer""#,
+        }
+    }
+}
+
 /// Convert Quill Delta JSON to HTML
 pub fn delta_to_html(delta_json: &str) -> Result<String, anyhow::Error> {
+    delta_to_html_with(delta_json, LinkTarget::SameTab)
+}
+
+/// Quill Delta JSON as HTML, its links opening as `links` says.
+pub fn delta_to_html_with(delta_json: &str, links: LinkTarget) -> Result<String, anyhow::Error> {
     let delta: Delta = serde_json::from_str(delta_json)?;
-    Ok(delta_to_html_impl(&delta))
+    Ok(delta_to_html_impl(&delta, links))
 }
 
 /// Extract plain text excerpt from Delta JSON
@@ -71,7 +97,7 @@ enum BlockType {
     ColumnItem,
 }
 
-fn delta_to_html_impl(delta: &Delta) -> String {
+fn delta_to_html_impl(delta: &Delta, links: LinkTarget) -> String {
     let mut html = String::new();
     let mut line_content = String::new();
     let mut current_list_type = BlockType::None;
@@ -100,7 +126,7 @@ fn delta_to_html_impl(delta: &Delta) -> String {
                     // Add the text content (if not empty)
                     if !part.is_empty() {
                         let formatted = if let Some(attrs) = &op.attributes {
-                            apply_inline_formatting(part, attrs)
+                            apply_inline_formatting(part, attrs, links)
                         } else {
                             html_escape(part)
                         };
@@ -121,7 +147,7 @@ fn delta_to_html_impl(delta: &Delta) -> String {
             } else {
                 // No newline in this text, just accumulate content
                 let formatted = if let Some(attrs) = &op.attributes {
-                    apply_inline_formatting(text, attrs)
+                    apply_inline_formatting(text, attrs, links)
                 } else {
                     html_escape(text)
                 };
@@ -156,7 +182,7 @@ fn delta_to_html_impl(delta: &Delta) -> String {
 
                 // A button that leads nowhere or says nothing is not drawn.
                 if !url.is_empty() && !label.trim().is_empty() {
-                    html.push_str(&button_html(url, label));
+                    html.push_str(&button_html(url, label, links));
                 }
             }
 
@@ -370,11 +396,12 @@ fn close_block_tag(block_type: BlockType) -> Option<String> {
 const BUTTON_BLOCK_STYLE: &str = "text-align:center;margin:28px 0;";
 const BUTTON_LINK_STYLE: &str = "display:inline-block;background-color:#D63511;color:#ffffff;font-weight:bold;text-decoration:none;padding:14px 32px;border-radius:6px;";
 
-fn button_html(url: &str, label: &str) -> String {
+fn button_html(url: &str, label: &str, links: LinkTarget) -> String {
     format!(
-        "<p style=\"{}\"><a href=\"{}\" style=\"{}\">{}</a></p>",
+        "<p style=\"{}\"><a href=\"{}\"{} style=\"{}\">{}</a></p>",
         BUTTON_BLOCK_STYLE,
         html_escape(url),
+        links.attributes(),
         BUTTON_LINK_STYLE,
         html_escape(label)
     )
@@ -497,7 +524,11 @@ fn get_block_type_from_attrs(attrs: &HashMap<String, serde_json::Value>) -> Bloc
     }
 }
 
-fn apply_inline_formatting(text: &str, attrs: &HashMap<String, serde_json::Value>) -> String {
+fn apply_inline_formatting(
+    text: &str,
+    attrs: &HashMap<String, serde_json::Value>,
+    links: LinkTarget,
+) -> String {
     let mut result = html_escape(text);
 
     // Apply inline styles in order
@@ -531,7 +562,12 @@ fn apply_inline_formatting(text: &str, attrs: &HashMap<String, serde_json::Value
     // Handle links
     if let Some(link) = attrs.get("link") {
         if let Some(url) = link.as_str().and_then(sanitize_url) {
-            result = format!("<a href=\"{}\">{}</a>", html_escape(url), result);
+            result = format!(
+                "<a href=\"{}\"{}>{}</a>",
+                html_escape(url),
+                links.attributes(),
+                result
+            );
         }
     }
 
@@ -1148,6 +1184,25 @@ mod tests {
             delta_to_html(delta).unwrap(),
             format!("<p>Before</p>{ORRERY_BUTTON}<p>After</p>")
         );
+    }
+
+    /// Asked to, every link opens in a new tab, a button's too; otherwise
+    /// in place.
+    #[test]
+    fn links_open_where_they_are_asked_to() {
+        let delta = r#"{"ops":[{"insert":"See "},{"insert":"this","attributes":{"link":"https://example.org/a"}},{"insert":"\n"},{"insert":{"button":{"url":"https://example.org/b","label":"Go"}}}]}"#;
+
+        let new_tab = delta_to_html_with(delta, LinkTarget::NewTab).unwrap();
+        check!(new_tab.contains(
+            r#"<a href="https://example.org/a" target="_blank" rel="noopener noreferrer">this</a>"#
+        ));
+        check!(new_tab.contains(
+            r#"<a href="https://example.org/b" target="_blank" rel="noopener noreferrer" style="#
+        ));
+
+        let in_place = delta_to_html(delta).unwrap();
+        check!(in_place.contains(r#"<a href="https://example.org/a">this</a>"#));
+        check!(!in_place.contains("target="));
     }
 
     /// A merge field stands in for the whole link in an email, and has to

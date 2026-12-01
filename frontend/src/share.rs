@@ -12,6 +12,14 @@
 
 use sailfish::TemplateOnce;
 
+/// Whether sharing to Instagram is offered. It isn't: Instagram has no way
+/// to share a link from the web, and working around that (a share sheet, a
+/// caption copied to paste) hasn't paid off, so Daniel chose to hide it, on
+/// phones and desktops alike. Its control and `ssShareToInstagram`
+/// (js/social_share.js) are kept, dormant, behind this. Links that follow an
+/// Instagram account are a different thing and stay.
+pub const INSTAGRAM: bool = false;
+
 /// Facebook's share dialog for `url`. Facebook takes no suggested text.
 pub fn facebook_url(url: &str) -> String {
     format!(
@@ -81,6 +89,27 @@ mod tests {
     use assert2::check;
 
     use super::*;
+
+    /// While Instagram isn't offered, the row has no control for it, and
+    /// the networks it does offer are all there.
+    #[test]
+    fn instagram_is_offered_only_while_its_switch_is_on() {
+        let html = ShareLinks {
+            url: "https://scistarter.org/projects/birds",
+            text: "Birds",
+            image: "https://example.org/birds.jpg",
+            target_id: None,
+            email: None,
+            centered: false,
+        }
+        .render_once()
+        .unwrap();
+        check!(html.contains("Share on Instagram") == INSTAGRAM);
+        check!(html.contains("ig-share-status") == INSTAGRAM);
+        for network in ["Facebook", "X (Twitter)", "LinkedIn"] {
+            check!(html.contains(&format!("Share on {network}")));
+        }
+    }
 
     #[test]
     fn shared_values_are_encoded_into_the_query() {

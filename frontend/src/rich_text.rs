@@ -14,8 +14,13 @@
 //! (`render_markdown`): those with a scheme, and email addresses, outside
 //! links and code. A field the Vue pages showed with `no-linkify`, a
 //! project's materials, keeps them as text ([`Addresses::AsText`]).
+//!
+//! Its links open in a new tab, as the page's own links out do
+//! ([`LinkTarget::NewTab`]).
 
-use common::quill::{ContentFormat, Delta, Insert, Op, delta_to_html, detect_format, to_delta};
+use common::quill::{
+    ContentFormat, Delta, Insert, LinkTarget, Op, delta_to_html_with, detect_format, to_delta,
+};
 use serde_json::Value;
 
 use crate::component::html_escape;
@@ -65,7 +70,7 @@ fn render(content: &str, addresses: Addresses) -> Result<(String, Option<String>
     if addresses == Addresses::Linked {
         link_bare_addresses(&mut delta);
     }
-    let html = delta_to_html(&serde_json::to_string(&delta)?)?;
+    let html = delta_to_html_with(&serde_json::to_string(&delta)?, LinkTarget::NewTab)?;
 
     let read_as = (format != ContentFormat::Delta).then_some(delta_json);
     Ok((html, read_as))
@@ -258,10 +263,24 @@ mod tests {
             r#"{"ops":[{"insert":"Register at https://www.eventbrite.com/e/123 or write to birds@example.org.\n"}]}"#,
         );
         check!(html.contains(
-            r#"<a href="https://www.eventbrite.com/e/123">https://www.eventbrite.com/e/123</a>"#
+            r#"<a href="https://www.eventbrite.com/e/123" target="_blank" rel="noopener noreferrer">https://www.eventbrite.com/e/123</a>"#
         ));
-        check!(html.contains(r#"<a href="mailto:birds@example.org">birds@example.org</a>."#));
+        check!(html.contains(
+            r#"<a href="mailto:birds@example.org" target="_blank" rel="noopener noreferrer">birds@example.org</a>."#
+        ));
         check!(html.starts_with("<p>Register at "));
+    }
+
+    /// A link written in the field leads out of the page, so it opens in a
+    /// new tab, as the page's own links out do.
+    #[test]
+    fn written_links_open_in_a_new_tab() {
+        let html = html(
+            r#"{"ops":[{"insert":"the form","attributes":{"link":"https://example.org/form"}},{"insert":"\n"}]}"#,
+        );
+        check!(
+            html == r#"<p><a href="https://example.org/form" target="_blank" rel="noopener noreferrer">the form</a></p>"#
+        );
     }
 
     #[test]

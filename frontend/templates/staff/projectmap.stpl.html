@@ -4,9 +4,10 @@
     <meta charset="utf-8">
     <title>SciStarter Project Coverage Map</title>
     <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
-    <link href="/-static/mirror/unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+    <link href="/-static/maplibre-gl.css" rel="stylesheet">
     <script src="/-static/mirror/cdn.jsdelivr.net/npm/@turf/turf@7.4.0/turf.min.js"></script>
-    <script src="/-static/mirror/unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="/-static/maplibre-gl.js"></script>
+    <script src="/-static/js/maplibre-rtl.js"></script>
     <style>
      body { margin: 0; padding: 0; font-family: sans-serif; }
      #map { width: 100%; aspect-ratio: 3/1; }
@@ -86,7 +87,7 @@
      function build_map() {
          data_dump.innerHTML = `
            <strong>General Overview</strong>
-           <p>${countries_covered} countries have <%= self.subject %> citizen science projects featured on SciStarter.</p>
+           <p>${countries_covered} countries have <%= self.subject %> projects featured on SciStarter.</p>
            <p>The countries with the highest number of <%= self.subject %> projects are ${top_five.map(name_and_count).join(', ')}.</p>
            <p>The countries with the lowest number of <%= self.subject %> projects are ${bottom_five.map(name_and_count).join(', ')}.</p>
            <p>These statistics are based on entries where the project team provided geometry for a region or regions where the project could be participated in. Projects listed as global are not shown here, however projects which provided a geometry covering most or all of the Earth are.</p>

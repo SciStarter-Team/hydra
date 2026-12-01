@@ -46,8 +46,9 @@ use crate::{
 /// Where the finder is.
 pub const PATH: &str = "/events";
 
-/// How many events make a page.
-pub const PAGE_SIZE: u32 = 8;
+/// How many events make a page: twelve fill every row of the grid, in
+/// one, two or three columns.
+pub const PAGE_SIZE: u32 = 12;
 
 /// How near a place an event has to be to count as near it: 50 miles, as
 /// orrery's has it.

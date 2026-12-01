@@ -13,7 +13,7 @@ use super::{
     location,
     pager::Pager,
     params::FinderParams,
-    query::{Filter, FinderQuery, PAGE_SIZE, Sort},
+    query::{Filter, FinderQuery, Sort},
     view::{Chip, SearchLog, address},
 };
 use crate::{
@@ -31,6 +31,10 @@ use crate::{
 
 /// Where the finder is.
 pub const PATH: &str = "/finder";
+
+/// How many projects make a page: twelve fill every row of the grid, in
+/// one, two or three columns.
+pub const PAGE_SIZE: u32 = 12;
 
 /// Where the form puts a filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,7 +222,10 @@ pub async fn project_finder(
     query.longitude = place.longitude();
     query.latitude = place.latitude();
 
-    let found = query.page(params.page()).await.map_err(internal)?;
+    let found = query
+        .page(params.page(), PAGE_SIZE)
+        .await
+        .map_err(internal)?;
     let cards = cards(&found.hits).await.map_err(internal)?;
 
     let swapping = req.headers().contains_key("HX-Request");

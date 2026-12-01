@@ -1009,7 +1009,7 @@ pub async fn dispatch_search(input: &serde_json::Value) -> Result<ToolCallResult
     // only what's done in person.
     let finder_url = finder_address(&query);
     let size = u32::try_from(TOOL_RESULTS_TO_MODEL).unwrap_or(u32::MAX);
-    let found = query.page_of(1, size).await?;
+    let found = query.page(1, size).await?;
 
     let results = match query.longitude.zip(query.latitude) {
         Some((longitude, latitude)) => {

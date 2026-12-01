@@ -8,6 +8,14 @@
 <%# The event form (`FormShell`, src/event/form.rs), adding an event or
     editing one: what a submission made with htmx swaps in place. %>
 <div class="add-form-shell" id="event-form-shell" data-form-shell>
+  <%# Editing, the way back to the finder and on to the event's page, as
+      its page has them the other way round; leaving unsaved asks first. %>
+  <% if let Some(editing) = &self.editing { %>
+  <nav class="add-form-crumbs" aria-label="Breadcrumb">
+    <a href="/events" data-discard><span aria-hidden="true">&larr;</span> Event Finder</a>
+    <a href="<%= crate::event::detail::path(&editing.slug) %>" data-discard>View this event</a>
+  </nav>
+  <% } %>
   <h1 class="add-form-title"><% if let Some(editing) = &self.editing { %>Edit <%= &editing.name %><% } else { %>Add Your Event<% } %></h1>
 
   <% if self.editing.is_none() { %>
@@ -37,7 +45,8 @@
     <div class="add-area add-area-note">
       <%# A published event can be taken out of the listings by its
           organizer; publishing is SciStarter staff's, after review, so an
-          event that isn't published isn't offered it. A switch, in the
+          event that isn't published, whether never yet or since its
+          organizer took it out, isn't offered it. A switch, in the
           words of the old edit page's: on is published. %>
       <% if let Some(editing) = &self.editing { %>
       <% match editing.status { PublishStatus::Published => { %>
@@ -47,11 +56,11 @@
           <input type="checkbox" role="switch" id="publish-switch" class="publish-switch-control" name="publish" value="true" aria-label="Published" aria-describedby="publish-help"<% if self.values.publish { %> checked<% } %>>
           <label for="publish-switch" class="publish-switch-word<% if self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="on">Published</label>
         </div>
-        <p id="publish-help" class="field-help">Toggling to &ldquo;NOT PUBLISHED&rdquo; takes your event out of public search results. Please do this if you are cancelling or postponing your event.</p>
+        <p id="publish-help" class="field-help">Toggling to &ldquo;NOT PUBLISHED&rdquo; takes your event out of public search results. Please do this if you are cancelling or postponing your event. Once it&rsquo;s unpublished, only SciStarter staff can publish it again; email <a href="mailto:info@scistarter.org">info@scistarter.org</a> if you need to.</p>
       </div>
       <% } PublishStatus::Unpublished => { %>
       <div class="publish-switch-area">
-        <p class="field-help" role="status"><strong>NOT Published.</strong> This event is out of public search results. To publish it again, please contact SciStarter staff.</p>
+        <p class="field-help" role="status"><strong>NOT Published.</strong> This event is out of public search results. Only SciStarter staff can publish it again; email <a href="mailto:info@scistarter.org">info@scistarter.org</a> if you need to.</p>
       </div>
       <% } PublishStatus::NotYetPublished => {} } %>
       <% } %>

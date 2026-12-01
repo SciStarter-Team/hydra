@@ -16,13 +16,31 @@
 
   var STYLE = 'https://tiles.openfreemap.org/styles/liberty';
   var COLOUR = '#037F9B';
+  // Coral Action, the dots marking parts too small to see.
+  var DOT = '#D63511';
 
   // A part narrower and shorter than this many pixels is marked with a dot.
   var SMALL = 20;
 
   var loading = null;
 
-  // MapLibre, from the page's own copy when it has one, else fetched now.
+  // A script, run.
+  function run(src) {
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement('script');
+      script.src = src;
+      script.onload = function () { resolve(); };
+      script.onerror = function () {
+        script.remove();
+        reject(new Error(src + ' failed to load'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  // MapLibre, from the page's own copy when it has one (with its RTL labels,
+  // as the page's head sets them), else fetched now, and its RTL labels set
+  // (maplibre-rtl.js); a map without them still draws.
   function load() {
     if (typeof maplibregl !== 'undefined') return Promise.resolve();
     if (loading) return loading;
@@ -33,15 +51,12 @@
       css.href = '/-static/maplibre-gl.css';
       document.head.appendChild(css);
 
-      var script = document.createElement('script');
-      script.src = '/-static/maplibre-gl.js';
-      script.onload = function () { resolve(); };
-      script.onerror = function () {
+      run('/-static/maplibre-gl.js').then(function () {
+        return run('/-static/js/maplibre-rtl.js').catch(console.error);
+      }).then(resolve, function (err) {
         loading = null;
-        script.remove();
-        reject(new Error('MapLibre failed to load'));
-      };
-      document.head.appendChild(script);
+        reject(err);
+      });
     });
     return loading;
   }
@@ -100,19 +115,23 @@
     map.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': COLOUR, 'fill-opacity': 0.25 } });
     map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': COLOUR, 'line-width': 2 } });
 
+    // A dot is Coral Action ringed in white: against the area's blue, the
+    // pair colour-blind readers still tell apart, and darker than the map
+    // beneath, the ring parting it from water, land and its neighbours.
     // MapLibre strokes a circle outside its radius, where Leaflet strokes
-    // across it: 6 and 2 here is orrery's 7 and 2 across.
+    // across it: 5.75 and 2.5 here is orrery's 7 and 2.5, the same disc
+    // and ring.
     map.addSource('area-dots', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({
       id: 'area-dots',
       type: 'circle',
       source: 'area-dots',
       paint: {
-        'circle-radius': 6,
-        'circle-color': COLOUR,
-        'circle-opacity': 0.9,
-        'circle-stroke-color': COLOUR,
-        'circle-stroke-width': 2
+        'circle-radius': 5.75,
+        'circle-color': DOT,
+        'circle-opacity': 1,
+        'circle-stroke-color': '#fff',
+        'circle-stroke-width': 2.5
       }
     });
     map.on('zoomend', function () { mark_small(map); });

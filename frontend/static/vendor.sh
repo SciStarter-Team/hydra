@@ -123,10 +123,10 @@ MIRROR_FILES=(
   # Location search
   https://cdn.jsdelivr.net/npm/@opencage/geosearch-bundle@0.4.0/dist/js/opencage-geosearch-bundle.js
   https://cdn.jsdelivr.net/npm/@opencage/geosearch-bundle@0.4.0/dist/css/autocomplete-theme-classic.min.css
-  # Staff maps
-  https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css
-  https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js
+  # The staff project coverage map
   https://cdn.jsdelivr.net/npm/@turf/turf@7.4.0/turf.min.js
+  # Every map's right-to-left labels (js/maplibre-rtl.js), for MapLibre 5
+  https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js
   # Design mockups
   https://cdn.jsdelivr.net/npm/flowbite@2.5.1/dist/flowbite.css
   https://cdn.jsdelivr.net/npm/flowbite@2.5.1/dist/flowbite.min.js

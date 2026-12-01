@@ -133,9 +133,10 @@
     margin-bottom: 24px;
 }
 
-/* Columns: one below 768px, in reading order (picture, when and where,
-   details). Above, 60/40, the panel beside the picture and the details
-   running on under the picture whatever the panel's height. */
+/* Columns: one below 960px, in reading order (picture, when and where,
+   details), so the details have a phone's whole width, even turned on its
+   side. Above, 60/40, the panel beside the picture and the details running
+   on under the picture whatever the panel's height. */
 
 #detail-page .detail__columns {
     display: grid;
@@ -160,7 +161,9 @@
     #detail-page .detail__wrapper {
         padding: 32px 24px 80px;
     }
+}
 
+@media (min-width: 960px) {
     #detail-page .detail__columns {
         grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
         grid-template-rows: auto 1fr;
@@ -330,7 +333,8 @@
     margin-top: 8px;
 }
 
-@media (min-width: 768px) {
+/* In two columns, the details start lower, under the picture. */
+@media (min-width: 960px) {
     #detail-page .detail__main > .detail__section:first-child h2 {
         margin-top: 32px;
     }
@@ -577,9 +581,10 @@
     color: var(--project-success);
 }
 
-/* Columns: one below 768px, in reading order (picture and facts, the panel,
-   the details, related projects). Above, 60/40, the panel and related
-   projects running down the right beside the rest. */
+/* Columns: one below 960px, as an event's page has them, in reading order
+   (picture and facts, the panel, the details, related projects). Above,
+   60/40, the panel and related projects running down the right beside the
+   rest. */
 
 #detail-page .project__columns {
     display: flex;
@@ -597,7 +602,7 @@
 #detail-page .project__body { order: 3; }
 #detail-page .project__related { order: 4; }
 
-@media (min-width: 768px) {
+@media (min-width: 960px) {
     #detail-page .project__columns {
         display: grid;
         grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);

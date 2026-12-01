@@ -1,15 +1,23 @@
 /* Add Event / Add Project forms: floating-label fields in one narrow column
-   (the project form's two on a desktop screen), its sections open under
-   their headings (the event form) or as collapsed rows (the project form),
-   the cover image, the place type-ahead and the calendar popover. */
+   at every width, as orrery's are, its sections open under their headings
+   (the event form) or as collapsed rows (the project form), the cover
+   image, the place type-ahead and the calendar popover. */
 
 .add-form-shell {
-    max-width: 34rem;
+    max-width: 40rem;
     margin-inline: auto;
 }
 .add-form-title {
     @apply text-center mb-6;
     font-size: var(--text-xl);
+}
+/* Editing, the way back to the finder and on to the page, on one line at
+   either end, as the page has them. */
+.add-form-crumbs {
+    @apply flex flex-wrap justify-between gap-x-6 gap-y-2 mb-4 text-base;
+}
+.add-form-crumbs a {
+    @apply text-primary-action no-underline hover:underline;
 }
 form.add-form,
 form .add-area {
@@ -19,11 +27,8 @@ form .add-stack {
     @apply flex flex-col gap-2;
 }
 
-/* A form is one column at every width, each section open under its
-   heading, as orrery's are. */
-.add-form-shell {
-    max-width: 40rem;
-}
+/* The submit button and its note centred under the column, once there's
+   room around them. */
 @media (min-width: 40rem) {
     form .add-area-actions {
         @apply items-center;

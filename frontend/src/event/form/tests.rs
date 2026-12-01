@@ -1139,7 +1139,8 @@ fn only_a_published_event_is_offered_the_switch() {
     check!(html(PublishStatus::Published).contains(r#"id="publish-switch""#));
     let unpublished = html(PublishStatus::Unpublished);
     check!(!unpublished.contains(r#"id="publish-switch""#));
-    check!(unpublished.contains("To publish it again, please contact SciStarter staff."));
+    check!(unpublished.contains("Only SciStarter staff can publish it again"));
+    check!(html(PublishStatus::Published).contains("Once it&rsquo;s unpublished, only SciStarter staff can publish it again"));
     check!(!html(PublishStatus::NotYetPublished).contains("publish-switch"));
 }
 

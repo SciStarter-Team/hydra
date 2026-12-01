@@ -52,8 +52,8 @@ impl MapParams {
 #[template(path = "staff/projectmap.stpl.html")]
 struct ProjectMap {
     mode: Option<String>,
-    /// How the prose describes the projects being counted, so the narrowed map
-    /// does not claim to describe every project on the site.
+    /// What the prose calls the projects being counted ("… projects"), so
+    /// the narrowed map does not claim to describe every project on the site.
     subject: &'static str,
     opacity: f32,
     borders: bool,
@@ -66,7 +66,7 @@ struct ProjectMap {
 #[handler]
 pub async fn map_html(Query(params): Query<MapParams>) -> Result<Response, anyhow::Error> {
     let subject = if params.is_ipbes() {
-        "environmental and ecological"
+        "environmental and ecological citizen science"
     } else {
         "citizen science"
     };
@@ -210,4 +210,42 @@ pub async fn projects_geojson(Query(params): Query<MapParams>) -> Response {
     Response::builder()
         .content_type("application/geo+json")
         .body(poem::Body::from_bytes_stream(stream))
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+    use sailfish::TemplateOnce;
+
+    use super::ProjectMap;
+
+    fn overview(subject: &'static str) -> String {
+        ProjectMap {
+            mode: None,
+            subject,
+            opacity: 0.08,
+            borders: false,
+            red: 64,
+            green: 200,
+            blue: 239,
+        }
+        .render_once()
+        .unwrap()
+    }
+
+    /// The overview names the projects it counts once, as its subject says.
+    #[test]
+    fn the_overview_names_what_it_counts_once() {
+        let all = overview("citizen science");
+        check!(all.contains("countries have citizen science projects featured on SciStarter."));
+        check!(!all.contains("citizen science citizen science"));
+
+        let narrowed = overview("environmental and ecological citizen science");
+        check!(narrowed.contains(
+            "countries have environmental and ecological citizen science projects featured"
+        ));
+        check!(narrowed.contains(
+            "highest number of environmental and ecological citizen science projects are"
+        ));
+    }
 }

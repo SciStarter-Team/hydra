@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Exchange</title>
     <%+ crate::component::HtmxRuntime::default() %>
-    <script src="/-static/js/social_share.js" defer></script>
+    <%# Only its Instagram share uses it. %>
+    <% if crate::share::INSTAGRAM { %><script src="/-static/js/social_share.js" defer></script><% } %>
     <script src="/-static/js/pagelife.js" defer></script>
     <link href="/-static/exchange/css/styles.css" rel="stylesheet">
     <style>
@@ -513,6 +514,7 @@
                   </svg>
                   <span class="u-visuallyhidden">Share on Twitter</span>
                 </a>
+                <% if crate::share::INSTAGRAM { %>
                 <a data-link="#share-instagram" data-no-track href="https://www.instagram.com/" target="_blank" rel="noopener"
                    data-share-url="https://scistarter.org/<%= self.project.slug %>"
                    data-share-image="<%= self.project.image %>"
@@ -523,6 +525,7 @@
                   </svg>
                   <span class="u-visuallyhidden">Share on Instagram</span>
                 </a>
+                <% } %>
                 <a data-link="#share-linkedin" data-no-track href="<%= crate::share::linkedin_url(&ss_url) %>" target="_blank">
                   <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1em" height="1em" aria-hidden="true" style="fill: currentcolor;">
                     <use xlink:href="/img/icons.svg#icon--linkedin"></use>

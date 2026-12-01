@@ -19,9 +19,13 @@ use poem::{IntoResponse, Request, Response, handler, http::StatusCode, web::Json
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
-use super::query::{Filter, FinderQuery, Hit, HitKind, PAGE_SIZE, coordinate};
+use super::query::{Filter, FinderQuery, Hit, HitKind, coordinate};
 use crate::choice::{ChoiceList, ChoiceLists, ChoiceValue};
 use crate::project::ProjectStatus;
+
+/// How many records make a page, as orrery's API gave them: its callers
+/// page through it ten at a time.
+const PAGE_SIZE: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -115,7 +119,7 @@ pub async fn handle(req: &Request) -> Result<Response, poem::Error> {
 
     let found = query
         .finder
-        .page_of(query.page, PAGE_SIZE)
+        .page(query.page, PAGE_SIZE)
         .await
         .map_err(internal)?;
 

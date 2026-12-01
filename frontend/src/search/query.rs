@@ -28,9 +28,6 @@ use crate::{
     },
 };
 
-/// How many results make a page of the Project Finder, and of the API.
-pub const PAGE_SIZE: u32 = 10;
-
 /// How far away, in kilometres, an online or global project counts as when
 /// ranking by nearness: orrery's `project_distance`.
 const ONLINE_PROJECT_KM: f64 = 200.0;
@@ -729,19 +726,15 @@ impl FinderQuery {
             .collect())
     }
 
-    /// Page `page` of the results, [`PAGE_SIZE`] to a page.
-    pub async fn page(&self, page: u32) -> Result<FinderPage, Error> {
-        self.page_of(page, PAGE_SIZE).await
-    }
-
-    /// Page `page` of the results, `size` to a page. The phrase is matched as
+    /// Page `page` of the results, `size` to a page, as the caller pages
+    /// them. The phrase is matched as
     /// whole words unless that finds nothing at all, when it is taken as the
     /// start of a word, so that "pollin" still finds the pollinator projects.
-    pub async fn page_of(&self, page: u32, size: u32) -> Result<FinderPage, Error> {
+    pub async fn page(&self, page: u32, size: u32) -> Result<FinderPage, Error> {
         self.page_in(db(), page, size).await
     }
 
-    /// [`FinderQuery::page_of`] in the database `pool`.
+    /// [`FinderQuery::page`] in the database `pool`.
     async fn page_in(&self, pool: &SqlitePool, page: u32, size: u32) -> Result<FinderPage, Error> {
         let page = page.max(1);
 
