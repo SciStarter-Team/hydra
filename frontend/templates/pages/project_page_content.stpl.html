@@ -1,234 +1,304 @@
-<div class="page-content<% if self.can_edit { %> edit-mode<% } %>">
-  <% if self.can_edit { %>
-  <%+ crate::component::detail_page::EditModeToggle %>
-  <%+ crate::project::editor_nav::EditorNav::new(&self.slug, &self.target_id, crate::project::editor_nav::EditorPage::Project) %>
-  <% } %>
-  <div class="ss-container mx-auto py-4!">
+<%#
+  A project's page (`ProjectPageContent`, src/component/detail_page/
+  project.rs), as orrery's project page lays it out (templates/project/
+  page.stpl.html there): its picture, over its goal, task and where; its
+  description, how to get started, details and reviews; and beside them the
+  panel of ways to take part and projects the visitor may like. Its editors
+  are shown the way to the project's edit form; the page itself isn't
+  edited.
+%>
+<%
+  use crate::component::detail_page::project::{LikeButton, ListsControl, PanelActions, ReviewsSection};
+  use crate::project::editor_nav::{EditorNav, EditorPage};
+  use crate::project::{detail::Opening, markdown::iso_date};
+  use crate::search::projects::finder_link;
 
-    <%+ crate::component::detail_page::PageStatus { staff_editor: self.is_staff_editor, status: &self.status, names_status: true, publish_status: self.publish_status } %>
+  let project = &self.project;
+  let visitor = &self.visitor;
+  let target_id = self.target_id();
+  let page_path = project.path();
+  let next = urlencoding::encode(&page_path).to_string();
+  let ended = project.has_ended(self.now);
+  let flavour = project.flavour();
+  let signed_in = visitor.signed_in();
+  let platform_connected = self.platform.is_some() && visitor.platform_connected();
+  let leaving = self.actions.leaving();
+  let collapses = self.collapses();
+%>
+<div class="detail project" id="detail-page">
+  <div class="detail__wrapper">
+    <% if self.can_edit { %>
+    <%+ EditorNav::new(&project.slug, &target_id, EditorPage::Project, project.data_form) %>
+    <% } else { %>
+    <nav class="detail__crumbs" aria-label="Breadcrumb">
+      <a href="/finder"><span aria-hidden="true">&larr;</span> Find more projects</a>
+    </nav>
+    <% } %>
 
-    <div class="flex flex-col md:flex-row gap-8">
-      <%+ crate::component::detail_page::DetailImage { target_id: &self.target_id, image: &self.image, image_credit: &self.image_credit, name: &self.name, can_edit: self.can_edit } %>
-      <div>
-        <% if !self.presenter.is_empty() || self.can_edit { %>
-        <%+ self.fields.get("presenter") %>
-        <% } %>
-        <%+ self.fields.get("name") %>
-        <% if !self.url.is_empty() || self.can_edit { %>
-        <%+ self.fields.get("url") %>
-        <% } %>
+    <%# Straight after a project is submitted for review, its submitter, who
+        sees it before anyone else can, is thanked for it. %>
+    <% if self.new_submission { %>
+    <p class="detail__thanks" role="status">Thank you for your submission. Editors will review this and either publish it or send you questions. Either way, you&rsquo;ll be notified shortly. Please consider completing the additional fields so we can match you with the best volunteers for your project and check your email for next steps.</p>
+    <% } %>
 
-        <div class="mb-4">
-          <%+ crate::component::detail_page::LikeButtonInclude { like_count: self.like_count, user_has_liked: self.user_has_liked, target_id: &self.target_id } %>
-        </div>
-
-        <% if self.is_affiliate { %>
-        <p class="mb-4 flex items-center gap-3 text-sm max-w-md">
-          <img src="/-static/img/affiliate-logo.svg" alt="" class="h-12 w-auto shrink-0">
-          <span><strong>SciStarter Affiliate:</strong> your participation in this project will be recorded and credited in your <a class="text-primary-action underline" href="/dashboard">SciStarter dashboard</a>.</span>
-        </p>
-        <% } %>
-
-        <%+ crate::component::detail_page::DetailActions { target_id: &self.target_id, url: &self.url, saved: Some(self.saved), signed_in: self.user_info.is_some(), can_edit: self.can_edit, joined: Some(self.joined) } %>
-      </div>
-    </div>
-
-    <div class="max-w-[1000px] mx-auto my-8">
-
-      <% if !self.goal.is_empty() || self.can_edit { %>
-      <%+ self.fields.get("goal") %>
+    <header class="detail__header">
+      <% if self.can_edit { %>
+      <p class="project__state"><%= project.publish_status.label() %> &middot; <%= project.status.label() %></p>
       <% } %>
-
-      <% if !self.task.is_empty() || self.can_edit { %>
-      <%+ self.fields.get("task") %>
+      <h1 class="detail__title"><%= &project.name %></h1>
+      <% if !project.presenter.is_empty() { %>
+      <p class="detail__presenter">Presented by <%= &project.presenter %></p>
       <% } %>
+    </header>
 
-      <% if !self.description.is_empty() || self.can_edit { %>
-      <%+ self.fields.get("description") %>
-      <% } %>
-
-      <% if !self.location_name.is_empty() || !self.regions_description.is_empty() || !self.location_description.is_empty() || !self.address.is_empty() || !self.city.is_empty() || !self.state.is_empty() || !self.country.is_empty() || self.entirely_online || self.can_edit { %>
-      <div class="border border-linework rounded-sm bg-primary-light mb-4">
-        <dl>
-          <dt class="ribbon-project bg-primary-dark text-white">Where</dt>
-          <dd class="p-4">
-            <%+ self.fields.get("entirely_online") %>
-            <% if !self.entirely_online || self.can_edit { %>
-            <%+ self.fields.get("location_name") %>
-            <%+ self.fields.get("regions_description") %>
-            <%+ self.fields.get("location_description") %>
-            <%+ self.fields.get("address") %>
-            <%+ self.fields.get("city") %>
-            <%+ self.fields.get("state") %>
-            <%+ self.fields.get("zip") %>
-            <%+ self.fields.get("country") %>
+    <div class="project__columns">
+      <div class="project__primary">
+        <div class="project__intro">
+          <figure class="project__image">
+            <div class="project__frame">
+              <img src="<%= project.shown_image() %>" alt="">
+              <% if ended { %>
+              <span class="project__ended">This project has ended</span>
+              <% } %>
+            </div>
+            <% if !project.image_credit.is_empty() && project.image_credit != "null" { %>
+            <figcaption><%= &project.image_credit %></figcaption>
             <% } %>
-            <% if self.has_point { %>
-            <button class="btn btn-primary btn-thin btn-icon" hx-get="/-detail/<%= &self.target_id %>/map" hx-target="body" hx-swap="beforeend">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><path d="M384 476.1L192 421.2l0-385.3L384 90.8l0 385.3zm32-1.2l0-386.5L543.1 37.5c15.8-6.3 32.9 5.3 32.9 22.3l0 334.8c0 9.8-6 18.6-15.1 22.3L416 474.8zM15.1 95.1L160 37.2l0 386.5L32.9 474.5C17.1 480.8 0 469.2 0 452.2L0 117.4c0-9.8 6-18.6 15.1-22.3z"/></svg>
-              View Map
-            </button>
-            <% } %>
-          </dd>
-        </dl>
-      </div>
-      <% } %>
-
-      <%+ crate::component::detail_page::HowToJoinBox { heading: "How to Get Started", guidance: Some(&self.guidance), how_to_join: &self.how_to_join, field: self.fields.get("how_to_join"), can_edit: self.can_edit } %>
-
-      <%/* Organizer contact(s) — private, editors only (never public) */%>
-      <% if self.can_edit { %>
-      <%+ crate::component::detail_page_edit::ContactsDisplay { target_id: self.target_id.clone(), contacts: self.contacts.clone(), can_edit: self.can_edit } %>
-      <% } %>
-
-      <%/* Non-staff page managers — private, editors only (never public) */%>
-      <% if self.can_edit { %>
-      <%+ crate::component::detail_page_edit::ManagersDisplay { target_id: self.target_id.clone(), managers: self.managers.clone(), can_edit: self.can_edit, error: None } %>
-      <% } %>
-
-      <%/* The project's hosted forms, and what was sent — private, editors only */%>
-      <% if let Some(forms) = self.forms.as_ref().filter(|forms| forms.is_worth_showing()) { %>
-      <div class="edit-only border border-indigo-300 rounded-sm bg-indigo-50 mb-4">
-        <dl>
-          <dt class="flex items-center gap-2 px-4 py-2 bg-indigo-700 text-white font-semibold tracking-wide rounded-t-sm">
-            Forms <span class="text-xs font-normal opacity-90">(private)</span>
-          </dt>
-          <dd class="p-4 space-y-3">
-            <p class="text-xs text-indigo-800">The forms SciStarter hosts for this project, and what people sent through them. Visible to editors only.</p>
-            <%+ forms.clone() %>
-          </dd>
-        </dl>
-      </div>
-      <% } %>
-
-      <%/* More Info accordion */%>
-      <% let has_more_info = self.can_edit || !self.video_url.is_empty() || !self.total_expense.is_empty() || !self.time_per_participation.is_empty() || !self.audiences.is_empty() || !self.participation_schedule.is_empty() || !self.mobile_app_url.is_empty() || !self.mobile_app_url_ios.is_empty() || !self.mobile_app_url_android.is_empty() || !self.training_materials.is_empty() || !self.classroom_materials.is_empty() || !self.participant_files.is_empty() || !self.twitter_name.is_empty() || !self.facebook_page.is_empty() || !self.instagram_page.is_empty(); %>
-      <% if has_more_info { %>
-      <details class="ss-accordion-accessible border border-linework rounded-sm bg-primary-light mb-8">
-        <summary class="accordion__summary !flex justify-between text-lg p-4 m-0 text-primary-dark">
-          More Info About <%= &self.name %>
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" class="w-4 fill-primary-action"><path d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 144L48 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l144 0 0 144c0 17.7 14.3 32 32 32s32-14.3 32-32l0-144 144 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-144 0 0-144z"/></svg>
-        </summary>
-
-        <div class="accordion__panel">
-          <% if !self.video_url.is_empty() || self.can_edit { %>
-          <%+ self.fields.get("video_url") %>
-          <% } %>
-
-          <% if !self.total_expense.is_empty() || self.can_edit { %>
-          <%+ self.fields.get("total_expense") %>
-          <% } %>
-
-          <% if !self.time_per_participation.is_empty() || self.can_edit { %>
-          <%+ self.fields.get("time_per_participation") %>
-          <% } %>
-
-          <% if !self.audiences.is_empty() || self.can_edit { %>
-          <%+ self.fields.get("audiences") %>
-          <% } %>
-
-          <% if !self.participation_schedule.is_empty() || self.can_edit { %>
-          <%+ self.fields.get("participation_schedule") %>
-          <% } %>
-
-          <% if !self.mobile_app_url.is_empty() || !self.mobile_app_url_ios.is_empty() || !self.mobile_app_url_android.is_empty() || self.can_edit { %>
-          <dl class="border-t border-linework bg-primary-light pb-4<% if self.mobile_app_url.is_empty() && self.mobile_app_url_ios.is_empty() && self.mobile_app_url_android.is_empty() { %> edit-only<% } %>">
-            <dt class="ribbon-project ribbon-subproject bg-primary-dark text-white">Apps</dt>
-            <dd class="p-4">
-              <div class="flex gap-2 flex-wrap items-center">
-                <%+ self.fields.get("mobile_app_url_android") %>
-                <%+ self.fields.get("mobile_app_url_ios") %>
-                <%+ self.fields.get("mobile_app_url") %>
-              </div>
-            </dd>
-          </dl>
-          <% } %>
-
-          <% if !self.training_materials.is_empty() || self.can_edit { %>
-          <%+ self.fields.get("training_materials") %>
-          <% } %>
-
-          <% if !self.classroom_materials.is_empty() || self.can_edit { %>
-          <%+ self.fields.get("classroom_materials") %>
-          <% } %>
-
-          <% if !self.participant_files.is_empty() || self.can_edit { %>
-          <%+ crate::component::detail_page_edit::ParticipantFilesDisplay { target_id: self.target_id.clone(), files: self.participant_files.clone(), can_edit: self.can_edit } %>
-          <% } %>
-
-          <% if !self.twitter_name.is_empty() || !self.facebook_page.is_empty() || !self.instagram_page.is_empty() || self.can_edit { %>
-          <dl class="border-t border-linework bg-primary-light pb-4<% if self.twitter_name.is_empty() && self.facebook_page.is_empty() && self.instagram_page.is_empty() { %> edit-only<% } %>">
-            <dt class="ribbon-project ribbon-subproject bg-primary-dark text-white">Social Media</dt>
-            <dd class="p-4">
-              <div class="flex items-start gap-4">
-                <%+ self.fields.get("facebook_page") %>
-                <%+ self.fields.get("twitter_name") %>
-                <%+ self.fields.get("instagram_page") %>
-              </div>
-            </dd>
-          </dl>
-          <% } %>
-        </div>
-      </details>
-      <% } %>
-
-      <% if !self.tags.is_empty() || self.can_edit { %>
-      <%+ self.fields.get("tags") %>
-      <% } %>
-
-      <%/* Additional Fields accordion (editors only) */%>
-      <% if self.can_edit { %>
-      <div class="edit-only">
-      <%+ crate::component::detail_page_edit::AdditionalFieldsDisplay { target_id: self.target_id.clone(), fields: self.additional_fields.clone() } %>
-      </div>
-      <% } %>
-
-      <%/* Last Updated + Report */%>
-      <div class="mt-8 mb-8">
-        <% if let Some(last_updated) = &self.last_updated { %>
-        <small class="block mb-1">Last Updated: <%- local_time(last_updated, TimeFormat::DateTime) %></small>
-        <% } %>
-
-        <% if self.user_info.as_ref().map(|u| u.is_staff || u.is_superuser).unwrap_or(false) { %>
-        <div id="edit-log" class="mt-2" hx-get="/-detail/<%= &self.target_id %>/edit-log" hx-trigger="click" hx-swap="innerHTML">
-          <button class="btn btn-xs btn-secondary btn-icon inline-flex! grow-0">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="w-3 fill-current"><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9L0 168c0 13.3 10.7 24 24 24l110.1 0c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75z"/></svg>
-            Show edit history
-          </button>
-        </div>
-        <% } %>
-
-        <a href="" class="btn btn-xs btn-secondary btn-icon inline-flex! grow-0">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><path d="M64 32C64 14.3 49.7 0 32 0S0 14.3 0 32L0 64 0 368 0 480c0 17.7 14.3 32 32 32s32-14.3 32-32l0-128 64.3-16.1c41.1-10.3 84.6-5.5 122.5 13.4c44.2 22.1 95.5 24.8 141.7 7.4l34.7-13c12.5-4.7 20.8-16.6 20.8-30l0-247.7c0-23-24.2-38-44.8-27.7l-9.6 4.8c-46.3 23.2-100.8 23.2-147.1 0c-35.1-17.6-75.4-22-113.5-12.5L64 48l0-16z"/></svg>
-          report inactive project or quality concerns
-        </a>
-      </div>
-
-      <% if self.member_count > 0 { %>
-      <div class="border border-linework rounded-sm p-4">
-        <h4 class="text-lg font-semibold m-0"><%= self.member_count %> SciStarter members involved!</h4>
-      </div>
-      <% } %>
-
-      <%/* Reviews section */%>
-      <div class="mt-8">
-        <div class="flex justify-between mb-8">
-          <div class="flex gap-4 items-center">
-            <h2 class="text-xl font-semibold text-primary-dark">Reviews (<%= self.review_count %>)</h2>
+          </figure>
+          <div class="project__reactions">
+            <%+ LikeButton { target_id: &target_id, path: &page_path, likes: visitor.likes, signed_in } %>
+            <%+ ListsControl { target_id: &target_id, path: &page_path, signed_in, lists: &visitor.lists, open: false, problem: None } %>
           </div>
+
+          <dl class="project__facts">
+            <% if let Some(note) = project.status_note() { %>
+            <div><dt>Status</dt><dd><%= &note %></dd></div>
+            <% } %>
+            <% if !project.goal.is_empty() { %>
+            <div><dt>Goal</dt><dd><%= &project.goal %></dd></div>
+            <% } %>
+            <% if !project.task.is_empty() { %>
+            <div><dt>Task</dt><dd><%= &project.task %></dd></div>
+            <% } %>
+            <% if !project.location.label().is_empty() { %>
+            <div>
+              <dt>Where</dt>
+              <dd>
+                <%= project.location.label() %>
+                <% if let Some(geojson) = &project.coverage { %>
+                <div class="detail__map" id="detail-region-map" data-region="<%= geojson %>"></div>
+                <% } %>
+              </dd>
+            </div>
+            <% } %>
+          </dl>
         </div>
 
-        <% if self.user_info.is_some() { %>
-        <%+ crate::component::detail_page::ReviewFormInclude { target_id: &self.target_id } %>
-        <% } %>
-
-        <div id="reviews-list">
-          <% for review in &self.reviews { %>
-          <%+ crate::component::detail_page::ReviewEntryInclude { review, oob: false } %>
+        <div class="project__body">
+          <% if !project.description_html.trim().is_empty() { %>
+          <section class="detail__section">
+            <h2>Description</h2>
+            <div class="detail__prose<% if collapses { %> project__collapsible<% } %>" id="project-description"><%- &project.description_html %></div>
+            <% if collapses { %>
+            <button type="button" class="detail__link-action project__more" aria-controls="project-description" aria-expanded="false" hidden>See more</button>
+            <% } %>
+          </section>
           <% } %>
+
+          <% if project.has_getting_started() { %>
+          <section class="detail__section">
+            <h2>How to get started</h2>
+            <% match project.opening(signed_in) { Opening::Written(written) => { %>
+            <div class="detail__prose"><%- written %></div>
+            <% } Opening::Hosted => { %>
+            <div class="detail__prose">
+              <p>Good news! This is a SciStarter Affiliate project. You can earn credit in your <a href="/dashboard">SciStarter Dashboard</a> for your participation.</p>
+              <% if !signed_in { %>
+              <p>To participate in this project, you need to sign up or log in to SciStarter. Your free account also enables your participation to be credited on your SciStarter Dashboard.</p>
+              <% } %>
+              <p>Click the <strong>Participate</strong> button on this page to submit your data.</p>
+            </div>
+            <% } Opening::Platform(_) => { %>
+            <% if let Some(form) = &self.platform { %><%+ form.clone() %><% } %>
+            <% } Opening::Affiliate => { %>
+            <div class="detail__prose">
+              <p>Good news! This is a SciStarter Affiliate project. You can earn credit in your SciStarter Dashboard for your participation.</p>
+              <p>Click the <q>Visit</q> button on this page. You will be directed to the project's website or app and invited to create a project account there. <strong>Use the same email address (<em>case sensitive!</em>) you used to create your SciStarter account to join this project.</strong></p>
+            </div>
+            <% } Opening::Plain => {} } %>
+            <% if !project.how_to_join_html.trim().is_empty() && !platform_connected { %>
+            <div class="detail__prose project__how-to" id="project-how-to"><%- &project.how_to_join_html %></div>
+            <% } %>
+          </section>
+          <% } %>
+
+          <dl class="detail__rows">
+            <% if let Some((label, link)) = &project.outcomes { %>
+            <div><dt>Outcomes</dt><dd><a href="<%= link %>" target="_blank" rel="noopener"><%= label %></a></dd></div>
+            <% } %>
+            <% if !project.resources.is_empty() { %>
+            <div>
+              <dt>Resources</dt>
+              <dd><ul><% for file in project.resources.iter() { %><li><a href="<%= &file.url %>" download><%= &file.name %></a></li><% } %></ul></dd>
+            </div>
+            <% } %>
+            <% if let (Some((_, url)), Some(text)) = (&project.video, project.video_text()) { %>
+            <div><dt>How-to video</dt><dd><a href="<%= url %>" target="_blank" rel="noopener"><%= &text %></a></dd></div>
+            <% } %>
+            <% if !project.social.is_empty() { %>
+            <div>
+              <dt>Social media</dt>
+              <dd><% for (i, social) in project.social.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="<%= &social.url %>" target="_blank" rel="noopener"><%= social.network %></a><% } %></dd>
+            </div>
+            <% } %>
+            <% if let Some(parent) = &project.part_of { %>
+            <div><dt>Part of</dt><dd><a href="<%= &parent.path %>"><%= &parent.name %></a></dd></div>
+            <% } %>
+            <% if let Some(expense) = project.total_expense { %>
+            <div><dt>Total expense</dt><dd>$<%= format!("{expense:.2}") %></dd></div>
+            <% } %>
+            <% if let Some(url) = &project.android_app { %>
+            <div><dt>Android app</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+            <% } %>
+            <% if let Some(url) = &project.ios_app { %>
+            <div><dt>iOS app</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+            <% } %>
+            <% if let Some(url) = &project.other_app { %>
+            <div><dt>App</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+            <% } %>
+            <% if !project.materials_html.trim().is_empty() { %>
+            <div><dt>Materials</dt><dd class="detail__prose"><%- &project.materials_html %></dd></div>
+            <% } %>
+            <% if !project.special_skills.is_empty() { %>
+            <div><dt>Special skills</dt><dd><%= &project.special_skills %></dd></div>
+            <% } %>
+            <% if !project.audience.is_empty() { %>
+            <div>
+              <dt>Ideal age group</dt>
+              <dd><% for (i, name) in project.audience.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="<%= finder_link("audience", name) %>"><%= name %></a><% } %></dd>
+            </div>
+            <% } %>
+            <% if let Some(setting) = project.setting { %>
+            <div><dt>Spend the time</dt><dd><%= setting %></dd></div>
+            <% } %>
+            <% if !project.frequency.is_empty() { %>
+            <div><dt>Ideal frequency</dt><dd><%= &project.frequency %></dd></div>
+            <% } %>
+            <% if let Some(time) = project.average_time { %>
+            <div><dt>Average time</dt><dd><%= time %></dd></div>
+            <% } %>
+            <% if !project.activities.is_empty() { %>
+            <div>
+              <dt>Type of activity</dt>
+              <dd><% for (i, name) in project.activities.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="<%= finder_link("activity", name) %>"><%= name %></a><% } %></dd>
+            </div>
+            <% } %>
+            <% if !project.topics.is_empty() { %>
+            <div>
+              <dt>Topics</dt>
+              <dd><% for (i, name) in project.topics.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="<%= finder_link("topic", name) %>"><%= name %></a><% } %></dd>
+            </div>
+            <% } %>
+            <% if let Some(url) = &project.training_materials { %>
+            <div><dt>Training materials</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+            <% } %>
+            <% if let Some(url) = &project.classroom_materials { %>
+            <div><dt>Classroom materials</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+            <% } %>
+            <% if !project.references.is_empty() { %>
+            <div>
+              <dt>Media mentions &amp; publications</dt>
+              <dd><ul><% for reference in project.references.iter() { %><li><% if let Some(url) = &reference.url { %><a href="<%= url %>" target="_blank" rel="noopener"><%= &reference.label %></a><% } else { %><%= &reference.label %><% } %></li><% } %></ul></dd>
+            </div>
+            <% } %>
+            <% if !project.tags.is_empty() { %>
+            <div>
+              <dt>Tags</dt>
+              <dd><% for (i, tag) in project.tags.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="<%= finder_link("phrase", tag) %>"><%= tag %></a><% } %></dd>
+            </div>
+            <% } %>
+            <% if let Some(url) = &project.url { %>
+            <div><dt>Website</dt><dd><a href="<%= url %>" target="_blank" rel="noopener" data-visit><%= &project.name %></a></dd></div>
+            <% } %>
+            <% if let Some(updated) = project.updated { %>
+            <div>
+              <dt>Last updated</dt>
+              <dd>
+                <%= iso_date(updated) %>
+                <% if self.is_staff { %>
+                <div id="edit-log" hx-get="/-detail/<%= &target_id %>/edit-log" hx-trigger="click" hx-swap="innerHTML">
+                  <button type="button" class="detail__link-action">Show edit history</button>
+                </div>
+                <% } %>
+              </dd>
+            </div>
+            <% } %>
+            <% if let Some(provider) = &project.provided_by { %>
+            <div><dt>Provided to SciStarter by</dt><dd><%= provider %></dd></div>
+            <% } %>
+          </dl>
+
+          <%+ ReviewsSection { target_id: &target_id, path: &page_path, reviews: &self.reviews.reviews, count: self.reviews.count, signed_in, outcome: None } %>
         </div>
       </div>
 
+      <div class="project__secondary">
+        <aside class="detail__panel project__panel" aria-label="Taking part">
+          <div class="project__flavour">
+            <span><%= flavour.label() %></span>
+            <details class="project__explain">
+              <summary><span aria-hidden="true">&#9432;</span><span class="sr-only">What is a <%= flavour.label() %>?</span></summary>
+              <p><%= flavour.explanation() %></p>
+            </details>
+          </div>
+          <% if project.is_affiliate { %>
+          <p class="project__affiliate">
+            <img src="/-static/img/affiliate-inline.svg" alt="This project is a SciStarter Affiliate">
+            <button type="button" class="project__question" data-open-dialog="project-affiliate" aria-haspopup="dialog" title="What is a SciStarter Affiliate?"><span aria-hidden="true">?</span><span class="sr-only">What is a SciStarter Affiliate?</span></button>
+          </p>
+          <% } %>
+          <%+ PanelActions { target_id: &target_id, name: &project.name, actions: &self.actions, saved: visitor.saved, note: None, out_of_band: false } %>
+        </aside>
+
+        <aside class="project__related" aria-labelledby="project-related-title">
+          <h2 id="project-related-title">Projects You May Like</h2>
+          <% if !self.featured.is_empty() { %>
+          <ul>
+            <% for item in self.featured.iter() { %>
+            <li><a href="<%= &item.href %>"><%= &item.name %></a></li>
+            <% } %>
+          </ul>
+          <% } %>
+        </aside>
+      </div>
     </div>
   </div>
+
+  <% if let Some(href) = leaving { %>
+  <dialog class="detail__dialog" id="project-leaving" aria-labelledby="project-leaving-title">
+    <div class="detail__dialog-head">
+      <p class="project__leaving">You are about to leave SciStarter</p>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+    </div>
+    <h2 id="project-leaving-title">To find out more or join the project</h2>
+    <a class="detail__primary" href="<%= href %>" target="_blank" rel="noopener" data-visit>Continue to <%= &project.name %><span class="sr-only"> (opens in a new tab)</span></a>
+    <p>Don't worry! You can come back to this page to tell us you participated in the project if you create a SciStarter account later.</p>
+    <h3 class="project__subheading">Want to earn credit and record your participation in citizen science projects?</h3>
+    <p><a href="/login?action=signup&amp;next=<%= &next %>">Create your account</a> or <a href="/login?next=<%= &next %>">log in</a>.</p>
+  </dialog>
+  <% } %>
+
+  <% if project.is_affiliate { %>
+  <dialog class="detail__dialog" id="project-affiliate" aria-labelledby="project-affiliate-title">
+    <div class="detail__dialog-head">
+      <h2 id="project-affiliate-title">SciStarter Affiliates</h2>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+    </div>
+    <p>Your participation in this project will be recorded and credited in your SciStarter dashboard!</p>
+  </dialog>
+  <% } %>
+
+  <script src="/-static/js/area-map.js" defer></script>
+  <script src="/-static/js/detail-dialogs.js" defer></script>
+  <script src="/-static/js/detail-page.js" defer></script>
 </div>

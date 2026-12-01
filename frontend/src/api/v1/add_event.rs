@@ -618,7 +618,8 @@ pub async fn event_add(body: String) -> Result<Response, Error> {
     let event_id = event.event_id;
     let slug = match before {
         None => {
-            event.contacts = Box::new([crate::add::account_contact(api_user_id).await?]);
+            event.contacts =
+                Box::new([crate::event::form::build::account_contact(api_user_id).await?]);
             event.audience = crate::event::ages_for_new_event(
                 Attendance::of(&event.limited_to),
                 std::mem::take(&mut event.audience),

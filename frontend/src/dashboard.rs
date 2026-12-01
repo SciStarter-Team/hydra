@@ -139,24 +139,28 @@ pub struct ProjectJoinCounts {
 /// How many people have joined each of these projects, tolerating failure
 /// as [`entity_counts`] does.
 pub async fn join_counts(project_ids: &[String]) -> ProjectJoinCounts {
+    try_join_counts(project_ids).await.unwrap_or_default()
+}
+
+/// How many people have joined each of these projects, or why user-service
+/// could not say.
+pub async fn try_join_counts(project_ids: &[String]) -> Result<ProjectJoinCounts, Error> {
     if project_ids.is_empty() {
-        return ProjectJoinCounts::default();
+        return Ok(ProjectJoinCounts::default());
     }
 
-    match common::service::request::<JoinCountsByProjectsResponse>(
+    let response = common::service::request::<JoinCountsByProjectsResponse>(
         "user.joins.count_by_projects",
         EntityCountsRequest {
             entity_ids: project_ids.to_vec(),
         },
     )
-    .await
-    {
-        Ok(response) => ProjectJoinCounts {
-            primary_since: response.primary_since,
-            by_project: response.counts.into_iter().collect(),
-        },
-        Err(_) => ProjectJoinCounts::default(),
-    }
+    .await?;
+
+    Ok(ProjectJoinCounts {
+        primary_since: response.primary_since,
+        by_project: response.counts.into_iter().collect(),
+    })
 }
 
 /// Fetch per-entity engagement counts from the given user-service

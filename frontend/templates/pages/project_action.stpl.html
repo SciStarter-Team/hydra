@@ -1,0 +1,18 @@
+<%# One of the panel's actions (`ActionLink`): its button, or a link after
+    it. Every link to the project's website is marked `data-visit`, which
+    counts the visit (pagelife.js). %>
+<%
+  use crate::project::visitor::Action;
+  let class = if self.primary { "detail__primary" } else { "detail__link-action" };
+%>
+<% match self.action { Action::Participate { href } => { %>
+<a class="<%= class %>" href="<%= href %>">Participate</a>
+<% } Action::Visit { href } => { %>
+<a class="<%= class %>" href="<%= href %>" target="_blank" rel="noopener" data-visit>Visit<%+ External %></a>
+<% } Action::VisitPrompt { .. } => { %>
+<button type="button" class="<%= class %>" data-open-dialog="project-leaving" aria-haspopup="dialog">Visit<%+ External %></button>
+<% } Action::Start { href } => { %>
+<a class="<%= class %>" href="<%= href %>" target="_blank" rel="noopener" data-visit>Start <%= self.name %><%+ External %></a>
+<% } Action::Dashboard => { %>
+<a class="<%= class %>" href="/dashboard">Visit Your Dashboard</a>
+<% } } %>

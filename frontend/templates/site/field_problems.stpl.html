@@ -1,0 +1,2 @@
+<% use crate::component::floating_field::FieldProblems; %>
+<div class="field-problems" data-problems><% for error in &self.errors { %><p id="<%= error.id() %>" class="field-problem" data-for="<%= FieldProblems::data_for(error) %>"><%= &error.message %></p><% } %></div>

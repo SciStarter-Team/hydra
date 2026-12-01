@@ -1,61 +1,689 @@
-/* Project and event finder (/finder) */
+/* The Project Finder and the Event Finder (src/search/projects.rs,
+   src/search/events.rs), in the detail pages' look, ported from orrery's
+   (templates/finder/page.css there): their tokens, resets, links, primary
+   button and dialogs are pages/detail.css's, shared through
+   `:is(#detail-page, #finder-page)`. Below 768px, the form and then the
+   results; above, the form in a column beside them. As there, every rule
+   hangs off the page's id, to outrank the site's own element styles. */
 
-/* A kind's own filters -- age group, activity and the rest for projects, the
-   date range for events -- are only ever offered while that kind is in the
-   search at all. */
-.finder-form:not(:has(#finder-kind-projects:checked)) .project-filter,
-.finder-form:not(:has(#finder-kind-events:checked)) .event-filter {
+#finder-page .finder__wrapper {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px 16px 64px;
+}
+
+/* Head of the page */
+
+#finder-page .finder__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    margin-bottom: 24px;
+}
+
+#finder-page .finder__title {
+    margin: 0;
+    font-family: inherit;
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--detail-heading);
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#finder-page .finder__head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+}
+
+#finder-page a.finder__add {
+    font-weight: 600;
+}
+
+/* Columns */
+
+#finder-page .finder__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__wrapper {
+        padding: 32px 24px 80px;
+    }
+
+    #finder-page .finder__columns {
+        grid-template-columns: 300px minmax(0, 1fr);
+        align-items: start;
+    }
+}
+
+/* The form */
+
+#finder-page .finder__form {
+    padding: 20px;
+    border-radius: 4px;
+    background: var(--detail-tint);
+    font-size: 16px;
+    line-height: 1.45;
+}
+
+#finder-page .finder__field {
+    margin-bottom: 16px;
+}
+
+#finder-page .finder__field > label,
+#finder-page .finder__choices > legend,
+#finder-page .finder__more > summary {
+    display: block;
+    margin-bottom: 6px;
+    padding: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#finder-page input[type="search"],
+#finder-page input[type="text"],
+#finder-page input[type="date"] {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid #8A8A8A;
+    border-radius: 4px;
+    background: #fff;
+    color: var(--detail-text);
+    font: inherit;
+    font-size: 16px;
+}
+
+#finder-page input:focus-visible {
+    outline: 3px solid var(--detail-heading);
+    outline-offset: 1px;
+}
+
+#finder-page .finder__choices {
+    min-width: 0;
+    margin: 0 0 16px;
+    padding: 0;
+    border: 0;
+}
+
+#finder-page .finder__choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 4px 0;
+    font-weight: 400;
+    color: var(--detail-text);
+    cursor: pointer;
+}
+
+#finder-page .finder__choice input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 3px 0 0;
+    accent-color: var(--detail-action);
+}
+
+/* A long list scrolls inside the form rather than running it on. */
+#finder-page .finder__choices--long .finder__choice-list {
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+#finder-page .finder__check {
+    margin-bottom: 12px;
+}
+
+#finder-page .finder__help,
+#finder-page .finder__note,
+#finder-page .finder__message {
+    font-size: 15px;
+    color: var(--detail-muted);
+}
+
+#finder-page .finder__help {
+    margin-left: 26px;
+}
+
+#finder-page .finder__note {
+    margin-bottom: 12px;
+}
+
+#finder-page .finder__message:empty {
     display: none;
 }
 
-/* What happens to them in a search of both kinds is a policy, chosen in
-   `SingleKindFilters::CURRENT` (frontend/src/search.rs) and carried here by
-   the class on the form. `as_offered` drops whatever these rules hide, so the
-   results always answer the filters on display.
+#finder-page .finder__locate {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--detail-action-dark);
+    font: inherit;
+    font-size: 16px;
+    cursor: pointer;
+}
 
-   Held back, the default: age group narrows projects and nothing else, so
-   offering it alongside events would leave half the results unvetted, which
-   reads as a fault in the search rather than a limit of the data. The fields
-   keep their values meanwhile and come back with the search that offers
-   them. */
-.finder-form:not(.marks-single-kind):has(#finder-kind-events:checked) .project-filter,
-.finder-form:not(.marks-single-kind):has(#finder-kind-projects:checked) .event-filter {
+#finder-page .finder__locate:hover {
+    text-decoration: underline;
+}
+
+#finder-page .finder__icon {
+    width: 20px;
+    height: 20px;
+}
+
+#finder-page .finder__more {
+    margin: 8px 0 16px;
+    border-top: 1px solid var(--detail-line);
+    border-bottom: 1px solid var(--detail-line);
+}
+
+#finder-page .finder__more > summary {
+    display: list-item;
+    margin: 0;
+    padding: 12px 0;
+    cursor: pointer;
+}
+
+#finder-page .finder__more-body {
+    padding: 4px 0 8px;
+}
+
+/* Side by side where there's room for both dates whole. */
+#finder-page .finder__dates {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+}
+
+#finder-page .finder__dates .finder__field {
+    margin-bottom: 0;
+}
+
+#finder-page .finder__dates label {
+    font-weight: 400;
+    color: var(--detail-text);
+}
+
+/* The place box shows only while "At a location" is chosen, when scripts
+   can say so; without them, always. */
+#finder-page .finder__field--place {
+    margin: 8px 0 0 26px;
+}
+
+#finder-page [data-whereabouts].is-enhanced:not(.is-at-place) .finder__field--place {
     display: none;
 }
 
-/* Marked, the alternative: every filter stays to hand, and each says which
-   kind of result it narrows. The mark is worth saying only where it tells the
-   searcher something -- a search of projects alone has no other kind for a
-   filter to miss. */
-.kind-note {
-    display: none;
+#finder-page .finder__unapplied {
+    margin-top: 8px;
+    font-size: 15px;
+    color: var(--detail-heading);
 }
 
-.finder-form.marks-single-kind:has(#finder-kind-projects:checked):has(#finder-kind-events:checked)
-    .kind-note {
-    @apply block font-semibold mb-1 text-xs uppercase tracking-wide text-neutral-mid;
+#finder-page .finder__buttons {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 8px;
 }
 
-/* Where the held-back filters went, said only while both kinds are searched
-   and only while that is what becomes of them. */
-.finder-form.marks-single-kind .finder-both-note,
-.finder-form:not(:has(#finder-kind-projects:checked)) .finder-both-note,
-.finder-form:not(:has(#finder-kind-events:checked)) .finder-both-note {
-    display: none;
+#finder-page .finder__buttons button.detail__primary {
+    margin: 16px 0 0;
 }
 
-/* Neither kind ticked is nothing to search for, so the rest of the form goes
-   away and leaves the toggles and a line saying why. Written as "every field
-   but those" rather than as a list, so a filter added later is covered
-   without anyone having to remember this rule.
-
-   !important because one of those fields is the filter panel, which
-   .show_desktop_always holds open at desktop widths with an !important of
-   its own. */
-.finder-form:not(:has(.finder-kind:checked)) fieldset > *:not(.finder-kinds):not(.finder-no-kinds) {
-    display: none !important;
+/* The secondary action, a link or a button: outlined, beside or below the
+   primary one. */
+#finder-page a.finder__secondary,
+#finder-page button.finder__secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid var(--detail-action);
+    border-radius: 4px;
+    background: #fff;
+    color: var(--detail-action-dark);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
 }
 
-.finder-form:has(.finder-kind:checked) .finder-no-kinds {
-    display: none;
+#finder-page a.finder__secondary:hover,
+#finder-page button.finder__secondary:hover {
+    background: var(--detail-tint);
+    text-decoration: none;
+}
+
+/* The location autocomplete (OpenCage's), sized to the form. */
+#finder-page .aa-Form {
+    min-height: 44px;
+    border-color: #8A8A8A;
+    border-radius: 4px;
+}
+
+/* The results */
+
+#finder-page .finder__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+#finder-page a.finder__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 1px solid var(--detail-line);
+    border-radius: 18px;
+    background: var(--detail-tint);
+    color: var(--detail-action-dark);
+    font-size: 15px;
+    font-weight: 600;
+}
+
+#finder-page a.finder__chip:hover {
+    border-color: var(--detail-action);
+    text-decoration: none;
+}
+
+#finder-page a.finder__chip--clear {
+    border-color: transparent;
+    background: none;
+    font-weight: 400;
+    text-decoration: underline;
+}
+
+#finder-page .finder__notice {
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    border-left: 4px solid var(--detail-accent);
+    background: var(--detail-tint);
+}
+
+#finder-page .finder__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-bottom: 20px;
+}
+
+#finder-page .finder__toolbar--end {
+    justify-content: flex-end;
+    margin: 32px 0 0;
+}
+
+#finder-page .finder__count {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#finder-page .finder__count:focus {
+    outline: none;
+}
+
+#finder-page .finder__sort {
+    margin-left: 4px;
+    font-weight: 400;
+    color: var(--detail-text);
+}
+
+#finder-page .finder__sort a,
+#finder-page .finder__sort [aria-current] {
+    display: inline-block;
+    min-width: 28px;
+    text-align: center;
+}
+
+#finder-page .finder__sort [aria-current] {
+    border-radius: 4px;
+    background: var(--detail-tint);
+    font-weight: 700;
+    color: var(--detail-heading);
+}
+
+#finder-page .finder__tabs {
+    display: flex;
+    gap: 4px;
+}
+
+#finder-page .finder__tab {
+    padding: 6px 16px;
+    border-bottom: 3px solid transparent;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+#finder-page .finder__tab[aria-current] {
+    border-bottom-color: var(--detail-accent);
+    color: var(--detail-heading);
+}
+
+#finder-page .finder__pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    font-size: 16px;
+}
+
+#finder-page .finder__pager a,
+#finder-page .finder__pager span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 6px;
+    border-radius: 4px;
+}
+
+#finder-page .finder__pager a:hover {
+    background: var(--detail-tint);
+    text-decoration: none;
+}
+
+#finder-page .finder__pager [aria-current] {
+    background: var(--detail-action);
+    color: #fff;
+    font-weight: 600;
+}
+
+#finder-page .finder__pager-off {
+    color: #B0B0B0;
+}
+
+#finder-page .finder__empty {
+    margin-bottom: 24px;
+}
+
+#finder-page .finder__map {
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+#finder-page .finder__map-display {
+    height: 520px;
+}
+
+/* An event on the Event Finder's map (js/finder.js), which opens to its
+   name, linked. */
+#finder-page .finder__dot {
+    display: block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--detail-action-dark);
+    border-radius: 50%;
+    background: var(--detail-accent);
+    cursor: pointer;
+}
+
+#finder-page .finder__map + script + .finder__help {
+    margin-top: 8px;
+}
+
+/* Cards: one column, two from 600px, three where the results are wide. */
+
+#finder-page .finder__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px 24px;
+}
+
+@media (min-width: 600px) {
+    #finder-page .finder__grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1100px) {
+    #finder-page .finder__grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+#finder-page .finder-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 16px;
+    line-height: 1.45;
+}
+
+/* Cards in rows of the same height: every card gives its picture, credit
+   and title the same room, and what follows the title room for the most a
+   card usually holds: a project's goal and task, each clamped with "more",
+   and where, with its map; or an event's day, time and a six-line address
+   (the Event Finder's cards, all events, need less). A card with more makes
+   its own row taller; one column has no rows to even out. */
+@media (min-width: 600px) {
+    #finder-page .finder-card__body {
+        min-height: 23em;
+    }
+
+    #finder-page .finder__grid--events .finder-card__body {
+        min-height: 14.5em;
+    }
+}
+
+/* The picture, with the affiliate note over its foot. */
+#finder-page .finder-card__media {
+    position: relative;
+}
+
+#finder-page .finder-card__picture {
+    position: relative;
+    display: block;
+    aspect-ratio: 3 / 2;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--detail-tint);
+}
+
+#finder-page .finder-card__picture > img:first-child {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* The day an event next begins, over the picture's top left (the Vue
+   cards' banner): white on Coral Action, which passes AA. */
+#finder-page .event-date-banner {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 6px 12px;
+    background: #D63511;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+/* The stand-in for a missing picture is the wordmark, wider than the box:
+   shown whole on the tint, rather than cropped. */
+#finder-page .finder-card__picture--none > img:first-child {
+    object-fit: contain;
+    padding: 0 16px;
+}
+
+#finder-page .finder-card__signature {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: auto;
+    max-width: 55%;
+    height: auto;
+}
+
+/* One line, whether or not there's a credit; a long one is cut short,
+   whole in its title. */
+#finder-page .finder-card__credit {
+    min-height: 1.45em;
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--detail-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Opened, it grows up over the picture, and scrolls rather than leave it. */
+#finder-page .finder-card__affiliate {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+    border-radius: 4px;
+    background: var(--detail-tint);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    color: var(--detail-action-dark);
+    font-size: 14px;
+}
+
+#finder-page .finder-card__affiliate summary {
+    display: list-item;
+    padding: 6px 10px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#finder-page .finder-card__affiliate p {
+    padding: 0 10px 8px;
+    color: var(--detail-text);
+}
+
+/* Two lines, however long the name; a longer one is cut short, whole in
+   its link's title. */
+#finder-page .finder-card__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    min-height: 2.6em;
+    margin: 12px 0 8px;
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#finder-page .finder-card__title a {
+    color: var(--detail-heading);
+}
+
+#finder-page .finder-card__title a:hover {
+    color: var(--detail-action-dark);
+}
+
+#finder-page .finder-card__rows > div {
+    padding: 8px 0;
+    border-top: 1px solid var(--detail-line);
+}
+
+#finder-page .finder-card__rows dt {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#finder-page .finder-card__rows dd > p:not(:last-child) {
+    margin-bottom: 4px !important;
+}
+
+/* The goal and the task, a few lines each until "more" (js/finder.js). */
+#finder-page [data-clamp].is-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+
+/* Where, six lines at most: enough for a venue's name, street, town,
+   country and "Also online", a long name or street wrapping; a long note
+   about the place is cut short, whole on its page and in the title. */
+#finder-page .finder-card__place {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    overflow: hidden;
+}
+
+#finder-page .finder-card__more {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--detail-action-dark);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+#finder-page .finder-card__facts {
+    display: grid;
+    gap: 8px;
+}
+
+#finder-page .finder-card__facts li {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: start;
+}
+
+#finder-page .finder-card__icon {
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    stroke: var(--detail-accent);
+}
+
+#finder-page .finder-card__icon--date {
+    stroke: var(--detail-coral);
+}
+
+/* The map dialog a card's "View map" opens (`CoverageMapDialog`): wider
+   than the detail look's other dialogs, the map filling it. */
+#finder-page .coverage-dialog {
+    width: min(960px, calc(100vw - 32px));
+}
+
+#finder-page .coverage-dialog__map {
+    height: min(600px, calc(100vh - 160px));
+    border-radius: 4px;
+    overflow: hidden;
 }

@@ -1,5 +1,5 @@
 use common::message::log::PageChange;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::Error;
 use common::{
@@ -47,7 +47,7 @@ use super::{
 /// Note: The `tags_text` database column is NOT included here as it's
 /// a computed field for FTS search optimization, not a real project field.
 /// Tags are managed separately via the project_tags table.
-#[derive(Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ProjectAll {
     pub project_id: Ulid,
@@ -266,13 +266,10 @@ impl ProjectAll {
             .map_or(default, |(_, source)| *source)
     }
 
-    /// Gets the set of field types that are protected from this update
-    /// (i.e., fields where the existing source has higher priority than the
-    /// one the update writes them from)
-    pub(crate) async fn get_protected_fields(
-        &self,
-        new_source: FieldSource,
-    ) -> Result<HashSet<ProjectFieldType>, Error> {
+    /// The source recorded for each of the project's fields that has one.
+    /// A row naming no field type is skipped (it might be an old or
+    /// deprecated field), as is one naming no source.
+    async fn recorded_sources(&self) -> Result<HashMap<ProjectFieldType, FieldSource>, Error> {
         let project_id_str = self.project_id.to_string();
 
         let existing_sources = sqlx::query!(
@@ -282,25 +279,57 @@ impl ProjectAll {
         .fetch_all(db())
         .await?;
 
-        let protected: HashSet<ProjectFieldType> = existing_sources
+        Ok(existing_sources
             .into_iter()
             .filter_map(|row| {
-                let existing_source = FieldSource::try_from(row.source.as_str()).ok()?;
-                // A name that parses to no field type is skipped (it might be
-                // an old/deprecated field)
+                let source = FieldSource::try_from(row.source.as_str()).ok()?;
                 let field_type = ProjectFieldType::from_name(&row.field_type)?;
-                if !self
-                    .source_of(field_type, new_source)
-                    .can_overwrite(existing_source)
-                {
-                    Some(field_type)
-                } else {
-                    None
-                }
+                Some((field_type, source))
+            })
+            .collect())
+    }
+
+    /// Gets the set of field types that are protected from this update
+    /// (i.e., fields where the existing source has higher priority than the
+    /// one the update writes them from)
+    pub(crate) async fn get_protected_fields(
+        &self,
+        new_source: FieldSource,
+    ) -> Result<HashSet<ProjectFieldType>, Error> {
+        Ok(self
+            .recorded_sources()
+            .await?
+            .into_iter()
+            .filter(|(field_type, existing_source)| {
+                !self
+                    .source_of(*field_type, new_source)
+                    .can_overwrite(*existing_source)
+            })
+            .map(|(field_type, _)| field_type)
+            .collect())
+    }
+
+    /// Write every field but those `changed` from the source already
+    /// recorded for it, so that storing this update records its own source
+    /// for only what it changed, as an edit on the page does. A field with
+    /// no source recorded is written from [`FieldSource::Legacy`], which,
+    /// like having none, anything may overwrite.
+    pub async fn keep_sources_except(
+        &mut self,
+        changed: &HashSet<ProjectFieldType>,
+    ) -> Result<(), Error> {
+        let recorded = self.recorded_sources().await?;
+        self.field_sources = ProjectFieldType::iter()
+            .filter(|field_type| !changed.contains(field_type))
+            .map(|field_type| {
+                let source = recorded
+                    .get(&field_type)
+                    .copied()
+                    .unwrap_or(FieldSource::Legacy);
+                (field_type, source)
             })
             .collect();
-
-        Ok(protected)
+        Ok(())
     }
 
     /// Updates source tracking for all fields that were actually updated

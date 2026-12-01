@@ -403,11 +403,13 @@ fn ends_its_block<'a>(node: &ego_tree::NodeRef<'a, scraper::Node>) -> bool {
 
     let mut current = *node;
     loop {
-        let followed = current.next_siblings().any(|sibling| match sibling.value() {
-            Node::Text(text) => !text.trim().is_empty(),
-            Node::Element(_) => true,
-            _ => false,
-        });
+        let followed = current
+            .next_siblings()
+            .any(|sibling| match sibling.value() {
+                Node::Text(text) => !text.trim().is_empty(),
+                Node::Element(_) => true,
+                _ => false,
+            });
         if followed {
             return false;
         }
@@ -1226,7 +1228,9 @@ mod tests {
     fn empty_lines_read_back_as_they_were_written() {
         let delta = r#"{"ops":[{"insert":"\n\nDear you,\nHello.\n\n\nCheers\n"}]}"#;
         let html = delta_to_html(delta).unwrap();
-        check!(html == "<p><br></p><p><br></p><p>Dear you,</p><p>Hello.</p><p><br></p><p><br></p><p>Cheers</p>");
+        check!(
+            html == "<p><br></p><p><br></p><p>Dear you,</p><p>Hello.</p><p><br></p><p><br></p><p>Cheers</p>"
+        );
 
         let again = html_to_delta(&html).unwrap();
         check!(delta_to_html(&again).unwrap() == html);
@@ -1235,7 +1239,8 @@ mod tests {
     /// A break with more of its block after it still starts a line.
     #[test]
     fn a_break_inside_a_paragraph_starts_a_line() {
-        let delta = html_to_delta("<p>One<br>Two<br></p><h2><strong>Head<br></strong></h2>").unwrap();
+        let delta =
+            html_to_delta("<p>One<br>Two<br></p><h2><strong>Head<br></strong></h2>").unwrap();
 
         check!(
             serde_json::from_str::<serde_json::Value>(&delta).unwrap()

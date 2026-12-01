@@ -30,6 +30,9 @@ pub struct FloatingField {
     description_id: Option<Cow<'static, str>>,
     /// The id of the message telling the field's problem, when it has one.
     problem: Option<String>,
+    /// The problems told under the field, when it tells its own: it is then
+    /// their holder (see [`FieldProblems`]).
+    told: Option<FieldProblems>,
     limit: Option<usize>,
     hint: Option<&'static str>,
 }
@@ -53,6 +56,7 @@ impl FloatingField {
             autocomplete: None,
             description_id: None,
             problem: None,
+            told: None,
             limit: None,
             hint: None,
         }
@@ -132,8 +136,17 @@ impl FloatingField {
         format!("{}-count", self.id.as_deref().unwrap_or(&self.name))
     }
 
-    /// Mark the field invalid when one of `errors` is about it.
+    /// Mark the field invalid when one of `errors` is about it, and tell
+    /// under it the problems told under it.
     pub fn errors(mut self, errors: &FormErrors) -> Self {
+        self.problem = errors.described_by(&self.name);
+        self.told = Some(FieldProblems::under(errors, &self.name));
+        self
+    }
+
+    /// Mark the field invalid when one of `errors` is about it, leaving
+    /// its problems to be told by what holds it (a date/time row, say).
+    pub fn marked_by(mut self, errors: &FormErrors) -> Self {
         self.problem = errors.described_by(&self.name);
         self
     }
@@ -169,10 +182,6 @@ pub struct FormError {
 }
 
 impl FormError {
-    /// The id of the notice at the top of a form listing its problems
-    /// ([`FormErrorNotice`]).
-    pub const ELEMENT_ID: &'static str = "form-error";
-
     /// The id of a problem about the submission as a whole.
     const GENERAL_ID: &'static str = "form-problem";
 
@@ -206,6 +215,15 @@ impl FormError {
         self.field.as_deref() == Some(field) || self.also.iter().any(|also| also == field)
     }
 
+    /// The controls this error is about: the one it is told under, then
+    /// those it implicates.
+    pub fn controls(&self) -> impl Iterator<Item = &str> {
+        self.field
+            .iter()
+            .chain(self.also.iter())
+            .map(String::as_str)
+    }
+
     /// Whether this error is about the submission as a whole, no control's.
     pub fn is_general(&self) -> bool {
         self.field.is_none()
@@ -220,6 +238,11 @@ impl FormError {
             Some(field) => format!("{field}-problem"),
             None => Self::GENERAL_ID.to_string(),
         }
+    }
+
+    /// Whether this error is told under the control named `field`.
+    pub fn is_told_under(&self, field: &str) -> bool {
+        self.field.as_deref() == Some(field)
     }
 }
 
@@ -251,6 +274,11 @@ impl FormErrors {
     /// told.
     pub fn take<T>(&mut self, checked: Result<T, FormError>) -> Option<T> {
         checked.map_err(|error| self.push(error)).ok()
+    }
+
+    /// Keep only the errors `keep` says to.
+    pub fn retain(&mut self, keep: impl FnMut(&FormError) -> bool) {
+        self.0.retain(keep);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -285,6 +313,22 @@ impl FormErrors {
     /// The first problem told, as a form that shows one at a time shows it.
     pub fn first(&self) -> Option<&FormError> {
         self.0.first()
+    }
+
+    /// How many controls are marked: told a problem, or implicated in one.
+    pub fn marked(&self) -> usize {
+        let mut controls: Vec<&str> = Vec::new();
+        for control in self.0.iter().flat_map(FormError::controls) {
+            if !controls.contains(&control) {
+                controls.push(control);
+            }
+        }
+        controls.len()
+    }
+
+    /// The problems about the submission as a whole, no control's.
+    pub fn general(&self) -> impl Iterator<Item = &FormError> {
+        self.0.iter().filter(|error| error.is_general())
     }
 
     /// `Ok(())` when nothing is wrong, and otherwise everything that is.
@@ -354,18 +398,91 @@ pub enum FieldIcon {
     Clock,
 }
 
-/// Where a refused form says why: a notice at the top of the form listing
-/// its problems, each a button that takes the visitor to the control it
-/// describes, focused when the page loads so that it is the first thing read
-/// and the first thing seen. (Focus, not `role="alert"`: an alert present at
-/// load isn't reliably announced, and one that is would be read twice once
-/// focused.) With more than one problem, it says what they are first, for
-/// the `noun` the form adds or saves.
+/// Where a field's problems are told: under it, in the element that holds
+/// it and its message (`data-problem-holder`), which the page's script finds
+/// from the field's control and tells the field's problems in as the person
+/// goes (`data-problems`, js/detail-form.js). Each problem is in the element
+/// describing the controls it's about ([`FormError::id`]), naming them
+/// (`data-for`). Empty, it shows nothing, but is still where problems go.
+#[derive(Debug, Clone, Default, TemplateOnce)]
+#[template(path = "site/field_problems.stpl.html")]
+pub struct FieldProblems {
+    errors: Vec<FormError>,
+}
+
+impl FieldProblems {
+    /// The problems of `errors` told under the control named `field`.
+    pub fn under(errors: &FormErrors, field: &str) -> Self {
+        Self::under_any(errors, |told| told == field)
+    }
+
+    /// The problems of `errors` told under any control `holds` says this
+    /// holds: a date/time row holds its dates', times' and zone's.
+    pub fn under_any(errors: &FormErrors, holds: impl Fn(&str) -> bool) -> Self {
+        FieldProblems {
+            errors: errors
+                .iter()
+                .filter(|error| error.field.as_deref().is_some_and(&holds))
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// Every problem of `errors` that's a control's, as a form tells them as
+    /// the person goes: its script puts each under its field.
+    pub fn every(errors: &FormErrors) -> Self {
+        Self::under_any(errors, |_| true)
+    }
+
+    fn data_for(error: &FormError) -> String {
+        error.controls().collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// Above the button that submits a form, what stopped the last submission:
+/// how many fields are still marked with a problem, which the page's script
+/// counts down as they're put right (`data-one`, `data-many`, with `{n}` for
+/// the number), and any problem with the submission as a whole, such as a
+/// failed save. Nothing when there's neither. A refused submission takes the
+/// person to its first problem; this is what they find when they come back to
+/// submit again.
 #[derive(TemplateOnce)]
-#[template(path = "site/form_error_notice.stpl.html")]
-pub struct FormErrorNotice<'a> {
-    pub errors: &'a FormErrors,
-    pub noun: &'a str,
+#[template(path = "site/submit_problem.stpl.html")]
+pub struct SubmitProblem {
+    marked: usize,
+    general: Vec<String>,
+    one: String,
+    many: String,
+}
+
+impl SubmitProblem {
+    /// What stopped the submission of a form `editing` something saved, or
+    /// adding something new, refused with `errors`.
+    pub fn of(errors: &FormErrors, editing: bool) -> Self {
+        let again = if editing { "save" } else { "submit" };
+        SubmitProblem {
+            marked: errors.marked(),
+            general: errors
+                .general()
+                .map(|error| error.message.clone())
+                .collect(),
+            one: format!("Fix the field marked in red above, then {again} again."),
+            many: format!("Fix the {{n}} fields marked in red above, then {again} again."),
+        }
+    }
+
+    /// The id of the problem with the submission as a whole.
+    fn general_id(&self) -> &'static str {
+        FormError::GENERAL_ID
+    }
+
+    /// What's said of the fields still marked, as the page's script says it.
+    fn fields_to_fix(&self) -> String {
+        match self.marked {
+            1 => self.one.clone(),
+            n => self.many.replace("{n}", &n.to_string()),
+        }
+    }
 }
 
 /// A refused change's problems, told in a form that changes one part of a
@@ -461,30 +578,83 @@ mod tests {
         check!(errors.described_by("description") == None);
     }
 
-    /// The notice lists the problems, each in the element that describes
-    /// its control, saying what they are first only when there are several.
+    /// A field that tells its own problems holds them under its box, each
+    /// in the element that describes its controls; one marked by a problem
+    /// told elsewhere is only marked.
     #[test]
-    fn the_notice_lists_every_problem() {
-        let notice = |errors: &FormErrors| {
-            FormErrorNotice {
-                errors,
-                noun: "event",
-            }
+    fn a_field_tells_its_problems_under_it() {
+        let errors = FormErrors::from(FormError::at("name", "Enter a name.").also("url"));
+
+        let told = FloatingField::new(FieldKind::Text, "name", "Name", "")
+            .errors(&errors)
             .render_once()
-            .unwrap()
-        };
-        check!(notice(&FormErrors::new()).trim().is_empty());
-
-        let mut errors = FormErrors::from(FormError::at("name", "Please enter a name."));
-        let one = notice(&errors);
-        check!(one.contains(
-            r#"<li id="name-problem"><button type="button">Please enter a name.</button></li>"#
+            .unwrap();
+        check!(told.contains(r#"<div class="pill-slot" data-problem-holder>"#));
+        check!(told.contains(
+            r#"<div class="field-problems" data-problems><p id="name-problem" class="field-problem" data-for="name url">Enter a name.</p></div>"#
         ));
-        check!(!one.contains("Please fix these"));
 
+        // Implicated, it's marked, but the problem is told under `name`.
+        let implicated = FloatingField::new(FieldKind::Url, "url", "Link", "")
+            .errors(&errors)
+            .render_once()
+            .unwrap();
+        check!(implicated.contains(r#"aria-describedby="name-problem""#));
+        check!(implicated.contains(r#"<div class="field-problems" data-problems></div>"#));
+
+        let marked = FloatingField::new(FieldKind::Text, "name", "Name", "")
+            .marked_by(&errors)
+            .render_once()
+            .unwrap();
+        check!(marked.contains(r#"aria-invalid="true""#));
+        check!(!marked.contains("data-problem-holder"));
+        check!(!marked.contains("Enter a name."));
+    }
+
+    /// Above the submit button: how many fields are marked, in words the
+    /// page's script can say again as they're put right, and a failure of
+    /// the submission as a whole.
+    #[test]
+    fn the_submit_button_is_told_how_many_fields_are_left_to_fix() {
+        let line = |errors: &FormErrors, editing: bool| {
+            SubmitProblem::of(errors, editing).render_once().unwrap()
+        };
+        let mut errors = FormErrors::new();
+        check!(line(&errors, false).trim().is_empty());
+
+        errors.push(FormError::at("name", "Enter a name for your event."));
+        let one = line(&errors, false);
+        check!(one.contains(">Fix the field marked in red above, then submit again.</p>"));
+        check!(
+            one.contains(
+                r#"data-many="Fix the {n} fields marked in red above, then submit again.""#
+            )
+        );
+
+        // A problem shared with another field marks both.
+        errors.push(FormError::at("how_to_join", "Explain how people join.").also("url"));
+        check!(errors.marked() == 3);
+        check!(
+            line(&errors, true)
+                .contains(">Fix the 3 fields marked in red above, then save again.</p>")
+        );
+
+        let failed = line(
+            &FormErrors::from(FormError::general("The save failed.")),
+            false,
+        );
+        check!(failed.contains(r#"<p id="form-problem" class="field-problem submit-problem" tabindex="-1" data-submit-problem>The save failed.</p>"#));
+        check!(!failed.contains("data-many"));
+    }
+
+    /// The problems a form tells as the person goes: each a control's, for
+    /// the page's script to put under its field.
+    #[test]
+    fn every_problem_of_a_control_is_told_as_the_person_goes() {
+        let mut errors = FormErrors::from(FormError::at("how_to_join", "Explain how.").also("url"));
         errors.push(FormError::general("Something went wrong."));
-        let two = notice(&errors);
-        check!(two.contains("Please fix these before submitting your event:"));
-        check!(two.contains(r#"<li id="form-problem">Something went wrong.</li>"#));
+        let told = FieldProblems::every(&errors).render_once().unwrap();
+        check!(told.contains(r#"<p id="how_to_join-problem" class="field-problem" data-for="how_to_join url">Explain how.</p>"#));
+        check!(!told.contains("Something went wrong."));
     }
 }

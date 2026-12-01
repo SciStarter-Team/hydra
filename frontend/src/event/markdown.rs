@@ -1,0 +1,402 @@
+//! An event's page as Markdown, for machines that read text rather than
+//! HTML: the same facts, in the same words and order as the page, with its
+//! times written on the event's own clocks (no script rewrites them here),
+//! as orrery's `event::markdown` writes it. The description and the way to
+//! participate are the organizer's rich text, written as Markdown.
+
+use std::fmt::Write;
+
+use jiff::Timestamp;
+
+use super::{
+    detail::{Action, EventDetail, Place},
+    session::{Session, iso_time, long_date_text},
+};
+use crate::{
+    choice::ChoiceList,
+    component::detail_page::markdown::{SUFFIX, autolink, destination, inline, site},
+};
+
+/// Where the page of the event `slug` is as Markdown.
+pub fn path(slug: &str) -> String {
+    format!("{}{SUFFIX}", super::detail::path(slug))
+}
+
+/// Where session `index` (its place among the event's sessions, earliest
+/// first) of the event `slug` is as an iCalendar file.
+pub fn calendar_path(slug: &str, index: usize) -> String {
+    format!("{}/calendar/{index}", super::detail::path(slug))
+}
+
+/// The event's page, as of `now`, as Markdown.
+pub fn page(event: &EventDetail, now: Timestamp) -> String {
+    let mut page = String::new();
+    // Writing to a String can't fail.
+    let _ = write_page(&mut page, event, now);
+    page
+}
+
+fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fmt::Result {
+    let zone = event.zone.as_ref();
+    let action = event.action(now);
+    let site = site();
+
+    writeln!(page, "# {}", inline(&event.name))?;
+    writeln!(page)?;
+    if !event.publish_status.is_published() {
+        writeln!(page, "**{}**", event.publish_status.label())?;
+        writeln!(page)?;
+    }
+    if !event.presenter.is_empty() {
+        writeln!(page, "Presented by {}", inline(&event.presenter))?;
+        writeln!(page)?;
+    }
+    if !event.image.is_empty() {
+        writeln!(page, "![]({})", destination(&event.image))?;
+        writeln!(page)?;
+        let credit = event.image_credit.as_str();
+        if !credit.is_empty() && credit != "null" {
+            writeln!(page, "Image: {}", inline(credit))?;
+            writeln!(page)?;
+        }
+    }
+
+    // When and where, and how to go.
+    let session_line = |session: &Session| {
+        let ended = if session.is_over(now) { " (ended)" } else { "" };
+        let end = session
+            .given_end()
+            .map(|end| format!(" to {}", iso_time(end, zone)))
+            .unwrap_or_default();
+        format!(
+            "{}{ended} ({}{end})",
+            session.text(zone),
+            iso_time(session.begin, zone)
+        )
+    };
+    match event.listed_sessions(now).as_slice() {
+        [] => {}
+        [session] => writeln!(page, "- **When:** {}", session_line(session))?,
+        sessions => {
+            writeln!(page, "- **When:**")?;
+            for session in sessions {
+                writeln!(page, "  - {}", session_line(session))?;
+            }
+        }
+    }
+
+    let place = match &event.place {
+        Place::Unstated => String::new(),
+        Place::Virtual => "Virtual".into(),
+        Place::Anywhere => "Anywhere on the planet".into(),
+        Place::Area { label, .. } => inline(label),
+        Place::Venue { also_online, .. } => {
+            let mut venue = inline(&event.location_line());
+            if *also_online {
+                venue.push_str(". Also online");
+            }
+            venue
+        }
+    };
+    if !place.is_empty() {
+        writeln!(page, "- **Where:** {place}")?;
+    }
+    if !event.location_note.is_empty() {
+        writeln!(
+            page,
+            "- **Location notes:** {}",
+            inline(&event.location_note)
+        )?;
+    }
+
+    if event.limited_to.is_empty() {
+        writeln!(page, "- **Who:** Open to everyone")?;
+    } else {
+        writeln!(page, "- **Who:** {}", inline(&event.limited_to))?;
+    }
+    if !event.ages.is_empty() {
+        writeln!(
+            page,
+            "- **Recommended ages:** {}",
+            inline(&event.ages.join(", "))
+        )?;
+    }
+
+    if let Some(admission) = event.admission.text() {
+        writeln!(page, "- **Admission:** {}", inline(&admission))?;
+    }
+    if let Some(registration) = event.registration.registration {
+        match event.registration_opens(now) {
+            Some(opens) => writeln!(
+                page,
+                "- **Registration:** {} (opens {})",
+                registration.status(),
+                long_date_text(opens, zone)
+            )?,
+            None => writeln!(page, "- **Registration:** {}", registration.status())?,
+        }
+    }
+    if let Some(action) = action
+        && let Some(url) = event.action_url(action)
+    {
+        writeln!(page, "- **{}:** {}", action.label(), autolink(url))?;
+    }
+
+    let upcoming: Vec<_> = event.upcoming_sessions(now).collect();
+    match upcoming.as_slice() {
+        [] => {}
+        [(index, _)] => writeln!(
+            page,
+            "- **Add to calendar:** [iCalendar file]({site}{})",
+            calendar_path(&event.slug, *index)
+        )?,
+        sessions => {
+            writeln!(page, "- **Add to calendar:**")?;
+            for (index, session) in sessions {
+                writeln!(
+                    page,
+                    "  - [{}]({site}{}) (iCalendar file)",
+                    long_date_text(session.begin, zone),
+                    calendar_path(&event.slug, *index)
+                )?;
+            }
+        }
+    }
+
+    // What it is.
+    let description = crate::rich_text::markdown(&event.description);
+    if !description.is_empty() {
+        writeln!(page)?;
+        writeln!(page, "## Details")?;
+        writeln!(page)?;
+        writeln!(page, "{description}")?;
+    }
+    let how_to_join = crate::rich_text::markdown(&event.how_to_join);
+    if !how_to_join.is_empty() {
+        writeln!(page)?;
+        writeln!(page, "## How to participate")?;
+        writeln!(page)?;
+        writeln!(page, "{how_to_join}")?;
+    }
+
+    let mut rows: Vec<String> = Vec::new();
+    for (list, names) in [
+        (ChoiceList::EventFormat, &event.formats),
+        (ChoiceList::EventVenue, &event.venues),
+        (ChoiceList::EventProgram, &event.programs),
+    ] {
+        if !names.is_empty() {
+            rows.push(format!(
+                "**{}:** {}",
+                list.heading(),
+                inline(&names.join(", "))
+            ));
+        }
+    }
+    if let Some(larger) = &event.part_of {
+        rows.push(format!(
+            "**Part of:** [{}]({})",
+            inline(&larger.name),
+            destination(&format!("{site}{}", larger.path))
+        ));
+    }
+    if !event.topics.is_empty() {
+        rows.push(format!("**Topics:** {}", inline(&event.topics.join(", "))));
+    }
+    if !event.tags.is_empty() {
+        rows.push(format!("**Tags:** {}", inline(&event.tags.join(", "))));
+    }
+    if let Some(url) = event
+        .url
+        .as_deref()
+        .filter(|_| action != Some(Action::LearnMore))
+    {
+        rows.push(format!("**Event webpage:** {}", autolink(url)));
+    }
+    if let Some(url) = event
+        .ticket_url()
+        .filter(|_| action != Some(Action::Register))
+    {
+        rows.push(format!("**Registration link:** {}", autolink(url)));
+    }
+    if let Some((label, link)) = &event.outcomes {
+        rows.push(format!(
+            "**Outcomes:** [{}]({})",
+            inline(label),
+            destination(link)
+        ));
+    }
+    if !rows.is_empty() {
+        writeln!(page)?;
+        writeln!(page, "## More about the event")?;
+        writeln!(page)?;
+        for row in rows {
+            writeln!(page, "- {row}")?;
+        }
+    }
+
+    writeln!(page)?;
+    writeln!(page, "---")?;
+    writeln!(page)?;
+    writeln!(page, "Event page: {}", autolink(&event.page_url()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use assert2::check;
+    use jiff::tz::TimeZone;
+
+    use super::*;
+    use crate::event::{
+        admission::Admission,
+        detail::{Point, tests::hike},
+        registration::Registration,
+        session::tests::{at, session},
+    };
+
+    /// The beach hike as Darlene's mockup has it, in Calverton's zone.
+    pub(crate) fn beach_hike() -> EventDetail {
+        let mut event = hike();
+        event.name = "Beach Hike: Citizen Science".into();
+        event.slug = "beach-hike-citizen-science".into();
+        event.image = "https://media.scistarter.org/hike.jpg".into();
+        event.zone = Some(TimeZone::get("America/New_York").unwrap());
+        event.presenter = "NYS Parks Long Island Environmental Education".into();
+        event.description = "Join a beach hike.\n\nThe program is *free*.".into();
+        event.how_to_join = "- Reserve a ticket.\n- Arrive early.".into();
+        event.place = Place::Venue {
+            name: "Wildwood State Park".into(),
+            street: "1368 Sound Avenue".into(),
+            city: "Calverton".into(),
+            state: "New York".into(),
+            zip: "11933".into(),
+            country: "United States".into(),
+            point: Some(Point {
+                latitude: 40.96,
+                longitude: -72.8,
+            }),
+            also_online: false,
+        };
+        event.location_note = "Be prepared to walk two miles on sand.".into();
+        event.ages = vec!["Adults".into()];
+        event.admission.admission = Some(Admission::Free);
+        event.registration.registration = Some(Registration::Required);
+        event.registration.ticket_url = "https://example.org/tickets".into();
+        event.topics = vec!["Ocean".into(), "Animals".into()];
+        event.tags = vec!["beach survey".into(), "marine_debris".into()];
+        event
+    }
+
+    #[test]
+    fn the_page_reads_as_markdown() {
+        let markdown = page(&beach_hike(), at("2026-11-24T12:00:00Z"));
+        let site = site();
+
+        check!(
+            markdown
+                == format!(
+                    "\
+# Beach Hike: Citizen Science
+
+Presented by NYS Parks Long Island Environmental Education
+
+![](<https://media.scistarter.org/hike.jpg>)
+
+- **When:** Wednesday, November 25, 2026, 11:30 AM – 12:30 PM EST (2026-11-25T11:30:00-05:00 to 2026-11-25T12:30:00-05:00)
+- **Where:** Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States
+- **Location notes:** Be prepared to walk two miles on sand.
+- **Who:** Open to everyone
+- **Recommended ages:** Adults
+- **Admission:** Free
+- **Registration:** Registration required
+- **Register:** [https://example.org/tickets](<https://example.org/tickets>)
+- **Add to calendar:** [iCalendar file]({site}/events/beach-hike-citizen-science/calendar/0)
+
+## Details
+
+Join a beach hike.
+
+The program is *free*.
+
+## How to participate
+
+- Reserve a ticket.
+- Arrive early.
+
+## More about the event
+
+- **Topics:** Ocean, Animals
+- **Tags:** beach survey, marine\\_debris
+
+---
+
+Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike-citizen-science>)
+"
+                )
+        );
+    }
+
+    #[test]
+    fn an_event_of_several_sessions_lists_those_still_to_end() {
+        let mut event = beach_hike();
+        event
+            .sessions
+            .push(session("2026-12-02T16:30:00Z", "2026-12-02T17:30:00Z"));
+        event
+            .sessions
+            .push(session("2026-12-09T16:30:00Z", "2026-12-09T17:30:00Z"));
+        let markdown = page(&event, at("2026-11-26T12:00:00Z"));
+
+        check!(!markdown.contains("November 25"));
+        check!(
+            markdown.contains(
+                "- **When:**\n  - Wednesday, December 2, 2026, 11:30 AM – 12:30 PM EST ("
+            )
+        );
+        check!(markdown.contains("- **Add to calendar:**\n  - [Wednesday, December 2, 2026]("));
+    }
+
+    #[test]
+    fn an_event_that_is_over_lists_its_last_session_as_ended() {
+        let markdown = page(&beach_hike(), at("2026-11-26T12:00:00Z"));
+
+        check!(markdown.contains("12:30 PM EST (ended) ("));
+        check!(!markdown.contains("Add to calendar"));
+    }
+
+    #[test]
+    fn the_larger_event_is_linked_at_its_whole_address() {
+        let mut event = beach_hike();
+        event.part_of = Some(crate::event::part_of::LargerEvent {
+            event_id: ulid::Ulid::nil(),
+            name: "Ocean Week".into(),
+            path: "/events/ocean-week".into(),
+        });
+        let site = site();
+
+        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
+
+        check!(markdown.contains(&format!(
+            "- **Part of:** [Ocean Week](<{site}/events/ocean-week>)\n"
+        )));
+    }
+
+    #[test]
+    fn programs_have_their_own_row_apart_from_the_larger_event() {
+        let mut event = beach_hike();
+        event.programs = vec!["Citizen Science Month".into()];
+        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
+        check!(markdown.contains("- **Featured events & programs:** Citizen Science Month\n"));
+        check!(!markdown.contains("**Part of:**"));
+
+        event.part_of = Some(crate::event::part_of::LargerEvent {
+            event_id: ulid::Ulid::nil(),
+            name: "Ocean Week".into(),
+            path: "/events/ocean-week".into(),
+        });
+        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
+        check!(markdown.contains("- **Featured events & programs:** Citizen Science Month\n"));
+        check!(markdown.contains("- **Part of:** [Ocean Week]("));
+    }
+}

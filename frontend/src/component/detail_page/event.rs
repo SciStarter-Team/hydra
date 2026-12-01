@@ -1,356 +1,361 @@
-//! An event's page.
+//! An event's page, in the look Darlene approved for orrery's (src/event/
+//! page.rs there): its picture and details in one column, and beside them a
+//! panel of when and where, who may come, what it costs, and the way to go.
+//! The page isn't edited in place: its editors are shown the way to the
+//! event form ([`crate::event::form`]).
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::Error;
 use common::{
-    message::user::BasicInfo, shared::db, timestring::TimeString,
+    message::user::{BasicInfo, BookmarkCheckRequest, BookmarkCheckResponse, UserInfo},
+    service::request,
 };
+use jiff::Timestamp;
+use poem::web::Path;
 use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use super::{
-    ContactDisplay, DetailPageKind, DetailPageStatus, EditableFields, ManagerDisplay, OpenGraph,
-    PublishStatus, contacts, edit_permission, likes, managers, page_response, shown_tags,
+    DESCRIPTION_LIMIT, DetailPageKind, PageHead, Representation, edit_permission, json_ld,
+    markdown_response, page_response, summary_of,
 };
 use crate::{
-    component::{Component, Head, detail_page_edit::choice_field_value},
-    event::EventStatus,
-    peering::LoadStorePeered,
+    component::Head,
+    entity::{Entity, EntityKind},
+    event::{
+        calendar::CalendarEntry,
+        detail::{Action, EventDetail, Place},
+        session::Session,
+    },
+    local_time::{Clocks, TimeFormat, zoned_time, zoned_time_range},
+    middleware::authorization::Authenticated,
 };
 
-/// The page of the event `target_id`, before it's loaded.
+/// The page of the event `target_id`, at `slug`, before it's loaded.
 pub struct EventPage {
     pub target_id: Ulid,
-    /// Whether the page is published, which staff are shown.
+    pub slug: String,
+    /// Whether the page is published.
     pub published: bool,
     /// Whether the page was opened straight after the event was submitted
-    /// for review ([`crate::event::NEW_SUBMISSION_QUERY`]), which thanks the
+    /// for review ([`super::NEW_SUBMISSION_QUERY`]), which thanks the
     /// submitter.
     pub new_submission: bool,
 }
 
+/// Whether the visitor saved the page, or can't, not being signed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Saved {
+    SignedOut,
+    Saved,
+    NotSaved,
+}
+
 impl EventPage {
-    /// The whole page, served at `path`.
+    /// The whole page, served at `path`, in the form asked for.
     pub async fn response(
         self,
         user_info: Option<Arc<BasicInfo>>,
         path: String,
+        representation: Representation,
     ) -> Result<poem::Response, Error> {
-        let content = self.prepare(user_info.clone()).await?;
+        let content = self.prepare(user_info.as_deref()).await?;
+        let event = &content.event;
 
-        let mut head = Head::default().with_maplibre();
-        if content.can_edit {
-            head = head.with_quill().with_event_editors();
+        if representation == Representation::Markdown {
+            return Ok(markdown_response(
+                crate::event::markdown::page(event, content.now),
+                &event.page_url(),
+            ));
         }
-        let open_graph = OpenGraph {
-            title: content.name.clone(),
-            description: content.meta_description.clone(),
-            image: content.image.clone(),
+
+        let page = PageHead {
+            title: event.name.clone(),
+            description: meta_description(event),
+            image: event.image.clone(),
+            canonical: event.page_url(),
+            markdown: Some(crate::event::markdown::path(&event.slug)),
+            structured_data: Some(json_ld(&crate::event::schema_org::events(event))),
         };
 
-        page_response(content, head, open_graph, path, user_info).await
+        page_response(
+            content,
+            Head::default().with_maplibre(),
+            page,
+            path,
+            user_info,
+        )
+        .await
     }
+
+    /// The page's content, for `user`.
+    pub async fn prepare(self, user: Option<&BasicInfo>) -> Result<EventPageContent, Error> {
+        let (can_edit, is_staff) =
+            edit_permission(user, DetailPageKind::Event.page(self.target_id)).await?;
+        let (event, saved) = tokio::try_join!(
+            EventDetail::load(self.target_id, &self.slug, self.published, is_staff),
+            saved(user, self.target_id),
+        )?;
+
+        Ok(EventPageContent {
+            new_submission: self.new_submission && can_edit && !event.publish_status.is_published(),
+            event,
+            can_edit,
+            saved,
+            now: Timestamp::now(),
+        })
+    }
+}
+
+/// What the page says it's about, to search engines and the sites it's
+/// shared on: its description, cut short; else who presents it.
+pub fn meta_description(event: &EventDetail) -> String {
+    let about = summary_of(
+        &crate::rich_text::plain_text(&event.description),
+        DESCRIPTION_LIMIT,
+    );
+    if about.is_empty() && !event.presenter.is_empty() {
+        format!("Presented by {}", event.presenter)
+    } else {
+        about
+    }
+}
+
+/// Whether `user` saved the page of `target`.
+async fn saved(user: Option<&BasicInfo>, target: Ulid) -> Result<Saved, Error> {
+    let Some(user) = user else {
+        return Ok(Saved::SignedOut);
+    };
+    let reply: BookmarkCheckResponse = request(
+        "user.bookmarks.check",
+        BookmarkCheckRequest {
+            user_id: user.user_id,
+            project_id: target.to_string(),
+        },
+    )
+    .await?;
+    Ok(if reply.has_bookmark {
+        Saved::Saved
+    } else {
+        Saved::NotSaved
+    })
+}
+
+/// GET `/events/:slug/calendar/:session` -- session `session` (its place
+/// among the event's sessions, earliest first) as an iCalendar file, for a
+/// visitor who may see the event.
+#[poem::handler]
+pub async fn calendar_file(
+    Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
+    Path((slug, index)): Path<(String, usize)>,
+) -> poem::Result<poem::Response> {
+    let entity = Entity::shown(&slug, EntityKind::Event, user_info.as_deref(), session).await?;
+    let not_found = || poem::Error::from_status(poem::http::StatusCode::NOT_FOUND);
+    let target = entity.target().as_ulid().ok_or_else(not_found)?;
+    let is_staff = user_info.as_deref().is_some_and(|user| user.is_staff());
+    let event = EventDetail::load(target, entity.slug(), entity.publish(), is_staff).await?;
+    let chosen = event.sessions.get(index).ok_or_else(not_found)?;
+
+    let location = event.location_line();
+    let page = event.page_url();
+    let ics = CalendarEntry {
+        title: &event.name,
+        session: chosen,
+        location: &location,
+        page: &page,
+    }
+    .ics(&event.session_uid(chosen), Timestamp::now());
+
+    Ok(poem::Response::builder()
+        .content_type("text/calendar; charset=utf-8")
+        .header(
+            poem::http::header::CONTENT_DISPOSITION,
+            format!(r#"attachment; filename="{}.ics""#, event.slug),
+        )
+        .header(poem::http::header::CACHE_CONTROL, "no-store")
+        .body(ics))
 }
 
 #[derive(TemplateOnce)]
 #[template(path = "pages/event_page_content.stpl.html")]
 pub struct EventPageContent {
-    pub target_id: String,
-    pub publish_status: PublishStatus,
+    pub event: EventDetail,
+
+    /// Whether the visitor may edit it, which shows them the way to.
+    pub can_edit: bool,
+
     /// Whether the page thanks the person who just submitted it for review.
     pub new_submission: bool,
 
-    // Hero
-    pub name: String,
-    pub presenter: String,
-    pub image: String,
-    pub image_credit: String,
-    pub url: String,
-    pub status: DetailPageStatus,
-
-    // Engagement
-    pub like_count: i64,
-    pub user_has_liked: bool,
-
-    pub description: String,
-    /// Plain-text excerpt of the description, for the og:description share tag.
-    pub meta_description: String,
-    pub how_to_join: String,
-
-    // Location
-    pub location_type: String,
-    pub entirely_online: bool,
-    /// Held at its address, and can also be joined online.
-    pub also_online: bool,
-    pub has_point: bool,
-    /// The event's region as a GeoJSON string, for the inline map.
-    pub region_geojson: Option<String>,
-
-    pub tags: Vec<String>,
-
-    pub instances: Box<[crate::event::EventInstance]>,
-    /// The event's venue's time zone, which its dates are shown on; `None`
-    /// shows them on the viewer's clocks.
-    pub event_zone: Option<jiff::tz::TimeZone>,
-    /// How people sign up for the event.
-    pub registration: crate::event::registration::EventRegistration,
-    /// What attending the event costs.
-    pub admission: crate::event::admission::EventAdmission,
-    /// The group the event is limited to, in the organizer's words; empty
-    /// when it's open to everyone.
-    pub limited_to: String,
-    /// The values of the ages the event suits, in list order.
-    pub ages: Vec<crate::choice::ChoiceValue>,
-    /// The larger event the event is part of, as it is saved.
-    pub part_of: Option<Ulid>,
-    /// It, while it is published.
-    pub larger_event: Option<crate::event::part_of::LargerEvent>,
-
-    pub contacts: Vec<ContactDisplay>,
-    /// Non-staff page managers (editors), shown to editors only.
-    pub managers: Vec<ManagerDisplay>,
-
-    pub user_info: Option<Arc<BasicInfo>>,
-
-    // Editing permissions
-    pub can_edit: bool,
-    pub is_staff_editor: bool,
-
-    /// Additional editable fields, for editors only.
-    pub additional_fields: Vec<crate::component::detail_page_edit::AdditionalField>,
-
-    /// What the organizer said about promoting the event on Facebook, shown
-    /// to editors only.
-    pub facebook_event: crate::event::facebook::FacebookEvent,
-
-    pub fields: EditableFields,
+    pub saved: Saved,
+    pub now: Timestamp,
 }
 
-impl Component for EventPage {
-    type Param = Option<Arc<BasicInfo>>;
-    type Prepared = EventPageContent;
-
-    async fn prepare(self, user_info: Self::Param) -> Result<Self::Prepared, Error> {
-        let id_str = self.target_id.to_string();
-
-        let row = sqlx::query!(
-            r#"
-            SELECT
-                name,
-                published_at IS NOT NULL as "ever_published!: bool",
-                status as "status: EventStatus",
-                presenter,
-                description,
-                image,
-                image_credit,
-                url,
-                how_to_join,
-                location_type,
-                entirely_online as "entirely_online: bool",
-                also_online as "also_online: bool",
-                location_name,
-                location_description,
-                address,
-                city,
-                state,
-                zip,
-                country,
-                ticketing_begins,
-                ticket_url,
-                registration,
-                admission,
-                cost,
-                limited_to,
-                part_of,
-                AsGeoJSON(regions) as "region_geojson: Option<String>",
-                point IS NOT NULL as "has_point: bool",
-                ST_Y(point) as "latitude: f64",
-                ST_X(point) as "longitude: f64",
-                facebook_event as "facebook_event: bool",
-                facebook_event_url,
-                facebook_event_requested as "facebook_event_requested: bool"
-            FROM events
-            WHERE event_id = ?
-            "#,
-            id_str
+impl EventPageContent {
+    /// Session `session`, on the event's clocks, in `format`.
+    fn time(&self, at: Timestamp, format: TimeFormat) -> String {
+        zoned_time(
+            &at.to_string(),
+            format,
+            Clocks::of(self.event.zone.as_ref()),
         )
-        .fetch_optional(db())
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Event not found: {}", self.target_id))?;
+    }
 
-        let event_id = self.target_id;
+    /// A span, on the event's clocks, in `format`.
+    fn span(&self, begin: Timestamp, end: Timestamp, format: TimeFormat) -> String {
+        zoned_time_range(
+            &begin.to_string(),
+            &end.to_string(),
+            format,
+            Clocks::of(self.event.zone.as_ref()),
+        )
+    }
 
-        let (tags, instances, (like_count, user_has_liked), (can_edit, is_staff_editor)) = tokio::try_join!(
-            async {
-                sqlx::query_scalar!(
-                    "SELECT tag FROM event_tags WHERE event_id = ? ORDER BY tag",
-                    id_str
-                )
-                .fetch_all(db())
-                .await
-                .map_err(Error::from)
-            },
-            crate::event::read_instances(db(), &id_str),
-            likes(event_id, user_info.as_deref()),
-            edit_permission(user_info.as_deref(), DetailPageKind::Event.page(event_id)),
-        )?;
+    /// Session `session` as a calendar entry.
+    fn calendar_entry<'a>(
+        &'a self,
+        session: &'a Session,
+        location: &'a str,
+        page: &'a str,
+    ) -> CalendarEntry<'a> {
+        CalendarEntry {
+            title: &self.event.name,
+            session,
+            location,
+            page,
+        }
+    }
+}
 
-        let tags = shown_tags(tags, is_staff_editor);
+#[cfg(test)]
+mod tests {
+    use assert2::check;
 
-        // The larger event this one is part of, linked while published.
-        let part_of = row.part_of.as_deref().map(str::parse::<Ulid>).transpose()?;
-        let larger_event = match part_of {
-            Some(part_of) => crate::event::part_of::LargerEvent::published(part_of).await?,
-            None => None,
-        };
-        let ages =
-            crate::choice::ChoiceValue::picked_by(crate::choice::ChoiceList::Audience, &id_str)
-                .await?;
+    use super::*;
+    use crate::{component::detail_page::PublishStatus, event::detail::tests::hike};
 
-        let contacts = contacts(DetailPageKind::Event, &id_str).await?;
-        let managers = if can_edit {
-            managers(DetailPageKind::Event, &id_str).await?
-        } else {
-            Vec::new()
-        };
+    fn content(event: EventDetail) -> EventPageContent {
+        EventPageContent {
+            event,
+            can_edit: false,
+            new_submission: false,
+            saved: Saved::SignedOut,
+            now: "2026-11-24T12:00:00Z".parse().unwrap(),
+        }
+    }
 
-        let additional_fields = if can_edit {
-            crate::component::detail_page_edit::load_additional_fields(
-                &id_str,
-                DetailPageKind::Event,
-            )
-            .await
-            .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+    /// An event's calendar files and form are at addresses under its page's,
+    /// which a route of their own answers ahead of the pages' catch-all.
+    #[tokio::test]
+    async fn an_events_own_addresses_are_routed_ahead_of_its_page() {
+        use poem::{Route, get, handler, test::TestClient};
 
-        // Render editable fields from the row we already loaded — no extra queries.
-        let mut field_values: HashMap<&'static str, String> = HashMap::from([
-            ("presenter", row.presenter.clone()),
-            ("name", row.name.clone()),
-            ("url", row.url.clone()),
-            ("description", row.description.clone()),
-            (
-                "entirely_online",
-                (if row.entirely_online { "true" } else { "false" }).to_string(),
-            ),
-            ("location_name", row.location_name),
-            ("location_description", row.location_description),
-            ("address", row.address),
-            ("city", row.city),
-            ("state", row.state),
-            ("zip", row.zip),
-            ("country", row.country),
-            ("how_to_join", row.how_to_join.clone()),
-            ("tags", tags.join(", ")),
-        ]);
-        for &field in crate::component::detail_page_edit::editable_field_list(DetailPageKind::Event)
-        {
-            if let Some(list) =
-                crate::component::detail_page_edit::choice_field(field, DetailPageKind::Event)
-            {
-                field_values.insert(field, choice_field_value(list, &id_str).await?);
+        #[handler]
+        fn page(Path(slug): Path<String>) -> String {
+            format!("page {slug}")
+        }
+
+        #[handler]
+        fn calendar(Path((slug, index)): Path<(String, usize)>) -> String {
+            format!("calendar {slug} {index}")
+        }
+
+        let app = Route::new()
+            .at("/events/:slug/calendar/:session", get(calendar))
+            .at("/events/*slug", get(page));
+        let client = TestClient::new(app);
+
+        let answer = |path: &'static str| {
+            let client = &client;
+            async move {
+                client
+                    .get(path)
+                    .send()
+                    .await
+                    .0
+                    .into_body()
+                    .into_string()
+                    .await
+                    .unwrap()
             }
-        }
-        let fields =
-            EditableFields::render(&id_str, DetailPageKind::Event, can_edit, &field_values).await;
+        };
+        check!(answer("/events/beach-hike").await == "page beach-hike");
+        check!(answer("/events/beach-hike.md").await == "page beach-hike.md");
+        check!(answer("/events/beach-hike/calendar/2").await == "calendar beach-hike 2");
+    }
 
-        let status: DetailPageStatus = row.status.into();
+    #[test]
+    fn the_panel_offers_registration_and_a_calendar() {
+        let mut event = hike();
+        event.url = Some("https://parks.ny.gov/hike".into());
+        event.registration.ticket_url = "https://tickets.example/hike".into();
+        event.limited_to = "Girl Scouts".into();
 
-        let (description_html, description_delta) =
-            crate::rich_text::rendered(&row.description);
-        let (how_to_join_html, how_to_join_delta) =
-            crate::rich_text::rendered(&row.how_to_join);
+        let html = content(event).render_once().unwrap();
 
-        let meta_description = common::quill::delta_to_excerpt(
-            description_delta.as_deref().unwrap_or(&row.description),
-            200,
-        );
+        check!(html.contains(r#"href="https://tickets.example/hike""#));
+        check!(html.contains("Register"));
+        check!(html.contains("Girl Scouts"));
+        check!(html.contains("calendar.google.com"));
+        check!(html.contains(r#"href="/events/beach-hike/calendar/0""#));
+        // The webpage the button doesn't cover is a row of its own.
+        check!(html.contains("Event webpage"));
+        check!(!html.contains("Registration link"));
+        check!(!html.contains("Edit this event"));
+    }
 
-        // Save back normalized Delta so future renders skip conversion
-        if description_delta.is_some() || how_to_join_delta.is_some() {
-            tokio::spawn(async move {
-                if let Some(delta) = description_delta {
-                    let field = crate::event::field::EventField {
-                        event_id,
-                        field: crate::event::field::EventFieldValue::Description(delta),
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized event description delta: {e}");
-                    }
-                }
-                if let Some(delta) = how_to_join_delta {
-                    let field = crate::event::field::EventField {
-                        event_id,
-                        field: crate::event::field::EventFieldValue::HowToJoin(delta),
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized event how_to_join delta: {e}");
-                    }
-                }
-            });
-        }
+    #[test]
+    fn an_editor_is_shown_the_way_to_the_form() {
+        let mut page = content(hike());
+        page.can_edit = true;
 
-        let event_zone = crate::event::zone::EventVenue {
-            latitude: row.latitude,
-            longitude: row.longitude,
-            location_type: &row.location_type,
-            entirely_online: row.entirely_online,
-        }
-        .zone();
+        let html = page.render_once().unwrap();
 
-        Ok(EventPageContent {
-            fields,
-            publish_status: PublishStatus::of(self.published, row.ever_published),
-            new_submission: self.new_submission,
-            target_id: id_str,
-            name: row.name,
-            presenter: row.presenter,
-            image: row.image,
-            image_credit: row.image_credit,
-            url: row.url,
-            status,
-            like_count,
-            user_has_liked,
-            description: description_html,
-            meta_description,
-            how_to_join: how_to_join_html,
-            location_type: row.location_type,
-            entirely_online: row.entirely_online,
-            also_online: row.also_online,
-            has_point: row.has_point,
-            region_geojson: row.region_geojson.flatten(),
-            tags,
-            instances,
-            event_zone,
-            registration: crate::event::registration::EventRegistration {
-                registration: crate::event::registration::Registration::parse(&row.registration),
-                ticket_url: row.ticket_url,
-                ticketing_begins: row
-                    .ticketing_begins
-                    .and_then(|s| TimeString::try_from(s).ok()),
-            },
-            admission: crate::event::admission::EventAdmission {
-                admission: crate::event::admission::Admission::parse(&row.admission),
-                cost: row.cost,
-            },
-            limited_to: row.limited_to,
-            ages,
-            part_of,
-            larger_event,
-            contacts,
-            managers,
-            user_info,
-            can_edit,
-            is_staff_editor,
-            additional_fields,
-            facebook_event: crate::event::facebook::FacebookEvent::from_columns(
-                row.facebook_event,
-                row.facebook_event_url,
-                row.facebook_event_requested,
-            ),
-        })
+        check!(html.contains(r#"href="/events/beach-hike/edit""#));
+    }
+
+    #[test]
+    fn an_unlisted_event_says_so_over_its_name() {
+        let mut event = hike();
+        event.publish_status = PublishStatus::NotYetPublished;
+
+        let html = content(event).render_once().unwrap();
+
+        check!(html.contains("Not yet published"));
+    }
+
+    #[test]
+    fn a_venue_is_written_as_an_address() {
+        let mut event = hike();
+        event.place = Place::Venue {
+            name: "Wildwood State Park".into(),
+            street: "1368 Sound Avenue".into(),
+            city: "Calverton".into(),
+            state: "New York".into(),
+            zip: "11933".into(),
+            country: String::new(),
+            point: None,
+            also_online: true,
+        };
+
+        let html = content(event).render_once().unwrap();
+
+        check!(html.contains("<strong>Wildwood State Park</strong>"));
+        check!(html.contains("Calverton, New York 11933"));
+        check!(html.contains("Also online"));
+    }
+
+    #[test]
+    fn the_description_is_cut_for_previews_else_the_presenter_is_named() {
+        let mut event = hike();
+        event.presenter = "Wildwood State Park".into();
+        check!(meta_description(&event) == "Presented by Wildwood State Park");
+
+        event.description = "word ".repeat(60);
+        let description = meta_description(&event);
+        check!(description.ends_with('…'));
+        check!(description.chars().count() <= DESCRIPTION_LIMIT);
     }
 }

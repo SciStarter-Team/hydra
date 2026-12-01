@@ -67,10 +67,22 @@
 <%# Times are written, and their zones named, before any script naming
     them the same way runs. %>
 <script src="/-static/js/local_time.js" defer></script>
-<% if self.enable_event_editors { %>
+<% if self.enable_event_form { %>
   <script src="/-static/js/date-rows.js" defer></script>
   <script src="/-static/js/location-picker.js" defer></script>
   <script src="/-static/js/event-answers.js" defer></script>
+  <script src="/-static/js/native-picker.js" defer></script>
+  <script src="/-static/js/tags-input.js" defer></script>
+  <script src="/-static/js/quiet-disclosure.js" defer></script>
+  <script src="/-static/js/detail-form.js" defer></script>
+  <script src="/-static/js/event-form.js" defer></script>
+<% } %>
+<% if self.enable_project_form { %>
+  <script src="/-static/js/location-picker.js" defer></script>
+  <script src="/-static/js/tags-input.js" defer></script>
+  <script src="/-static/js/quiet-disclosure.js" defer></script>
+  <script src="/-static/js/detail-form.js" defer></script>
+  <script src="/-static/js/project-form.js" defer></script>
 <% } %>
 <script src="/-static/js/scripts.js" defer></script>
 <script src="/-static/js/social_share.js" defer></script>

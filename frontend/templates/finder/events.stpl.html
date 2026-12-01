@@ -1,0 +1,136 @@
+<%#
+  The Event Finder (`EventFinder`, src/search/events.rs), as orrery's
+  (templates/finder/events.stpl.html there). As on the Project Finder, the
+  form searches only when "Find events" is pressed, and the chips, tabs and
+  pager are links to searches, which htmx swaps in over the page's own
+  `#finder-page`. Its cards carry no date banner: the date is their first
+  fact.
+%>
+<%
+  use crate::component::coverage_map::CoverageMapDialog;
+  use crate::number::thousands;
+  use crate::search::events::{Display, PAGE_SIZE, PATH, Whereabouts};
+  use crate::search::view::{LocationBox, showing};
+
+  let search = &self.search;
+  let (location_name, longitude, latitude) = self.location_box();
+  let date_value = |date: Option<jiff::civil::Date>| date.map(|date| date.to_string()).unwrap_or_default();
+%>
+<main id="finder-page" class="finder finder--events" role="main"
+      hx-target:inherited="#finder-page" hx-select:inherited="#finder-page" hx-swap:inherited="outerHTML show:none">
+  <div class="finder__wrapper">
+    <header class="finder__head">
+      <div>
+        <h1 class="finder__title">Event Finder</h1>
+      </div>
+      <div class="finder__head-actions">
+        <% if self.staff { %><a class="finder__secondary" href="/staff/events/events.html">Download CSV</a><% } %>
+        <a class="finder__add" href="/add/event"><span aria-hidden="true">+</span> Add an Event</a>
+      </div>
+    </header>
+
+    <div class="finder__columns">
+      <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-boost="true" data-finder-form>
+        <fieldset class="finder__choices finder__choices--where" data-whereabouts>
+          <legend>Where</legend>
+          <% for whereabouts in Whereabouts::ALL { %>
+          <label class="finder__choice"><input type="radio" name="where" value="<%= whereabouts.param() %>"<% if search.whereabouts == whereabouts { %> checked<% } %>> <span><%= whereabouts.label() %></span></label>
+          <% } %>
+          <div class="finder__field finder__field--place" data-place-field>
+            <label for="finder-location" class="sr-only">Location</label>
+            <%+ LocationBox { name: location_name, longitude, latitude, geosearch_key: self.geosearch_key } %>
+          </div>
+        </fieldset>
+
+        <fieldset class="finder__choices finder__choices--dates">
+          <legend>When</legend>
+          <div class="finder__dates">
+            <div class="finder__field">
+              <label for="finder-from">From</label>
+              <input type="date" id="finder-from" name="from" value="<%= date_value(search.from) %>">
+            </div>
+            <div class="finder__field">
+              <label for="finder-until">Until</label>
+              <input type="date" id="finder-until" name="until" value="<%= date_value(search.until) %>">
+            </div>
+          </div>
+          <input type="hidden" name="tz" value="<%= &search.zone %>" data-time-zone>
+        </fieldset>
+
+        <% if !self.type_groups.is_empty() { %>
+        <details class="finder__more"<% if !search.types.is_empty() { %> open<% } %>>
+          <summary>Event type<% if !search.types.is_empty() { %> (<%= search.types.len() %>)<% } %></summary>
+          <div class="finder__more-body">
+            <% for group in &self.type_groups { %>
+            <fieldset class="finder__choices">
+              <legend><%= group.legend %></legend>
+              <% for (slug, name) in &group.offered { %>
+              <label class="finder__choice"><input type="checkbox" name="<%= group.name %>" value="<%= slug %>"<% if group.chosen.contains(slug) { %> checked<% } %>> <span><%= name %></span></label>
+              <% } %>
+            </fieldset>
+            <% } %>
+          </div>
+        </details>
+        <% } %>
+
+        <%# What the search has that the form doesn't offer, kept as it is
+            (until Clear form clears the tag). %>
+        <% if !search.tag.is_empty() { %><input type="hidden" name="tag" value="<%= &search.tag %>" data-clearable><% } %>
+        <% if search.display == Display::Map { %><input type="hidden" name="map" value=""><% } %>
+
+        <p class="finder__unapplied" role="status" data-unapplied hidden>Your changes apply when you press <strong>Find events</strong>.</p>
+        <div class="finder__buttons">
+          <button type="button" class="finder__secondary" data-clear>Clear form</button>
+          <button type="submit" class="detail__primary">Find events</button>
+        </div>
+      </form>
+
+      <section class="finder__results" id="finder-results" aria-labelledby="finder-results-heading">
+        <h2 class="sr-only" id="finder-results-heading">Results</h2>
+        <% if !self.chips.is_empty() { %>
+        <div class="finder__chips" role="group" aria-label="Filters in use" hx-boost:inherited="true">
+          <% for chip in &self.chips { %>
+          <a class="finder__chip" href="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
+          <% } %>
+          <% if self.chips.len() > 1 { %><a class="finder__chip finder__chip--clear" href="<%= search.unfiltered_address() %>">Clear filters</a><% } %>
+        </div>
+        <% } %>
+
+        <% if search.place_unknown() { %>
+        <p class="finder__notice" role="status">
+          <% if search.whereabouts == Whereabouts::NearMe { %>We couldn&rsquo;t tell where you are, so these are events from anywhere.<% } else if search.location.name.is_empty() { %>Enter a location to find events near it. Until then, these are events from anywhere.<% } else { %>We couldn&rsquo;t find &ldquo;<%= &search.location.name %>&rdquo;, so these are events from anywhere.<% } %>
+        </p>
+        <% } %>
+
+        <div class="finder__toolbar" hx-boost:inherited="true">
+          <p class="finder__count" role="status" tabindex="-1" data-results-status>
+            <% if self.total == 0 { %>No upcoming events match your search.<% } else if search.display == Display::Map { %><%= thousands(i64::from(self.total)) %> <% if self.total == 1 { %>event<% } else { %>events<% } %> on the map<% } else { %><%= showing(self.page, PAGE_SIZE, self.total) %><% } %>
+          </p>
+          <nav class="finder__tabs" aria-label="Show results">
+            <% for (display, label) in [(Display::Cards, "List"), (Display::Map, "Map")] { %>
+            <% if search.display == display { %><span class="finder__tab" aria-current="page"><%= label %></span><% } else { %><a class="finder__tab" href="<%= search.shown_address(display) %>"><%= label %></a><% } %>
+            <% } %>
+          </nav>
+          <% if let Some(pager) = &self.pager { %><%+ pager.clone() %><% } %>
+        </div>
+
+        <% if search.display == Display::Map { %>
+        <% if self.total > 0 { %>
+        <div class="finder__map" data-events-map="finder-map-events"><div class="finder__map-display"></div></div>
+        <script type="application/json" id="finder-map-events"><%- &self.mapped %></script>
+        <p class="finder__help">Events held online, or across an area rather than at a place, aren&rsquo;t on the map; the list shows them.</p>
+        <% } %>
+        <% } else { %>
+        <div class="finder__grid finder__grid--events">
+          <% for card in self.finder_cards() { %><%+ card %><% } %>
+        </div>
+        <% if let Some(pager) = &self.pager { %><div class="finder__toolbar finder__toolbar--end" hx-boost:inherited="true"><%+ pager.clone() %></div><% } %>
+        <% } %>
+      </section>
+    </div>
+  </div>
+  <%+ CoverageMapDialog %>
+</main>
+<script src="/-static/js/area-map.js" defer></script>
+<script src="/-static/js/detail-dialogs.js" defer></script>
+<script src="/-static/js/finder.js" defer></script>

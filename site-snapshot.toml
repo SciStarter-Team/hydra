@@ -26053,3 +26053,27 @@ pages = []
 [[map]]
 files = ["frontend/templates/site/tag_input.stpl.html"]
 pages = []
+
+[[map]]
+files = ["frontend/templates/pages/event_page_content.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/pages/project_page_content.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/pages/schema_content.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/pages/schema.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/event_publish_label.stpl.html"]
+pages = []
+
+[[map]]
+files = ["frontend/templates/site/event_publish_switch.stpl.html"]
+pages = []

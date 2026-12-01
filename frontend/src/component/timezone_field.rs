@@ -1,6 +1,6 @@
 //! The time-zone control of a date/time row.
 
-use crate::component::floating_field::FormErrors;
+use crate::component::floating_field::{FieldProblems, FormErrors};
 
 /// Time zones offered in the start-time picker. The page's script adds the
 /// visitor's actual browser time zone if it isn't already listed and
@@ -88,6 +88,9 @@ pub struct TimezoneField {
     required: bool,
     /// The id of the message telling the field's problem, when it has one.
     problem: Option<String>,
+    /// The problems told under the field, when it tells its own, holding
+    /// them as a [`FloatingField`](super::floating_field::FloatingField) does.
+    told: Option<FieldProblems>,
     timezones: &'static [(&'static str, &'static str)],
     all_timezones: &'static [(String, Vec<(String, String)>)],
 }
@@ -100,13 +103,23 @@ impl TimezoneField {
             selected: selected.to_string(),
             required,
             problem: None,
+            told: None,
             timezones: COMMON_TIMEZONES,
             all_timezones: all_timezones(),
         }
     }
 
-    /// Mark the field invalid when one of `errors` is about it.
+    /// Mark the field invalid when one of `errors` is about it, and tell
+    /// under it the problems told under it.
     pub fn errors(mut self, errors: &FormErrors) -> Self {
+        self.problem = errors.described_by(&self.field_name);
+        self.told = Some(FieldProblems::under(errors, &self.field_name));
+        self
+    }
+
+    /// Mark the field invalid when one of `errors` is about it, leaving its
+    /// problems to be told by what holds it (a date/time row).
+    pub fn marked_by(mut self, errors: &FormErrors) -> Self {
         self.problem = errors.described_by(&self.field_name);
         self
     }

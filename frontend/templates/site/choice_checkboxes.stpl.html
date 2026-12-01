@@ -1,20 +1,28 @@
 <% let full = self.full(); %>
+<% let told = self.told.clone(); %>
+<%# Boxes that tell their own problems hold them: in their fieldset, or,
+    without one, in a holder of their own. %>
+<% if self.legend.is_none() && told.is_some() { %><div class="problem-holder" data-problem-holder><% } %>
 <% if let Some(legend) = &self.legend { %>
-<% let described_by = [self.problem.clone(), self.help.map(|_| format!("{}-help", self.field))].into_iter().flatten().collect::<Vec<_>>().join(" "); %>
-<fieldset class="choice-group choice-category"<% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %>>
+<% let described_by = [self.problem.clone(), self.help.as_ref().map(|_| format!("{}-help", self.field))].into_iter().flatten().collect::<Vec<_>>().join(" "); %>
+<fieldset class="choice-group choice-category"<% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %><% if told.is_some() { %> data-problem-holder<% } %>>
   <legend><%= legend %><% if self.required { %><span class="pill-required" aria-hidden="true"> *</span><% } %></legend>
-  <% if let Some(help) = self.help { %>
+  <% if let Some(help) = &self.help { %>
   <p id="<%= self.field %>-help" class="field-help"><%= help %></p>
   <% } %>
 <% } %>
   <div class="choice-checkboxes <% if self.stacked { %>stacked-options<% } else { %>checkbox-grid<% } %>"<% if let Some(limit) = self.limit { %> data-pick-limit="<%= limit %>"<% } %>>
-    <% for value in &self.values { let picked = self.picked.contains(&value.slug); %>
+    <% for option in &self.options { let picked = self.picked.contains(&option.value); %>
     <label class="checkbox-option">
-      <input type="checkbox" name="<%= self.field %>[]" value="<%= value.slug %>"<% if picked { %> checked<% } else if full { %> disabled<% } %><% if self.problem.is_some() { %> aria-invalid="true"<% } %>>
-      <%= value.name %>
+      <input type="checkbox" name="<%= self.field %>[]" value="<%= option.value %>"<% if picked { %> checked<% } else if full { %> disabled<% } %><% if self.problem.is_some() { %> aria-invalid="true"<% } %>>
+      <%= option.label %>
     </label>
     <% } %>
   </div>
+  <% for kept in self.unoffered() { %><input type="hidden" name="<%= self.field %>[]" value="<%= kept %>"><% } %>
+<% if let Some(told) = told.clone() { %><%+ told %><% } %>
 <% if self.legend.is_some() { %>
 </fieldset>
+<% } else if told.is_some() { %>
+</div>
 <% } %>

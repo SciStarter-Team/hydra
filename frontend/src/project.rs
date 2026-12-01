@@ -1,17 +1,23 @@
 pub mod ala;
 pub mod all;
+pub mod detail;
 pub mod editor_nav;
 pub mod field;
 pub mod field_source;
+pub mod form;
 pub mod inaturalist;
 pub mod investigator;
 pub mod linked_platform;
 pub mod location;
+pub mod markdown;
 pub mod participants;
 pub mod publish;
+pub mod record;
 pub mod reference;
 pub mod rules;
+pub mod schema_org;
 pub mod stats;
+pub mod visitor;
 
 /// Join `user_id` to `project_id`, on the evidence `source` names.
 pub async fn join(

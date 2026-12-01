@@ -1,0 +1,19 @@
+<% use crate::component::floating_field::{FieldKind, FloatingField}; %>
+<% use crate::project::form::check::{RESOURCE_NAME_LIMIT, resource_field}; %>
+<%# One resource offered with the project (`ResourceRow`,
+    src/project/form.rs): its name and its link, which an upload fills in
+    (js/project-form.js). %>
+<% let key = self.row.key; let errors = self.errors; %>
+<fieldset class="list-row" data-row="<%= key %>">
+  <legend class="sr-only">Resource</legend>
+  <%+ FloatingField::new(FieldKind::Text, resource_field(key, "name"), "Name", self.row.name.as_str()).hint("e.g., Identification guide").required().limit(RESOURCE_NAME_LIMIT).errors(errors) %>
+  <div class="resource-link">
+    <%+ FloatingField::new(FieldKind::Url, resource_field(key, "url"), "Link", self.row.url.as_str()).hint("https://…").required().errors(errors) %>
+    <label class="link-btn resource-upload">
+      Upload a file
+      <input type="file" accept="image/jpeg,image/png,application/pdf" class="sr-only" data-resource-upload>
+    </label>
+  </div>
+  <span class="field-help" aria-live="polite" data-resource-status></span>
+  <button type="button" class="link-btn" data-remove-row>Remove this resource</button>
+</fieldset>

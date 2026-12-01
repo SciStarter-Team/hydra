@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex">
+    <title>Solar System Ambassadors on SciStarter</title>
+    <style>
+{{style}}
+    </style>
+    <style>
+     td.addresses { width: 100%; }
+     td.addresses details > summary { margin-bottom: 8px; font-weight: 400; color: var(--ink-2); }
+     td.addresses pre {
+         font-family: var(--mono);
+         font-size: 12px;
+         background: var(--sunk);
+         border-radius: 4px;
+         padding: 10px 12px;
+         margin: 8px 0 0;
+         max-height: 320px;
+         overflow: auto;
+         white-space: pre;
+     }
+     dl.definitions { margin: 0; padding: 16px 18px; font-size: 14px; }
+     dl.definitions dt { font-weight: 600; }
+     dl.definitions dd { margin: 2px 0 12px; color: var(--ink-2); }
+     dl.definitions dd:last-child { margin-bottom: 0; }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead">
+        <div class="eyebrow">SciStarter &middot; Solar System Ambassadors</div>
+        <h1>Solar System Ambassadors on SciStarter</h1>
+        <p class="standfirst">How far the people on NASA&rsquo;s Solar System Ambassadors roster have got through SciStarter&rsquo;s trainings. Each person is counted once, under the address on the roster, however many SciStarter accounts they have. The figures are read from SciStarter&rsquo;s database each time this page loads.</p>
+        <div class="toolbar">
+          <span>As of {{generated}}</span>
+          <a href="{{csv_url}}">Download CSV</a>
+        </div>
+      </header>
+
+      <section>
+        <h2>Progress <span class="note">{{roster_size}} addresses on the roster</span></h2>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col"></th>
+                <th scope="col" class="num">People</th>
+                <th scope="col">Roster addresses</th>
+              </tr>
+            </thead>
+            <tbody>
+{{rows}}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>What each line counts</h2>
+        <dl class="card definitions">
+{{definitions}}
+        </dl>
+      </section>
+    </div>
+
+    <script>
+     // Copies a list's addresses, comma separated, for pasting into an
+     // email's recipients.
+     document.addEventListener("click", function (event) {
+       const button = event.target.closest("[data-copy]");
+       if (!button) return;
+
+       const list = button.parentElement.querySelector("pre");
+       const addresses = list.textContent.split("\n").filter(Boolean).join(", ");
+
+       navigator.clipboard.writeText(addresses).then(
+         function () {
+           const label = button.textContent;
+           button.textContent = "Copied";
+           setTimeout(function () { button.textContent = label; }, 1500);
+         },
+         function (err) {
+           console.error("ssa-progress: the addresses could not be copied", err);
+         }
+       );
+     });
+    </script>
+  </body>
+</html>

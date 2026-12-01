@@ -21,8 +21,8 @@ pub mod auth;
 pub mod bookmarks;
 pub mod certificates;
 pub mod communities;
-pub mod deletion;
 pub mod constant_contact;
+pub mod deletion;
 pub mod email_verification;
 pub mod forms;
 pub mod foundations;
@@ -47,6 +47,7 @@ pub mod roster;
 pub mod secret_code;
 pub mod sessions;
 pub mod signup_tag_grants;
+pub mod solar_system_ambassadors;
 pub mod stats;
 pub mod sync;
 pub mod user_matching;
@@ -3191,6 +3192,48 @@ async fn signup_tag_grants_synchronize() {
     }
 }
 
+/// Mirror NASA's Solar System Ambassadors roster, which staff keep in
+/// orrery's admin.
+///
+/// A snapshot, like the signup tag grants: about a thousand addresses, with
+/// nothing to page on, and a row deleted on orrery is deleted here when it is
+/// missing from the set.
+async fn solar_system_ambassadors_synchronize() {
+    // Once hydra keeps the copies, there is no orrery to copy the roster from.
+    if !common::primary::CopyKeeper::NOW.orrery_keeps_copies() {
+        return;
+    }
+
+    loop {
+        let client = reqwest::Client::new();
+        let fetched = match client
+            .get("https://scistarter.org/staff/sync/solar_system_ambassadors")
+            .bearer_auth(env!("SYNC_TOKEN"))
+            .send()
+            .await
+            .and_then(|response| response.error_for_status())
+        {
+            Ok(response) => {
+                response
+                    .json::<Vec<solar_system_ambassadors::OrreryRosterEntry>>()
+                    .await
+            }
+            Err(e) => Err(e),
+        };
+
+        match fetched {
+            Ok(entries) => {
+                if let Err(e) = solar_system_ambassadors::mirror_orrery(&entries).await {
+                    eprintln!("Failed to save the Solar System Ambassadors roster: {}", e);
+                }
+            }
+            Err(e) => eprintln!("Solar System Ambassadors roster sync error: {}", e),
+        }
+
+        sleep(Duration::from_secs(60 * 60)).await;
+    }
+}
+
 /// Mirror orrery's Library Network signups into our own table.
 ///
 /// Orrery owns the signup form and remains the system of record, so every
@@ -3426,6 +3469,7 @@ async fn main() {
     let _ambassador_connections_sync_task = spawn(ambassador_connections_synchronize());
     let _link_tokens_sync_task = spawn(link_tokens_synchronize());
     let _signup_tag_grants_sync_task = spawn(signup_tag_grants_synchronize());
+    let _solar_system_ambassadors_sync_task = spawn(solar_system_ambassadors_synchronize());
     let _forms_sync_task = spawn(forms::mirror::synchronize());
 
     let _constant_contact_task = spawn(constant_contact::sweep_periodically());
@@ -3654,7 +3698,11 @@ async fn main() {
     toplevel.spawn(handler!(stats, "joins", project_stats::joins));
     toplevel.spawn(handler!(stats, "saves", project_stats::saves));
     toplevel.spawn(handler!(stats, "people", project_stats::people));
-    toplevel.spawn(handler!(stats, "primary_since", project_stats::primary_since));
+    toplevel.spawn(handler!(
+        stats,
+        "primary_since",
+        project_stats::primary_since
+    ));
 
     // Each project's roster, for its Participant Manager.
     let roster_group = service.group("user.roster");
@@ -3756,6 +3804,7 @@ async fn main() {
     ));
     toplevel.spawn(handler!(profile, "get", profile::get));
     toplevel.spawn(handler!(profile, "save", profile::save));
+    toplevel.spawn(handler!(profile, "stop_emails", profile::stop_emails));
     toplevel.spawn(handler!(profile, "public_get", profile::public_get));
 
     // Girl Scouts Take Action write-ups
@@ -3784,6 +3833,14 @@ async fn main() {
     // The monthly sign-up referral report.
     let referrals_group = service.group("user.referrals");
     toplevel.spawn(handler!(referrals_group, "monthly", referrals::monthly));
+
+    // How far NASA's Solar System Ambassadors have got.
+    let ssa_group = service.group("user.ssa");
+    toplevel.spawn(handler!(
+        ssa_group,
+        "progress",
+        solar_system_ambassadors::progress
+    ));
 
     // The monthly Foundations completions report.
     let foundations_group = service.group("user.foundations");

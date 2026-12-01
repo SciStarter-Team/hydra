@@ -1,0 +1,45 @@
+<%# The panel's actions (`PanelActions`), as orrery's panel offers them:
+    the button, the links after it, saving, messaging and sharing, and
+    what's been said of what the visitor did there. Saying they've joined
+    swaps it for itself; connecting a platform account replaces it out of
+    band. Every link to the project's website is marked `data-visit`, which
+    counts the visit (pagelife.js). %>
+<%
+  use crate::component::detail_page::{SaveButtonInclude, project::ActionLink};
+  use crate::project::visitor::TOOK_PART;
+  let actions = self.actions;
+%>
+<div class="project__actions" id="project-actions"<% if self.out_of_band { %> hx-swap-oob="true"<% } %>>
+  <% if let Some(action) = &actions.primary { %>
+  <%+ ActionLink { action, primary: true, name: self.name } %>
+  <% } %>
+  <% if !actions.others.is_empty() || actions.took_part { %>
+  <ul class="project__links">
+    <% for action in actions.others.iter() { %>
+    <li><%+ ActionLink { action, primary: false, name: self.name } %></li>
+    <% } %>
+    <% if actions.took_part { %>
+    <li><button type="button" class="detail__link-action project__took-part" hx-post="/-detail/<%= self.target_id %>/join" hx-target="#project-actions" hx-swap="outerHTML"><%= TOOK_PART %></button></li>
+    <% } %>
+  </ul>
+  <% } %>
+  <div class="detail__actions">
+    <% if actions.save { %>
+    <%+ SaveButtonInclude { saved: self.saved, target_id: self.target_id } %>
+    <% } %>
+    <% if actions.message { %>
+    <button type="button" class="detail__link-action" hx-get="/-detail/<%= self.target_id %>/message" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
+      <%+ crate::component::line_icon::LineIcon::Mail.with_class("detail__icon") %>Message
+    </button>
+    <% } %>
+    <button type="button" class="detail__link-action" hx-get="/-detail/<%= self.target_id %>/share" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
+      <%+ crate::component::line_icon::LineIcon::Share.with_class("detail__icon") %>Share
+    </button>
+  </div>
+  <% if actions.joined { %>
+  <p class="project__joined">You have joined this project!</p>
+  <% } %>
+  <% if let Some(note) = self.note { %>
+  <p class="project__note" role="status"><%= note %></p>
+  <% } %>
+</div>

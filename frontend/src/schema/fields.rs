@@ -195,21 +195,36 @@ pub const PROJECT_DIFFICULTIES: FixedAnswers = &[
     (Fixed::Code(3), DIFFICULTY_VOCABULARY[2]),
 ];
 
+/// A project done anywhere.
+pub const DONE_ANYWHERE: Fixed = Fixed::Word("ANY");
+
+/// A project done across an area, its `regions`.
+pub const DONE_IN_A_RANGE: Fixed = Fixed::Word("NEAR");
+
+/// A project done at its address.
+pub const DONE_AT_AN_ADDRESS: Fixed = Fixed::Word("AT");
+
 /// Where a project happens. Each is saved here as what it means.
 pub const PROJECT_LOCATION_TYPES: FixedAnswers = &[
-    (Fixed::Word("ANY"), ANYWHERE),
-    (Fixed::Word("NEAR"), IN_A_RANGE),
-    (Fixed::Word("AT"), AT_AN_ADDRESS),
+    (DONE_ANYWHERE, ANYWHERE),
+    (DONE_IN_A_RANGE, IN_A_RANGE),
+    (DONE_AT_AN_ADDRESS, AT_AN_ADDRESS),
 ];
+
+/// A project SciStarter may promote at any time.
+pub const PROMOTE_ANYTIME: Fixed = Fixed::Word("ANYTIME");
+
+/// A project SciStarter doesn't promote.
+pub const PROMOTE_NEVER: Fixed = Fixed::Word("NEVER");
+
+/// A project SciStarter would rather promote on its `promotion_target`.
+pub const PROMOTE_ON_TARGET: Fixed = Fixed::Word("SPECIFIC");
 
 /// When SciStarter may promote a project.
 pub const PROJECT_PROMOTION_TIMES: FixedAnswers = &[
-    (Fixed::Word("ANYTIME"), "Promote at any time"),
-    (Fixed::Word("NEVER"), "Do not promote"),
-    (
-        Fixed::Word("SPECIFIC"),
-        "Prefer promotion on the target date",
-    ),
+    (PROMOTE_ANYTIME, "Promote at any time"),
+    (PROMOTE_NEVER, "Do not promote"),
+    (PROMOTE_ON_TARGET, "Prefer promotion on the target date"),
 ];
 
 /// Where an event happens.

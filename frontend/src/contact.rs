@@ -70,14 +70,10 @@ impl Unreachable {
 
     pub fn message(self) -> &'static str {
         match self {
-            Unreachable::Neither => {
-                "Please add the contact person's email, or a link to a contact form."
-            }
-            Unreachable::Email => {
-                "Please check the contact person's email; it should look like name@example.org."
-            }
+            Unreachable::Neither => "Add the contact person's email, or a link to a contact form.",
+            Unreachable::Email => "Enter a whole email address, such as name@example.org.",
             Unreachable::Url => {
-                "Please check the contact form link; it should be a whole web address, such as https://example.org/contact."
+                "Enter the contact form\u{2019}s whole address, such as https://example.org/contact."
             }
         }
     }
@@ -336,10 +332,10 @@ impl FlatContacts {
         let mut contacts = Vec::with_capacity(4);
 
         if !self.contact.is_empty() {
-            contacts.push(
-                self.contact
-                    .as_contact(ContactRole::ContactPerson, id_of(ContactRole::ContactPerson)),
-            );
+            contacts.push(self.contact.as_contact(
+                ContactRole::ContactPerson,
+                id_of(ContactRole::ContactPerson),
+            ));
         }
 
         let manager = if self.contact_is_manager {
@@ -430,7 +426,10 @@ mod tests {
     }
 
     fn roles(contacts: &[Contact]) -> Vec<(ContactRole, &str)> {
-        contacts.iter().map(|c| (c.role, c.email.as_str())).collect()
+        contacts
+            .iter()
+            .map(|c| (c.role, c.email.as_str()))
+            .collect()
     }
 
     #[test]

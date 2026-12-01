@@ -1,0 +1,74 @@
+<%#
+  One result's card (`FinderCard`, src/search/card.rs), on either finder, as
+  orrery's (templates/finder/card.stpl.html there). A project shows its
+  goal, task and where; an event its session from `from` on, and where.
+  Only the Project Finder's event cards carry the date banner.
+
+  Cards line up in rows of the same height (static/css/pages/finder.css):
+  the picture, its credit and the title each take the same room on every
+  card, the affiliate note lies over the picture, and what follows the
+  title has room for nearly every card's.
+%>
+<%
+  use crate::component::line_icon::LineIcon;
+  use crate::event::detail::Place;
+  use crate::local_time::TimeFormat;
+  use crate::search::{card::CardKind, view::coverage_opener};
+
+  let card = self.card;
+  let link = card.link();
+  let session = card.event().and_then(|event| event.session_from(self.from));
+%>
+<article class="finder-card">
+  <div class="finder-card__media">
+  <a class="finder-card__picture<% if card.picture.is_none() { %> finder-card__picture--none<% } %>" href="<%= &link %>" tabindex="-1" aria-hidden="true">
+    <img src="<%= card.shown_picture() %>" alt="" loading="lazy">
+    <% if !self.in_event_finder { if let (Some(event), Some(session)) = (card.event(), session) { %><%- event.banner(session, crate::event::CardDate::Elsewhere) %><% } } %>
+  </a>
+  <% if card.is_affiliate() { %>
+  <details class="finder-card__affiliate">
+    <summary>SciStarter Affiliate &middot; Participation credit</summary>
+    <p>Follow this project&rsquo;s connection instructions to have your participation credited to your SciStarter dashboard.</p>
+  </details>
+  <% } %>
+  </div>
+  <%# Its line is kept with or without a credit. %>
+  <p class="finder-card__credit"<% if !card.credit().is_empty() { %> title="<%= card.credit() %>"<% } %>><%= card.credit() %></p>
+  <h3 class="finder-card__title"><a href="<%= &link %>" title="<%= &card.name %>"><%= &card.name %></a></h3>
+  <div class="finder-card__body">
+  <% match &card.kind { CardKind::Project(project) => { %>
+  <dl class="finder-card__rows">
+    <% if !project.goal.trim().is_empty() { %><div><dt>Goal</dt><dd><p data-clamp><%= project.goal.trim() %></p></dd></div><% } %>
+    <% if !project.task.trim().is_empty() { %><div><dt>Task</dt><dd><p data-clamp><%= project.task.trim() %></p></dd></div><% } %>
+    <% if !project.place.label().is_empty() { %><div><dt>Where</dt><dd><p class="finder-card__place" title="<%= project.place.label() %>"><%= project.place.label() %></p><%- coverage_opener(card, self.index) %></dd></div><% } %>
+  </dl>
+  <% } CardKind::Event(event) => { %>
+  <% if !self.in_event_finder && !event.limited_to.is_empty() { %>
+  <dl class="finder-card__rows">
+    <div><dt>Who can participate</dt><dd><strong><%= &event.limited_to %></strong></dd></div>
+  </dl>
+  <% } %>
+  <ul class="finder-card__facts">
+    <% if let Some(session) = session { %>
+    <li>
+      <%+ LineIcon::Calendar.with_class("finder-card__icon finder-card__icon--date") %>
+      <span><% if session.spans_days() { %><%- event.span(session.begin, session.end, TimeFormat::LongDate) %><% } else { %><%- event.time(session.begin, TimeFormat::LongDate) %><% } %></span>
+    </li>
+    <% if !session.spans_days() { %>
+    <li>
+      <%+ LineIcon::Clock.with_class("finder-card__icon") %>
+      <span><% if let Some(end) = session.given_end() { %><%- event.span(session.begin, end, TimeFormat::Time) %><% } else { %><%- event.time(session.begin, TimeFormat::Time) %><% } %></span>
+    </li>
+    <% } %>
+    <% } %>
+    <% let lines = event.place.lines(); %>
+    <% if !lines.is_empty() { %>
+    <li>
+      <%+ LineIcon::Pin.with_class("finder-card__icon") %>
+      <div><p class="finder-card__place" title="<%= lines.join(", ") %>"><% for (number, line) in lines.iter().enumerate() { %><% if number > 0 { %><br><% } %><%= line %><% } %><% if let Place::Venue { also_online: true, .. } = &event.place { %><br>Also online<% } %></p><%- coverage_opener(card, self.index) %></div>
+    </li>
+    <% } %>
+  </ul>
+  <% } } %>
+  </div>
+</article>

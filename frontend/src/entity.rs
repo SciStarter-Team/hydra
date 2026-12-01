@@ -119,6 +119,8 @@ struct ContentPageContent<'a> {
     Debug,
     Copy,
     Clone,
+    PartialEq,
+    Eq,
     sqlx::Type,
     serde::Serialize,
     serde::Deserialize,
@@ -658,16 +660,16 @@ impl Entity {
                 })?;
 
                 crate::component::detail_page::project::ProjectPage {
-                    slug: self.slug.clone(),
                     target_id,
+                    slug: self.slug.clone(),
                     published: self.publish(),
-                    return_to: req
-                        .uri()
-                        .path_and_query()
-                        .map_or("/", |pq| pq.as_str())
-                        .to_string(),
+                    new_submission: crate::component::detail_page::is_new_submission(req),
                 }
-                .response(user_info.clone(), self.canonical_path())
+                .response(
+                    user_info.clone(),
+                    self.canonical_path(),
+                    crate::component::detail_page::Representation::of(req),
+                )
                 .await?
             }
             EntityKind::Event => {
@@ -680,14 +682,15 @@ impl Entity {
 
                 crate::component::detail_page::event::EventPage {
                     target_id,
+                    slug: self.slug.clone(),
                     published: self.publish(),
-                    new_submission: req.uri().query().is_some_and(|query| {
-                        query
-                            .split('&')
-                            .any(|pair| pair == crate::event::NEW_SUBMISSION_QUERY)
-                    }),
+                    new_submission: crate::component::detail_page::is_new_submission(req),
                 }
-                .response(user_info.clone(), self.canonical_path())
+                .response(
+                    user_info.clone(),
+                    self.canonical_path(),
+                    crate::component::detail_page::Representation::of(req),
+                )
                 .await?
             }
             EntityKind::WordPress => {
@@ -785,6 +788,67 @@ impl Entity {
                 },
                 None => Err(err.into()),
             },
+        }
+    }
+
+    /// The page at `slug`, of `kind`, whoever may see it; not found when
+    /// there is no such page, or the page at `slug` is of another kind.
+    pub async fn of_kind(slug: &str, kind: EntityKind) -> poem::Result<Entity> {
+        let not_found = || poem::Error::from_status(StatusCode::NOT_FOUND);
+        let entity = Entity::load(slug.to_string()).await.map_err(|err| {
+            match err.downcast_ref::<sqlx::Error>() {
+                Some(sqlx::Error::RowNotFound) => not_found(),
+                _ => poem::Error::from(err),
+            }
+        })?;
+        if entity.kind != kind {
+            return Err(not_found());
+        }
+        Ok(entity)
+    }
+
+    /// The page at `slug`, of `kind`, when the visitor may see it, for what
+    /// belongs to the page: its calendar file, its form. Anything else -- no
+    /// such page, a page of another kind, one the visitor may not see, or
+    /// one behind a password they haven't given -- is not found.
+    pub async fn shown(
+        slug: &str,
+        kind: EntityKind,
+        user_info: Option<&BasicInfo>,
+        session: &poem::session::Session,
+    ) -> poem::Result<Entity> {
+        let entity = Entity::of_kind(slug, kind).await?;
+        entity.shown_to(user_info, session).await
+    }
+
+    /// The page of `kind` whose target is `target`, when the visitor may
+    /// see it, as [`Entity::shown`] decides, for what belongs to the page
+    /// and is addressed by its target.
+    pub async fn shown_target(
+        kind: EntityKind,
+        target: Ulid,
+        user_info: Option<&BasicInfo>,
+        session: &poem::session::Session,
+    ) -> poem::Result<Entity> {
+        Entity::page_of(kind, target)
+            .await?
+            .ok_or_else(|| poem::Error::from_status(StatusCode::NOT_FOUND))?
+            .shown_to(user_info, session)
+            .await
+    }
+
+    /// The page, when the visitor may see it; not found otherwise.
+    async fn shown_to(
+        self,
+        user_info: Option<&BasicInfo>,
+        session: &poem::session::Session,
+    ) -> poem::Result<Entity> {
+        let password_authorized = is_password_authorized(session, &self.slug);
+        match check_entity_access(&self, user_info, password_authorized).await? {
+            EntityAccessResult::Granted => Ok(self),
+            EntityAccessResult::PasswordRequired | EntityAccessResult::Denied => {
+                Err(poem::Error::from_status(StatusCode::NOT_FOUND))
+            }
         }
     }
 
@@ -1024,8 +1088,8 @@ mod tests {
     #[test]
     fn forward_query_follows_the_targets_own_query() {
         assert_eq!(
-            forward_query("/finder?kind[]=event", "near=Boston"),
-            "/finder?kind[]=event&near=Boston"
+            forward_query("/finder?events=false", "tag=birds"),
+            "/finder?events=false&tag=birds"
         );
     }
 

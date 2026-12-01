@@ -1,0 +1,25 @@
+<% use crate::component::floating_field::{FieldKind, FloatingField}; %>
+<% use crate::project::form::check::reference_field; %>
+<%# One publication about the project (`ReferenceRow`, src/project/form.rs). %>
+<% let key = self.row.key; let errors = self.errors; let name = |part: &str| reference_field(key, part); %>
+<% let kind = self.row.kind.map(|kind| kind.orrery_code().to_string()).unwrap_or_default(); %>
+<fieldset class="list-row" data-row="<%= key %>">
+  <legend class="sr-only">Publication</legend>
+  <div class="field-pair">
+    <div class="pill-field">
+      <label class="pill-body">
+        <span class="pill-label">Kind of publication</span>
+        <select name="<%= name("type") %>">
+          <% for (code, reference) in crate::project::form::reference_types() { %>
+          <option value="<%= code %>"<% if kind == code.to_string() { %> selected<% } %>><%= reference.as_ref() %></option>
+          <% } %>
+        </select>
+      </label>
+    </div>
+    <%+ FloatingField::new(FieldKind::Text, name("label"), "Title", self.row.label.as_str()).required().errors(errors) %>
+  </div>
+  <%+ FloatingField::new(FieldKind::Url, name("url"), "Link", self.row.url.as_str()).hint("https://…").errors(errors) %>
+  <%+ FloatingField::new(FieldKind::Text, name("citation"), "Short citation", self.row.citation.as_str()) %>
+  <%+ FloatingField::new(FieldKind::TextArea { rows: 2 }, name("detailed_citation"), "Full citation", self.row.detailed_citation.as_str()) %>
+  <button type="button" class="link-btn" data-remove-row>Remove this publication</button>
+</fieldset>

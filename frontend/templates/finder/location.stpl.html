@@ -1,0 +1,6 @@
+<%# The finders' location box (`LocationBox`, src/search/view.rs). %>
+<div class="finder__location" data-location-box data-geosearch-key="<%= self.geosearch_key %>">
+  <input type="text" id="finder-location" name="location" value="<%= self.name %>" placeholder="City, State, or Zip Code" autocomplete="off" data-location-name>
+  <input type="hidden" name="longitude" value="<%= self.longitude.map(|longitude| longitude.to_string()).unwrap_or_default() %>" data-location-longitude>
+  <input type="hidden" name="latitude" value="<%= self.latitude.map(|latitude| latitude.to_string()).unwrap_or_default() %>" data-location-latitude>
+</div>

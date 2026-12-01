@@ -39,7 +39,7 @@ use super::{
 /// Note: The `tags_text` database column is NOT included here as it's
 /// a computed field for FTS search optimization, not a real event field.
 /// Tags are managed separately via the event_tags table.
-#[derive(Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct EventAll {
     pub event_id: Ulid,

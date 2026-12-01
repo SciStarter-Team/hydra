@@ -1,0 +1,9 @@
+<%# The page's map dialog (`CoverageMapDialog`), titled and drawn by the
+    `CoverageMapOpener` that opens it. %>
+<dialog class="detail__dialog coverage-dialog" id="<%= crate::component::coverage_map::DIALOG_ID %>" aria-labelledby="<%= crate::component::coverage_map::DIALOG_ID %>-title">
+  <div class="detail__dialog-head">
+    <h2 id="<%= crate::component::coverage_map::DIALOG_ID %>-title" data-coverage-title>Where it takes place</h2>
+    <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+  </div>
+  <div class="coverage-dialog__map"></div>
+</dialog>

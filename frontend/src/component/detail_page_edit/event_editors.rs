@@ -1,87 +1,67 @@
-//! The event page's own editors, gathered for staff to change an event with
-//! from the admin. Each part changes there just as an organizer changes it on
-//! the event page, through the same requests and under the same rules, so
-//! the admin edits everything the event page does without a copy of either.
-
-use std::collections::HashMap;
+//! What an event's edit page changes besides its form, which orrery's event
+//! form doesn't ask: the larger event it's part of, its contacts, its
+//! managers, its Facebook answers and its status, each changed on its own as
+//! it's changed, through its own requests. The admin's event page shows the
+//! same, under the same form, so staff change everything an organizer does
+//! without a copy of either.
 
 use anyhow::Error;
+use common::shared::db;
+use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use super::{
-    DetailPageKind, EventAdmissionDisplay, EventAttendanceDisplay, EventLocationDisplay,
-    EventPartOfDisplay, EventRegistrationDisplay, FieldDisplay, InstancesDisplay, ManagersDisplay,
-    current_field_display, load_manager_ids, units::EventUnit,
+    AdditionalFieldsDisplay, ContactsDisplay, DetailPageKind, EventPartOfDisplay,
+    FacebookEventDisplay, ManagersDisplay, load_manager_ids, units::EventUnit,
 };
+use crate::event::facebook::FacebookEvent;
 
-/// Every editor of an event, open to staff.
-pub struct EventEditors {
-    pub fields: FieldEditors,
-    pub location: EventLocationDisplay,
-    pub instances: InstancesDisplay,
-    pub registration: EventRegistrationDisplay,
-    pub admission: EventAdmissionDisplay,
-    pub attendance: EventAttendanceDisplay,
-    pub part_of: EventPartOfDisplay,
-    pub managers: ManagersDisplay,
+/// The edit page's panels for one event.
+#[derive(TemplateOnce)]
+#[template(path = "site/event_edit_panels.stpl.html")]
+pub struct EventEditPanels {
+    part_of: EventPartOfDisplay,
+    contacts: ContactsDisplay,
+    managers: ManagersDisplay,
+    facebook: FacebookEventDisplay,
+    additional: AdditionalFieldsDisplay,
 }
 
-impl EventEditors {
-    /// The event page's fields edited one at a time, apart from those edited
-    /// as part of where the event is held, which `location` holds.
-    pub const FIELDS: &[&'static str] = &[
-        "image",
-        "presenter",
-        "name",
-        "description",
-        "url",
-        "how_to_join",
-        "formats",
-        "programs",
-        "venues",
-        "topics",
-        "tags",
-    ];
-
-    /// The editors of the event `event_id`, as it now stands.
-    pub async fn load(event_id: Ulid) -> Result<Self, Error> {
+impl EventEditPanels {
+    /// The panels of the event `event_id`, as it now stands, for someone
+    /// who may edit it, staff or not (`is_staff`).
+    pub async fn load(event_id: Ulid, is_staff: bool) -> Result<Self, Error> {
         let id = event_id.to_string();
-        let mut fields = Vec::with_capacity(Self::FIELDS.len());
-        for &field in Self::FIELDS {
-            fields.push((
-                field,
-                current_field_display(&id, field, DetailPageKind::Event, true, true).await?,
-            ));
-        }
-        let managers = load_manager_ids(DetailPageKind::Event, event_id).await?;
-        Ok(EventEditors {
-            fields: fields.into_iter().collect(),
-            location: EventLocationDisplay::load(&id, true, true).await?,
-            instances: InstancesDisplay::load(&id, true).await?,
-            registration: EventRegistrationDisplay::load(&id, true, true).await?,
-            admission: EventAdmissionDisplay::load(&id, true, true).await?,
-            attendance: EventAttendanceDisplay::load(&id, true, true).await?,
-            part_of: EventPartOfDisplay::load(&id, true, true).await?,
-            managers: ManagersDisplay::of(id, &managers, None).await,
+        let facebook = sqlx::query!(
+            r#"SELECT facebook_event AS "facebook_event: bool",
+                      facebook_event_url,
+                      facebook_event_requested AS "facebook_event_requested: bool"
+               FROM events WHERE event_id = ?"#,
+            id
+        )
+        .fetch_one(db())
+        .await?;
+        let managers = load_manager_ids(event_id).await?;
+
+        Ok(EventEditPanels {
+            part_of: EventPartOfDisplay::load(&id, true, is_staff).await?,
+            contacts: ContactsDisplay {
+                target_id: id.clone(),
+                contacts: crate::component::detail_page::contacts(DetailPageKind::Event, &id)
+                    .await?,
+                can_edit: true,
+            },
+            managers: ManagersDisplay::of(id.clone(), &managers, None).await,
+            facebook: FacebookEventDisplay {
+                target_id: id.clone(),
+                facebook_event: FacebookEvent::from_columns(
+                    facebook.facebook_event,
+                    facebook.facebook_event_url,
+                    facebook.facebook_event_requested,
+                ),
+                refused: None,
+            },
+            additional: AdditionalFieldsDisplay::load(&id).await?,
         })
-    }
-}
-
-/// The editors of the event's fields edited one at a time.
-pub struct FieldEditors(HashMap<&'static str, FieldDisplay>);
-
-impl FieldEditors {
-    /// The editor of `field`, one of `EventEditors::FIELDS`.
-    pub fn field(&self, field: &str) -> FieldDisplay {
-        self.0
-            .get(field)
-            .cloned()
-            .unwrap_or_else(|| panic!("{field} isn't one of EventEditors::FIELDS"))
-    }
-}
-
-impl FromIterator<(&'static str, FieldDisplay)> for FieldEditors {
-    fn from_iter<I: IntoIterator<Item = (&'static str, FieldDisplay)>>(editors: I) -> Self {
-        FieldEditors(editors.into_iter().collect())
     }
 }

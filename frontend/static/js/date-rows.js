@@ -249,8 +249,9 @@
     row.querySelectorAll("input").forEach(function (el) {
       if (el.type === "checkbox") { el.checked = false; } else { el.value = ""; }
     });
-    // The refusal's messages (`FormError::id`, which ends "-problem") no
-    // longer describe it.
+    // The refusal's messages (`FormError::id`, which ends "-problem") are
+    // the copied row's, and no longer describe it.
+    row.querySelectorAll("[data-problems]").forEach(function (problems) { problems.textContent = ""; });
     row.querySelectorAll("[aria-invalid]").forEach(function (el) {
       el.removeAttribute("aria-invalid");
       var described = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (id) {
@@ -270,6 +271,10 @@
     row.querySelectorAll(".end-toggle").forEach(function (link) { link.hidden = false; });
     row.querySelectorAll("[data-date-row]").forEach(function (dateRow) {
       delete dateRow.dataset.touched;
+      // A blank row is a new date, not the saved one it was copied from.
+      dateRow.removeAttribute("data-stored-begin");
+      dateRow.removeAttribute("data-stored-end");
+      dateRow.removeAttribute("data-follow-viewer");
       setRepeat(dateRow, false, true);
     });
   }

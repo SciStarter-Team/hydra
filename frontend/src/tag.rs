@@ -51,6 +51,14 @@ pub fn split(typed: &str) -> impl Iterator<Item = &str> {
         .filter(|tag| !tag.is_empty())
 }
 
+/// The tags `tags` as the tag field shows them to someone, staff or not
+/// (`is_staff`), in order.
+pub fn shown_list<'a>(tags: impl Iterator<Item = &'a str>, is_staff: bool) -> String {
+    let mut shown: Vec<&str> = tags.filter(|tag| shown_to(tag, is_staff)).collect();
+    shown.sort_unstable_by_key(|tag| tag.to_lowercase());
+    shown.join(", ")
+}
+
 #[cfg(test)]
 mod tests {
     use assert2::check;

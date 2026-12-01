@@ -6,15 +6,17 @@ const WINDOW: u32 = 2;
 /// Numbered pagination for a page whose results are addressed by a `page`
 /// query parameter: previous and next arrows, the first and last pages, the
 /// pages near the current one, and an ellipsis over each gap.
-#[derive(TemplateOnce)]
+#[derive(Clone, TemplateOnce)]
 #[template(path = "component/pagination.stpl.html")]
 pub struct NumberedPagination {
-    previous: Option<String>,
-    next: Option<String>,
-    items: Vec<PageItem>,
+    pub(crate) previous: Option<String>,
+    pub(crate) next: Option<String>,
+    pub(crate) items: Vec<PageItem>,
 }
 
-enum PageItem {
+/// One of a pagination's links, or a gap between them.
+#[derive(Clone)]
+pub(crate) enum PageItem {
     Page {
         number: u32,
         href: String,

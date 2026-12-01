@@ -172,10 +172,7 @@ fn changed(value: &str, stored: Option<&str>) -> bool {
 /// An event's name is required and, as a project's, may be of any length.
 pub fn name(name: &str) -> Checked {
     if name.trim().is_empty() {
-        return Err(Refusal::new(
-            Field::Name,
-            "Please enter a name for your event.",
-        ));
+        return Err(Refusal::new(Field::Name, "Enter a name for your event."));
     }
     Ok(())
 }
@@ -184,7 +181,7 @@ pub fn description(description: &str) -> Checked {
     if description.trim().is_empty() {
         return Err(Refusal::new(
             Field::Description,
-            "Please add a description of your event.",
+            "Add a description of your event.",
         ));
     }
     Ok(())
@@ -201,13 +198,13 @@ pub fn image(image: &str, stored: Option<&str>) -> Checked {
     if image.is_empty() {
         return Err(Refusal::new(
             Field::ImageLink,
-            "Please add a cover image for your event.",
+            "Add a cover image for your event.",
         ));
     }
     if !is_web_address(image) {
         return Err(Refusal::new(
             Field::ImageLink,
-            "Please check the image link; it should be a whole web address, such as https://example.org/photo.jpg.",
+            "Enter the image\u{2019}s whole web address, such as https://example.org/photo.jpg.",
         ));
     }
     Ok(())
@@ -221,7 +218,7 @@ pub fn way_to_join(mode: LocationMode, how_to_join: &str, url: &str, ticket_url:
     if mode == LocationMode::Online && nothing(how_to_join) && nothing(url) && nothing(ticket_url) {
         return Err(Refusal::new(
             Field::HowToJoin,
-            "Please explain how people join the virtual event, or add its webpage or registration link.",
+            "Explain how people join, or add the event\u{2019}s webpage or registration link.",
         )
         .also(Field::Url)
         .also(Field::TicketUrl));
@@ -235,7 +232,7 @@ pub fn link(url: &str, stored: Option<&str>) -> Checked {
     if !url.is_empty() && changed(url, stored) && !is_web_address(url) {
         return Err(Refusal::new(
             Field::Url,
-            "Please check the event's webpage; it should be a whole web address, such as https://example.org/event.",
+            "Enter the webpage\u{2019}s whole address, such as https://example.org/event.",
         ));
     }
     Ok(())
@@ -248,13 +245,13 @@ pub fn ticket_link(url: &str, registration: Option<Registration>, stored: Option
     if registration == Some(Registration::Required) && url.is_empty() {
         return Err(Refusal::new(
             Field::TicketUrl,
-            "Please add the link where people register.",
+            "Add the link where people register.",
         ));
     }
     if !url.is_empty() && changed(url, stored) && !is_web_address(url) {
         return Err(Refusal::new(
             Field::TicketUrl,
-            "Please check the registration or ticket link; it should be a whole web address, such as https://example.org/register.",
+            "Enter the registration page\u{2019}s whole address, such as https://example.org/register.",
         ));
     }
     Ok(())
@@ -271,10 +268,7 @@ pub fn topics(picked: usize, stored: Option<usize>) -> Checked {
         return Err(Refusal::new(Field::Topics, refusal));
     }
     if picked == 0 && stored != Some(0) {
-        return Err(Refusal::new(
-            Field::Topics,
-            "Please choose at least one topic.",
-        ));
+        return Err(Refusal::new(Field::Topics, "Choose at least one topic."));
     }
     Ok(())
 }
@@ -301,14 +295,11 @@ pub fn admission(
     if answer.is_none() && answer_changed {
         return Err(Refusal::new(
             Field::Admission,
-            "Please choose whether admission is free, paid, or a suggested donation.",
+            "Choose whether admission is free, paid, or a suggested donation.",
         ));
     }
     if answer == Some(Admission::Paid) && cost.is_empty() && (answer_changed || cost_changed) {
-        return Err(Refusal::new(
-            Field::Cost,
-            "Please give the admission price.",
-        ));
+        return Err(Refusal::new(Field::Cost, "Enter the admission price."));
     }
     Ok(EventAdmission {
         admission: answer,
@@ -323,14 +314,14 @@ pub fn limited_to(group: &str, limited: bool) -> Checked {
     if limited && group.is_empty() {
         return Err(Refusal::new(
             Field::LimitedTo,
-            "Please say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}",
+            "Say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}",
         ));
     }
     // Counted in characters, as the field counts them.
     if group.chars().count() > LIMITED_TO_LIMIT {
         return Err(Refusal::new(
             Field::LimitedTo,
-            format!("Please say who the event is for in {LIMITED_TO_LIMIT} characters or fewer."),
+            format!("Shorten this to {LIMITED_TO_LIMIT} characters or fewer."),
         ));
     }
     Ok(())
@@ -362,12 +353,7 @@ pub fn attendance(
 }
 
 pub fn mode(mode: Option<LocationMode>) -> Checked<LocationMode> {
-    mode.ok_or_else(|| {
-        Refusal::new(
-            Field::LocationMode,
-            "Please choose where the event takes place.",
-        )
-    })
+    mode.ok_or_else(|| Refusal::new(Field::LocationMode, "Choose how people will attend."))
 }
 
 /// An event held at an address has one, or at least a city
@@ -387,7 +373,7 @@ pub fn location_note(mode: LocationMode, note: &str) -> Checked {
     if mode == LocationMode::Region && note.trim().is_empty() {
         return Err(Refusal::new(
             Field::LocationDescription,
-            "Please describe the area the event covers.",
+            "Describe the area the event covers.",
         ));
     }
     Ok(())
@@ -400,7 +386,7 @@ pub fn contact(name: &str, email: &str, url: &str, stored: Option<(&str, &str)>)
     if name.trim().is_empty() {
         return Err(Refusal::new(
             Field::ContactName,
-            "Please add the contact person's name.",
+            "Enter the contact person's name.",
         ));
     }
     let (stored_email, stored_url) = stored.unzip();
@@ -452,7 +438,7 @@ pub fn registration_opens(
     if timezone.is_empty() {
         return Err(Refusal::new(
             Field::TicketingTimezone,
-            "Please choose a time zone for the registration opening date.",
+            "Choose a time zone for when registration opens.",
         ));
     }
     let time = match time.trim() {
@@ -505,8 +491,10 @@ pub fn stored_instance(begin: &Zoned, end: Option<&Zoned>) -> EventInstance {
 pub enum RowReading {
     /// Nothing was entered in it.
     Blank,
-    /// It's a saved date, left as it was saved, which is kept just so.
-    Kept,
+    /// It's a saved date, left as it was saved, which is kept just so: with
+    /// its reading on the row's clocks, which it may repeat from, unless it
+    /// was saved ending before it begins.
+    Kept(Option<ZonedInstance>),
     Dated(ZonedInstance),
 }
 
@@ -539,10 +527,7 @@ pub fn date_row(
     }
     let timezone = row.timezone.trim();
     if timezone.is_empty() {
-        return refuse(
-            RowPart::Timezone,
-            "Please choose a time zone for each date/time.",
-        );
+        return refuse(RowPart::Timezone, "Choose a time zone for this date/time.");
     }
 
     let begin = parse_datetime(begin_date, begin_time, timezone)
@@ -555,13 +540,13 @@ pub fn date_row(
         Some((_, "")) => {
             return refuse(
                 RowPart::EndTime,
-                "Please choose the time the event ends, or remove the end time.",
+                "Choose when the event ends, or remove the end time.",
             );
         }
         Some(("", _)) => {
             return refuse(
                 RowPart::EndDate,
-                "Please choose the date the event ends, or remove the end time.",
+                "Choose the date the event ends, or remove the end time.",
             );
         }
         Some((end_date, end_time)) => Some(
@@ -572,7 +557,11 @@ pub fn date_row(
     let instance = ZonedInstance { begin, end };
 
     if stored.is_some_and(|stored| same_minutes(&instance.stored(), stored)) {
-        return Ok(RowReading::Kept);
+        let forward = instance
+            .end
+            .as_ref()
+            .is_none_or(|end| *end > instance.begin);
+        return Ok(RowReading::Kept(forward.then_some(instance)));
     }
 
     if starts_before_today(&instance.begin, now) {
@@ -610,7 +599,7 @@ pub fn some_date(dated: bool) -> Checked {
     if !dated {
         return Err(Refusal::new(
             Field::Date(RowPart::BeginDate),
-            "Please add at least one date and start time.",
+            "Add at least one date and start time.",
         ));
     }
     Ok(())
@@ -641,7 +630,7 @@ pub fn parse_datetime(date: &str, time: &str, timezone: &str) -> Result<Zoned, S
 
     let datetime: civil::DateTime = format!("{date}T{time}")
         .parse()
-        .map_err(|_| "Please enter a valid date and time.".to_string())?;
+        .map_err(|_| "Enter a valid date and time.".to_string())?;
 
     datetime
         .to_zoned(tz)
@@ -657,13 +646,13 @@ mod tests {
     #[test]
     fn topics_are_asked_of_every_new_event_but_kept_unanswered_by_one_without() {
         check!(topics(1, None).is_ok());
-        check!(topics(0, None).unwrap_err().message == "Please choose at least one topic.");
+        check!(topics(0, None).unwrap_err().message == "Choose at least one topic.");
         check!(topics(0, None).unwrap_err().field == Field::Topics);
         // Taken away from an event that had some.
         check!(topics(0, Some(2)).is_err());
         // An event saved without any may stay so until it's given some.
         check!(topics(0, Some(0)).is_ok());
-        check!(topics(4, Some(0)).unwrap_err().message == "Please pick no more than 3 topics.");
+        check!(topics(4, Some(0)).unwrap_err().message == "Choose no more than 3 topics.");
     }
 
     fn now() -> Zoned {
@@ -701,7 +690,7 @@ mod tests {
     fn a_saved_date_left_alone_is_kept_though_it_has_passed() {
         let saved = stored("2027-03-01T15:00:00Z", "2027-03-01T15:00:00Z");
         let reading = date_row(row("2027-03-01", "10:00", None), Some(&saved), &now()).unwrap();
-        check!(reading == RowReading::Kept);
+        check!(matches!(reading, RowReading::Kept(Some(_))));
     }
 
     #[test]
@@ -720,7 +709,8 @@ mod tests {
             &now(),
         )
         .unwrap();
-        check!(reading == RowReading::Kept);
+        // Backwards, it repeats nothing.
+        check!(reading == RowReading::Kept(None));
     }
 
     #[test]
@@ -758,7 +748,7 @@ mod tests {
         )
         .unwrap_err();
         check!(refusal.field == Field::Date(RowPart::EndTime));
-        check!(refusal.message == "Please choose the time the event ends, or remove the end time.");
+        check!(refusal.message == "Choose when the event ends, or remove the end time.");
 
         let refusal = date_row(
             row("2027-03-12", "11:00", Some(("", "12:00"))),
@@ -767,7 +757,7 @@ mod tests {
         )
         .unwrap_err();
         check!(refusal.field == Field::Date(RowPart::EndDate));
-        check!(refusal.message == "Please choose the date the event ends, or remove the end time.");
+        check!(refusal.message == "Choose the date the event ends, or remove the end time.");
     }
 
     #[test]
@@ -796,7 +786,10 @@ mod tests {
     fn a_saved_date_without_an_end_left_alone_is_kept() {
         let saved = stored("2027-03-12T16:00:00Z", "2027-03-12T16:00:00Z");
         let reading = date_row(row("2027-03-12", "11:00", None), Some(&saved), &now()).unwrap();
-        check!(reading == RowReading::Kept);
+        let RowReading::Kept(Some(instance)) = reading else {
+            panic!("not kept as a forward date: {reading:?}");
+        };
+        check!(instance.stored() == saved);
     }
 
     #[test]
@@ -849,7 +842,7 @@ mod tests {
         check!(refusal.also == vec![Field::Url, Field::TicketUrl]);
         check!(
             refusal.message
-                == "Please explain how people join the virtual event, or add its webpage or registration link."
+                == "Explain how people join, or add the event\u{2019}s webpage or registration link."
         );
     }
 
@@ -878,7 +871,7 @@ mod tests {
     fn an_event_requiring_registration_says_where() {
         let refusal = ticket_link(" ", Some(Registration::Required), None).unwrap_err();
         check!(refusal.field == Field::TicketUrl);
-        check!(refusal.message == "Please add the link where people register.");
+        check!(refusal.message == "Add the link where people register.");
         check!(ticket_link("", Some(Registration::Optional), None).is_ok());
         check!(ticket_link("", None, None).is_ok());
     }
@@ -887,7 +880,7 @@ mod tests {
     fn a_new_event_has_a_cover_image() {
         let refusal = image(" ", None).unwrap_err();
         check!(refusal.field == Field::ImageLink);
-        check!(refusal.message == "Please add a cover image for your event.");
+        check!(refusal.message == "Add a cover image for your event.");
         check!(image("https://example.org/photo.jpg", None).is_ok());
         // An older event saved without one may stay so.
         check!(image("", Some("")).is_ok());
@@ -907,8 +900,7 @@ mod tests {
         let refusal = admission(None, "$5", None).unwrap_err();
         check!(refusal.field == Field::Admission);
         check!(
-            refusal.message
-                == "Please choose whether admission is free, paid, or a suggested donation."
+            refusal.message == "Choose whether admission is free, paid, or a suggested donation."
         );
     }
 
@@ -925,7 +917,7 @@ mod tests {
     fn a_paid_event_gives_its_price() {
         let refusal = admission(Some(Admission::Paid), " ", None).unwrap_err();
         check!(refusal.field == Field::Cost);
-        check!(refusal.message == "Please give the admission price.");
+        check!(refusal.message == "Enter the admission price.");
         check!(
             admission(Some(Admission::Paid), "$10", None)
                 == Ok(saved(Some(Admission::Paid), "$10"))
@@ -967,7 +959,7 @@ mod tests {
         check!(refusal.field == Field::LimitedTo);
         check!(
             refusal.message
-                == "Please say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}"
+                == "Say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}"
         );
         check!(limited_to("Anything left typed", false).is_ok());
     }

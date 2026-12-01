@@ -13,6 +13,7 @@ use poem::{
 use sailfish::TemplateOnce;
 use ulid::Ulid;
 
+pub(super) use crate::catalogue::{Catalogue, EVENTS, PROJECTS};
 use crate::local_time::{Clocks, TimeFormat, local_time, zoned_time_range};
 use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
@@ -25,12 +26,12 @@ use super::{
     Exchange, ExchangeInfo, HiddenProject, SearchParams, TemplateExchange, TemplateUser, access,
 };
 use crate::choice::{ChoiceList, ChoiceValue};
+use crate::choice::{ValueKey, push_picks_any};
 use crate::component::html_escape;
 use crate::middleware::error_pages::error_response;
 use crate::project::all::ProjectAll;
 use crate::project::location::Where;
 use crate::project::{ProjectStatus, push_listing_rule};
-use crate::search::push_choice_filter;
 
 #[derive(Clone)]
 struct FilterOptions {
@@ -42,7 +43,7 @@ struct FilterOptions {
 /// What the exchange's sidebar offers, which is what the finder offers: the
 /// values something picks, as they now stand.
 async fn get_filter_options() -> Result<FilterOptions, Error> {
-    let (topics, audiences, activities) = crate::search::load_filter_options().await?;
+    let (topics, audiences, activities) = crate::choice::names_in_use().await?;
     let pairs = |names: Vec<String>| names.into_iter().map(|name| (name.clone(), name)).collect();
 
     Ok(FilterOptions {
@@ -53,54 +54,6 @@ async fn get_filter_options() -> Result<FilterOptions, Error> {
 }
 
 // Helper functions
-
-/// Where an exchange's listing rules find what they read, for one kind of
-/// thing it lists, so that projects and events are narrowed by the same
-/// code. Orrery's exchange lists events by the same rules
-/// (`Exchange::find_events` in its src/common.rs).
-///
-/// Every field is a fixed piece of SQL, never anything a visitor sent.
-pub(super) struct Catalogue {
-    /// The query's alias for the listed row, whose `exchange`, `origin`,
-    /// `name` and `location_type` the rules read.
-    row: &'static str,
-
-    /// The listed row's id column, qualified by `row`.
-    id: &'static str,
-
-    /// The table of its tags, and that table's column naming it.
-    tags: &'static str,
-    tags_owner: &'static str,
-
-    /// The cache of the regions it falls in, and that table's column naming
-    /// it; see [`crate::region`].
-    regions: &'static str,
-    regions_owner: &'static str,
-
-    /// Whether what is listed picks activities, as projects do and events
-    /// do not.
-    has_activities: bool,
-}
-
-pub(super) const PROJECTS: Catalogue = Catalogue {
-    row: "p",
-    id: "p.project_id",
-    tags: "project_tags",
-    tags_owner: "project_id",
-    regions: "project_regions",
-    regions_owner: "project_id",
-    has_activities: true,
-};
-
-pub(super) const EVENTS: Catalogue = Catalogue {
-    row: "ev",
-    id: "ev.event_id",
-    tags: "event_tags",
-    tags_owner: "event_id",
-    regions: "event_regions",
-    regions_owner: "event_id",
-    has_activities: false,
-};
 
 /// Exclude what this exchange has hidden, unless the viewer runs it.
 ///
@@ -470,23 +423,26 @@ pub(super) fn push_choice_conditions(
     };
 
     if catalogue.has_activities {
-        push_choice_filter(
+        push_picks_any(
             query_builder,
             catalogue.id,
             ChoiceList::Activity,
+            ValueKey::Name,
             &one(&params.activity),
         );
     }
-    push_choice_filter(
+    push_picks_any(
         query_builder,
         catalogue.id,
         ChoiceList::Topic,
+        ValueKey::Name,
         &one(&params.topic),
     );
-    push_choice_filter(
+    push_picks_any(
         query_builder,
         catalogue.id,
         ChoiceList::Audience,
+        ValueKey::Name,
         &params.audience,
     );
 }
@@ -498,8 +454,8 @@ pub(super) fn push_choice_conditions(
 /// the most recently updated, as orrery orders by its `updated`.
 ///
 /// When a project was last updated is the activity log's to say, read here
-/// from the copy in `project_last_changes`
-/// ([`crate::page_change::refresh_project_last_changes`]). A project with no
+/// from the copy in `page_last_changes`
+/// ([`crate::page_change::refresh_page_last_changes`]). A project with no
 /// change logged was last updated when it was created.
 fn push_project_order(query_builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, has_text_search: bool) {
     query_builder.push(" ORDER BY p.location_type = ");
@@ -510,8 +466,8 @@ fn push_project_order(query_builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, has_
     }
 
     query_builder.push(
-        ", COALESCE((SELECT lc.changed FROM project_last_changes lc \
-         WHERE lc.project_id = p.project_id), p.created) DESC",
+        ", COALESCE((SELECT lc.changed FROM page_last_changes lc \
+         WHERE lc.target_id = p.project_id), p.created) DESC",
     );
 }
 
@@ -3384,13 +3340,13 @@ mod tests {
 
         check!(
             projects
-                .matches("p.project_id IN (SELECT target FROM choice_names")
+                .matches("p.project_id IN (SELECT n.target FROM choice_names n")
                 .count()
                 == 3
         );
         check!(
             events
-                .matches("ev.event_id IN (SELECT target FROM choice_names")
+                .matches("ev.event_id IN (SELECT n.target FROM choice_names n")
                 .count()
                 == 2
         );
@@ -4096,7 +4052,7 @@ mod tests {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         for statement in [
             "CREATE TABLE projects (project_id TEXT, name TEXT, location_type TEXT, created TEXT)",
-            "CREATE TABLE project_last_changes (project_id TEXT PRIMARY KEY, changed TEXT)",
+            "CREATE TABLE page_last_changes (target_id TEXT PRIMARY KEY, changed TEXT)",
         ] {
             sqlx::query(statement).execute(&pool).await.unwrap();
         }
@@ -4139,7 +4095,7 @@ mod tests {
                 .unwrap();
 
             if let Some(changed) = changed {
-                sqlx::query("INSERT INTO project_last_changes VALUES (?, ?)")
+                sqlx::query("INSERT INTO page_last_changes VALUES (?, ?)")
                     .bind(name)
                     .bind(changed)
                     .execute(&pool)

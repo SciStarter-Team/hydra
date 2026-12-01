@@ -1,0 +1,9 @@
+<%# What stopped the last submission (`SubmitProblem`,
+    src/component/floating_field.rs), above the button that submits the
+    form. %>
+<% if !self.general.is_empty() { %>
+<p id="<%= self.general_id() %>" class="field-problem submit-problem" tabindex="-1" data-submit-problem><%= self.general.join(" ") %></p>
+<% } %>
+<% if self.marked > 0 { %>
+<p class="field-problem submit-problem" tabindex="-1" data-submit-problem data-one="<%= &self.one %>" data-many="<%= &self.many %>"><%= self.fields_to_fix() %></p>
+<% } %>

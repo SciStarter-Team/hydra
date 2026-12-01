@@ -1,118 +1,243 @@
-<div class="page-content<% if self.can_edit { %> edit-mode<% } %>">
-  <% if self.can_edit { %>
-  <%+ crate::component::detail_page::EditModeToggle %>
-  <% } %>
-  <div class="ss-container mx-auto py-4!">
-
-    <%+ crate::component::detail_page::PageStatus { staff_editor: self.is_staff_editor, status: &self.status, names_status: false, publish_status: self.publish_status } %>
+<%#
+  An event's page (`EventPageContent`, src/component/detail_page/event.rs),
+  as orrery's event page lays it out (templates/event/page.stpl.html there):
+  its name, then its picture and details beside a panel of when and where,
+  who may come, what it costs and the way to go. Its editors are shown the
+  way to the event form; the page itself isn't edited.
+%>
+<%
+  let event = &self.event;
+  let now = self.now;
+  let action = event.action(now);
+  let location_line = event.location_line();
+  let page_url = event.page_url();
+  let listed = event.listed_sessions(now);
+  let upcoming: Vec<(usize, &crate::event::session::Session)> = event.upcoming_sessions(now).collect();
+  let admission = event.admission.text();
+%>
+<div class="detail" id="detail-page">
+  <div class="detail__wrapper">
+    <nav class="detail__crumbs" aria-label="Breadcrumb">
+      <a href="/events"><span aria-hidden="true">&larr;</span> Event Finder</a>
+      <% if self.can_edit { %>
+      <a href="<%= event.path() %>/edit">Edit this event</a>
+      <% } %>
+    </nav>
 
     <%# Straight after an event is submitted for review, its submitter, who
         sees it before anyone else can, is thanked for it. %>
-    <% if self.new_submission && self.can_edit && !self.publish_status.is_published() { %>
-    <p class="mb-4 p-4 border border-linework rounded-sm bg-primary-light" role="status">Thank you for submitting your event. SciStarter staff will review it before publishing it on the public calendar, and will contact you if they have questions.</p>
+    <% if self.new_submission { %>
+    <p class="detail__thanks" role="status">Thank you for submitting your event. SciStarter staff will review it before publishing it on the public calendar, and will contact you if they have questions.</p>
     <% } %>
 
-    <%# A published event can be taken out of the listings by its organizer. %>
-    <% if self.can_edit { %>
-    <%+ crate::component::detail_page_edit::publish_switch::EventPublishSwitch { target_id: self.target_id.clone(), status: self.publish_status, confirming: false, changed: None } %>
-    <% } %>
+    <header class="detail__header">
+      <% if !event.publish_status.is_published() { %>
+      <p class="detail__status"><%= event.publish_status.label() %></p>
+      <% } %>
+      <h1 class="detail__title"><%= &event.name %></h1>
+      <% if !event.presenter.is_empty() { %>
+      <p class="detail__presenter">Presented by <%= &event.presenter %></p>
+      <% } %>
+    </header>
 
-    <div class="flex flex-col md:flex-row gap-8">
-      <%+ crate::component::detail_page::DetailImage { target_id: &self.target_id, image: &self.image, image_credit: &self.image_credit, name: &self.name, can_edit: self.can_edit } %>
-      <%# An event's details follow its name in the order the event form
-          asks them, as orrery's event page lists them, under the image. %>
-      <div>
-        <%# An event that isn't listed says so over its name, to those who
-            can see it (Darlene's review). %>
-        <%+ crate::component::detail_page_edit::publish_switch::EventPublishLabel { status: self.publish_status, oob: false } %>
-        <%+ self.fields.get("name") %>
+    <div class="detail__columns">
+      <% if !event.image.is_empty() { %>
+      <figure class="detail__image">
+        <img src="<%= &event.image %>" alt="">
+        <% if !event.image_credit.is_empty() && event.image_credit != "null" { %>
+        <figcaption><%= &event.image_credit %></figcaption>
+        <% } %>
+      </figure>
+      <% } %>
 
-        <div class="mb-4">
-          <%+ crate::component::detail_page::LikeButtonInclude { like_count: self.like_count, user_has_liked: self.user_has_liked, target_id: &self.target_id } %>
+      <aside class="detail__panel" aria-label="When and where">
+        <% if !listed.is_empty() { %>
+        <ul class="event__sessions">
+          <% for session in listed.iter() { %>
+          <% let over = session.is_over(now); %>
+          <li class="event__session">
+            <% if session.spans_days() { %>
+            <div class="detail__fact">
+              <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %>
+              <span><%- self.span(session.begin, session.end, crate::local_time::TimeFormat::LongDate) %><% if over { %> <span class="event__over">(ended)</span><% } %></span>
+            </div>
+            <% } else { %>
+            <div class="detail__fact">
+              <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %>
+              <span><%- self.time(session.begin, crate::local_time::TimeFormat::LongDate) %><% if over { %> <span class="event__over">(ended)</span><% } %></span>
+            </div>
+            <div class="detail__fact">
+              <%+ crate::component::line_icon::LineIcon::Clock.with_class("detail__icon") %>
+              <span>
+                <% if let Some(end) = session.given_end() { %>
+                <%- self.span(session.begin, end, crate::local_time::TimeFormat::Time) %>
+                <% } else { %>
+                <%- self.time(session.begin, crate::local_time::TimeFormat::Time) %>
+                <% } %>
+              </span>
+            </div>
+            <% } %>
+          </li>
+          <% } %>
+        </ul>
+        <% } %>
+
+        <% if event.place != Place::Unstated { %>
+        <div class="detail__fact">
+          <%+ crate::component::line_icon::LineIcon::Pin.with_class("detail__icon") %>
+          <div>
+            <% match &event.place { Place::Virtual => { %>
+            <p>Virtual</p>
+            <% } Place::Anywhere => { %>
+            <p>Anywhere on the planet</p>
+            <% } Place::Area { label, coverage } => { %>
+            <p><%= label %></p>
+            <% if let Some(geojson) = coverage { %>
+            <div class="detail__map" id="detail-region-map" data-region="<%= geojson %>"></div>
+            <% } %>
+            <% } Place::Venue { name, street, country, also_online, .. } => { %>
+            <p>
+              <% if !name.is_empty() { %><strong><%= name %></strong><br><% } %>
+              <% if !street.is_empty() { %><%= street %><br><% } %>
+              <% let locality = event.place.locality(); %>
+              <% if !locality.is_empty() { %><%= &locality %><br><% } %>
+              <% if !country.is_empty() { %><%= country %><% } %>
+            </p>
+            <% if *also_online { %><p>Also online</p><% } %>
+            <% } Place::Unstated => {} } %>
+            <% if !event.location_note.is_empty() { %>
+            <p class="detail__note"><%= &event.location_note %></p>
+            <% } %>
+          </div>
+        </div>
+        <% } %>
+
+        <div class="detail__fact">
+          <%+ crate::component::line_icon::LineIcon::People.with_class("detail__icon") %>
+          <div>
+            <p><% if event.limited_to.is_empty() { %>Open to everyone<% } else { %><%= &event.limited_to %><% } %></p>
+            <% if !event.ages.is_empty() { %>
+            <p class="detail__note">Recommended ages: <%= event.ages.join(", ") %></p>
+            <% } %>
+          </div>
         </div>
 
-        <%+ crate::component::detail_page::DetailActions { target_id: &self.target_id, url: &self.url, saved: None, signed_in: self.user_info.is_some(), can_edit: self.can_edit, joined: None } %>
-      </div>
-    </div>
+        <% if let Some(admission) = &admission { %>
+        <div class="detail__fact">
+          <%+ crate::component::line_icon::LineIcon::Ticket.with_class("detail__icon") %>
+          <span><%= admission %></span>
+        </div>
+        <% } %>
 
-    <div class="max-w-[1000px] mx-auto my-8">
+        <% if let Some(registration) = event.registration.registration { %>
+        <div class="detail__fact">
+          <%+ crate::component::line_icon::LineIcon::Clipboard.with_class("detail__icon") %>
+          <div>
+            <p><%= registration.status() %></p>
+            <% if let Some(opens) = event.registration_opens(now) { %>
+            <p class="detail__note">Opens <%- self.time(opens, crate::local_time::TimeFormat::LongDate) %></p>
+            <% } %>
+          </div>
+        </div>
+        <% } %>
 
-      <% if !self.description.is_empty() || self.can_edit { %>
-      <%+ self.fields.get("description") %>
-      <% } %>
+        <% if let Some(url) = action.and_then(|action| event.action_url(action)) { %>
+        <a class="detail__primary" href="<%= url %>" target="_blank" rel="noopener">
+          <%= action.map(Action::label).unwrap_or_default() %>
+          <%+ crate::component::line_icon::LineIcon::ExternalLink.with_class("detail__icon detail__icon--inline") %>
+          <span class="sr-only">(opens in a new tab)</span>
+        </a>
+        <% } %>
 
-      <%# An event's sections are the event form's, in its order: about it,
-          when and where, who can participate, how to participate, its links
-          and registration, admission, and what helps people discover it, the
-          larger event it's part of last. %>
-      <% if !self.presenter.is_empty() || self.can_edit { %>
-      <div class="mb-4">
-        <%+ self.fields.get("presenter") %>
-      </div>
-      <% } %>
+        <div class="detail__actions">
+          <% match self.saved { Saved::SignedOut => { %>
+          <a class="detail__link-action" href="/login?next=<%= urlencoding::encode(&event.path()).to_string() %>">
+            <%+ crate::component::line_icon::LineIcon::Bookmark.with_class("detail__icon") %>Save
+          </a>
+          <% } Saved::Saved => { %>
+          <%+ crate::component::detail_page::SaveButtonInclude { saved: true, target_id: &event.event_id.to_string() } %>
+          <% } Saved::NotSaved => { %>
+          <%+ crate::component::detail_page::SaveButtonInclude { saved: false, target_id: &event.event_id.to_string() } %>
+          <% } } %>
+          <button type="button" class="detail__link-action" hx-get="/-detail/<%= event.event_id.to_string() %>/share" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
+            <%+ crate::component::line_icon::LineIcon::Share.with_class("detail__icon") %>Share
+          </button>
+          <% if !upcoming.is_empty() { %>
+          <details class="event__calendar">
+            <summary class="detail__link-action">
+              <%+ crate::component::line_icon::LineIcon::CalendarAdd.with_class("detail__icon") %>Calendar
+            </summary>
+            <div class="event__calendar-menu">
+              <% for (index, session) in upcoming.iter() { %>
+              <% let entry = self.calendar_entry(session, &location_line, &page_url); %>
+              <div class="event__calendar-session">
+                <% if upcoming.len() > 1 { %>
+                <p class="event__calendar-date"><%- self.time(session.begin, crate::local_time::TimeFormat::LongDate) %></p>
+                <% } %>
+                <ul>
+                  <li><a href="<%= entry.google() %>" target="_blank" rel="noopener">Google Calendar</a></li>
+                  <li><a href="<%= entry.outlook() %>" target="_blank" rel="noopener">Outlook</a></li>
+                  <li><a href="<%= event.path() %>/calendar/<%= *index %>" download>Other calendars (.ics)</a></li>
+                </ul>
+              </div>
+              <% } %>
+            </div>
+          </details>
+          <% } %>
+        </div>
+      </aside>
 
-      <% if !self.instances.is_empty() || self.can_edit { %>
-      <div class="border border-linework rounded-sm bg-primary-light mb-4">
-        <dl>
-          <dt class="ribbon-project bg-primary-dark text-white">Date and time</dt>
-          <dd class="p-4">
-            <%+ crate::component::detail_page_edit::InstancesDisplay::new(self.target_id.to_string(), self.instances.clone(), self.can_edit, self.event_zone.clone()) %>
-          </dd>
+      <div class="detail__main">
+        <% if !event.description_html.is_empty() { %>
+        <section class="detail__section">
+          <h2>Details</h2>
+          <div class="detail__prose"><%- &event.description_html %></div>
+        </section>
+        <% } %>
+
+        <% if !event.how_to_join_html.is_empty() { %>
+        <section class="detail__section">
+          <h2>How to participate</h2>
+          <div class="detail__prose"><%- &event.how_to_join_html %></div>
+        </section>
+        <% } %>
+
+        <dl class="detail__rows">
+          <% if !event.formats.is_empty() { %>
+          <div><dt><%= crate::choice::ChoiceList::EventFormat.heading() %></dt><dd><%= event.formats.join(", ") %></dd></div>
+          <% } %>
+          <% if !event.venues.is_empty() { %>
+          <div><dt><%= crate::choice::ChoiceList::EventVenue.heading() %></dt><dd><%= event.venues.join(", ") %></dd></div>
+          <% } %>
+          <% if !event.programs.is_empty() { %>
+          <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%= event.programs.join(", ") %></dd></div>
+          <% } %>
+          <% if let Some(larger) = &event.part_of { %>
+          <div><dt>Part of</dt><dd><a href="<%= &larger.path %>"><%= &larger.name %></a></dd></div>
+          <% } %>
+          <% if !event.topics.is_empty() { %>
+          <div><dt>Topics</dt><dd><%= event.topics.join(", ") %></dd></div>
+          <% } %>
+          <% if !event.tags.is_empty() { %>
+          <div>
+            <dt>Tags</dt>
+            <dd><% for (i, tag) in event.tags.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="/events?tag=<%= urlencoding::encode(tag).to_string() %>"><%= tag %></a><% } %></dd>
+          </div>
+          <% } %>
+          <% if let Some(url) = event.url.as_deref().filter(|_| action != Some(Action::LearnMore)) { %>
+          <div><dt>Event webpage</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+          <% } %>
+          <% if let Some(url) = event.ticket_url().filter(|_| action != Some(Action::Register)) { %>
+          <div><dt>Registration link</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+          <% } %>
+          <% if let Some((label, link)) = &event.outcomes { %>
+          <div><dt>Outcomes</dt><dd><a href="<%= link %>" target="_blank" rel="noopener"><%= label %></a></dd></div>
+          <% } %>
         </dl>
       </div>
-      <% } %>
-
-      <%+ crate::component::detail_page_edit::EventLocationDisplay::new(self.target_id.to_string(), self.can_edit, |part| self.fields.get(part), &self.location_type, self.entirely_online, self.also_online, self.has_point, self.region_geojson.clone()) %>
-      <div class="mb-4">
-        <%+ self.fields.get("venues") %>
-      </div>
-      <div class="mb-4">
-        <%+ crate::component::detail_page_edit::EventAttendanceDisplay::new(self.target_id.to_string(), self.can_edit, self.limited_to.clone(), self.ages.clone()) %>
-      </div>
-
-      <%+ crate::component::detail_page::HowToJoinBox { heading: "How to participate", guidance: None, how_to_join: &self.how_to_join, field: self.fields.get("how_to_join"), can_edit: self.can_edit } %>
-
-      <div class="mb-4">
-        <% if !self.url.is_empty() || self.can_edit { %>
-        <%+ self.fields.get("url") %>
-        <% } %>
-        <%+ crate::component::detail_page_edit::EventRegistrationDisplay::new(self.target_id.to_string(), self.can_edit, self.registration.clone(), self.event_zone.clone(), &self.instances) %>
-      </div>
-      <div class="mb-4">
-        <%+ crate::component::detail_page_edit::EventAdmissionDisplay::new(self.target_id.to_string(), self.can_edit, self.admission.clone()) %>
-      </div>
-      <div class="mb-4">
-        <%+ self.fields.get("topics") %>
-        <%+ self.fields.get("formats") %>
-        <%+ self.fields.get("programs") %>
-        <% if !self.tags.is_empty() || self.can_edit { %>
-        <%+ self.fields.get("tags") %>
-        <% } %>
-        <%+ crate::component::detail_page_edit::EventPartOfDisplay::new(self.target_id.to_string(), self.can_edit, self.is_staff_editor, self.part_of, self.larger_event.clone()) %>
-      </div>
-
-      <%/* Organizer contact(s) — private, editors only (never public) */%>
-      <% if self.can_edit { %>
-      <%+ crate::component::detail_page_edit::ContactsDisplay { target_id: self.target_id.clone(), contacts: self.contacts.clone(), can_edit: self.can_edit } %>
-      <% } %>
-
-      <%/* Non-staff page managers — private, editors only (never public) */%>
-      <% if self.can_edit { %>
-      <%+ crate::component::detail_page_edit::ManagersDisplay { target_id: self.target_id.clone(), managers: self.managers.clone(), can_edit: self.can_edit, error: None } %>
-      <% } %>
-
-      <%/* Facebook promotion answers — private, editors only (never public) */%>
-      <% if self.can_edit { %>
-      <%+ crate::component::detail_page_edit::FacebookEventDisplay { target_id: self.target_id.clone(), facebook_event: self.facebook_event.clone(), refused: None } %>
-      <% } %>
-
-      <%/* Additional Fields accordion (editors only) */%>
-      <% if self.can_edit { %>
-      <div class="edit-only">
-      <%+ crate::component::detail_page_edit::AdditionalFieldsDisplay { target_id: self.target_id.clone(), fields: self.additional_fields.clone() } %>
-      </div>
-      <% } %>
-
     </div>
   </div>
+  <script src="/-static/js/area-map.js" defer></script>
+  <script src="/-static/js/detail-dialogs.js" defer></script>
+  <script src="/-static/js/detail-page.js" defer></script>
 </div>

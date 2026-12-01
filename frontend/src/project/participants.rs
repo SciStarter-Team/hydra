@@ -39,7 +39,7 @@ use crate::{
     i18n::format_date,
     middleware::authorization::Authenticated,
     number::thousands,
-    project::editor_nav::{EditorNav, EditorPage, Gate, gate},
+    project::editor_nav::{EditorFrame, EditorPage, Gate, gate},
 };
 
 /// How many people a page of the roster lists.
@@ -223,8 +223,6 @@ pub async fn page(
     let pages = roster.total.div_ceil(PAGE_SIZE).max(1);
 
     let content = ParticipantsContent {
-        nav: EditorNav::new(&slug, project_id, EditorPage::Participants),
-        project_path: EntityKind::Project.path(&slug),
         name: project.name.clone(),
         is_affiliate: project.is_affiliate,
         asks_consent: project.asks_consent,
@@ -254,6 +252,15 @@ pub async fn page(
         message_path: message_path(&slug),
         here: here.clone(),
     };
+    let content = EditorFrame::of(
+        &slug,
+        project_id,
+        EditorPage::Participants,
+        "Volunteer Manager",
+        project.name.clone(),
+        content,
+    )
+    .await;
 
     let layout = StandardLayout::new(here, content)
         .prepare(Some(user))
@@ -494,14 +501,12 @@ struct ResultNote {
 struct ParticipantsPage {
     head: <Head as Component>::Prepared,
     title: String,
-    layout: <StandardLayout<ParticipantsContent> as Component>::Prepared,
+    layout: <StandardLayout<EditorFrame<ParticipantsContent>> as Component>::Prepared,
 }
 
 #[derive(TemplateOnce)]
 #[template(path = "pages/project_participants_content.stpl.html")]
 pub struct ParticipantsContent {
-    nav: EditorNav,
-    project_path: String,
     name: String,
     is_affiliate: bool,
     asks_consent: bool,

@@ -172,44 +172,48 @@ pub async fn last_changes(targets: Vec<Ulid>) -> Result<HashMap<Ulid, TimeString
     Ok(changes)
 }
 
-/// How often each instance copies the projects' last changes out of the
-/// log; see [`refresh_project_last_changes`].
-const PROJECT_LAST_CHANGES_INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// How often each instance copies the pages' last changes out of the log;
+/// see [`refresh_page_last_changes`].
+const PAGE_LAST_CHANGES_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
-/// Copy when each project was last updated out of the activity log into
-/// `project_last_changes`, where a search can order by it, and say how many
-/// projects have a change logged.
+/// Copy when each project and event was last updated out of the activity log
+/// into `page_last_changes`, where a search can order by it, and say how many
+/// have a change logged.
 ///
 /// The log is the only record of when a page last changed; the table is a
 /// copy of it that SQL can reach, the way `project_regions` is a copy of
 /// what the region polygons say. The whole table is replaced each time, so
-/// a project that has gone loses its row with everything else.
-pub async fn refresh_project_last_changes() -> Result<usize, anyhow::Error> {
-    let project_ids = sqlx::query_scalar!(r#"SELECT "project_id" AS "project_id!" FROM projects"#)
-        .fetch_all(db())
-        .await?;
+/// a page that has gone loses its row with everything else.
+pub async fn refresh_page_last_changes() -> Result<usize, anyhow::Error> {
+    let target_ids = sqlx::query_scalar!(
+        r#"SELECT "project_id" AS "target_id!" FROM projects
+           UNION ALL
+           SELECT "event_id" AS "target_id!" FROM events"#
+    )
+    .fetch_all(db())
+    .await?;
 
     let changes = last_changes(
-        project_ids
+        target_ids
             .iter()
-            .filter_map(|project_id| Ulid::from_string(project_id).ok())
+            .filter_map(|target_id| Ulid::from_string(target_id).ok())
             .collect(),
     )
     .await?;
 
     let mut tx = Immediate::begin_with_retry(db(), None, None).await?;
 
-    sqlx::query!("DELETE FROM project_last_changes")
+    sqlx::query!("DELETE FROM page_last_changes")
         .execute(&mut tx)
         .await?;
 
-    for (project_id, changed) in changes.iter() {
-        let project_id = project_id.to_string();
+    for (target_id, changed) in changes.iter() {
+        let target_id = target_id.to_string();
         let changed = changed.to_string();
 
         sqlx::query!(
-            r#"INSERT INTO project_last_changes ("project_id", "changed") VALUES (?, ?)"#,
-            project_id,
+            r#"INSERT INTO page_last_changes ("target_id", "changed") VALUES (?, ?)"#,
+            target_id,
             changed
         )
         .execute(&mut tx)
@@ -221,17 +225,17 @@ pub async fn refresh_project_last_changes() -> Result<usize, anyhow::Error> {
     Ok(changes.len())
 }
 
-/// Keep `project_last_changes` within [`PROJECT_LAST_CHANGES_INTERVAL`] of
-/// the log, from startup on. Every instance keeps its own copy, as it keeps
-/// its own database.
-pub async fn refresh_project_last_changes_periodically() {
+/// Keep `page_last_changes` within [`PAGE_LAST_CHANGES_INTERVAL`] of the
+/// log, from startup on. Every instance keeps its own copy, as it keeps its
+/// own database.
+pub async fn refresh_page_last_changes_periodically() {
     loop {
-        match refresh_project_last_changes().await {
-            Ok(changed) => tracing::debug!("Copied the last changes of {changed} projects"),
-            Err(err) => tracing::error!("Could not copy the projects' last changes: {err:#}"),
+        match refresh_page_last_changes().await {
+            Ok(changed) => tracing::debug!("Copied the last changes of {changed} pages"),
+            Err(err) => tracing::error!("Could not copy the pages' last changes: {err:#}"),
         }
 
-        sleep(PROJECT_LAST_CHANGES_INTERVAL).await;
+        sleep(PAGE_LAST_CHANGES_INTERVAL).await;
     }
 }
 

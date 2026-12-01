@@ -1,0 +1,11 @@
+<%# What an event's edit page changes besides its form, each changed on
+    its own as it's changed (`EventEditPanels`). %>
+<section class="add-form-shell event-edit-panels" aria-labelledby="event-edit-panels-title">
+  <h2 id="event-edit-panels-title" class="add-section-title">More about your event</h2>
+  <p class="field-help">Each of these is saved as you change it.</p>
+  <%+ self.part_of %>
+  <%+ self.contacts %>
+  <%+ self.managers %>
+  <%+ self.facebook %>
+  <%+ self.additional %>
+</section>

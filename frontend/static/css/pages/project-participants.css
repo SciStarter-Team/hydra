@@ -1,8 +1,4 @@
 /* The Participant Manager (crate::project::participants). */
-.ss-participants .pm-back {
-    @apply text-sm mb-2;
-}
-
 .ss-participants .pm-note {
     @apply text-sm text-neutral-dark mb-6 max-w-3xl;
 }

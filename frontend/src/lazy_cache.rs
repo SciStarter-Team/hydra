@@ -142,8 +142,16 @@ pub async fn follow<T: Announced>(source: T) {
 }
 
 async fn refresh_cache<T: LazyCached>(source: &T) -> Result<(), Error> {
+    get_fresh(source).await.map(|_| ())
+}
+
+/// `source`'s value as its source has it now, which is cached in place of
+/// what was: for a change this instance has just made, which it shows at
+/// once rather than once the cached value goes stale.
+pub async fn get_fresh<T: LazyCached>(source: &T) -> Result<String, Error> {
     let value = source.fetch_fresh().await?;
-    store_cached(&source.cache_key(), &value).await
+    store_cached(&source.cache_key(), &value).await?;
+    Ok(value)
 }
 
 async fn store_cached(key: &str, value: &str) -> Result<(), Error> {

@@ -1,0 +1,908 @@
+//! The form that adds a project (`/add/project`) and edits one
+//! (`/projects/<slug>/edit`, among the project's editor pages), as orrery's
+//! one project form does both (src/project/form.rs there): the same fields,
+//! words and checks, judged against nothing for a new project and against
+//! the project as saved for an edit ([`build::Original`]).
+//!
+//! A submission is read ([`values`]), checked ([`check`]) and built into
+//! what to save ([`build`]), each field saved as the API's `project/add`
+//! saves it ([`crate::project::record`]). It posts back to the form's own
+//! address, which answers htmx with the form's shell alone and anything else
+//! with the whole page: the shell with what stopped the submission; for an
+//! edit saved, the form as saved, saying so; for a new project saved, a
+//! redirect to its page. Each address has a `/check` beside it, which
+//! answers what's wrong with the form as it stands, for the page's script to
+//! show as the person goes (`js/detail-form.js`).
+
+pub mod build;
+pub mod check;
+pub mod values;
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use common::message::user::{BasicInfo, UserInfo};
+use poem::{
+    IntoResponse, Request, Response, handler,
+    http::StatusCode,
+    session::Session,
+    web::{Html, Path, Query, Redirect},
+};
+use sailfish::TemplateOnce;
+use ulid::Ulid;
+
+use self::{
+    build::{Built, Managers, Original, Saved, build},
+    check::topics_max,
+    values::{FormValues, Investigator, List, Reference, Related, Resource, Text, TextKind},
+};
+use crate::{
+    add::{AddQuery, TagInput, published_on_arrival, session_exchange},
+    admin::autocomplete::{AutocompleteQuery, PublishFilter, search_projects},
+    api::fields::{Fixed, FixedAnswers, Listing},
+    choice::{CheckboxOption, ChoiceCheckboxes, ChoiceLists, ChoiceValue},
+    component::{
+        Component, Head, StandardLayout,
+        detail_page::{DetailPageKind, NEW_SUBMISSION_QUERY},
+        floating_field::{FieldKind, FieldProblems, FloatingField, FormError, FormErrors},
+        image_field::{ImageField, ImageLayout, ImageUrlInput},
+        location_picker::RegionEditor,
+    },
+    entity::{Entity, EntityKind},
+    exchange::SubmissionExchange,
+    form::QsQuery,
+    middleware::authorization::Authenticated,
+    page_change::record_edit,
+    peering::LoadStorePeered,
+    project::{
+        all::persist_new_project,
+        editor_nav::{EditorHead, EditorPage, Gate, gate},
+        field::TIME_PER_PARTICIPATION,
+        field_source::FieldSource,
+        investigator::ProjectInvestigator,
+        reference::{ProjectReference, ReferenceType},
+    },
+    schema::fields::PROJECT,
+    submission::Submission,
+};
+
+/// Where the form adds a project.
+pub const ADD_PATH: &str = "/add/project";
+
+/// Where the form for the project at `slug` is.
+pub fn edit_path(slug: &str) -> String {
+    format!("{}/edit", super::detail::path(slug))
+}
+
+/// Where the form at `action` is checked as it stands.
+fn check_path(action: &str) -> String {
+    format!("{action}/check")
+}
+
+/// Where the projects to relate one to are searched for.
+pub const RELATED_SEARCH_PATH: &str = "/add/project/related";
+
+/// What an edit that couldn't be saved says, as orrery's form says it.
+const EDIT_NOT_SAVED: &str = "Your changes couldn't be saved. Try again in a moment.";
+
+/// What a new project that couldn't be saved says.
+const ADD_NOT_SAVED: &str = "Your project couldn't be saved. Try again in a moment.";
+
+/// What the image field says of the image, as orrery's project form says
+/// it.
+const IMAGE_HELP: &str = "A photo or graphic, not a logo, in landscape orientation: JPEG or PNG, at least 300 × 175 pixels, at most 1.5 MB. One at least 1200 pixels wide will look sharp on every screen.";
+
+/// The label the schema page gives the field `key`, which the form gives it
+/// too.
+fn label(key: &str) -> &'static str {
+    PROJECT
+        .field(key)
+        .and_then(|field| field.label)
+        .unwrap_or_else(|| panic!("{key} is a labelled project field"))
+}
+
+/// The answers of `answers`, as a form offers them: each as it's submitted,
+/// with what it means.
+pub fn options(answers: FixedAnswers) -> Vec<(String, &'static str)> {
+    answers
+        .iter()
+        .map(|(answer, means)| (answer.to_string(), *means))
+        .collect()
+}
+
+/// The project a form edits, as its heading and links name it.
+#[derive(Debug, Clone)]
+pub struct Editing {
+    pub project_id: Ulid,
+    pub name: String,
+    pub slug: String,
+    /// The address of the account that owns it, which may always edit it;
+    /// blank when it can't be found.
+    pub owner: String,
+}
+
+/// The form, with its heading and notices: what a submission swaps in place,
+/// with htmx.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_form.stpl.html")]
+pub struct FormShell {
+    /// The project edited, or `None` for a new one.
+    editing: Option<Editing>,
+    errors: FormErrors,
+    values: FormValues,
+    /// The exchange a new project is added through.
+    exchange: Option<SubmissionExchange>,
+    /// Whether that exchange publishes what this visitor adds as it arrives.
+    publishes: bool,
+    /// Each list's checkboxes.
+    lists: BTreeMap<List, ChoiceCheckboxes>,
+    tags: TagInput,
+    image: ImageField,
+    region: RegionEditor,
+    /// Whether the last submission saved the edit, until the next change.
+    just_saved: bool,
+    /// Where the form posts.
+    action: String,
+}
+
+impl FormShell {
+    /// The form showing `values`, refused over `errors`, for `original`:
+    /// offering what an edit keeps of what it was saved picking.
+    pub async fn new(
+        original: &Original,
+        mut values: FormValues,
+        errors: FormErrors,
+        user: Option<&BasicInfo>,
+    ) -> Result<Self, anyhow::Error> {
+        let mut lists = BTreeMap::new();
+        for list in List::ALL {
+            let options: Vec<CheckboxOption> = match list.listing() {
+                Listing::Choice(choices) => ChoiceValue::offered(choices, &original.kept(*list))
+                    .await?
+                    .into_iter()
+                    .map(CheckboxOption::from)
+                    .collect(),
+                Listing::Vocabulary(vocabulary) => vocabulary
+                    .names()
+                    .map(|name| CheckboxOption {
+                        value: name.to_string(),
+                        label: name.to_string(),
+                    })
+                    .collect(),
+                Listing::EventTypes => unreachable!("a project picks no event types"),
+            };
+            let (help, required): (std::borrow::Cow<'static, str>, bool) = match list {
+                List::Topics => (check::topics_help().into(), true),
+                List::Audience => ("Select all that apply.".into(), true),
+                List::Practices => (
+                    "Which of these scientific practices will participants experience?".into(),
+                    false,
+                ),
+                List::ParticipationTasks => ("What do you ask participants to do?".into(), false),
+                List::Activities
+                | List::DataAggregation
+                | List::DataAccess
+                | List::DataConsent
+                | List::IntendedOutcomes
+                | List::Sponsors
+                | List::Stakeholders => ("Select all that apply.".into(), false),
+            };
+            let limit = (*list == List::Topics).then(topics_max).flatten();
+            let checkboxes = ChoiceCheckboxes::of_options(
+                list.name(),
+                options,
+                values.list(*list).iter().cloned().collect(),
+                limit,
+            )
+            .with_legend(label(list.name()))
+            .with_help(Some(help))
+            .required(required)
+            .errors(&errors);
+            lists.insert(*list, checkboxes);
+        }
+
+        let image = ImageField {
+            label: "Image link (instead of uploading)".to_string(),
+            value: values.image.clone(),
+            credit: Some(values.text(values::Text::ImageCredit).to_string()),
+            layout: ImageLayout::Cover,
+            heading: Some("Project image"),
+            required: true,
+            problem: errors.described_by(ImageUrlInput::NAME),
+            errors: Some(errors.clone()),
+            help: Some(IMAGE_HELP),
+        };
+        let tags = TagInput {
+            value: values.tags.clone(),
+            help: TagInput::PROJECT_HELP,
+        };
+        let region = RegionEditor::new("regions", "project-regions", values.regions.clone());
+
+        // An exchange is a new project's alone.
+        let (exchange, publishes) = match original {
+            Original::New => {
+                let exchange = SubmissionExchange::find(&values.exchange).await?;
+                if exchange.is_none() {
+                    values.exchange.clear();
+                }
+                let publishes = published_on_arrival(exchange.as_ref(), user).await?;
+                (exchange, publishes)
+            }
+            Original::Saved(_) => {
+                values.exchange.clear();
+                (None, false)
+            }
+        };
+
+        let (editing, action) = match original.saved() {
+            Some(saved) => (
+                Some(Editing {
+                    project_id: saved.project.project_id,
+                    name: saved.project.name.clone(),
+                    slug: saved.slug.clone(),
+                    owner: saved.owner.clone(),
+                }),
+                edit_path(&saved.slug),
+            ),
+            None => (None, ADD_PATH.to_string()),
+        };
+
+        Ok(FormShell {
+            editing,
+            errors,
+            values,
+            exchange,
+            publishes,
+            lists,
+            tags,
+            image,
+            region,
+            just_saved: false,
+            action,
+        })
+    }
+
+    /// The page's title.
+    fn title(&self) -> String {
+        match &self.editing {
+            Some(editing) => format!("Edit {}", editing.name),
+            None => "Add Your Project".to_string(),
+        }
+    }
+
+    fn check_path(&self) -> String {
+        check_path(&self.action)
+    }
+
+    /// The checkboxes of `list`, which the shell shows once.
+    fn checklist(lists: &mut BTreeMap<List, ChoiceCheckboxes>, list: List) -> ChoiceCheckboxes {
+        lists.remove(&list).expect("each list is shown once")
+    }
+
+    /// "Time per participation"'s values, as its select offers them.
+    fn times() -> impl Iterator<Item = (String, &'static str)> {
+        TIME_PER_PARTICIPATION
+            .0
+            .iter()
+            .map(|(id, name)| (id.to_string(), *name))
+    }
+
+    /// Whether `answer` is the one `chosen`.
+    fn is(chosen: Option<Fixed>, answer: &str) -> bool {
+        chosen.is_some_and(|chosen| chosen.to_string() == answer)
+    }
+}
+
+/// The page around the form.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_form_page.stpl.html")]
+struct FormPage {
+    title: String,
+    head: <Head as Component>::Prepared,
+    layout: <StandardLayout<FormContent> as Component>::Prepared,
+}
+
+/// The form on its page: for an edit, in the frame of the project's editor
+/// pages.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_form_content.stpl.html")]
+pub struct FormContent {
+    head: Option<EditorHead>,
+    body: FormBody,
+}
+
+impl FormContent {
+    async fn around(shell: FormShell) -> Self {
+        let head = match &shell.editing {
+            Some(editing) => Some(
+                EditorHead::of(
+                    &editing.slug,
+                    editing.project_id,
+                    EditorPage::Edit,
+                    "Edit Project",
+                    editing.name.clone(),
+                )
+                .await,
+            ),
+            None => None,
+        };
+        FormContent {
+            head,
+            body: FormBody { shell },
+        }
+    }
+}
+
+/// The form, then the rows its script copies when one is added, which a
+/// submission's swap leaves in place.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_form_body.stpl.html")]
+pub struct FormBody {
+    shell: FormShell,
+}
+
+/// Whether `req` comes from htmx, which wants the form's shell alone.
+fn from_htmx(req: &Request) -> bool {
+    req.headers().contains_key("HX-Request")
+}
+
+/// The form in reply to a request: the shell alone to htmx, else the whole
+/// page, at `path`.
+async fn respond(
+    req: &Request,
+    shell: FormShell,
+    path: String,
+    user_info: Option<Arc<BasicInfo>>,
+) -> Result<Response, anyhow::Error> {
+    if from_htmx(req) {
+        return Ok(Html(shell.render_once()?).into_response());
+    }
+
+    let title = shell.title();
+    let layout = StandardLayout::new(path, FormContent::around(shell).await)
+        .prepare(user_info)
+        .await?;
+    FormPage {
+        title,
+        head: Head::default().with_project_form().prepare(None).await?,
+        layout,
+    }
+    .into_response(None)
+    .await
+}
+
+/// Send the visitor to `path`: with htmx, by telling it to; else by a
+/// redirect.
+fn go_to(req: &Request, path: &str) -> Response {
+    if from_htmx(req) {
+        Response::builder().header("HX-Redirect", path).finish()
+    } else {
+        Redirect::see_other(path).into_response()
+    }
+}
+
+/// The address of `user`'s account, which a new project's managers start
+/// with; blank when it can't be found.
+async fn email_of(user: Ulid) -> Result<String, anyhow::Error> {
+    Ok(crate::admin::autocomplete::resolve_user_names(vec![user])
+        .await?
+        .into_iter()
+        .next()
+        .map(|(_, email)| email)
+        .unwrap_or_default())
+}
+
+/// GET `/add/project` -- the (empty) form for a new project. Adding one
+/// requires signing in, so a visitor who isn't is sent to first.
+#[handler]
+#[tracing::instrument]
+pub async fn add_page(
+    Authenticated(user_info): Authenticated,
+    session: &Session,
+    Query(query): Query<AddQuery>,
+    req: &Request,
+) -> Result<Response, anyhow::Error> {
+    let exchange = session_exchange(session, &query).await?;
+
+    let Some(user) = user_info.as_deref() else {
+        return Ok(query.login_redirect(ADD_PATH).into_response());
+    };
+
+    let mut values = FormValues::blank(
+        exchange
+            .map(|exchange| exchange.path_id.to_string())
+            .unwrap_or_default(),
+    );
+    values.managers = email_of(user.user_id).await?;
+    let shell = FormShell::new(&Original::New, values, FormErrors::new(), Some(user)).await?;
+    respond(req, shell, ADD_PATH.to_string(), user_info).await
+}
+
+/// POST `/add/project` -- check and save a new project, and go to its page,
+/// which thanks the person for a project waiting for review; or the form
+/// back, as submitted, with what stopped it.
+#[handler]
+#[tracing::instrument(skip(body))]
+pub async fn add_submit(
+    Authenticated(user_info): Authenticated,
+    req: &Request,
+    body: String,
+) -> poem::Result<Response> {
+    let Some(user) = user_info.clone() else {
+        // Signed out since the form was shown: the form sends them to sign in.
+        return Ok(go_to(req, ADD_PATH));
+    };
+    let original = Original::New;
+    let values = FormValues::submitted(&body)?;
+    let managers = Managers::resolve(&values, &original).await?;
+    let lists = ChoiceLists::load().await?;
+
+    let built = match build(
+        &values,
+        &original,
+        &managers,
+        &lists,
+        user.user_id,
+        user.is_staff(),
+    )
+    .await
+    {
+        Ok(built) => built,
+        Err(errors) => {
+            let shell = FormShell::new(&original, values, errors, Some(&user)).await?;
+            return Ok(respond(req, shell, ADD_PATH.to_string(), user_info).await?);
+        }
+    };
+
+    let (project_id, slug) = match add(built.project.clone(), &values, &user).await {
+        Ok(added) => added,
+        Err(err) => {
+            tracing::error!(?err, "Adding a project failed");
+            let errors = FormErrors::from(FormError::general(ADD_NOT_SAVED));
+            let shell = FormShell::new(&original, values, errors, Some(&user)).await?;
+            return Ok(respond(req, shell, ADD_PATH.to_string(), user_info).await?);
+        }
+    };
+
+    // The project is added; what it has besides is saved now it has an id.
+    // If that fails, the form edits the project it added, with what didn't
+    // save still in it, to save again.
+    let failures = save_related(project_id, &built).await;
+    let published = Entity::of_kind(&slug, EntityKind::Project).await?.publish();
+    if failures.is_empty() {
+        let path = super::detail::path(&slug);
+        return Ok(go_to(
+            req,
+            &if published {
+                path
+            } else {
+                format!("{path}?{NEW_SUBMISSION_QUERY}")
+            },
+        ));
+    }
+    let saved = Saved::load(project_id, slug.clone(), published, user.is_staff()).await?;
+    let original = Original::Saved(Box::new(saved));
+    let errors = FormErrors::from(FormError::general(format!(
+        "Your project was added. {}",
+        failures.join(" ")
+    )));
+    let shell = FormShell::new(&original, values, errors, Some(&user)).await?;
+    let path = edit_path(&slug);
+    let mut response = respond(req, shell, path.clone(), user_info).await?;
+    // The address is the edit form's from now on.
+    if from_htmx(req)
+        && let Ok(path) = path.parse()
+    {
+        response.headers_mut().insert("HX-Replace-Url", path);
+    }
+    Ok(response)
+}
+
+/// Save the new `project`, checked and built from `values`, as `user` adds
+/// it, through the exchange the form names: its id, and its page's slug.
+async fn add(
+    mut project: crate::project::all::ProjectAll,
+    values: &FormValues,
+    user: &BasicInfo,
+) -> Result<(Ulid, String), anyhow::Error> {
+    // Everything the project's own person wrote stands against imports, as
+    // orrery gives a project made through its form full authority.
+    project.update_source = Some(FieldSource::of_editor(user.is_staff()));
+
+    // Submitted through an exchange, it waits in that exchange's approval
+    // queue (`reviewed` starts false), unless the exchange publishes it as it
+    // arrives.
+    let exchange = SubmissionExchange::find(&values.exchange).await?;
+    let published = published_on_arrival(exchange.as_ref(), Some(user)).await?;
+
+    let project_id = project.project_id;
+    let editors = project.page_editor_ids.to_vec();
+    let slug = persist_new_project(
+        project,
+        published,
+        user.user_id,
+        Submission::Submitted,
+        exchange.as_ref(),
+    )
+    .await?;
+    if let Err(err) = crate::page_manager::after_project_added(Some(user.user_id), &editors).await {
+        tracing::warn!(%project_id, ?err, "Could not update a new project's managers' status");
+    }
+    Ok((project_id, slug))
+}
+
+/// Save the publications and investigators `built` has, through their own
+/// saves: what to tell the person of any that failed.
+async fn save_related(project_id: Ulid, built: &Built) -> Vec<String> {
+    let mut failures = Vec::new();
+    if let Some(references) = &built.references
+        && let Err(err) = ProjectReference::replace_for(project_id, references.clone()).await
+    {
+        tracing::error!(%project_id, ?err, "Saving a project's publications failed");
+        failures.push("Its publications couldn't be saved. Try again in a moment.");
+    }
+    if let Some(investigators) = &built.investigators
+        && let Err(err) = ProjectInvestigator::replace_for(project_id, investigators.clone()).await
+    {
+        tracing::error!(%project_id, ?err, "Saving a project's investigators failed");
+        failures.push("Its principal investigators couldn't be saved. Try again in a moment.");
+    }
+    failures.into_iter().map(str::to_string).collect()
+}
+
+/// The project whose page is at `slug`, as saved, for `user` to edit; or
+/// what to answer instead: sign in, for a visitor who isn't signed in, and
+/// not found for anyone who may not edit it.
+async fn editable(
+    slug: &str,
+    user_info: Option<Arc<BasicInfo>>,
+) -> Result<Result<(Arc<BasicInfo>, Saved), Response>, anyhow::Error> {
+    let (user, project_id) = match gate(slug, &edit_path(slug), user_info).await? {
+        Gate::Open { user, project_id } => (user, project_id),
+        Gate::Closed(response) => return Ok(Err(response)),
+    };
+    let entity = Entity::of_kind(slug, EntityKind::Project).await?;
+    let saved = Saved::load(
+        project_id,
+        entity.slug().to_string(),
+        entity.publish(),
+        user.is_staff(),
+    )
+    .await?;
+    Ok(Ok((user, saved)))
+}
+
+/// GET `/projects/:slug/edit` -- the form for the project, filled in as
+/// saved, for those who may edit it.
+#[handler]
+#[tracing::instrument]
+pub async fn edit_page(
+    Authenticated(user_info): Authenticated,
+    Path(slug): Path<String>,
+    req: &Request,
+) -> Result<Response, anyhow::Error> {
+    let (user, saved) = match editable(&slug, user_info.clone()).await? {
+        Ok(editable) => editable,
+        Err(response) => return Ok(response),
+    };
+    let values = saved.values.clone();
+    let original = Original::Saved(Box::new(saved));
+    let shell = FormShell::new(&original, values, FormErrors::new(), Some(&user)).await?;
+    respond(req, shell, edit_path(&slug), user_info).await
+}
+
+/// POST `/projects/:slug/edit` -- check and save an edit, and show the form
+/// as saved, saying so; or the form as submitted, with what stopped it.
+#[handler]
+#[tracing::instrument(skip(body))]
+pub async fn edit_submit(
+    Authenticated(user_info): Authenticated,
+    Path(slug): Path<String>,
+    req: &Request,
+    body: String,
+) -> poem::Result<Response> {
+    let (user, saved) = match editable(&slug, user_info.clone()).await? {
+        Ok(editable) => editable,
+        Err(response) => return Ok(response),
+    };
+    let path = edit_path(&saved.slug);
+    let original = Original::Saved(Box::new(saved));
+    let values = FormValues::submitted(&body)?;
+    let managers = Managers::resolve(&values, &original).await?;
+    let lists = ChoiceLists::load().await?;
+
+    let built = match build(
+        &values,
+        &original,
+        &managers,
+        &lists,
+        user.user_id,
+        user.is_staff(),
+    )
+    .await
+    {
+        Ok(built) => built,
+        Err(errors) => {
+            let shell = FormShell::new(&original, values, errors, Some(&user)).await?;
+            return Ok(respond(req, shell, path, user_info).await?);
+        }
+    };
+
+    let saved = original.saved().expect("an edit is of a saved project");
+    let failures = match save(saved, &built, &user).await {
+        Ok(()) => save_related(saved.project.project_id, &built).await,
+        Err(err) => {
+            tracing::error!(%slug, ?err, "Saving a project's edit failed");
+            vec![EDIT_NOT_SAVED.to_string()]
+        }
+    };
+
+    let shell = if failures.is_empty() {
+        // As saved, which the save may have tidied (an address placed, say).
+        let (_, saved) = match editable(&slug, Some(user.clone())).await? {
+            Ok(editable) => editable,
+            Err(response) => return Ok(response),
+        };
+        let values = saved.values.clone();
+        let original = Original::Saved(Box::new(saved));
+        let mut shell = FormShell::new(&original, values, FormErrors::new(), Some(&user)).await?;
+        shell.just_saved = true;
+        shell
+    } else {
+        let errors = FormErrors::from(FormError::general(failures.join(" ")));
+        FormShell::new(&original, values, errors, Some(&user)).await?
+    };
+    Ok(respond(req, shell, path, user_info).await?)
+}
+
+/// Save `built`, an edit of `saved` that passed its checks, as `editor` made
+/// it: the project, when the edit changes it, recording as the editor's only
+/// the fields it changed.
+pub async fn save(saved: &Saved, built: &Built, editor: &BasicInfo) -> Result<(), anyhow::Error> {
+    if !built.changes_project() {
+        return Ok(());
+    }
+    let is_staff = editor.is_staff();
+    let source = FieldSource::of_editor(is_staff);
+    let mut project = built.project.clone();
+    let project_id = project.project_id;
+    project.update_source = Some(source);
+    project.keep_sources_except(&built.changed_fields()).await?;
+    project.store().await?;
+
+    if built.moves_address()
+        && let Err(err) = crate::geocode::repin_project(project_id, Some(source)).await
+    {
+        tracing::warn!(%project_id, ?err, "Placing an edited project failed");
+    }
+    if built.changed.contains("managers") {
+        let mut affected: Vec<Ulid> = saved.project.page_editor_ids.to_vec();
+        affected.extend(project.page_editor_ids.iter().copied());
+        affected.sort();
+        affected.dedup();
+        if let Err(err) = crate::page_manager::trigger_page_editor_sync_for_users(&affected).await {
+            tracing::warn!(%project_id, ?err, "Could not update a project's managers' status");
+        }
+    }
+    if let Err(err) = common::service::log_activity(
+        None,
+        record_edit(DetailPageKind::Project, is_staff),
+        editor.user_id,
+        project_id,
+        "form".to_string(),
+    )
+    .await
+    {
+        tracing::warn!(%project_id, ?err, "Could not record a project's edit");
+    }
+    Ok(())
+}
+
+/// The fields the person has left, whose problems the form's script shows as
+/// they go, sent as `left[]` in the query.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct CheckQuery {
+    #[serde(default)]
+    left: Vec<String>,
+}
+
+/// What's wrong with `values` as it stands, about the fields the person has
+/// left: each problem, for the page's script to tell under its field (see
+/// [`FieldProblems`]); none, when nothing is.
+async fn check_reply(
+    values: &FormValues,
+    original: &Original,
+    left: &[String],
+) -> Result<Response, anyhow::Error> {
+    let managers = Managers::resolve(values, original).await?;
+    let mut errors = check::check(values, original, &managers);
+    errors.retain(|error| {
+        error
+            .controls()
+            .any(|control| left.iter().any(|l| l == control))
+    });
+    let problems = FieldProblems::every(&errors).render_once()?;
+    Ok(Html(problems).into_response())
+}
+
+/// POST `/add/project/check` -- what's wrong with a new project's form as it
+/// stands ([`check_reply`]). Only for those signed in, who are the only
+/// ones the form is shown to: it says whether an address is an account's.
+#[handler]
+#[tracing::instrument(skip(body))]
+pub async fn add_check(
+    Authenticated(user_info): Authenticated,
+    QsQuery(query): QsQuery<CheckQuery>,
+    body: String,
+) -> poem::Result<Response> {
+    if user_info.is_none() {
+        return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
+    }
+    let values = FormValues::submitted(&body)?;
+    Ok(check_reply(&values, &Original::New, &query.left).await?)
+}
+
+/// POST `/projects/:slug/edit/check` -- what's wrong with an edit's form as
+/// it stands, judged against the project as saved ([`check_reply`]).
+#[handler]
+#[tracing::instrument(skip(body))]
+pub async fn edit_check(
+    Authenticated(user_info): Authenticated,
+    Path(slug): Path<String>,
+    QsQuery(query): QsQuery<CheckQuery>,
+    body: String,
+) -> poem::Result<Response> {
+    let (_, saved) = match editable(&slug, user_info).await? {
+        Ok(editable) => editable,
+        Err(response) => return Ok(response),
+    };
+    let original = Original::Saved(Box::new(saved));
+    let values = FormValues::submitted(&body)?;
+    Ok(check_reply(&values, &original, &query.left).await?)
+}
+
+/// What the related-project search is asked.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct RelatedQuery {
+    /// The words typed.
+    q: String,
+    /// The project being edited, which isn't offered as related to itself.
+    not: String,
+}
+
+/// One project the related-project search found.
+pub struct Found {
+    pub id: String,
+    pub name: String,
+}
+
+/// The projects found, as the picker's options.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_related_results.stpl.html")]
+struct RelatedResults {
+    found: Vec<Found>,
+}
+
+/// GET `/add/project/related?q=` -- the published projects whose names hold
+/// the words typed, to relate a project to: the related-project picker's
+/// options. Only for those signed in, who are the only ones the form is
+/// shown to.
+#[handler]
+#[tracing::instrument]
+pub async fn related_search(
+    Authenticated(user_info): Authenticated,
+    Query(query): Query<RelatedQuery>,
+) -> poem::Result<Response> {
+    if user_info.is_none() {
+        return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
+    }
+    let q = query.q.trim();
+    if q.is_empty() {
+        return Ok(Html(String::new()).into_response());
+    }
+    let search = AutocompleteQuery {
+        search: Some(q.to_string()),
+        publish: Some(PublishFilter::Published),
+        field_name: None,
+        kind: None,
+    };
+    let found = search_projects(&search)
+        .await?
+        .into_iter()
+        .map(|result| Found {
+            id: result.id.to_string(),
+            name: result.name,
+        })
+        .filter(|found| found.id != query.not.trim())
+        .collect();
+    Ok(Html(
+        RelatedResults { found }
+            .render_once()
+            .map_err(anyhow::Error::from)?,
+    )
+    .into_response())
+}
+
+/// The form's value for the text `text`, as a field of its kind, with its
+/// problem marked.
+pub fn text_field(
+    values: &FormValues,
+    errors: &FormErrors,
+    text: Text,
+    label: &'static str,
+) -> FloatingField {
+    let kind = match text.kind() {
+        TextKind::Line => FieldKind::Text,
+        TextKind::Long => FieldKind::TextArea { rows: 4 },
+        TextKind::Url => FieldKind::Url,
+        TextKind::Email => FieldKind::Email,
+    };
+    FloatingField::new(kind, text.name(), label, values.text(text)).errors(errors)
+}
+
+/// Related projects: those picked, over the search that adds them.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_related_picker.stpl.html")]
+pub struct RelatedPicker<'a> {
+    /// The field they're submitted as.
+    pub name: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    pub picked: Vec<&'a Related>,
+    /// Whether only one may be picked, which a new pick replaces.
+    pub single: bool,
+    /// The id of the project being edited, which isn't offered; blank for a
+    /// new one.
+    pub not: &'a str,
+}
+
+/// One related project picked, submitted under `prefix`: blank in the
+/// template the form's script copies.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_related_item.stpl.html")]
+pub struct RelatedItem<'a> {
+    pub prefix: String,
+    pub id: &'a str,
+    pub name: &'a str,
+}
+
+/// One publication's row.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_reference_row.stpl.html")]
+pub struct ReferenceRow<'a> {
+    pub row: &'a Reference,
+    pub errors: &'a FormErrors,
+}
+
+/// One principal investigator's row.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_investigator_row.stpl.html")]
+pub struct InvestigatorRow<'a> {
+    pub row: &'a Investigator,
+    pub errors: &'a FormErrors,
+}
+
+/// One resource's row.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_resource_row.stpl.html")]
+pub struct ResourceRow<'a> {
+    pub row: &'a Resource,
+    pub errors: &'a FormErrors,
+}
+
+/// The rows the form's script copies when one is added, beside the form's
+/// shell so that a submission's swap leaves them.
+#[derive(TemplateOnce)]
+#[template(path = "site/project_form_rows.stpl.html")]
+pub struct RowTemplates;
+
+/// The kinds of publication, as the form's select offers them: each by
+/// orrery's number for it.
+pub fn reference_types() -> impl Iterator<Item = (i64, ReferenceType)> {
+    ReferenceType::ALL
+        .into_iter()
+        .map(|kind| (kind.orrery_code(), kind))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1839,6 +1839,7 @@ mod tests {
                 label: "foundations-invitation".to_string(),
                 delivered: 3,
                 opened: 1,
+                unsubscribed: 2,
             }],
         }
         .render_once()
@@ -1846,6 +1847,7 @@ mod tests {
 
         assert!(page.contains("foundations-invitation"));
         assert!(page.contains("33.3%"));
+        assert!(page.contains("66.7%"));
         assert!(page.contains("Last 30 days"));
         assert!(page.contains("/-admin/email/opens?days=365"));
     }

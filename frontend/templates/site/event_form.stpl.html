@@ -1,0 +1,178 @@
+<% use crate::component::line_icon::LineIcon; %>
+<% use crate::component::floating_field::{FieldKind, FloatingField}; %>
+<% use crate::component::date_row::DateRowFields; %>
+<% use crate::component::detail_page::PublishStatus; %>
+<% let errors = &self.errors; %>
+<% let online = self.values.location_mode == "online"; %>
+<% let check_path = self.check_path(); %>
+<%# The event form (`FormShell`, src/event/form.rs), adding an event or
+    editing one: what a submission made with htmx swaps in place. %>
+<div class="add-form-shell" id="event-form-shell" data-form-shell>
+  <h1 class="add-form-title"><% if let Some(editing) = &self.editing { %>Edit <%= &editing.name %><% } else { %>Add Your Event<% } %></h1>
+
+  <% if self.editing.is_none() { %>
+  <%+ crate::add::ExchangeNotice { exchange: self.exchange.as_ref(), publishes: self.publishes, noun: "event", path: crate::event::form::ADD_PATH, oob: false } %>
+  <% } %>
+
+  <%# Until the next change. %>
+  <% if self.just_saved { %><p class="form-saved-notice" role="status" tabindex="-1" autofocus data-saved-notice>Your changes are saved.</p><% } %>
+
+  <%# `novalidate`: every check, required fields among them, is the
+      server's own (`event::form::build::build`), so a refusal always looks
+      the same, the field outlined with the problem under it and counted
+      above the submit button; the page's
+      script asks the server (`data-check`) as the person goes. The
+      `required` attributes stay for assistive technology and the
+      empty-select label styling.
+
+      The sections are orrery's event form's (Darlene's "Add Your Event"
+      round), in its order, each open under its heading. Fields that only
+      some answers need appear under the answer that needs them. %>
+  <form method="post" action="<%= &self.action %>" class="add-form" novalidate
+        hx-post="<%= &self.action %>" hx-target="#event-form-shell" hx-swap="outerHTML" hx-disable="find .add-form-submit"
+        data-detail-form data-event-form data-check="<%= &check_path %>"<% if self.editing.is_some() { %> data-editing<% } %>>
+    <% if self.editing.is_none() { %>
+    <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &self.values.exchange %>">
+    <% } %>
+    <div class="add-area add-area-note">
+      <%# A published event can be taken out of the listings by its
+          organizer; publishing is SciStarter staff's, after review, so an
+          event that isn't published isn't offered it. A switch, in the
+          words of the old edit page's: on is published. %>
+      <% if let Some(editing) = &self.editing { %>
+      <% match editing.status { PublishStatus::Published => { %>
+      <div class="publish-switch-area">
+        <div class="publish-switch" data-publish-switch>
+          <label for="publish-switch" class="publish-switch-word<% if !self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="off">NOT Published</label>
+          <input type="checkbox" role="switch" id="publish-switch" class="publish-switch-control" name="publish" value="true" aria-label="Published" aria-describedby="publish-help"<% if self.values.publish { %> checked<% } %>>
+          <label for="publish-switch" class="publish-switch-word<% if self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="on">Published</label>
+        </div>
+        <p id="publish-help" class="field-help">Toggling to &ldquo;NOT PUBLISHED&rdquo; takes your event out of public search results. Please do this if you are cancelling or postponing your event.</p>
+      </div>
+      <% } PublishStatus::Unpublished => { %>
+      <div class="publish-switch-area">
+        <p class="field-help" role="status"><strong>NOT Published.</strong> This event is out of public search results. To publish it again, please contact SciStarter staff.</p>
+      </div>
+      <% } PublishStatus::NotYetPublished => {} } %>
+      <% } %>
+      <p class="field-help">Fields marked <span aria-hidden="true">*</span> are required.</p>
+    </div>
+
+    <%# The event's name comes first, on its own, and then when and where
+        it is, before what it's about. %>
+    <div class="add-area add-area-name">
+      <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint("Enter event name").required().errors(errors) %>
+    </div>
+
+    <section class="add-section" aria-labelledby="add-section-when">
+      <h2 id="add-section-when" class="add-section-title"><%+ LineIcon::Calendar.with_class("add-section-icon") %><span>When and where</span></h2>
+
+      <div id="instances">
+        <% for (i, inst) in self.values.instances.iter().enumerate() { %>
+          <fieldset class="instance-row">
+            <legend class="sr-only instance-legend">Event date and time <%= i + 1 %></legend>
+            <%# Each date/time repeats on its own. A saved date names itself
+                by its place among the event's dates. %>
+            <% let row = DateRowFields::new(format!("instances[{i}]"), inst.row.clone()).with_repeat(inst.repetition.clone()); %>
+            <% let row = match &inst.stored { Some(stored) => row.saved(stored.index, &stored.instance, stored.follow_viewer), None => row }; %>
+            <%+ row.errors(errors) %>
+
+            <button type="button" class="link-btn remove-instance" aria-label="Remove date and time <%= i + 1 %>" <% if i == 0 { %>hidden<% } %>>Remove this date</button>
+          </fieldset>
+        <% } %>
+      </div>
+
+      <button type="button" id="add-instance" class="link-btn">+ Add another date/time</button>
+
+      <%+ self.location %>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-about">
+      <h2 id="add-section-about" class="add-section-title"><%+ LineIcon::Document.with_class("add-section-icon") %><span>About your event</span></h2>
+
+      <div class="add-stack">
+        <%+ self.image %>
+      </div>
+
+      <div>
+        <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "Event description", self.values.description.as_str()).id("event-description").required().described_by("description-help").errors(errors) %>
+        <p id="description-help" class="field-help">What is your event about? What will people learn or do? Why should they attend?</p>
+      </div>
+
+      <div>
+        <%+ FloatingField::new(FieldKind::Text, "presenter", crate::event::PRESENTER_LABEL, self.values.presenter.as_str()).hint("Organization name").described_by("presenter-help") %>
+        <p id="presenter-help" class="field-help">Who is hosting this event? This information will appear publicly.</p>
+      </div>
+    </section>
+
+    <%# Everyone is welcome unless the organizer says otherwise; an event
+        for a specific audience names it, which the event page and the
+        finder's cards show, and what ages it suits. Asked straight after
+        what the event is about, as Darlene's latest review places it. %>
+    <section class="add-section" aria-labelledby="add-section-who">
+      <h2 id="add-section-who" class="add-section-title"><%+ LineIcon::People.with_class("add-section-icon") %><span>Who can participate?<span class="pill-required" aria-hidden="true"> *</span></span></h2>
+      <%+ crate::component::event_answers::AttendanceFields { attendance: self.values.attendance, limited_to: &self.values.limited_to, ages: self.audience, legend_shown: false, errors } %>
+    </section>
+
+    <%# The logistics, as the description is the content and appeal. %>
+    <section class="add-section" aria-labelledby="add-section-participate">
+      <h2 id="add-section-participate" class="add-section-title"><%+ LineIcon::Route.with_class("add-section-icon") %><span>How to participate</span></h2>
+      <div>
+        <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "how_to_join", "How to participate", self.values.how_to_join.as_str()).described_by("how-to-join-help how-to-join-example").errors(errors) %>
+        <p id="how-to-join-help" class="field-help">Tell attendees how to join, where to go, what to bring, or anything else they should know before the event.<span data-online-only <% if !online { %>hidden<% } %>> For a virtual event, include the link people join at, or where they get it.</span></p>
+        <p id="how-to-join-example" class="field-help field-example">Example: Meet at the library entrance 10 minutes early. Bring comfortable walking shoes and a smartphone if you have one.</p>
+      </div>
+    </section>
+
+    <%# The event's webpage, and where people register or get tickets, then
+        whether they must register. Both links are always asked, since a
+        ticket link may serve an event nobody registers for. %>
+    <section class="add-section" aria-labelledby="add-section-links">
+      <h2 id="add-section-links" class="add-section-title"><%+ LineIcon::Clipboard.with_class("add-section-icon") %><span>Event links &amp; registration</span></h2>
+
+      <div>
+        <%+ FloatingField::new(FieldKind::Url, "url", "Event webpage", self.values.url.as_str()).hint("https://…").described_by("add-url-help").errors(errors) %>
+        <p id="add-url-help" class="field-help">Link to the official webpage with more information about this event.</p>
+      </div>
+
+      <%+ crate::component::event_answers::RegistrationFields { registration: self.values.registration, ticket_url: &self.values.ticket_url, ticketing_date: &self.values.ticketing_date, ticketing_time: &self.values.ticketing_time, ticketing_timezone: &self.values.ticketing_timezone, errors } %>
+    </section>
+
+    <%# Admission is independent of registration: a free event may require
+        registration, and a paid one may not. The heading asks the
+        question, as "Who can participate?" does. %>
+    <section class="add-section" aria-labelledby="add-section-admission">
+      <h2 id="add-section-admission" class="add-section-title"><%+ LineIcon::Ticket.with_class("add-section-icon") %><span>Admission<span class="pill-required" aria-hidden="true"> *</span></span></h2>
+
+      <%+ crate::component::event_answers::AdmissionFields { admission: self.values.admission, cost: &self.values.cost, legend_shown: false, errors } %>
+    </section>
+
+    <%# Whether it's virtual, and the kind of venue, are asked with the
+        location, and the ages with who can participate; the rest of what
+        it picks is here, with the tags that help people find it. %>
+    <section class="add-section" aria-labelledby="add-section-discover">
+      <h2 id="add-section-discover" class="add-section-title"><%+ LineIcon::Search.with_class("add-section-icon") %><span>Help people discover your event</span></h2>
+
+      <% for checkboxes in self.discover { %>
+      <%+ checkboxes %>
+      <% } %>
+
+      <%+ self.tags %>
+    </section>
+
+    <%# What stopped the last submission: what's there when the person comes
+        back to submit again. %>
+    <%+ crate::component::floating_field::SubmitProblem::of(errors, self.editing.is_some()) %>
+    <div class="add-area add-area-actions">
+      <% if let Some(editing) = &self.editing { %>
+      <button type="submit" class="btn btn-primary add-form-submit">Save changes</button>
+      <%# Leaving with changes unsaved asks first (js/detail-form.js). %>
+      <a class="add-form-cancel" href="<%= crate::event::detail::path(&editing.slug) %>" data-discard>Back to the event</a>
+      <% } else { %>
+      <p id="review-note" class="field-help">Once you submit your event, SciStarter staff will review it before publishing it on the public calendar.</p>
+      <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note">Submit event for review</button>
+      <a class="add-form-cancel" href="/add">Cancel</a>
+      <% } %>
+    </div>
+  </form>
+</div>

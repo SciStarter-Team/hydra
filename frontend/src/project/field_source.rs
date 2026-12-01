@@ -16,6 +16,17 @@ pub enum FieldSource {
 }
 
 impl FieldSource {
+    /// The source an edit by someone who may edit the page is written from:
+    /// staff's outrank the project's own people's, and both outrank
+    /// imports.
+    pub fn of_editor(is_staff: bool) -> FieldSource {
+        if is_staff {
+            FieldSource::Staff
+        } else {
+            FieldSource::Form
+        }
+    }
+
     /// Returns the priority level of this source (higher = more authoritative)
     pub fn priority(&self) -> u8 {
         *self as u8

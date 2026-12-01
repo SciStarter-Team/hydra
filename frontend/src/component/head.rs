@@ -11,7 +11,8 @@ pub struct Head {
     enable_slick: bool,
     enable_jquery: bool,
     enable_geosearch: bool,
-    enable_event_editors: bool,
+    enable_event_form: bool,
+    enable_project_form: bool,
 }
 
 impl Default for Head {
@@ -25,7 +26,8 @@ impl Default for Head {
             enable_slick: false,
             enable_jquery: false,
             enable_geosearch: false,
-            enable_event_editors: false,
+            enable_event_form: false,
+            enable_project_form: false,
         }
     }
 }
@@ -123,13 +125,21 @@ impl Head {
         self.without_slick()
     }
 
-    /// Enable the scripts that drive an event's editors, wherever they are:
-    /// the add event form, and the event page's and the admin's editors of
-    /// its dates, location, registration and admission.
+    /// Enable the scripts that drive the event form, wherever it is: adding
+    /// an event, editing one, and in the admin.
     #[tracing::instrument]
-    pub fn with_event_editors(mut self) -> Self {
-        self.enable_event_editors = true;
+    pub fn with_event_form(mut self) -> Self {
+        self.enable_event_form = true;
         // Where an event is held is picked on a map, as an area or a place.
+        self.with_region_editor()
+    }
+
+    /// Enable the scripts that drive the project form, adding a project and
+    /// editing one.
+    #[tracing::instrument]
+    pub fn with_project_form(mut self) -> Self {
+        self.enable_project_form = true;
+        // Where a project is done is drawn on a map, as an area.
         self.with_region_editor()
     }
 
@@ -147,13 +157,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_event_editors_scripts_come_once_and_only_when_asked() {
-        let scripts = ["date-rows.js", "location-picker.js", "event-answers.js"];
+    fn the_event_forms_scripts_come_once_and_only_when_asked() {
+        let scripts = [
+            "date-rows.js",
+            "location-picker.js",
+            "event-answers.js",
+            "native-picker.js",
+            "tags-input.js",
+            "quiet-disclosure.js",
+            "detail-form.js",
+            "event-form.js",
+        ];
 
-        let html = Head::default().with_event_editors().render_once().unwrap();
+        let html = Head::default().with_event_form().render_once().unwrap();
         for script in scripts {
             check!(html.matches(script).count() == 1, "{script}");
         }
+
+        let html = Head::default().render_once().unwrap();
+        for script in scripts {
+            check!(!html.contains(script), "{script}");
+        }
+    }
+
+    #[test]
+    fn the_project_forms_scripts_come_once_and_only_when_asked() {
+        let scripts = [
+            "location-picker.js",
+            "tags-input.js",
+            "quiet-disclosure.js",
+            "detail-form.js",
+            "project-form.js",
+        ];
+
+        let html = Head::default().with_project_form().render_once().unwrap();
+        for script in scripts {
+            check!(html.matches(script).count() == 1, "{script}");
+        }
+        check!(!html.contains("event-form.js"));
 
         let html = Head::default().render_once().unwrap();
         for script in scripts {

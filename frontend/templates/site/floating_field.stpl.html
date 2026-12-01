@@ -5,12 +5,15 @@
 <% let count_on_input = self.limit.map(|limit| format!(r#" hx-on:input="var count = document.getElementById('{}'), length = Array.from(this.value).length; count.textContent = length + ' / {limit}'; count.classList.toggle('pill-counter-over', length > {limit})""#, self.counter_id())).unwrap_or_default(); %>
 <%# The placeholder, blank or the hint, is what `:placeholder-shown` keys the
     label's resting (placeholder-sized) position on, and the hint shows only
-    while the field has focus; see components/add-form.css. %>
+    while the field has focus; see components/add-form.css. A field that
+    tells its own problems holds them under its box. %>
+<% let told = self.told.clone(); %>
+<% if told.is_some() { %><div class="pill-slot" data-problem-holder><% } %>
 <div class="pill-field<% if matches!(control, Control::TextArea { .. }) { %> pill-field-multiline<% } %>">
   <% match self.icon { Some(FieldIcon::Calendar) => { %>
-    <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <%+ crate::component::line_icon::LineIcon::Calendar.with_class("pill-icon") %>
   <% } Some(FieldIcon::Clock) => { %>
-    <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+    <%+ crate::component::line_icon::LineIcon::Clock.with_class("pill-icon") %>
   <% } None => {} } %>
   <label class="pill-body">
     <span class="pill-label"><%= self.label %><% if self.required { %><span class="pill-required" aria-hidden="true"> *</span><% } %></span>
@@ -26,3 +29,4 @@
   <span id="<%= self.counter_id() %>" class="pill-counter<% if self.length() > limit { %> pill-counter-over<% } %>"><%= self.length() %> / <%= limit %></span>
   <% } %>
 </div>
+<% if let Some(told) = told { %><%+ told %></div><% } %>

@@ -32,7 +32,7 @@ use crate::{
     entity::EntityKind,
     middleware::authorization::Authenticated,
     number::thousands,
-    project::editor_nav::{EditorNav, EditorPage, Gate, gate},
+    project::editor_nav::{EditorFrame, EditorPage, Gate, gate},
 };
 
 /// The path of a project's stats page.
@@ -77,13 +77,18 @@ pub async fn page(
         ProjectStatsResponse::Pending => None,
     };
 
-    let content = StatsContent {
-        nav: EditorNav::new(&slug, project_id, EditorPage::Stats),
-        name: project.name.clone(),
-        project_path: EntityKind::Project.path(&slug),
-        is_affiliate: project.is_affiliate,
-        stats,
-    };
+    let content = EditorFrame::of(
+        &slug,
+        project_id,
+        EditorPage::Stats,
+        "Project Stats",
+        project.name.clone(),
+        StatsContent {
+            is_affiliate: project.is_affiliate,
+            stats,
+        },
+    )
+    .await;
 
     render(here, project.name, content, user_info).await
 }
@@ -91,7 +96,7 @@ pub async fn page(
 async fn render(
     here: String,
     name: String,
-    content: StatsContent,
+    content: EditorFrame<StatsContent>,
     user_info: Arc<BasicInfo>,
 ) -> Result<Response, Error> {
     let layout = StandardLayout::new(here, content)
@@ -112,15 +117,12 @@ async fn render(
 struct StatsPage {
     head: <Head as Component>::Prepared,
     title: String,
-    layout: <StandardLayout<StatsContent> as Component>::Prepared,
+    layout: <StandardLayout<EditorFrame<StatsContent>> as Component>::Prepared,
 }
 
 #[derive(TemplateOnce)]
 #[template(path = "pages/project_stats_content.stpl.html")]
 struct StatsContent {
-    nav: EditorNav,
-    name: String,
-    project_path: String,
     is_affiliate: bool,
     /// `None` until the first snapshot has been built.
     stats: Option<StatsView>,

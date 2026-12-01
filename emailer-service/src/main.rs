@@ -27,6 +27,7 @@ mod template;
 #[cfg(test)]
 mod testing;
 mod triggers;
+mod withholding;
 
 #[tokio::main]
 async fn main() {
@@ -103,7 +104,7 @@ async fn main() {
         sends::handle_add_targets_request
     ));
 
-    // Register event handlers (fire-and-forget)
+    // Register event handlers
     let event_group = service.group("emailer.event");
     toplevel.spawn(recv_handler!(event_group, "bounce", events::handle_bounce));
     toplevel.spawn(recv_handler!(
@@ -111,7 +112,8 @@ async fn main() {
         "complaint",
         events::handle_complaint
     ));
-    toplevel.spawn(recv_handler!(
+    // Answered, so that the person unsubscribing is told whether it worked.
+    toplevel.spawn(handler!(
         event_group,
         "unsubscribe",
         events::handle_unsubscribe

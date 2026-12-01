@@ -8,6 +8,7 @@ pub mod articulate;
 pub mod auth;
 pub mod badge;
 pub mod builder;
+pub mod catalogue;
 pub mod certificates;
 pub mod channel;
 pub mod choice;
@@ -64,8 +65,8 @@ pub mod project;
 pub mod region;
 pub mod remote_image;
 pub mod request_kind;
-pub mod schedule;
 pub mod rich_text;
+pub mod schedule;
 pub mod schema;
 pub mod search;
 pub mod session;
@@ -73,11 +74,14 @@ pub mod share;
 pub mod sitemap;
 pub mod slug;
 pub mod social_feed;
+pub mod ssa_progress;
 pub mod ssrf;
 pub mod staff;
 pub mod staff_pick;
 pub mod submission;
 pub mod tag;
+#[cfg(test)]
+mod test_db;
 pub mod thumbnail;
 pub mod training;
 pub mod ui;
@@ -166,6 +170,9 @@ async fn project_page(
     req: &poem::Request,
     Path(slug): Path<String>,
 ) -> poem::Result<poem::Response> {
+    // The page as Markdown is at its address with `.md` on the end; the
+    // page answers in the form the request asks for.
+    let slug = component::detail_page::markdown::page_slug(slug);
     Entity::response_for_slug(slug, "/projects/", user_info, session, req).await
 }
 
@@ -178,6 +185,9 @@ async fn event_page(
     req: &poem::Request,
     Path(slug): Path<String>,
 ) -> poem::Result<poem::Response> {
+    // The page as Markdown is at its address with `.md` on the end; the
+    // page answers in the form the request asks for.
+    let slug = component::detail_page::markdown::page_slug(slug);
     Entity::response_for_slug(slug, "/events/", user_info, session, req).await
 }
 
@@ -297,9 +307,15 @@ fn user_facing() -> impl Endpoint {
         .at("/add", get(add::add_chooser_page))
         .at("/add/exchange/clear", post(add::add_exchange_clear))
         .at(
-            "/add/event",
-            get(add::add_event_page).post(add::add_event_submit),
+            event::form::ADD_PATH,
+            get(event::form::add_page).post(event::form::add_submit),
         )
+        .at("/add/event/check", post(event::form::add_check))
+        .at(
+            "/events/:slug/edit",
+            get(event::form::edit_page).post(event::form::edit_submit),
+        )
+        .at("/events/:slug/edit/check", post(event::form::edit_check))
         .at("/add/tag-search", get(add::add_tag_search))
         .at("/add/upload-image", post(add::add_upload_image))
         .at("/add/region-lookup", get(add::add_region_lookup))
@@ -307,13 +323,16 @@ fn user_facing() -> impl Endpoint {
         .at("/add/places-near", get(add::add_places_near))
         .at("/add/zip-lookup", get(add::add_zip_lookup))
         .nest("/staff", staff::routes())
+        .at(common::ssa_progress::page::URL, get(ssa_progress::index))
+        .at(common::ssa_progress::page::CSV_URL, get(ssa_progress::csv))
         .at(
-            "/add/project",
-            get(add::add_project_page).post(add::add_project_submit),
+            project::form::ADD_PATH,
+            get(project::form::add_page).post(project::form::add_submit),
         )
+        .at("/add/project/check", post(project::form::add_check))
         .at(
-            "/add/project/submitted",
-            get(add::add_project_submitted_page),
+            project::form::RELATED_SEARCH_PATH,
+            get(project::form::related_search),
         )
         .at("/demo-forum", get(demo_forum))
         .at("/go/*friendly_url", get(gourl::handle_go_url))
@@ -329,7 +348,11 @@ fn user_facing() -> impl Endpoint {
         .nest("/-search", search::routes())
         .nest("/-form", hosted_form::routes())
         .nest("/-concierge", concierge::routes())
-        .at("/finder", get(search::handle_finder))
+        .at(
+            search::projects::PATH,
+            get(search::projects::project_finder),
+        )
+        .at(search::events::PATH, get(search::events::event_finder))
         .at("/p/finder", get(search::legacy_api::handle))
         .at("/data", get(pages::data::data_page))
         .at("/schema", get(schema::schema_page))
@@ -361,7 +384,7 @@ fn user_facing() -> impl Endpoint {
         )
         .at(
             "/-detail/:id/like",
-            post(component::detail_page::toggle_like),
+            post(component::detail_page::project::toggle_like),
         )
         .at(
             "/-detail/:id/save",
@@ -380,14 +403,18 @@ fn user_facing() -> impl Endpoint {
             "/-detail/:id/share-click/:platform",
             post(component::detail_page::record_share),
         )
-        .at("/-detail/:id/map", get(component::detail_page::map_modal))
         .at(
             "/-detail/:id/review",
-            post(component::detail_page::submit_review),
+            post(component::detail_page::project::write_review),
         )
         .at(
             "/-detail/:id/lists",
-            get(component::detail_page::lists_modal),
+            get(component::detail_page::lists_modal)
+                .post(component::detail_page::project::add_to_list),
+        )
+        .at(
+            "/-detail/:id/lists/:list/remove",
+            post(component::detail_page::project::remove_from_list),
         )
         .at(
             "/-detail/:id/add-to-list",
@@ -395,7 +422,7 @@ fn user_facing() -> impl Endpoint {
         )
         .at(
             "/-detail/:id/join",
-            post(component::detail_page::record_join),
+            post(component::detail_page::project::took_part),
         )
         .at(
             "/-detail/:id/platform-account",
@@ -424,56 +451,6 @@ fn user_facing() -> impl Endpoint {
             get(component::detail_page_edit::get_display),
         )
         .at(
-            "/-detail/:id/instances",
-            get(component::detail_page_edit::get_instances_display)
-                .post(component::detail_page_edit::add_instance),
-        )
-        .at(
-            "/-detail/:id/location",
-            get(component::detail_page_edit::get_location_display)
-                .put(component::detail_page_edit::save_location),
-        )
-        .at(
-            "/-detail/:id/location/edit",
-            get(component::detail_page_edit::edit_location),
-        )
-        .at(
-            "/-detail/:id/admission",
-            get(component::detail_page_edit::get_admission_display)
-                .put(component::detail_page_edit::save_admission),
-        )
-        .at(
-            "/-detail/:id/admission/edit",
-            get(component::detail_page_edit::edit_admission),
-        )
-        .at(
-            "/-detail/:id/registration",
-            get(component::detail_page_edit::get_registration_display)
-                .put(component::detail_page_edit::save_registration),
-        )
-        .at(
-            "/-detail/:id/registration/edit",
-            get(component::detail_page_edit::edit_registration),
-        )
-        .at(
-            "/-detail/:id/attendance",
-            get(component::detail_page_edit::get_attendance_display)
-                .put(component::detail_page_edit::save_attendance),
-        )
-        .at(
-            "/-detail/:id/attendance/edit",
-            get(component::detail_page_edit::edit_attendance),
-        )
-        .at(
-            "/-detail/:id/publish",
-            get(component::detail_page_edit::get_publish_switch)
-                .delete(component::detail_page_edit::unpublish_event),
-        )
-        .at(
-            "/-detail/:id/publish/confirm",
-            get(component::detail_page_edit::confirm_unpublish),
-        )
-        .at(
             "/-detail/:id/part_of",
             get(component::detail_page_edit::get_part_of_display)
                 .put(component::detail_page_edit::save_part_of),
@@ -493,19 +470,6 @@ fn user_facing() -> impl Endpoint {
         .at(
             "/-detail/:id/part_of/clear",
             get(component::detail_page_edit::clear_part_of),
-        )
-        .at(
-            "/-detail/:id/instances/new",
-            get(component::detail_page_edit::new_instance),
-        )
-        .at(
-            "/-detail/:id/instances/:index",
-            put(component::detail_page_edit::update_instance)
-                .delete(component::detail_page_edit::delete_instance),
-        )
-        .at(
-            "/-detail/:id/instances/:index/edit",
-            get(component::detail_page_edit::edit_instance),
         )
         .at(
             "/-detail/:id/contacts",
@@ -538,16 +502,6 @@ fn user_facing() -> impl Endpoint {
         .at(
             "/-detail/:id/managers/:user_id/edit",
             get(component::detail_page_edit::get_manager_edit_form),
-        )
-        .at(
-            "/-detail/:id/participant-files",
-            get(component::detail_page_edit::get_participant_files_display)
-                .post(component::detail_page_edit::add_participant_file),
-        )
-        .at(
-            "/-detail/:id/participant-files/:index",
-            put(component::detail_page_edit::update_participant_file)
-                .delete(component::detail_page_edit::delete_participant_file),
         )
         .at("/training/foundations", get(training::foundations::page))
         .at(
@@ -651,6 +605,14 @@ fn user_facing() -> impl Endpoint {
         .at(people_finder::SEND_PATH, post(people_finder::send))
         .at("/projects/:slug/stats", get(project::stats::page))
         .at(
+            "/projects/:slug/edit",
+            get(project::form::edit_page).post(project::form::edit_submit),
+        )
+        .at(
+            "/projects/:slug/edit/check",
+            post(project::form::edit_check),
+        )
+        .at(
             "/projects/:slug/participants",
             get(project::participants::page),
         )
@@ -663,6 +625,10 @@ fn user_facing() -> impl Endpoint {
             post(project::participants::star).delete(project::participants::unstar),
         )
         .at("/projects/*slug", get(project_page))
+        .at(
+            "/events/:slug/calendar/:session",
+            get(component::detail_page::event::calendar_file),
+        )
         .at("/events/*slug", get(event_page))
         .at("/*slug", get(entity_page).post(entity_page))
         // No page of the public site loads a video player until its visitor
@@ -756,6 +722,10 @@ async fn main() -> Result<(), Error> {
         .at(social_feed::IMAGE_PATH, social_feed::image_route())
         .nest(upload::storage::UNTRACKED_PATH, upload::anonymous_routes())
         .nest("/messaging/emailer", emailer::routes())
+        .at(
+            emailer::MESSAGING_UNSUBSCRIBE,
+            emailer::messaging_unsubscribe(),
+        )
         .nest("/api", api::routes().with(api::middleware::api_cors()))
         .at("/-mcp", post(mcp::mcp_handler))
         .at("/-content-mcp", post(mcp::content::content_mcp_handler))
@@ -860,8 +830,7 @@ async fn main() -> Result<(), Error> {
     let _inat_linking = tokio::spawn(project::inaturalist::link_periodically());
     let _form_pages = tokio::spawn(hosted_form::entities::reconcile_periodically());
     let _periodic_maintenance = tokio::spawn(periodic_maintenance());
-    let _project_last_changes =
-        tokio::spawn(page_change::refresh_project_last_changes_periodically());
+    let _page_last_changes = tokio::spawn(page_change::refresh_page_last_changes_periodically());
     let _last_change_backfill = tokio::spawn(sync::backfill_last_changes());
 
     // Start NATS service
@@ -1827,16 +1796,17 @@ mod sync {
                 proj.connect_opaque_url1 = data.connect_opaque_url1;
                 proj.connect_opaque_url2 = data.connect_opaque_url2;
 
-                let person = |name: &str, affiliation: &str, email: &str, phone: &str, address: &str| {
-                    FlatPerson {
-                        name: name.to_string(),
-                        affiliation: affiliation.to_string(),
-                        email: email.to_string(),
-                        phone: phone.to_string(),
-                        address: address.to_string(),
-                        url: None,
-                    }
-                };
+                let person =
+                    |name: &str, affiliation: &str, email: &str, phone: &str, address: &str| {
+                        FlatPerson {
+                            name: name.to_string(),
+                            affiliation: affiliation.to_string(),
+                            email: email.to_string(),
+                            phone: phone.to_string(),
+                            address: address.to_string(),
+                            url: None,
+                        }
+                    };
                 let flat = FlatContacts {
                     contact: person(
                         &data.contact_name,

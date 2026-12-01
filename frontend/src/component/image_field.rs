@@ -27,7 +27,25 @@ pub struct ImageField {
     /// The id of the message telling the image's problem, when it has one,
     /// which marks it.
     pub problem: Option<String>,
+    /// The form's problems, in a form that tells each field's under it: the
+    /// image's are then told under the image, which holds them, and its
+    /// credit's under the credit.
+    pub errors: Option<crate::component::floating_field::FormErrors>,
+    /// The guidance on the image under a [`ImageLayout::Cover`] field's
+    /// cover, where the form says more than [`COVER_HELP`].
+    pub help: Option<&'static str>,
 }
+
+impl ImageField {
+    /// The guidance on the image under a cover.
+    fn help(&self) -> &'static str {
+        self.help.unwrap_or(COVER_HELP)
+    }
+}
+
+/// What a [`ImageLayout::Cover`] field says of the image, unless its form
+/// says more.
+pub const COVER_HELP: &str = "JPEG or PNG, maximum 1.5 MB. Recommended size: 1200 × 628 pixels.";
 
 /// The id of the guidance on the image under a [`ImageLayout::Cover`]
 /// field's cover, which its upload control and link field are described by.

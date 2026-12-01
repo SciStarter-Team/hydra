@@ -1,0 +1,10 @@
+<%# The project form on its page (`FormContent`, src/project/form.rs): an
+    edit in the frame of the project's editor pages, an addition on its
+    own. %>
+<% if let Some(head) = self.head { %>
+<%+ crate::project::editor_nav::EditorFrame { head, content: self.body } %>
+<% } else { %>
+<div class="ss-container !pt-8 !pb-12 mx-auto">
+  <%+ self.body %>
+</div>
+<% } %>

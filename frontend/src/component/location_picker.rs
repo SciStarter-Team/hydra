@@ -46,6 +46,22 @@ pub struct RegionEditor {
     initial: String,
 }
 
+impl RegionEditor {
+    /// An editor submitting the area drawn as `field_name`, from the hidden
+    /// input `field_id`, starting from `initial` (GeoJSON; empty for none).
+    pub fn new(
+        field_name: impl Into<String>,
+        field_id: impl Into<String>,
+        initial: impl Into<String>,
+    ) -> Self {
+        RegionEditor {
+            field_name: field_name.into(),
+            field_id: field_id.into(),
+            initial: initial.into(),
+        }
+    }
+}
+
 /// The location section: an "in person or virtual?" mode select, a place
 /// type-ahead search backed by `/add/place-search` with the structured address
 /// fields behind a details disclosure, the region editor (revealed on request),
@@ -112,11 +128,7 @@ impl LocationPicker {
             location_description: location_description.to_string(),
             url: url.to_string(),
             place_query: String::new(),
-            region_editor: RegionEditor {
-                field_name: "regions".to_string(),
-                field_id: "regions-geojson".to_string(),
-                initial: regions_geojson.to_string(),
-            },
+            region_editor: RegionEditor::new("regions", "regions-geojson", regions_geojson),
             for_event: false,
             venues: None,
             errors: FormErrors::new(),

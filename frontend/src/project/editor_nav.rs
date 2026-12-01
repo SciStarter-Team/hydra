@@ -1,9 +1,15 @@
-//! The bar of links to a project's editor-only pages, as orrery's project
-//! submenu laid them out. The bar is shown only to those who may edit the
-//! project (`edit_access::may_edit`). The project's own pages it links to --
-//! its participants, messages and stats -- are open to exactly them; the
-//! People Finder and the Tools page are not the project's, and are open more
+//! The tabs a project's editors move between, as orrery's editor frame has
+//! them: its page and its edit form, then the pages about the people who
+//! take part. They are shown only to those who may edit the project
+//! (`edit_access::may_edit`). The project's own pages they link to -- its
+//! participants, messages and stats -- are open to exactly them; the People
+//! Finder and the Tools page are not the project's, and are open more
 //! widely.
+//!
+//! The project's own editor pages are shown in a frame ([`EditorFrame`]):
+//! a head ([`EditorHead`]) of the tabs and the page's title over the
+//! project's name, in the look of the project's page, with the page's own
+//! content below.
 
 use anyhow::Error;
 use common::message::user::BasicInfo;
@@ -16,6 +22,7 @@ use crate::{
     dashboard::entity_messages,
     edit_access::{self, Editor, Page},
     entity::{Entity, EntityKind},
+    hosted_form,
     peering::LoadStorePeered,
     people_finder,
 };
@@ -72,10 +79,11 @@ async fn project_of(slug: &str) -> Result<Option<Ulid>, Error> {
 /// every project, saying what each of the others is for.
 pub const TOOLS_PATH: &str = "/project-tools";
 
-/// One of the pages the bar links to, in the order orrery's bar had them.
+/// One of the pages the tabs link to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorPage {
     Project,
+    Edit,
     Recruitment,
     Participants,
     Messages,
@@ -84,8 +92,10 @@ pub enum EditorPage {
 }
 
 impl EditorPage {
-    const ALL: [EditorPage; 6] = [
-        EditorPage::Project,
+    /// The tabs about the project itself, then those about the people who
+    /// take part in it.
+    const PROJECT: [EditorPage; 2] = [EditorPage::Project, EditorPage::Edit];
+    const PEOPLE: [EditorPage; 5] = [
         EditorPage::Recruitment,
         EditorPage::Participants,
         EditorPage::Messages,
@@ -95,7 +105,8 @@ impl EditorPage {
 
     fn label(self) -> &'static str {
         match self {
-            EditorPage::Project => "Project",
+            EditorPage::Project => "View",
+            EditorPage::Edit => "Edit",
             EditorPage::Recruitment => "Recruitment",
             EditorPage::Participants => "Volunteer Manager",
             EditorPage::Messages => "Messages",
@@ -105,12 +116,12 @@ impl EditorPage {
     }
 }
 
-/// The bar, on the page `current` of the project `project_id`, whose slug is
-/// `slug`.
+/// The tabs, on the page `current` of the project `project_id`, whose slug
+/// is `slug`.
 #[derive(TemplateOnce)]
 #[template(path = "component/project_editor_nav.stpl.html")]
 pub struct EditorNav {
-    links: Vec<Link>,
+    groups: [Vec<Link>; 2],
 }
 
 struct Link {
@@ -120,25 +131,145 @@ struct Link {
 }
 
 impl EditorNav {
-    pub fn new(slug: &str, project_id: impl std::fmt::Display, current: EditorPage) -> EditorNav {
+    /// The tabs; `data_form` is the project's open main form, whose data a
+    /// tab after Edit downloads.
+    pub fn new(
+        slug: &str,
+        project_id: impl std::fmt::Display,
+        current: EditorPage,
+        data_form: Option<Ulid>,
+    ) -> EditorNav {
         let page = EntityKind::Project.path(slug);
+        let link = |target: EditorPage| Link {
+            label: target.label(),
+            href: match target {
+                EditorPage::Project => page.clone(),
+                EditorPage::Edit => format!("{page}/edit"),
+                EditorPage::Messages => entity_messages::inbox_path(&project_id),
+                EditorPage::Participants => super::participants::path_from_page(&page),
+                EditorPage::Stats => super::stats::path_from_page(&page),
+                EditorPage::Recruitment => people_finder::PATH.to_string(),
+                EditorPage::Tools => TOOLS_PATH.to_string(),
+            },
+            current: target == current,
+        };
+
+        let mut project: Vec<Link> = EditorPage::PROJECT.into_iter().map(link).collect();
+        if let Some(form_id) = data_form {
+            project.push(Link {
+                label: "Download data",
+                href: hosted_form::submissions_csv_path(form_id),
+                current: false,
+            });
+        }
 
         EditorNav {
-            links: EditorPage::ALL
-                .into_iter()
-                .map(|target| Link {
-                    label: target.label(),
-                    href: match target {
-                        EditorPage::Project => page.clone(),
-                        EditorPage::Messages => entity_messages::inbox_path(&project_id),
-                        EditorPage::Participants => super::participants::path_from_page(&page),
-                        EditorPage::Stats => super::stats::path_from_page(&page),
-                        EditorPage::Recruitment => people_finder::PATH.to_string(),
-                        EditorPage::Tools => TOOLS_PATH.to_string(),
-                    },
-                    current: target == current,
-                })
-                .collect(),
+            groups: [project, EditorPage::PEOPLE.into_iter().map(link).collect()],
         }
+    }
+}
+
+/// The open main form of the project `project_id`, whose data its editors
+/// download, if it has one. The tab is left out when the forms can't be
+/// listed, rather than the page failing for want of it.
+pub async fn data_form(project_id: Ulid) -> Option<Ulid> {
+    let forms = common::service::request::<Vec<common::message::form::FormSummary>>(
+        "user.forms.for_project",
+        project_id.to_string(),
+    )
+    .await
+    .inspect_err(|e| tracing::warn!("Couldn't list the forms of the project {project_id}: {e:#}"))
+    .ok()?;
+    hosted_form::open_main(forms).map(|form| form.form_id)
+}
+
+/// The head of one of the project's own editor pages: the tabs, and its
+/// title over the project's name, which links to the project's page.
+#[derive(TemplateOnce)]
+#[template(path = "component/project_editor_head.stpl.html")]
+pub struct EditorHead {
+    nav: EditorNav,
+    title: &'static str,
+    name: String,
+    project_path: String,
+}
+
+impl EditorHead {
+    /// The head of the page `page`, titled `title`, of the project
+    /// `project_id`, whose slug is `slug` and whose name is `name`.
+    pub async fn of(
+        slug: &str,
+        project_id: Ulid,
+        page: EditorPage,
+        title: &'static str,
+        name: String,
+    ) -> EditorHead {
+        EditorHead {
+            nav: EditorNav::new(slug, project_id, page, data_form(project_id).await),
+            title,
+            name,
+            project_path: EntityKind::Project.path(slug),
+        }
+    }
+}
+
+/// One of the project's own editor pages: its head, then `content`.
+#[derive(TemplateOnce)]
+#[template(path = "component/project_editor_frame.stpl.html")]
+pub struct EditorFrame<C: TemplateOnce> {
+    pub head: EditorHead,
+    pub content: C,
+}
+
+impl<C: TemplateOnce> EditorFrame<C> {
+    /// `content`, the page `page`, titled `title`, of the project
+    /// `project_id`, whose slug is `slug` and whose name is `name`.
+    pub async fn of(
+        slug: &str,
+        project_id: Ulid,
+        page: EditorPage,
+        title: &'static str,
+        name: String,
+        content: C,
+    ) -> EditorFrame<C> {
+        EditorFrame {
+            head: EditorHead::of(slug, project_id, page, title, name).await,
+            content,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+
+    use super::*;
+
+    fn tabs(data_form: Option<Ulid>) -> String {
+        EditorNav::new("fern-watch", Ulid::nil(), EditorPage::Stats, data_form)
+            .render_once()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_projects_tabs_come_before_its_peoples() {
+        let html = tabs(None);
+        check!(html.matches("<ul>").count() == 2);
+        let (project, people) = html.split_once("</ul>").unwrap();
+        check!(project.contains(r#"<a href="/projects/fern-watch">View</a>"#));
+        check!(project.contains(r#"<a href="/projects/fern-watch/edit">Edit</a>"#));
+        check!(people.contains(">Recruitment</a>"));
+        check!(people.contains(r#"aria-current="page">Stats</a>"#));
+        check!(!html.contains("Download data"));
+    }
+
+    #[test]
+    fn a_project_with_an_open_form_has_its_data_to_download_after_edit() {
+        let form = Ulid::new();
+        let html = tabs(Some(form));
+        let (project, _) = html.split_once("</ul>").unwrap();
+        let download = format!(r#"<a href="/-form/{form}/submissions.csv">Download data</a>"#);
+        check!(project.contains(&download));
+        check!(project.find(">Edit</a>").unwrap() < project.find(&download).unwrap());
     }
 }

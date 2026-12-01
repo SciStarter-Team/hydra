@@ -1,0 +1,365 @@
+//! What's wrong with the project form as it stands ([`check`]), as orrery's
+//! project form says it (src/project/form/check.rs there): one set of rules
+//! for adding and editing, with the checks the Vue forms meant to make and
+//! didn't: every link is checked as one, an area needs its map and an
+//! address its street, and a manager's address must be an account's.
+//!
+//! Editing, what the editor leaves alone isn't checked: an older or
+//! imported project saved without an image, a contact, or a short enough
+//! goal may still be edited.
+
+use jiff::civil::Date;
+
+use super::{
+    build::{Managers, Original},
+    values::{FormValues, List, Text, TextKind},
+};
+use crate::{
+    api::fields::Kind,
+    component::{
+        floating_field::{FormError, FormErrors},
+        image_field::ImageUrlInput,
+    },
+    project::rules::Summary,
+    schema::fields::{DONE_AT_AN_ADDRESS, DONE_IN_A_RANGE, PROJECT, PROMOTE_ON_TARGET},
+};
+
+/// The most characters a resource's name may have.
+pub use crate::api::fields::RESOURCE_NAME_LIMIT;
+
+/// The field a reference's part is told under.
+pub fn reference_field(key: u32, part: &str) -> String {
+    format!("references[{key}][{part}]")
+}
+
+/// The field an investigator's name is told under.
+pub fn investigator_field(key: u32) -> String {
+    format!("investigators[{key}][name]")
+}
+
+/// The field a resource's part is told under.
+pub fn resource_field(key: u32, part: &str) -> String {
+    format!("resources[{key}][{part}]")
+}
+
+/// What a link that isn't one is told.
+const NOT_A_LINK: &str = "Enter the whole link, starting with https:// or http://.";
+
+/// What an email address that isn't one is told.
+const NOT_AN_EMAIL: &str = "Enter a whole email address, such as name@example.org.";
+
+/// How many topics a project may pick, if there's a limit.
+pub fn topics_max() -> Option<usize> {
+    match PROJECT.field(List::Topics.name()).map(|field| field.kind) {
+        Some(Kind::Listed { max, .. }) => max,
+        _ => None,
+    }
+}
+
+/// The guidance over the topics, with the number allowed in words.
+pub fn topics_help() -> String {
+    const WORDS: [&str; 6] = ["", "one", "two", "three", "four", "five"];
+    match topics_max() {
+        None | Some(0) => "Choose the topics that best describe your project.".to_string(),
+        Some(1) => "Choose the topic that best describes your project.".to_string(),
+        Some(max) => format!(
+            "Choose up to {} topics that best describe your project.",
+            WORDS
+                .get(max)
+                .map(|word| word.to_string())
+                .unwrap_or(max.to_string())
+        ),
+    }
+}
+
+/// Everything wrong with `values` as a submission for `original`, with the
+/// accounts its managers field names found as `managers`.
+pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> FormErrors {
+    let mut errors = FormErrors::new();
+    let mut refuse = |field: &str, message: &str| errors.push(FormError::at(field, message));
+    let changed_text = |text: Text| original.changed(values, |v| v.text(text));
+    let text = |text: Text| values.text(text).trim();
+
+    // What the project is.
+    if values.name.trim().is_empty() {
+        refuse("name", "Enter the project's name.");
+    }
+    for (summary, field) in [(Summary::Goal, Text::Goal), (Summary::Task, Text::Task)] {
+        if changed_text(field)
+            && let Some(message) = summary.problem(values.text(field), None)
+        {
+            refuse(field.name(), &message);
+        }
+    }
+    if changed_text(Text::Description) && text(Text::Description).is_empty() {
+        refuse(Text::Description.name(), "Describe the project.");
+    }
+    if original.changed(values, |v| &v.image) && values.image.trim().is_empty() {
+        refuse(ImageUrlInput::NAME, "Add an image for the project.");
+    }
+
+    // Taking part.
+    if original.changed(values, |v| v.list(List::Audience))
+        && values.list(List::Audience).is_empty()
+    {
+        refuse(List::Audience.name(), "Choose who should take part.");
+    }
+    if changed_text(Text::HowToJoin) && text(Text::HowToJoin).is_empty() {
+        refuse(Text::HowToJoin.name(), "Explain how to get started.");
+    }
+    check_texts(
+        &mut refuse,
+        values,
+        original,
+        &[
+            Text::SignupUrl,
+            Text::TrainingMaterials,
+            Text::ClassroomMaterials,
+        ],
+    );
+    let mut names: Vec<&str> = Vec::new();
+    for resource in values.resources.iter().filter(|row| !row.is_blank()) {
+        let name = resource.name.trim();
+        let url = resource.url.trim();
+        let name_field = resource_field(resource.key, "name");
+        if name.is_empty() {
+            refuse(&name_field, "Name this resource.");
+        } else if name.chars().count() > RESOURCE_NAME_LIMIT {
+            refuse(
+                &name_field,
+                "Shorten this resource's name to 255 characters or fewer.",
+            );
+        } else if names.contains(&name) {
+            refuse(
+                &name_field,
+                "Another resource has this name. Give each its own.",
+            );
+        }
+        names.push(name);
+        let url_field = resource_field(resource.key, "url");
+        if url.is_empty() {
+            refuse(&url_field, "Upload this resource, or enter its link.");
+        } else if !crate::web_address::is_web_address(url) {
+            refuse(&url_field, NOT_A_LINK);
+        }
+    }
+
+    // Where and when.
+    let location_changed = original.changed(values, |v| &v.location_type);
+    if location_changed && values.location_type.is_none() {
+        refuse("location_type", "Choose where the project can be done.");
+    }
+    if values.location_type == Some(DONE_IN_A_RANGE)
+        && (location_changed || original.changed(values, |v| &v.regions))
+        && values.regions.trim().is_empty()
+    {
+        refuse(
+            "regions",
+            "Mark the project's area on the map, or find it by name.",
+        );
+    }
+    if values.location_type == Some(DONE_AT_AN_ADDRESS)
+        && (location_changed || changed_text(Text::Address))
+        && text(Text::Address).is_empty()
+    {
+        refuse(Text::Address.name(), "Enter the street address.");
+    }
+    let begin_changed = original.changed(values, |v| &v.begin);
+    let end_changed = original.changed(values, |v| &v.end);
+    let begin = date(&values.begin);
+    let end = date(&values.end);
+    if begin_changed && begin.is_err() {
+        refuse("begin", "Enter the date as year, month and day.");
+    }
+    if end_changed && end.is_err() {
+        refuse("end", "Enter the date as year, month and day.");
+    }
+    if let (Ok(Some(begin)), Ok(Some(end))) = (begin, end)
+        && (begin_changed || end_changed)
+        && end < begin
+    {
+        errors.push(FormError::at("end", "The project can't end before it begins.").also("begin"));
+    }
+    let mut refuse = |field: &str, message: &str| errors.push(FormError::at(field, message));
+    if original.changed(values, |v| &v.month_completed)
+        && !matches!(whole(&values.month_completed), Ok(None) | Ok(Some(1..=12)))
+    {
+        refuse("month_completed", "Enter a month from 1 to 12.");
+    }
+    if original.changed(values, |v| &v.year_completed)
+        && !matches!(
+            whole(&values.year_completed),
+            Ok(None) | Ok(Some(1900..=2100))
+        )
+    {
+        refuse("year_completed", "Enter a year, such as 2024.");
+    }
+
+    // Helping people find it.
+    let topics = values.list(List::Topics);
+    if original.changed(values, |v| v.list(List::Topics)) {
+        if topics.is_empty() {
+            refuse(List::Topics.name(), "Choose at least one topic.");
+        } else if topics_max().is_some_and(|max| max > 0 && topics.len() > max) {
+            refuse(List::Topics.name(), &topics_help());
+        }
+    }
+
+    // Online.
+    check_texts(
+        &mut refuse,
+        values,
+        original,
+        &[
+            Text::Url,
+            Text::FacebookPage,
+            Text::InstagramPage,
+            Text::BlogUrl,
+            Text::VideoUrl,
+            Text::AndroidApp,
+            Text::IosApp,
+        ],
+    );
+
+    // What participants need.
+    if original.changed(values, |v| &v.total_expense) && amount(&values.total_expense).is_err() {
+        refuse("total_expense", "Enter an amount, such as 12.50.");
+    }
+
+    // Who's behind it.
+    if changed_text(Text::ContactName) && text(Text::ContactName).is_empty() {
+        refuse(Text::ContactName.name(), "Enter the contact person's name.");
+    }
+    if changed_text(Text::ContactEmail) && text(Text::ContactEmail).is_empty() {
+        refuse(
+            Text::ContactEmail.name(),
+            "Enter the contact person's email address.",
+        );
+    }
+    check_texts(
+        &mut refuse,
+        values,
+        original,
+        &[
+            Text::ContactEmail,
+            Text::NotificationEmail,
+            Text::ManagerEmail,
+        ],
+    );
+    if original.changed(values, |v| &v.contact_is_manager) && values.contact_is_manager.is_none() {
+        refuse(
+            "contact_is_manager",
+            "Choose whether the contact person is also the project manager.",
+        );
+    }
+    if original.changed(values, |v| &v.managers)
+        && let Managers::Refused(message) = managers
+    {
+        refuse("managers", message);
+    }
+
+    // Promotion.
+    if values.promotion_time == Some(PROMOTE_ON_TARGET)
+        && (original.changed(values, |v| &v.promotion_time)
+            || original.changed(values, |v| &v.promotion_target))
+        && !matches!(date(&values.promotion_target), Ok(Some(_)))
+    {
+        refuse(
+            "promotion_target",
+            "Choose the date you'd like the project promoted.",
+        );
+    }
+    for reference in values.references.iter().filter(|row| !row.is_blank()) {
+        if reference.label.trim().is_empty() {
+            refuse(
+                &reference_field(reference.key, "label"),
+                "Enter the publication's title.",
+            );
+        }
+        if !crate::web_address::is_web_address(reference.url.trim()) {
+            refuse(&reference_field(reference.key, "url"), NOT_A_LINK);
+        }
+    }
+
+    // Research.
+    for investigator in values.investigators.iter().filter(|row| !row.is_blank()) {
+        if investigator.name.trim().is_empty() {
+            refuse(
+                &investigator_field(investigator.key),
+                "Enter the investigator's name.",
+            );
+        }
+    }
+    check_texts(
+        &mut refuse,
+        values,
+        original,
+        &[Text::DataUrl, Text::MetadataUrl],
+    );
+
+    errors
+}
+
+/// Checks the changed `texts` that are links or email addresses as such.
+fn check_texts(
+    refuse: &mut impl FnMut(&str, &str),
+    values: &FormValues,
+    original: &Original,
+    texts: &[Text],
+) {
+    for text in texts {
+        if !original.changed(values, |v| v.text(*text)) {
+            continue;
+        }
+        let value = values.text(*text).trim();
+        if value.is_empty() {
+            continue;
+        }
+        match text.kind() {
+            TextKind::Url if !crate::web_address::is_web_address(value) => {
+                refuse(text.name(), NOT_A_LINK)
+            }
+            TextKind::Email if !crate::contact::plausible_email(value) => {
+                refuse(text.name(), NOT_AN_EMAIL)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A date field's date: `None` when it's blank.
+pub(super) fn date(text: &str) -> Result<Option<Date>, ()> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    Date::strptime("%Y-%m-%d", text).map(Some).map_err(|_| ())
+}
+
+/// A whole number field's number: `None` when it's blank.
+pub(super) fn whole(text: &str) -> Result<Option<i64>, ()> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    text.parse().map(Some).map_err(|_| ())
+}
+
+/// An amount of money, as typed: "$1,250.00" is 1250.00. `None` when it's
+/// blank.
+pub(super) fn amount(text: &str) -> Result<Option<f64>, ()> {
+    let text: String = text
+        .trim()
+        .trim_start_matches('$')
+        .chars()
+        .filter(|c| *c != ',')
+        .collect();
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    match text.parse::<f64>() {
+        Ok(amount) if amount.is_finite() && amount >= 0.0 => Ok(Some(amount)),
+        _ => Err(()),
+    }
+}

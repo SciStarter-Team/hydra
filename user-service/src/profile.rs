@@ -258,6 +258,35 @@ pub async fn save(req: &Request) -> Result<(), Error> {
     Ok(())
 }
 
+/// Stop sending a user email, as following an unsubscribe link does. Answers
+/// whether this call was what stopped it: false when the user had already
+/// opted out, or is unknown. Deciding that in the same statement that makes
+/// the change means two clicks of one link arriving together still answer
+/// true only once.
+pub async fn stop_emails(req: &Request) -> Result<bool, Error> {
+    let user_id: ulid::Ulid = decode_structured_message(req.message.clone())?;
+
+    opt_out_of_emails(db(), user_id).await
+}
+
+async fn opt_out_of_emails(pool: &sqlx::SqlitePool, user_id: ulid::Ulid) -> Result<bool, Error> {
+    let user_id = user_id.to_string();
+    let now = TimeString::now();
+
+    let stopped = sqlx::query!(
+        r#"UPDATE "users"
+           SET "accept_emails" = 0, "date_unsubscribed" = ?, "updated" = current_timestamp
+           WHERE "user_id" = ? AND "accept_emails" != 0"#,
+        now,
+        user_id,
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
+
+    Ok(stopped == 1)
+}
+
 pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
     let user_id: String = flexbuffers::from_slice(&req.message.payload)?;
 
@@ -350,4 +379,82 @@ pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
             date_joined: String::new(),
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+    use sqlx::SqlitePool;
+    use ulid::Ulid;
+
+    use super::*;
+
+    async fn with_a_user(accept_emails: bool) -> (SqlitePool, Ulid) {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
+
+        sqlx::raw_sql(
+            r#"create table "users" (
+                 "user_id" text primary key not null,
+                 "accept_emails" integer not null default 1,
+                 "date_unsubscribed" text,
+                 "updated" text not null default current_timestamp
+               );"#,
+        )
+        .execute(&pool)
+        .await
+        .expect("schema");
+
+        let user_id = Ulid::new();
+
+        sqlx::query(r#"insert into "users" ("user_id", "accept_emails") values (?, ?)"#)
+            .bind(user_id.to_string())
+            .bind(accept_emails)
+            .execute(&pool)
+            .await
+            .expect("user");
+
+        (pool, user_id)
+    }
+
+    async fn emails_of(pool: &SqlitePool, user_id: Ulid) -> (bool, Option<String>) {
+        sqlx::query_as(
+            r#"select "accept_emails", "date_unsubscribed" from "users" where "user_id" = ?"#,
+        )
+        .bind(user_id.to_string())
+        .fetch_one(pool)
+        .await
+        .expect("user")
+    }
+
+    #[tokio::test]
+    async fn opting_out_stops_email_and_says_so_once() {
+        let (pool, user_id) = with_a_user(true).await;
+
+        check!(opt_out_of_emails(&pool, user_id).await.unwrap());
+
+        let (accepts, unsubscribed_at) = emails_of(&pool, user_id).await;
+        check!(!accepts);
+        check!(unsubscribed_at.is_some());
+
+        check!(!opt_out_of_emails(&pool, user_id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn opting_out_again_keeps_the_first_time() {
+        let (pool, user_id) = with_a_user(false).await;
+
+        check!(!opt_out_of_emails(&pool, user_id).await.unwrap());
+        check!(emails_of(&pool, user_id).await == (false, None));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_user_stops_nothing() {
+        let (pool, _) = with_a_user(true).await;
+
+        check!(!opt_out_of_emails(&pool, Ulid::new()).await.unwrap());
+    }
 }

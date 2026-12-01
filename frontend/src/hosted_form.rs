@@ -22,7 +22,7 @@ use std::sync::Arc;
 use anyhow::Error;
 use common::{
     message::{
-        form::{FormDefinition, FormLookup, FormProject, FormSummary},
+        form::{FormDefinition, FormLookup, FormProject, FormProjectRole, FormSummary},
         user::BasicInfo,
     },
     service::request,
@@ -73,6 +73,23 @@ pub struct FormLink {
     pub form: FormSummary,
     /// The path of the form's page, while it is published.
     pub page_path: Option<String>,
+}
+
+/// The project's open main form among `forms`, the forms of a project: the
+/// one participants take part in, whose data its editors download.
+pub fn open_main(forms: Vec<FormSummary>) -> Option<FormSummary> {
+    forms.into_iter().find(|form| {
+        !form.closed
+            && form
+                .project
+                .as_ref()
+                .is_some_and(|project| project.role == FormProjectRole::Main)
+    })
+}
+
+/// Where the CSV of the submissions of the form `form_id` is.
+pub fn submissions_csv_path(form_id: Ulid) -> String {
+    format!("/-form/{form_id}/submissions.csv")
 }
 
 /// `forms`, each with where its page is.

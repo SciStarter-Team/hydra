@@ -2,24 +2,32 @@
 <html lang="en">
   <head>
     <%+ self.head %>
-    <title><%= self.title %> - SciStarter</title>
-    <meta property="og:title" content="<%= &self.og_title %>">
-    <% if !self.og_description.is_empty() { %>
-    <meta property="og:description" content="<%= &self.og_description %>">
-    <meta name="description" content="<%= &self.og_description %>">
+    <% let page = &self.page; %>
+    <title><%= &page.title %> - SciStarter</title>
+    <link rel="canonical" href="<%= &page.canonical %>">
+    <% if let Some(markdown) = &page.markdown { %>
+    <link rel="alternate" type="text/markdown" href="<%= markdown %>">
     <% } %>
-    <meta property="og:url" content="<%= &self.og_url %>">
+    <meta property="og:title" content="<%= &page.title %>">
+    <% if !page.description.is_empty() { %>
+    <meta property="og:description" content="<%= &page.description %>">
+    <meta name="description" content="<%= &page.description %>">
+    <% } %>
+    <meta property="og:url" content="<%= &page.canonical %>">
     <meta property="og:type" content="website">
-    <% if !self.og_image.is_empty() { %>
-    <meta property="og:image" content="<%= &self.og_image %>">
+    <% if !page.image.is_empty() { %>
+    <meta property="og:image" content="<%= &page.image %>">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:image" content="<%= &self.og_image %>">
+    <meta name="twitter:image" content="<%= &page.image %>">
     <% } else { %>
     <meta name="twitter:card" content="summary">
     <% } %>
-    <meta name="twitter:title" content="<%= &self.og_title %>">
-    <% if !self.og_description.is_empty() { %>
-    <meta name="twitter:description" content="<%= &self.og_description %>">
+    <meta name="twitter:title" content="<%= &page.title %>">
+    <% if !page.description.is_empty() { %>
+    <meta name="twitter:description" content="<%= &page.description %>">
+    <% } %>
+    <% if let Some(structured_data) = &page.structured_data { %>
+    <script type="application/ld+json"><%- structured_data %></script>
     <% } %>
   </head>
   <%+ self.layout %>

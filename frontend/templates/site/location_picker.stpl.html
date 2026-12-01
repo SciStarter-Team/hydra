@@ -1,4 +1,4 @@
-<% use crate::component::floating_field::{FieldKind, FloatingField}; %>
+<% use crate::component::floating_field::{FieldKind, FieldProblems, FloatingField}; %>
 <% let inperson_active = self.mode == "in_person"; %>
 <% let online_active = self.mode == "online"; %>
 <% let region_active = self.mode == "region"; %>
@@ -21,7 +21,7 @@
 <%# What the words typed in the place search are used as, which
     js/location-picker.js reads. %>
 <div data-location-picker data-typed-into="<%= self.place_of().typed_into() %>" data-typed-as="<%= self.place_of().typed_as() %>" class="space-y-2">
-  <fieldset class="choice-group">
+  <fieldset class="choice-group" data-problem-holder>
     <legend><% if self.for_event { %>How will people attend?<% } else { %>Is it in person or virtual?<% } %><span class="pill-required" aria-hidden="true"> *</span></legend>
     <div class="radio-options">
       <% for (value, label) in toggle { %>
@@ -33,6 +33,7 @@
       </label>
       <% } %>
     </div>
+    <%+ FieldProblems::under(error, "location_mode") %>
   </fieldset>
   <%# Where an in-person event happens (Darlene's review): at one place,
       whose address the search below finds; across an area, drawn on the map
@@ -57,10 +58,11 @@
   <%# Each mode's fields live in a fieldset that is disabled (so its controls
       don't submit) whenever that mode isn't selected. %>
   <fieldset class="location-fields space-y-2 border-0 p-0 m-0" data-mode="in_person" <% if !inperson_active { %>hidden disabled<% } %>>
-    <div class="place-search" data-place-search>
+    <%# The address's problems are told under the search that sets it. %>
+    <div class="place-search" data-place-search data-problem-holder>
       <div class="place-search-row">
         <div class="pill-field">
-          <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+          <%+ crate::component::line_icon::LineIcon::Pin.with_class("pill-icon") %>
           <label class="pill-body">
             <%# An address or a city is required in person, but not as
                 `required`: typing them into the details below does as well as
@@ -69,8 +71,10 @@
             <%# The address the in-person check wants is set by picking here, so
                 an error about it marks this, the control a visitor sees. What
                 is left typed here is submitted only so that the refusal can
-                say it went unused, and so it is still here to pick from. %>
-            <input id="place-search-input" type="search" name="place_query" value="<%= self.place_query %>" placeholder=" " aria-required="true"
+                say it went unused, and so it is still here to pick from. A
+                problem told as the visitor goes marks it too
+                (`data-problem-for`, js/detail-form.js). %>
+            <input id="place-search-input" type="search" name="place_query" value="<%= self.place_query %>" placeholder=" " aria-required="true" data-problem-for="address"
               autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false"
               aria-controls="place-search-results"<%- invalid_attrs("address") %>>
           </label>
@@ -80,12 +84,13 @@
             js/location-picker.js where the browser can say where the
             visitor is. %>
         <button type="button" class="locate-btn" data-locate aria-label="Find places near my location" title="Find places near my location" hidden>
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.7 2.3a1 1 0 0 0-1.06-.23l-18 7a1 1 0 0 0 .05 1.88l7.6 2.55 2.56 7.6a1 1 0 0 0 .92.68h.03a1 1 0 0 0 .93-.64l7-18a1 1 0 0 0-.03-.84z"/></svg>
+          <%+ crate::component::line_icon::LineIcon::Locate.with_class("") %>
         </button>
       </div>
       <ul id="place-search-results" class="place-search-results" role="listbox" aria-label="Places" hidden></ul>
       <span class="sr-only" aria-live="polite" data-place-status></span>
       <p class="field-help" data-locate-problem hidden></p>
+      <%+ FieldProblems::under(error, "address") %>
     </div>
 
     <input type="hidden" name="latitude" value="<%= self.latitude %>">
@@ -106,7 +111,7 @@
       </summary>
       <div class="mt-2 space-y-2">
         <%+ FloatingField::new(FieldKind::Text, "location_name", "Venue name", self.location_name.as_str()).autocomplete("off").errors(error) %>
-        <%+ FloatingField::new(FieldKind::Text, "address", "Street address", self.address.as_str()).autocomplete("off").errors(error) %>
+        <%+ FloatingField::new(FieldKind::Text, "address", "Street address", self.address.as_str()).autocomplete("off").marked_by(error) %>
         <div class="field-pair">
           <%+ FloatingField::new(FieldKind::Text, "city", "City", self.city.as_str()).autocomplete("off").errors(error) %>
           <%+ FloatingField::new(FieldKind::Text, "state", "State / Province", self.state.as_str()).autocomplete("off").errors(error) %>
@@ -138,7 +143,7 @@
     <%# A project's link; an event's webpage is asked with its registration
         link instead. %>
     <% if !self.for_event { %>
-    <div data-url-field
+    <div data-url-field data-problem-holder
       data-online-label="Join link"
       data-online-help="The link people use to join or participate online."
       data-default-label="Link / URL"
@@ -151,6 +156,7 @@
           <input id="add-url" type="url" name="url" value="<%= self.url %>" placeholder="https://"<% if online_active { %> required<% } %><% if let Some(problem) = &url_problem { %> aria-invalid="true" aria-describedby="<%= problem %> add-url-help"<% } else { %> aria-describedby="add-url-help"<% } %>>
         </label>
       </div>
+      <%+ FieldProblems::under(error, "url") %>
       <p id="add-url-help" class="field-help url-help"><% if online_active { %>The link people use to join or participate online.<% } else { %>A website, registration page, or livestream link.<% } %></p>
     </div>
     <% } %>

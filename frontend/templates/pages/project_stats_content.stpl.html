@@ -1,7 +1,4 @@
-<%+ self.nav %>
-<div class="ss-container !pt-8 !pb-8 mx-auto ss-project-stats">
-  <p class="ps-back"><a href="<%= self.project_path %>">&larr; <%= self.name %></a></p>
-  <h1 class="text-2xl mb-2">Project Stats: <%= self.name %></h1>
+<div class="ss-project-stats">
 
   <% if let Some(stats) = &self.stats { %>
   <p class="ps-through">Counted through the end of <%= stats.through %> (UTC), and updated daily. Only you, the project's other editors, and SciStarter staff can see this page.</p>

@@ -90,8 +90,28 @@ impl Fixed {
     }
 }
 
+impl std::fmt::Display for Fixed {
+    /// It as a form submits it: the code's digits, or the word.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fixed::Code(code) => write!(f, "{code}"),
+            Fixed::Word(word) => f.write_str(word),
+        }
+    }
+}
+
 /// A fixed set of answers, each with what it means.
 pub type FixedAnswers = &'static [(Fixed, &'static str)];
+
+/// The answer of `answers` a form submitted as `text` ([`Fixed`]'s
+/// `Display`); `None` for anything else, a blank among it.
+pub fn posted_answer(answers: FixedAnswers, text: &str) -> Option<Fixed> {
+    let text = text.trim();
+    answers
+        .iter()
+        .map(|(answer, _)| *answer)
+        .find(|answer| answer.to_string() == text)
+}
 
 /// A list a field picks from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,8 +260,8 @@ pub enum Kind {
     /// "$1,250.00", or blank.
     Amount,
 
-    /// SciStarter projects, by orrery's id for each: one, or a list when
-    /// `many`.
+    /// SciStarter projects, by orrery's id for each, or hydra's for one
+    /// made here: one, or a list when `many`.
     Related { many: bool },
 
     /// Files or links, each a name and a link.
@@ -625,8 +645,53 @@ fn amount(field: &str, value: &Value) -> Result<Option<f64>, Refused> {
     Ok(Some(amount))
 }
 
+/// A project, as a request names it.
+enum SentProject {
+    /// By orrery's id for it (hydra's `legacy_v2_project_id`).
+    Orrery(i64),
+    /// By hydra's own, for one made here, which orrery has no id for.
+    Hydra(Ulid),
+}
+
+impl SentProject {
+    /// The project `text` names: digits are orrery's id, a ULID hydra's.
+    fn read(text: &str) -> Option<SentProject> {
+        let text = text.trim();
+        match text.parse::<i64>() {
+            Ok(id) => Some(SentProject::Orrery(id)),
+            Err(_) => text.parse::<Ulid>().ok().map(SentProject::Hydra),
+        }
+    }
+
+    /// Hydra's id for the project, if there is one.
+    async fn find(self) -> Result<Option<Ulid>, sqlx::Error> {
+        let found = match self {
+            SentProject::Orrery(id) => {
+                sqlx::query_scalar!(
+                    r#"SELECT project_id AS "project_id!" FROM projects
+                       WHERE legacy_v2_project_id = ? LIMIT 1"#,
+                    id
+                )
+                .fetch_optional(db())
+                .await?
+            }
+            SentProject::Hydra(id) => {
+                let id = id.to_string();
+                sqlx::query_scalar!(
+                    r#"SELECT project_id AS "project_id!" FROM projects
+                       WHERE project_id = ?"#,
+                    id
+                )
+                .fetch_optional(db())
+                .await?
+            }
+        };
+        Ok(found.and_then(|project_id| project_id.parse::<Ulid>().ok()))
+    }
+}
+
 /// The projects `value` names, by orrery's id for each (hydra's
-/// `legacy_v2_project_id`).
+/// `legacy_v2_project_id`), or, for one made here, hydra's.
 async fn related(field: &str, value: &Value, many: bool) -> Result<Vec<Ulid>, Refused> {
     if !many && value.is_array() {
         return Err(Refused::new(field, format!("{field} takes one id.")));
@@ -651,22 +716,15 @@ async fn related(field: &str, value: &Value, many: bool) -> Result<Vec<Ulid>, Re
             Value::Object(object) => object.get("id").or_else(|| object.get("value")),
             item => Some(item),
         };
-        let id = match item {
-            Some(Value::Number(number)) => number.as_i64(),
-            Some(Value::String(text)) => text.trim().parse::<i64>().ok(),
+        let found = match item {
+            Some(Value::Number(number)) => number.as_i64().map(SentProject::Orrery),
+            Some(Value::String(text)) => SentProject::read(text),
             _ => None,
         }
-        .ok_or_else(refused)?;
-
-        let found = sqlx::query_scalar!(
-            r#"SELECT project_id AS "project_id!" FROM projects
-               WHERE legacy_v2_project_id = ? LIMIT 1"#,
-            id
-        )
-        .fetch_optional(db())
+        .ok_or_else(refused)?
+        .find()
         .await
         .map_err(|_| refused())?
-        .and_then(|project_id| project_id.parse::<Ulid>().ok())
         .ok_or_else(refused)?;
 
         if !projects.contains(&found) {

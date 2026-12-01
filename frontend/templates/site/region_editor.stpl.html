@@ -4,7 +4,9 @@
     <div class="pill-field grow">
       <label class="pill-body">
         <span class="pill-label">Look up a place (city, state, or country)</span>
-        <input type="text" class="region-lookup-input" placeholder=" ">
+        <%# A problem with the area marks this, the control a visitor sees
+            (`data-problem-for`, js/detail-form.js). %>
+        <input type="text" class="region-lookup-input" placeholder=" " data-problem-for="<%= self.field_name %>">
       </label>
     </div>
     <button type="button" class="region-lookup-btn btn shrink-0">Look up</button>

@@ -17,7 +17,7 @@ pub struct AdminLayout<C: TemplateOnce> {
     pub sidebar_active: String,
     pub content: C,
     pub enable_quill: bool,
-    pub enable_event_editors: bool,
+    pub enable_event_form: bool,
 }
 
 #[derive(Debug, TemplateOnce)]
@@ -44,7 +44,7 @@ impl<C: TemplateOnce> AdminLayout<C> {
             sidebar_active: String::new(),
             content,
             enable_quill: false,
-            enable_event_editors: false,
+            enable_event_form: false,
         }
     }
 
@@ -81,9 +81,9 @@ impl<C: TemplateOnce> AdminLayout<C> {
         self
     }
 
-    /// The page shows an event's own editors (see `Head::with_event_editors`).
-    pub fn with_event_editors(mut self) -> Self {
-        self.enable_event_editors = true;
+    /// The page shows the event form (see `Head::with_event_form`).
+    pub fn with_event_form(mut self) -> Self {
+        self.enable_event_form = true;
         self
     }
 }
@@ -99,8 +99,8 @@ impl<C: TemplateOnce> Component for AdminLayout<C> {
         if self.enable_quill {
             head = head.with_quill();
         }
-        if self.enable_event_editors {
-            head = head.with_event_editors();
+        if self.enable_event_form {
+            head = head.with_event_form();
         }
 
         Ok(AdminLayoutPrepared {

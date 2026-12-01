@@ -111,7 +111,7 @@ impl Repetition {
             let past = || {
                 Refusal::new(
                     UNTIL,
-                    "Please choose an earlier \u{201c}repeat until\u{201d} date.",
+                    "Choose an earlier \u{201c}repeat until\u{201d} date.",
                 )
             };
             begin = begin.checked_add(step).map_err(|_| past())?;
@@ -127,13 +127,10 @@ impl Repetition {
     fn until(&self) -> Checked<civil::Date> {
         let until = self.until.trim();
         if until.is_empty() {
-            return Err(Refusal::new(
-                UNTIL,
-                "Please choose the date this date/time repeats until.",
-            ));
+            return Err(Refusal::new(UNTIL, "Choose the date it repeats until."));
         }
         civil::Date::strptime("%Y-%m-%d", until)
-            .map_err(|_| Refusal::new(UNTIL, "Please enter a valid date."))
+            .map_err(|_| Refusal::new(UNTIL, "Enter a valid date."))
     }
 }
 

@@ -1,0 +1,1038 @@
+/* What an event's page and a project's page share
+   (src/component/detail_page/{event,project}.rs): the look Darlene approved
+   for orrery's event page, which its project page follows
+   (templates/detail/page.css there), and then what only each page has.
+   Colours are the NASA LIVE! microsite's, which Darlene named as the
+   authority; type follows her fourth-pass table: Inter throughout, no light
+   gray or uppercase labels.
+
+   Every rule hangs off the page's id, so that it outranks the site's own
+   element styles. The finders (#finder-page, pages/finder.css) share the
+   tokens, resets, links, primary button and dialogs. */
+
+:is(#detail-page, #finder-page) {
+    --detail-accent: var(--color-primary);           /* icons and accents only (~3:1) */
+    --detail-coral: #EE4323;                         /* the date's icon only (~3:1) */
+    --detail-action: var(--color-primary-action);    /* buttons, links on white */
+    --detail-action-dark: #004B5C;                   /* hover, links on the tint */
+    --detail-heading: var(--color-primary-dark);
+    --detail-tint: var(--color-primary-light);
+    --detail-line: var(--color-linework);
+    --detail-alert: var(--color-alert);
+    --detail-text: #252525;
+    --detail-muted: #5F5F5F;                         /* secondary lines: 6.5:1 on white, 5.9:1 on the tint */
+    --detail-gap: 32px;
+
+    font-family: var(--font-sans);
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: var(--detail-text);
+    background: #fff;
+}
+
+:is(#detail-page, #finder-page) *,
+:is(#detail-page, #finder-page) *::before,
+:is(#detail-page, #finder-page) *::after {
+    box-sizing: border-box;
+}
+
+:is(#detail-page, #finder-page) p,
+:is(#detail-page, #finder-page) ul,
+:is(#detail-page, #finder-page) dl,
+:is(#detail-page, #finder-page) dd,
+:is(#detail-page, #finder-page) figure {
+    margin: 0;
+    padding: 0;
+}
+
+:is(#detail-page, #finder-page) ul {
+    list-style: none;
+}
+
+/* Links as the design guide has them: underlined on hover, and always in
+   running prose, where colour alone would have to set them apart. */
+:is(#detail-page, #finder-page) a {
+    color: var(--detail-action);
+    text-decoration: none;
+    text-underline-offset: 2px;
+}
+
+:is(#detail-page, #finder-page) a:hover,
+:is(#detail-page, #finder-page) .detail__prose a {
+    color: var(--detail-action-dark);
+    text-decoration: underline;
+}
+
+:is(#detail-page, #finder-page) .detail__prose a {
+    color: var(--detail-action);
+}
+
+:is(#detail-page, #finder-page) a:focus-visible,
+:is(#detail-page, #finder-page) button:focus-visible,
+:is(#detail-page, #finder-page) summary:focus-visible {
+    outline: 3px solid var(--detail-heading);
+    outline-offset: 2px;
+}
+
+/* The design guide's reading width, 960px, inside the page edges. */
+#detail-page .detail__wrapper {
+    max-width: 1008px;
+    margin: 0 auto;
+    padding: 24px 16px 64px;
+}
+
+/* Head of the page */
+
+#detail-page .detail__crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    font-size: 16px;
+    margin-bottom: 16px;
+}
+
+#detail-page .detail__thanks {
+    margin-bottom: 24px;
+    padding: 16px;
+    border: 1px solid var(--detail-line);
+    border-radius: 4px;
+    background: var(--detail-tint);
+}
+
+#detail-page .detail__status {
+    display: inline-block;
+    margin-bottom: 12px;
+    padding: 2px 10px;
+    border: 1px solid var(--detail-alert);
+    border-radius: 4px;
+    color: var(--detail-alert);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+#detail-page .detail__title {
+    margin: 0;
+    font-family: inherit;
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--detail-heading);
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#detail-page .detail__presenter {
+    margin-top: 6px;
+    font-size: 16px;
+    color: var(--detail-muted);
+}
+
+#detail-page .detail__header {
+    margin-bottom: 24px;
+}
+
+/* Columns: one below 768px, in reading order (picture, when and where,
+   details). Above, 60/40, the panel beside the picture and the details
+   running on under the picture whatever the panel's height. */
+
+#detail-page .detail__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "image" "panel" "main";
+    gap: 24px;
+}
+
+#detail-page .detail__image {
+    grid-area: image;
+}
+
+#detail-page .detail__panel {
+    grid-area: panel;
+}
+
+#detail-page .detail__main {
+    grid-area: main;
+}
+
+@media (min-width: 768px) {
+    #detail-page .detail__wrapper {
+        padding: 32px 24px 80px;
+    }
+
+    #detail-page .detail__columns {
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        grid-template-rows: auto 1fr;
+        grid-template-areas: "image panel" "main panel";
+        column-gap: var(--detail-gap);
+        row-gap: 0;
+    }
+
+    #detail-page .detail__panel {
+        align-self: start;
+    }
+}
+
+#detail-page .detail__image img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 4px;
+}
+
+#detail-page .detail__image figcaption {
+    margin-top: 6px;
+    font-size: 15px;
+}
+
+/* The panel beside the picture */
+
+/* The panel's facts sit evenly apart, a little smaller and tighter than
+   the running text beside them. */
+#detail-page .detail__panel {
+    padding: 24px;
+    border-radius: 4px;
+    background: var(--detail-tint);
+    font-size: 16px;
+    line-height: 1.45;
+}
+
+#detail-page .detail__panel a {
+    color: var(--detail-action-dark);
+}
+
+#detail-page .detail__fact {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: start;
+    margin-bottom: 14px;
+}
+
+#detail-page .detail__icon {
+    width: 22px;
+    height: 22px;
+    margin-top: 2px;
+    fill: none;
+    stroke: var(--detail-accent);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+}
+
+#detail-page .detail__icon--filled {
+    fill: currentColor;
+    stroke: currentColor;
+}
+
+#detail-page .detail__icon--inline {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    stroke: currentColor;
+}
+
+#detail-page .detail__note {
+    margin-top: 6px;
+    font-size: 15px;
+    color: var(--detail-muted);
+}
+
+#detail-page .detail__map {
+    height: 260px;
+    margin-top: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+/* The page's one button, a link or a button: the bare-element rules above
+   (`:is(#detail-page, #finder-page) a`) would outrank a lone class. */
+:is(#detail-page, #finder-page) a.detail__primary,
+:is(#detail-page, #finder-page) button.detail__primary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 48px;
+    margin: 24px 0 8px;
+    padding: 10px 20px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--detail-action);
+    color: #fff;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+:is(#detail-page, #finder-page) a.detail__primary:hover,
+:is(#detail-page, #finder-page) button.detail__primary:hover {
+    background: var(--detail-action-dark);
+    color: #fff;
+}
+
+#detail-page .detail__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-top: 16px;
+    padding-top: 8px;
+    border-top: 1px solid var(--detail-line);
+}
+
+#detail-page .detail__link-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--detail-action-dark);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 400;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+#detail-page .detail__link-action:hover {
+    text-decoration: underline;
+}
+
+#detail-page .detail__link-action .detail__icon {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    stroke: currentColor;
+}
+
+/* Details */
+
+#detail-page .detail__section h2 {
+    margin: 32px 0 12px;
+    font-family: inherit;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--detail-heading);
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#detail-page .detail__main > .detail__section:first-child h2 {
+    margin-top: 8px;
+}
+
+@media (min-width: 768px) {
+    #detail-page .detail__main > .detail__section:first-child h2 {
+        margin-top: 32px;
+    }
+}
+
+#detail-page .detail__prose p,
+#detail-page .detail__prose ul,
+#detail-page .detail__prose ol {
+    margin: 0 0 1em;
+}
+
+#detail-page .detail__prose ul,
+#detail-page .detail__prose ol {
+    padding-left: 1.5em;
+}
+
+#detail-page .detail__prose ul {
+    list-style: disc;
+}
+
+#detail-page .detail__prose ol {
+    list-style: decimal;
+}
+
+#detail-page .detail__prose img {
+    max-width: 100%;
+    height: auto;
+}
+
+/* Prose in a row ends with the row. */
+#detail-page .detail__rows .detail__prose > :last-child {
+    margin-bottom: 0;
+}
+
+#detail-page .detail__rows {
+    margin-top: 32px;
+}
+
+#detail-page .detail__rows > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 14px 0;
+    border-top: 1px solid var(--detail-line);
+}
+
+#detail-page .detail__rows > div:last-child {
+    border-bottom: 1px solid var(--detail-line);
+}
+
+@media (min-width: 768px) {
+    #detail-page .detail__rows > div {
+        grid-template-columns: 170px minmax(0, 1fr);
+        gap: 16px;
+    }
+}
+
+#detail-page .detail__rows dt {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#detail-page .detail__url {
+    overflow-wrap: anywhere;
+}
+
+/* An event's page alone: its sessions, and the menu that adds one to a
+   calendar (orrery's templates/event/page.css). */
+
+/* The date's icon is the panel's one coral mark. */
+#detail-page .event__icon--date {
+    stroke: var(--detail-coral);
+}
+
+#detail-page .event__sessions {
+    margin-bottom: 14px;
+}
+
+#detail-page .event__session .detail__fact:last-child {
+    margin-bottom: 0;
+}
+
+#detail-page .event__session + .event__session {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--detail-line);
+}
+
+#detail-page .event__over {
+    font-weight: 600;
+}
+
+#detail-page .event__calendar {
+    position: relative;
+}
+
+#detail-page .event__calendar summary {
+    list-style: none;
+}
+
+#detail-page .event__calendar summary::-webkit-details-marker {
+    display: none;
+}
+
+#detail-page .event__calendar-menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 10;
+    min-width: 260px;
+    padding: 12px 16px;
+    border: 1px solid var(--detail-line);
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 4px 16px rgba(36, 40, 78, 0.15);
+}
+
+#detail-page .event__calendar-menu a {
+    display: block;
+    padding: 6px 0;
+    color: var(--detail-action);
+}
+
+#detail-page .event__calendar-session + .event__calendar-session {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--detail-line);
+}
+
+#detail-page .event__calendar-date {
+    font-weight: 600;
+}
+
+/* Dialogs: the "You are about to leave SciStarter" prompt, and what a
+   SciStarter Affiliate is. Centred as a modal dialog is by default: the
+   legacy main.css places a bare `dialog` at 50vh/50vw and translates it,
+   which with the default auto margins puts it low and to the right. */
+
+:is(#detail-page, #finder-page) .detail__dialog {
+    inset: 0;
+    margin: auto;
+    transform: none;
+    width: min(420px, calc(100vw - 32px));
+    padding: 24px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--detail-text);
+}
+
+:is(#detail-page, #finder-page) .detail__dialog::backdrop {
+    background: rgba(36, 40, 78, 0.5);
+}
+
+:is(#detail-page, #finder-page) .detail__dialog-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+}
+
+:is(#detail-page, #finder-page) .detail__dialog h2 {
+    margin: 0;
+    font-family: inherit;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+:is(#detail-page, #finder-page) .detail__dialog p {
+    margin-top: 12px;
+}
+
+:is(#detail-page, #finder-page) .detail__dialog .detail__primary {
+    margin-top: 16px;
+}
+
+:is(#detail-page, #finder-page) .detail__close {
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    background: none;
+    color: var(--detail-heading);
+    font-size: 28px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+/* Project pages: what only a project's page has
+   (templates/pages/project_page_content.stpl.html), beside what it shares
+   with an event's, above: its picture, over its goal, task and where; the
+   panel's ways to take part; its reviews; and its forms. Ported from
+   orrery's project page (templates/project/page.css there), which follows
+   the design handoff's project pages (desktop 1–3, mobile). */
+
+#detail-page.project {
+    --project-success: #2E7D32;     /* 5.1:1 on white */
+}
+
+/* The editors' tabs, where the crumbs go for everyone else: the project's
+   page and its edit form, then the pages about the people taking part
+   (crate::project::editor_nav). */
+
+#detail-page .project__tabs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 32px;
+    margin-bottom: 16px;
+    font-size: 16px;
+}
+
+#detail-page .project__tabs ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+}
+
+#detail-page .project__tabs [aria-current] {
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+/* An editor page's frame holds only its tabs and title; the page's own
+   content follows in a body as wide, beyond the page's resets. */
+
+#detail-page.editor .detail__wrapper {
+    padding-bottom: 0;
+}
+
+#detail-page.editor .detail__header {
+    margin-bottom: 0;
+}
+
+.project-editor__body {
+    max-width: 1008px;
+    margin: 0 auto;
+    padding: 24px 16px 64px;
+}
+
+#detail-page .project__state {
+    margin-bottom: 8px;
+    font-size: 15px;
+    color: var(--project-success);
+}
+
+/* Columns: one below 768px, in reading order (picture and facts, the panel,
+   the details, related projects). Above, 60/40, the panel and related
+   projects running down the right beside the rest. */
+
+#detail-page .project__columns {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+#detail-page .project__primary,
+#detail-page .project__secondary {
+    display: contents;
+}
+
+#detail-page .project__intro { order: 1; }
+#detail-page .project__panel { order: 2; }
+#detail-page .project__body { order: 3; }
+#detail-page .project__related { order: 4; }
+
+@media (min-width: 768px) {
+    #detail-page .project__columns {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        column-gap: var(--detail-gap);
+        align-items: start;
+    }
+
+    #detail-page .project__primary,
+    #detail-page .project__secondary {
+        display: block;
+    }
+
+    #detail-page .project__related {
+        margin-top: 24px;
+    }
+}
+
+/* The picture, leading as an event's does, with its likes and lists
+   under it, then its goal, task and where. */
+
+#detail-page .project__intro {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#detail-page .project__image {
+    margin: 0;
+}
+
+/* Pictures come wide, square and tall, and many are small logos. Each
+   fills the column's width, up to a 4:3 frame's height: wider pictures
+   fill the frame, and narrower ones sit whole in the middle of it, with
+   the page around them, instead of running on down the page. The frame is
+   drawn, so that the page around a narrow picture is plainly the frame's. */
+#detail-page .project__frame {
+    position: relative;
+    container-type: inline-size;
+    overflow: hidden;
+    border: 1px solid var(--detail-line);
+    border-radius: 4px;
+}
+
+#detail-page .project__frame img {
+    display: block;
+    margin: 0;
+    width: 100%;
+    height: auto;
+    max-height: 75cqw;
+    object-fit: contain;
+}
+
+#detail-page .project__image figcaption {
+    margin-top: 6px;
+    font-size: 15px;
+}
+
+#detail-page .project__reactions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 24px;
+}
+
+/* Along the picture's foot, clear of what's in the middle of it. */
+#detail-page .project__ended {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 6px;
+    background: rgba(36, 40, 78, 0.85);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+}
+
+#detail-page .project__like,
+#detail-page .project__lists > summary,
+#detail-page a.project__lists {
+    min-height: 32px;
+    font-size: 15px;
+}
+
+#detail-page .project__like .detail__icon {
+    width: 18px;
+    height: 18px;
+}
+
+#detail-page .project__lists {
+    position: relative;
+}
+
+#detail-page .project__lists > summary {
+    list-style: none;
+}
+
+#detail-page .project__lists > summary::-webkit-details-marker {
+    display: none;
+}
+
+#detail-page .project__lists-menu {
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 10;
+    width: 280px;
+    padding: 12px 16px;
+    border: 1px solid var(--detail-line);
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 4px 16px rgba(36, 40, 78, 0.15);
+    font-size: 15px;
+}
+
+#detail-page .project__lists-menu form {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+#detail-page .project__listed li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#detail-page .project__unlist {
+    min-width: 32px;
+    min-height: 32px;
+    border: 0;
+    background: none;
+    color: var(--detail-heading);
+    font-size: 20px;
+    cursor: pointer;
+}
+
+#detail-page .project__facts > div {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--detail-line);
+}
+
+#detail-page .project__facts dt {
+    font-size: 16px;
+    color: var(--detail-heading);
+}
+
+/* The details */
+
+#detail-page .project__body > .detail__section:first-child h2 {
+    margin-top: 32px;
+}
+
+/* A long description, until it's asked for whole. */
+#detail-page .project__collapsible {
+    position: relative;
+    max-height: 8em;
+    overflow: hidden;
+}
+
+#detail-page .project__collapsible::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2em;
+    background: linear-gradient(rgba(255, 255, 255, 0), #fff);
+}
+
+#detail-page .project__collapsible--open {
+    max-height: none;
+}
+
+#detail-page .project__collapsible--open::after {
+    display: none;
+}
+
+#detail-page .project__how-to {
+    margin-top: 1em;
+}
+
+#detail-page .project__subheading {
+    margin: 24px 0 8px;
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--detail-heading);
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#detail-page .project__platform p + p {
+    margin-top: 8px;
+}
+
+#detail-page .project__connected {
+    font-size: 15px;
+    color: var(--project-success);
+}
+
+#detail-page .project__steps {
+    margin: 12px 0;
+    padding-left: 1.5em;
+    list-style: decimal;
+}
+
+#detail-page .project__connect {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 8px;
+}
+
+#detail-page .project__connect input {
+    flex: 1 1 220px;
+}
+
+#detail-page .detail__rows ul {
+    list-style: none;
+}
+
+/* The panel */
+
+#detail-page .project__flavour {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+}
+
+#detail-page .project__explain {
+    position: relative;
+}
+
+#detail-page .project__explain > summary {
+    list-style: none;
+    cursor: pointer;
+    color: var(--detail-action-dark);
+}
+
+#detail-page .project__explain > summary::-webkit-details-marker {
+    display: none;
+}
+
+#detail-page .project__explain > p {
+    position: absolute;
+    right: -8px;
+    top: 100%;
+    z-index: 10;
+    width: min(280px, 70vw);
+    padding: 10px 12px;
+    border-radius: 4px;
+    background: var(--detail-heading);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+#detail-page .project__affiliate {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+#detail-page .project__affiliate img {
+    height: 18px;
+    width: auto;
+    margin: 0;      /* not centered, as the site's images are */
+}
+
+/* In the color of the ⓘ above it, which explains the same way. */
+#detail-page .project__question {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--detail-action-dark);
+    color: #fff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 18px;
+    cursor: pointer;
+}
+
+#detail-page .project__question:hover {
+    background: var(--detail-action);
+}
+
+#detail-page .project__links li .detail__link-action {
+    text-align: left;
+}
+
+#detail-page .project__joined,
+#detail-page .project__note {
+    margin-top: 12px;
+    font-size: 15px;
+}
+
+#detail-page .project__note {
+    padding: 10px 12px;
+    border-left: 3px solid var(--detail-action);
+    background: #fff;
+}
+
+#detail-page .project__note p + p {
+    margin-top: 6px;
+}
+
+/* Related projects */
+
+#detail-page .project__related h2 {
+    margin: 0 0 8px;
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--detail-heading);
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#detail-page .project__related li {
+    padding: 4px 0;
+}
+
+/* Reviews */
+
+#detail-page .project__review {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--detail-line);
+}
+
+/* A review is plain text, written with its own line breaks, its bare
+   addresses links (rich_text::text_html). */
+#detail-page .project__review-text {
+    white-space: pre-line;
+}
+
+#detail-page .project__check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#detail-page .project__form .project__check {
+    font-weight: normal;
+}
+
+#detail-page .project__form .project__check input {
+    width: auto;
+}
+
+#detail-page .project__button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Forms, in the page and its dialogs */
+
+#detail-page .project__form {
+    display: grid;
+    gap: 6px;
+}
+
+#detail-page .project__form label {
+    margin-top: 6px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#detail-page .project__form input,
+#detail-page .project__form textarea,
+#detail-page .project__lists-menu input,
+#detail-page .project__lists-menu select,
+#detail-page .project__connect input {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid #8A8A8A;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 16px;
+}
+
+#detail-page .project__button {
+    min-height: 40px;
+    padding: 6px 16px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--detail-action);
+    color: #fff;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#detail-page .project__button:hover {
+    background: var(--detail-action-dark);
+}
+
+#detail-page .project__inline-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--detail-action);
+    font: inherit;
+    cursor: pointer;
+}
+
+#detail-page .project__inline-button:hover {
+    text-decoration: underline;
+}
+
+#detail-page .project__problem {
+    margin-top: 6px;
+    color: var(--detail-alert);
+    font-size: 15px;
+}
+
+#detail-page .project__said {
+    margin-top: 6px;
+    color: var(--project-success);
+    font-size: 15px;
+}
+
+#detail-page .project__leaving {
+    font-weight: 600;
+}

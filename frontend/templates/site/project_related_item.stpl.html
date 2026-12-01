@@ -1,0 +1,8 @@
+<%# One related project picked (`RelatedItem`, src/project/form.rs), its id
+    and name submitted under `prefix`. %>
+<li class="related-item" data-related-item>
+  <span class="related-name"><%= self.name %></span>
+  <input type="hidden" name="<%= &self.prefix %>[id]" value="<%= self.id %>" data-related-id>
+  <input type="hidden" name="<%= &self.prefix %>[name]" value="<%= self.name %>" data-related-name>
+  <button type="button" class="tag-pill-remove" aria-label="Remove <%= self.name %>" data-remove-related>&times;</button>
+</li>

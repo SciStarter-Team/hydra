@@ -12,6 +12,9 @@ pub enum TimeFormat {
     Year,
     /// The month and day, without the year: "APR 15".
     MonthDay,
+    /// The date spelled out, with the day of the week: "Wednesday, November
+    /// 25, 2026", as orrery's event page writes a session's day.
+    LongDate,
 }
 
 impl TimeFormat {
@@ -25,6 +28,7 @@ impl TimeFormat {
             TimeFormat::Day => "day",
             TimeFormat::Year => "year",
             TimeFormat::MonthDay => "month-day",
+            TimeFormat::LongDate => "long-date",
         }
     }
 }
@@ -67,6 +71,7 @@ fn fallback(ts: Timestamp, format: TimeFormat) -> String {
         TimeFormat::Day => utc.strftime("%-d").to_string(),
         TimeFormat::Year => utc.strftime("%Y").to_string(),
         TimeFormat::MonthDay => utc.strftime("%b %-d").to_string().to_uppercase(),
+        TimeFormat::LongDate => utc.strftime("%A, %B %-d, %Y").to_string(),
     }
 }
 
@@ -129,10 +134,12 @@ impl<'a> Clocks<'a> {
         }
     }
 
-    /// `ts` as `format` writes it on these clocks, naming the zone, for a
-    /// reader without scripts: on a place's clocks as the browser would, and
-    /// the viewer's, unknown here, as UTC.
-    fn fallback(self, ts: Timestamp, format: TimeFormat) -> String {
+    /// `ts` as `format` writes it on these clocks, for a reader without
+    /// scripts: on a place's clocks as the browser would, and the viewer's,
+    /// unknown here, as UTC. With it, the short name of the zone when the
+    /// format tells the time of day, as the script names it; a date names
+    /// none, its day being the clocks' own.
+    fn fallback(self, ts: Timestamp, format: TimeFormat) -> (String, Option<String>) {
         let zoned = match self {
             Clocks::Viewer => ts.to_zoned(TimeZone::UTC),
             Clocks::Zone(tz) => ts.to_zoned(tz.clone()),
@@ -140,14 +147,27 @@ impl<'a> Clocks<'a> {
         let pattern = match format {
             TimeFormat::Date => "%B %-d, %Y",
             TimeFormat::ShortDate => "%b %-d, %Y",
-            TimeFormat::Time => "%-I:%M %p %Z",
-            TimeFormat::DateTime => "%B %-d, %Y, %-I:%M %p %Z",
-            TimeFormat::Month => return zoned.strftime("%b").to_string().to_uppercase(),
+            TimeFormat::Time => "%-I:%M %p",
+            TimeFormat::DateTime => "%B %-d, %Y, %-I:%M %p",
+            TimeFormat::Month => return (zoned.strftime("%b").to_string().to_uppercase(), None),
             TimeFormat::Day => "%-d",
             TimeFormat::Year => "%Y",
-            TimeFormat::MonthDay => return zoned.strftime("%b %-d").to_string().to_uppercase(),
+            TimeFormat::MonthDay => {
+                return (zoned.strftime("%b %-d").to_string().to_uppercase(), None);
+            }
+            TimeFormat::LongDate => "%A, %B %-d, %Y",
         };
-        zoned.strftime(pattern).to_string()
+        let zone = matches!(format, TimeFormat::Time | TimeFormat::DateTime)
+            .then(|| zoned.strftime("%Z").to_string());
+        (zoned.strftime(pattern).to_string(), zone)
+    }
+}
+
+/// `text`, followed by the name of its zone if it has one.
+fn named(text: String, zone: Option<String>) -> String {
+    match zone {
+        Some(zone) => format!("{text} {zone}"),
+        None => text,
     }
 }
 
@@ -157,10 +177,11 @@ pub fn zoned_time(input: &str, format: TimeFormat, clocks: Clocks<'_>) -> String
     let Some(ts) = parse_timestamp(input) else {
         return String::new();
     };
+    let (text, zone) = clocks.fallback(ts, format);
     format!(
         r#"<time datetime="{ts}" data-format="{format}"{}>{}</time>"#,
         clocks.attributes(),
-        clocks.fallback(ts, format)
+        named(text, zone)
     )
 }
 
@@ -174,15 +195,22 @@ pub fn zoned_time_range(begin: &str, end: &str, format: TimeFormat, clocks: Cloc
         return zoned_time(begin, format, clocks);
     }
     // A span within what `format` tells (a session within a day, told as
-    // dates) is told once, as the script's `formatRange` tells it.
-    let (from, to) = (
+    // dates) is told once, as the script's `formatRange` tells it. The zone
+    // is named once, after the end, unless the clocks change during the span
+    // ("11:00 PM CST &ndash; 5:00 AM CDT"), as the script names it.
+    let ((from, from_zone), (to, to_zone)) = (
         clocks.fallback(begin_ts, format),
         clocks.fallback(end_ts, format),
     );
-    let text = if from == to {
-        from
+    let text = if from_zone == to_zone {
+        let span = if from == to {
+            from
+        } else {
+            format!("{from} &ndash; {to}")
+        };
+        named(span, to_zone)
     } else {
-        format!("{from} &ndash; {to}")
+        format!("{} &ndash; {}", named(from, from_zone), named(to, to_zone))
     };
     format!(
         r#"<time datetime="{begin_ts}" data-end="{end_ts}" data-format="{format}"{}>{text}</time>"#,
@@ -249,6 +277,43 @@ mod tests {
                 Clocks::Zone(&tz)
             )
             .contains("Mar 5, 2027 &ndash; Mar 7, 2027")
+        );
+    }
+
+    #[test]
+    fn a_span_names_its_zone_once_unless_the_clocks_change() {
+        let tz = TimeZone::get("America/Chicago").unwrap();
+        assert!(
+            zoned_time_range(
+                "2027-03-05T21:30:00Z",
+                "2027-03-05T23:00:00Z",
+                TimeFormat::Time,
+                Clocks::Zone(&tz)
+            )
+            .contains(">3:30 PM &ndash; 5:00 PM CST</time>")
+        );
+        // Chicago's clocks go forward at 2:00 AM on March 14, 2027.
+        assert!(
+            zoned_time_range(
+                "2027-03-14T05:00:00Z",
+                "2027-03-14T10:00:00Z",
+                TimeFormat::Time,
+                Clocks::Zone(&tz)
+            )
+            .contains(">11:00 PM CST &ndash; 5:00 AM CDT</time>")
+        );
+    }
+
+    #[test]
+    fn a_date_is_the_day_on_the_events_clocks_and_names_no_zone() {
+        let tz = TimeZone::get("America/Chicago").unwrap();
+        assert!(
+            zoned_time(
+                "2027-03-06T03:00:00Z",
+                TimeFormat::ShortDate,
+                Clocks::Zone(&tz)
+            )
+            .contains(">Mar 5, 2027</time>")
         );
     }
 

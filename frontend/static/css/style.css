@@ -75,7 +75,6 @@
 @import "./components/flip.css" layer(hydra);
 @import "./components/dashboard.css" layer(hydra);
 @import "./components/concierge.css" layer(hydra);
-@import "./components/editor-nav.css" layer(hydra);
 @import "./components/web-awesome-overrides.css" layer(hydra);
 
 
@@ -83,7 +82,7 @@
 @import "./pages/communities.css" layer(hydra);
 @import "./pages/organization.css" layer(hydra);
 @import "./pages/csm.css" layer(hydra);
-@import "./pages/project.css" layer(hydra);
+@import "./pages/detail.css" layer(hydra);
 @import "./pages/api.css" layer(hydra);
 @import "./pages/data.css" layer(hydra);
 @import "./pages/schema.css" layer(hydra);

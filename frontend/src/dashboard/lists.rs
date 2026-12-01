@@ -92,26 +92,47 @@ pub async fn create(
     Form(form): Form<CreateListForm>,
 ) -> Result<Response, Error> {
     let user_info = user_info.ok_or_else(|| anyhow!("Login required"))?;
-    if !form.name.trim().is_empty() {
-        let list = EntityList {
-            list_id: Ulid::new(),
-            created_at: TimeString::now().to_string(),
-            private: form.private.unwrap_or(false),
-            owner_id: user_info.user_id,
-            delegate_id: None,
-            name: form.name.trim().to_string(),
-            note: form.note,
-            sidebar: String::new(),
-            slug: None,
-            hide_identity_form: false,
-            image: String::new(),
-        };
-        list.store().await?;
-        // Creating a list completes the Higher Education "list" step (no-op
-        // unless the user is in that training and has finished the tutorial).
-        crate::training::highered::record_list_step(&user_info.user_id.to_string()).await;
-    }
+    create_list(
+        user_info.user_id,
+        &form.name,
+        form.note,
+        form.private.unwrap_or(false),
+    )
+    .await?;
     Ok(Redirect::see_other("/dashboard/lists").into_response())
+}
+
+/// Make `owner` a list called `name`, with `note`, private or not; none
+/// when `name` is blank.
+pub async fn create_list(
+    owner: Ulid,
+    name: &str,
+    note: String,
+    private: bool,
+) -> Result<Option<EntityList>, Error> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+
+    let list = EntityList {
+        list_id: Ulid::new(),
+        created_at: TimeString::now().to_string(),
+        private,
+        owner_id: owner,
+        delegate_id: None,
+        name: name.to_string(),
+        note,
+        sidebar: String::new(),
+        slug: None,
+        hide_identity_form: false,
+        image: String::new(),
+    };
+    list.store().await?;
+    // Creating a list completes the Higher Education "list" step (no-op
+    // unless the user is in that training and has finished the tutorial).
+    crate::training::highered::record_list_step(&owner.to_string()).await;
+    Ok(Some(list))
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,12 +210,25 @@ pub async fn add_entry(
     let user_info = user_info.ok_or_else(|| anyhow!("Login required"))?;
     let list_ulid = parse_ulid(&list_id, "list id")?;
 
-    let role = role_for(&list_ulid, user_info.user_id).await?;
+    add_entry_for(user_info.user_id, list_ulid, &form.entity_slug, form.note).await?;
+
+    Ok(Redirect::see_other("/dashboard/lists").into_response())
+}
+
+/// Put the page at `slug` on the list `list_id`, with `note`, for `user`,
+/// who has to be able to edit the list. A slug naming no page adds nothing.
+pub async fn add_entry_for(
+    user: Ulid,
+    list_id: Ulid,
+    slug: &str,
+    note: String,
+) -> Result<(), Error> {
+    let role = role_for(&list_id, user).await?;
     if !role.can_edit() {
         return Err(anyhow!("You do not have edit access to this list"));
     }
 
-    let slug = form.entity_slug.trim();
+    let slug = slug.trim();
     if !slug.is_empty() {
         let exists =
             sqlx::query_scalar!(r#"SELECT slug FROM entities WHERE slug = ? LIMIT 1"#, slug)
@@ -204,22 +238,22 @@ pub async fn add_entry(
         if exists.is_some() {
             let entry = EntityListEntry {
                 entry_id: Ulid::new(),
-                list_id: list_ulid,
+                list_id,
                 priority: 0,
                 added_at: TimeString::now().to_string(),
                 entity_slug: slug.to_string(),
-                note: form.note,
+                note,
                 link: String::new(),
                 published: true,
             };
             entry.store().await?;
             // Adding to a list completes the Higher Education "list" step (no-op
             // unless the user is in that training and has finished the tutorial).
-            crate::training::highered::record_list_step(&user_info.user_id.to_string()).await;
+            crate::training::highered::record_list_step(&user.to_string()).await;
         }
     }
 
-    Ok(Redirect::see_other("/dashboard/lists").into_response())
+    Ok(())
 }
 
 #[handler]
@@ -232,19 +266,25 @@ pub async fn remove_entry(
     let list_ulid = parse_ulid(&list_id, "list id")?;
     let entry_ulid = parse_ulid(&entry_id, "entry id")?;
 
-    let role = role_for(&list_ulid, user_info.user_id).await?;
+    remove_entry_for(user_info.user_id, list_ulid, entry_ulid).await?;
+
+    Ok(Redirect::see_other("/dashboard/lists").into_response())
+}
+
+/// Take the entry `entry_id` off the list `list_id`, for `user`, who has to
+/// be able to edit the list.
+pub async fn remove_entry_for(user: Ulid, list_id: Ulid, entry_id: Ulid) -> Result<(), Error> {
+    let role = role_for(&list_id, user).await?;
     if !role.can_edit() {
         return Err(anyhow!("You do not have edit access to this list"));
     }
 
-    let entry = EntityListEntry::load(entry_ulid).await?;
-    if entry.list_id != list_ulid {
+    let entry = EntityListEntry::load(entry_id).await?;
+    if entry.list_id != list_id {
         return Err(anyhow!("Entry does not belong to this list"));
     }
 
-    EntityListEntry::delete(entry_ulid).await?;
-
-    Ok(Redirect::see_other("/dashboard/lists").into_response())
+    EntityListEntry::delete(entry_id).await
 }
 
 #[derive(Debug, Deserialize)]

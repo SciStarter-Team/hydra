@@ -22,9 +22,8 @@ mod moore;
 mod project_locations;
 mod projectmap;
 mod referrals;
-mod report_range;
+pub(crate) mod report_range;
 mod reports;
-mod solar_system;
 mod usermap;
 
 /// All `/staff/` endpoints, gated as a whole by `StaffOnly` (mirrors how the
@@ -120,9 +119,11 @@ pub fn routes() -> impl poem::Endpoint {
             "/projectmap/projects.geojson",
             get(projectmap::projects_geojson),
         )
+        // The staff CSV `/ssa-progress` replaced; a route rather than a
+        // `Redirect` entity because the catch-all never sees inside `/staff`.
         .at(
             "/solar-system-ambassadors",
-            get(solar_system::solar_system_ambassadors),
+            get(crate::ssa_progress::legacy_staff_csv),
         )
         .at("/usermap/map.html", get(usermap::map_html))
         .at("/usermap/users.geojson", get(usermap::users_geojson))

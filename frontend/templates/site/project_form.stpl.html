@@ -1,0 +1,429 @@
+<% use crate::component::line_icon::LineIcon; %>
+<% use crate::component::floating_field::{FieldIcon, FieldKind, FieldProblems, FloatingField}; %>
+<% use crate::project::form::{FormShell, RelatedPicker, ReferenceRow, InvestigatorRow, ResourceRow, options, text_field}; %>
+<% use crate::project::form::values::{Flag, List, Text}; %>
+<% use crate::schema::fields::{PROJECT_DIFFICULTIES, PROJECT_LOCATION_TYPES, PROJECT_PROMOTION_TIMES, PROJECT_STATUSES, PROMOTE_ON_TARGET}; %>
+<% let errors = &self.errors; %>
+<% let values = &self.values; %>
+<% let editing = self.editing.is_some(); %>
+<% let check_path = self.check_path(); %>
+<% let mut lists = self.lists; %>
+<% let text = |t: Text, label: &'static str| text_field(values, errors, t, label); %>
+<% let not = self.editing.as_ref().map(|editing| editing.project_id.to_string()).unwrap_or_default(); %>
+<%# The project form (`FormShell`, src/project/form.rs), adding a project or
+    editing one, as orrery's one project form does both: what a submission
+    made with htmx swaps in place.
+
+    `novalidate`: every check is the server's (`project::form::check`), so a
+    refusal always looks the same, the field outlined with the problem under
+    it and counted above the submit button; the page's script asks the server
+    (`data-check`) as the person goes. The `required` attributes stay for assistive technology.
+
+    Fields that only some answers need carry `data-when`, which the form's
+    stylesheet shows only while those answers are chosen. %>
+<div class="add-form-shell" id="project-form-shell" data-form-shell>
+  <%# Among the editor pages, their bar heads the page, naming the
+      project. %>
+  <%# An edit is titled by the frame of the editor pages it is shown in. %>
+  <% if self.editing.is_none() { %><h1 class="add-form-title">Add Your Project</h1><% } %>
+
+  <% if !editing { %>
+  <%+ crate::add::ExchangeNotice { exchange: self.exchange.as_ref(), publishes: self.publishes, noun: "project", path: crate::project::form::ADD_PATH, oob: false } %>
+  <% } %>
+
+  <%# Until the next change. %>
+  <% if self.just_saved { %><p class="form-saved-notice" role="status" tabindex="-1" autofocus data-saved-notice>Your changes are saved.</p><% } %>
+
+  <form method="post" action="<%= &self.action %>" class="add-form" id="project-form" novalidate
+        hx-post="<%= &self.action %>" hx-target="#project-form-shell" hx-swap="outerHTML" hx-disable="find .add-form-submit"
+        data-detail-form data-project-form data-check="<%= &check_path %>" data-next-key="<%= values.next_key() %>"<% if editing { %> data-editing<% } %>>
+    <% if !editing { %>
+    <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &values.exchange %>">
+    <% } %>
+
+    <div class="add-area add-area-note">
+      <% if !editing { %>
+      <p class="field-help">Projects published on SciStarter also appear on ScienceNearMe.org and other sites that use our open resources, so more people can find and join yours. Once you submit it, our editors will review it and let you know if they have questions or when it's published. See our <a href="https://scistarter.org/about#cataloging-guidelines" target="_blank" rel="noopener">Cataloging Guidelines</a> for what we publish.</p>
+      <% } %>
+      <p class="field-help">Fields marked <span aria-hidden="true">*</span> are required.</p>
+    </div>
+
+    <div class="add-area add-area-name">
+      <%+ FloatingField::new(FieldKind::Text, "name", "Project name", values.name.as_str()).id("project-name").required().errors(errors) %>
+    </div>
+
+    <section class="add-section" aria-labelledby="add-section-about">
+      <h2 id="add-section-about" class="add-section-title"><%+ LineIcon::Document.with_class("add-section-icon") %><span>About your project</span></h2>
+
+      <div>
+        <%+ text(Text::Goal, "Goal").hint("e.g., Monitor marine mammals around New York City").required().limit(crate::project::rules::SUMMARY_LIMIT).described_by("goal-help") %>
+        <p id="goal-help" class="field-help">In a few words, what the project aims to do.</p>
+      </div>
+      <div>
+        <%+ text(Text::Task, "Task for the participant").hint("e.g., Collect sightings of marine mammals").required().limit(crate::project::rules::SUMMARY_LIMIT).described_by("task-help") %>
+        <p id="task-help" class="field-help">In a few words, what a participant does.</p>
+      </div>
+      <div>
+        <%+ text(Text::Description, "Project description").required().described_by("description-help") %>
+        <p id="description-help" class="field-help">Separate paragraphs with blank lines. Don't use HTML tags or links.</p>
+      </div>
+
+      <div class="add-stack">
+        <%+ self.image %>
+      </div>
+
+      <div>
+        <%+ text(Text::Presenter, "Presenting organization").hint("Organization name") %>
+      </div>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-join">
+      <h2 id="add-section-join" class="add-section-title"><%+ LineIcon::Route.with_class("add-section-icon") %><span>Taking part</span></h2>
+
+      <%+ FormShell::checklist(&mut lists, List::Audience) %>
+
+      <div>
+        <%+ text(Text::HowToJoin, "How to get started").required().described_by("how-to-join-help") %>
+        <p id="how-to-join-help" class="field-help">Separate paragraphs with blank lines, and don't use HTML tags. Links will be clickable.</p>
+      </div>
+      <div>
+        <%+ text(Text::SignupUrl, "Where people sign up or join").hint("e.g., https://my-project.org/signup") %>
+      </div>
+      <div class="field-pair">
+        <div>
+          <%+ text(Text::ParticipationSchedule, "How often to take part").described_by("schedule-help") %>
+          <p id="schedule-help" class="field-help">How often should one participant contribute?</p>
+        </div>
+        <div class="pill-field">
+          <label class="pill-body">
+            <span class="pill-label">Time each time</span>
+            <select name="time_per_participation">
+              <option value=""<% if values.time_per_participation.is_empty() { %> selected<% } %>></option>
+              <% for (id, name) in FormShell::times() { %>
+              <option value="<%= &id %>"<% if values.time_per_participation == id { %> selected<% } %>><%= name %></option>
+              <% } %>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <fieldset class="choice-group">
+        <legend>Difficulty</legend>
+        <div class="radio-options">
+          <% for (answer, means) in options(PROJECT_DIFFICULTIES) { %>
+          <label class="radio-option"><input type="radio" name="difficulty" value="<%= &answer %>"<% if FormShell::is(values.difficulty, &answer) { %> checked<% } %>> <span><%= means %></span></label>
+          <% } %>
+        </div>
+      </fieldset>
+
+      <div>
+        <%+ text(Text::ConsentStatement, "Consent statement").described_by("consent-help") %>
+        <p id="consent-help" class="field-help">If participants must agree to terms before taking part, enter them here.</p>
+      </div>
+      <div class="field-pair">
+        <%+ text(Text::TrainingMaterials, "Training materials").hint("https://…") %>
+        <%+ text(Text::ClassroomMaterials, "Educator's guides").hint("https://…") %>
+      </div>
+
+      <%# Data sheets, identification guides and the like, shown with the
+          project: each a name and a link, uploaded or typed. %>
+      <fieldset class="choice-group">
+        <legend>Additional resources</legend>
+        <p class="field-help">Resources, such as data sheets or an identification guide, to show with your project. Upload a JPEG, PNG or PDF file, or give its link.</p>
+        <div class="list-rows" data-row-list="resources">
+          <% for row in &values.resources { %><%+ ResourceRow { row, errors } %><% } %>
+        </div>
+        <button type="button" class="link-btn" data-add-row="resources">+ Add a resource</button>
+      </fieldset>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-where">
+      <h2 id="add-section-where" class="add-section-title"><%+ LineIcon::Pin.with_class("add-section-icon") %><span>Where</span></h2>
+
+      <% let location_problem = errors.described_by("location_type"); %>
+      <fieldset class="choice-group"<% if let Some(problem) = &location_problem { %> aria-describedby="<%= problem %>"<% } %> data-problem-holder>
+        <legend>Where can people do this project?<span class="pill-required" aria-hidden="true"> *</span></legend>
+        <div class="radio-options">
+          <% for (answer, means) in options(PROJECT_LOCATION_TYPES) { %>
+          <label class="radio-option">
+            <input type="radio" name="location_type" value="<%= &answer %>"<% if FormShell::is(values.location_type, &answer) { %> checked<% } %> required<% if location_problem.is_some() { %> aria-invalid="true"<% } %>>
+            <span><%= means %></span>
+          </label>
+          <% } %>
+        </div>
+        <%+ FieldProblems::under(errors, "location_type") %>
+      </fieldset>
+
+      <%# The area, drawn on the map or found by name. %>
+      <div class="add-stack" data-when="near">
+        <p class="field-help">The area is used to show your project to people who search in it. Choose one a little larger than where the work is done, but small enough to be focused.</p>
+        <span class="field-label">Area<span class="pill-required" aria-hidden="true"> *</span></span>
+        <div class="problem-holder" data-problem-holder>
+          <%+ self.region %>
+          <%+ FieldProblems::under(errors, "regions") %>
+        </div>
+        <div>
+          <%+ text(Text::RegionsDescription, "Name of the area").hint("e.g., Rocky Mountains").described_by("regions-description-help") %>
+          <p id="regions-description-help" class="field-help">What do most people call this area?</p>
+        </div>
+        <div>
+          <%+ text(Text::LocationDescription, "Description of the area").hint("e.g., the Eastern Shore of Chesapeake Bay").described_by("location-description-help") %>
+          <p id="location-description-help" class="field-help">If the map doesn't fully say where the project is, describe it here.</p>
+        </div>
+      </div>
+
+      <div class="add-stack" data-when="at">
+        <%+ text(Text::LocationName, "Name of the place") %>
+        <%+ text(Text::Address, "Street address").required() %>
+        <div class="field-pair">
+          <%+ text(Text::City, "City") %>
+          <%+ text(Text::State, "State / Province") %>
+        </div>
+        <div class="field-pair">
+          <%+ text(Text::Zip, "ZIP / Postal code") %>
+          <%+ text(Text::Country, "Country") %>
+        </div>
+        <%+ text(Text::Other, "Other location details") %>
+      </div>
+
+      <div data-when="near-or-any">
+        <%+ text(Text::LocationLanduse, "Types of places").hint("e.g., streams, national parks, sports stadiums, cities").described_by("landuse-help") %>
+        <p id="landuse-help" class="field-help">The kinds of places where people can do the project, separated by commas.</p>
+      </div>
+
+      <fieldset class="choice-group">
+        <legend>How people take part</legend>
+        <div class="choice-options stacked-options">
+          <% for (flag, label, help) in [
+               (Flag::EntirelyOnline, "Online", "Done entirely online: participants don't travel, collect observations, or need instruments. An online project may still be limited to an area, given above."),
+               (Flag::OnDemand, "On demand", "Done at each participant's own pace and time, often over the internet."),
+               (Flag::InPerson, "In person", "Involves meeting people face to face, and possibly some travel."),
+               (Flag::Indoors, "Indoors", "Most or all of it can be done indoors."),
+               (Flag::Outdoors, "Outdoors", "Most or all of it can be done outdoors."),
+             ] { %>
+          <label class="checkbox-option"><input type="checkbox" name="<%= flag.name() %>" value="yes"<% if values.flag(flag) { %> checked<% } %>> <span><%= label %><span class="radio-option-note"><%= help %></span></span></label>
+          <% } %>
+        </div>
+      </fieldset>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-when">
+      <h2 id="add-section-when" class="add-section-title"><%+ LineIcon::Calendar.with_class("add-section-icon") %><span>When</span></h2>
+      <p class="field-help">The first and last days people can take part. Leave them blank for an ongoing project.</p>
+      <div class="field-pair">
+        <%+ FloatingField::new(FieldKind::Date, "begin", "Begins", values.begin.as_str()).icon(FieldIcon::Calendar).errors(errors) %>
+        <%+ FloatingField::new(FieldKind::Date, "end", "Ends", values.end.as_str()).icon(FieldIcon::Calendar).errors(errors) %>
+      </div>
+      <div>
+        <div class="pill-field">
+          <label class="pill-body">
+            <span class="pill-label">Project status</span>
+            <select name="status" aria-describedby="status-help">
+              <% for (answer, means) in options(PROJECT_STATUSES) { %>
+              <option value="<%= &answer %>"<% if FormShell::is(values.status, &answer) { %> selected<% } %>><%= means %></option>
+              <% } %>
+            </select>
+          </label>
+        </div>
+        <p id="status-help" class="field-help">Projects are published once SciStarter staff approve them. &ldquo;Hidden&rdquo; keeps your project out of the project finder.</p>
+      </div>
+      <fieldset class="choice-group">
+        <legend>Completed</legend>
+        <p class="field-help">If the project is finished, the month and year it finished.</p>
+        <div class="field-pair">
+          <%+ FloatingField::new(FieldKind::Text, "month_completed", "Month (1–12)", values.month_completed.as_str()).errors(errors) %>
+          <%+ FloatingField::new(FieldKind::Text, "year_completed", "Year", values.year_completed.as_str()).errors(errors) %>
+        </div>
+      </fieldset>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-discover">
+      <h2 id="add-section-discover" class="add-section-title"><%+ LineIcon::Search.with_class("add-section-icon") %><span>Help people discover your project</span></h2>
+      <%+ FormShell::checklist(&mut lists, List::Topics) %>
+      <%+ self.tags %>
+      <%+ FormShell::checklist(&mut lists, List::Activities) %>
+      <%+ FormShell::checklist(&mut lists, List::Practices) %>
+      <div>
+        <%+ text(Text::PracticesHow, "How participants practice them").described_by("practices-how-help") %>
+        <p id="practices-how-help" class="field-help">How does your project exercise those practices?</p>
+      </div>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-web">
+      <h2 id="add-section-web" class="add-section-title"><%+ LineIcon::Globe.with_class("add-section-icon") %><span>Your project online</span></h2>
+      <%+ text(Text::Url, "Project website") %>
+      <div class="field-pair">
+        <%+ text(Text::TwitterName, "X name").hint("e.g., @my-project") %>
+        <%+ text(Text::FacebookPage, "Facebook page") %>
+      </div>
+      <div class="field-pair">
+        <%+ text(Text::InstagramPage, "Instagram page") %>
+        <%+ text(Text::BlogUrl, "Project blog") %>
+      </div>
+      <div class="field-pair">
+        <%+ text(Text::VideoUrl, "How-to video") %>
+        <%+ text(Text::VideoLabel, "How-to video's title").hint("e.g., How to do this project") %>
+      </div>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-need">
+      <h2 id="add-section-need" class="add-section-title"><%+ LineIcon::Backpack.with_class("add-section-icon") %><span>What participants need</span></h2>
+      <div>
+        <%+ FloatingField::new(FieldKind::Text, "total_expense", "Total cost to the participant", values.total_expense.as_str()).hint("e.g., 12.50").described_by("expense-help").errors(errors) %>
+        <p id="expense-help" class="field-help">Any fees, equipment, or other costs a participant has to pay.</p>
+      </div>
+      <div>
+        <%+ text(Text::Materials, "Materials and instruments").described_by("materials-help") %>
+        <p id="materials-help" class="field-help">Common materials participants need that the project doesn't provide.</p>
+      </div>
+      <div class="field-pair">
+        <%+ text(Text::AndroidApp, "Android app") %>
+        <%+ text(Text::IosApp, "iOS app") %>
+      </div>
+      <%+ FormShell::checklist(&mut lists, List::ParticipationTasks) %>
+      <div>
+        <%+ text(Text::SpecialSkills, "Special skills").described_by("skills-help") %>
+        <p id="skills-help" class="field-help">Any special skills needed to take part.</p>
+      </div>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-related">
+      <h2 id="add-section-related" class="add-section-title"><%+ LineIcon::Link.with_class("add-section-icon") %><span>Related projects</span></h2>
+      <%+ RelatedPicker { name: "part_of", label: "Part of a larger project", help: "Place your project under the umbrella of a larger one.", picked: values.part_of.iter().collect(), single: true, not: &not } %>
+      <%+ RelatedPicker { name: "associated_projects", label: "Connected projects", help: "Shown on your project's page, so participants can find other projects connected to it.", picked: values.associated_projects.iter().collect(), single: false, not: &not } %>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-contact">
+      <h2 id="add-section-contact" class="add-section-title"><%+ LineIcon::Mail.with_class("add-section-icon") %><span>Contact information</span></h2>
+      <%+ text(Text::ContactName, "Contact person's name").required() %>
+      <div>
+        <%+ text(Text::ContactAffiliation, "Contact person's affiliation").described_by("affiliation-help") %>
+        <p id="affiliation-help" class="field-help">Their institution, organization, agency, or the like.</p>
+      </div>
+      <div class="field-pair">
+        <%+ text(Text::ContactEmail, "Contact person's email").required() %>
+        <%+ text(Text::ContactPhone, "Contact person's phone") %>
+      </div>
+      <%+ text(Text::ContactAddress, "Contact person's postal address") %>
+      <div>
+        <%+ text(Text::NotificationEmail, "Notification email").described_by("notification-help") %>
+        <p id="notification-help" class="field-help">If given, SciStarter's messages about this project are also sent here.</p>
+      </div>
+
+      <% let manager_problem = errors.described_by("contact_is_manager"); %>
+      <fieldset class="choice-group" aria-describedby="<% if let Some(problem) = &manager_problem { %><%= problem %> <% } %>manager-help" data-problem-holder>
+        <legend>Is the contact person also the project manager?<span class="pill-required" aria-hidden="true"> *</span></legend>
+        <p id="manager-help" class="field-help">The project manager runs the project, and is responsible for it.</p>
+        <div class="radio-options">
+          <% for (value, label, answer) in [("yes", "Yes", true), ("no", "No", false)] { %>
+          <label class="radio-option">
+            <input type="radio" name="contact_is_manager" value="<%= value %>"<% if values.contact_is_manager == Some(answer) { %> checked<% } %> required<% if manager_problem.is_some() { %> aria-invalid="true"<% } %>>
+            <span><%= label %></span>
+          </label>
+          <% } %>
+        </div>
+        <%+ FieldProblems::under(errors, "contact_is_manager") %>
+      </fieldset>
+
+      <div class="add-stack" data-when="manager">
+        <%+ text(Text::ManagerName, "Project manager's name") %>
+        <%+ text(Text::ManagerAffiliation, "Project manager's affiliation") %>
+        <div class="field-pair">
+          <%+ text(Text::ManagerEmail, "Project manager's email") %>
+          <%+ text(Text::ManagerPhone, "Project manager's phone") %>
+        </div>
+        <%+ text(Text::ManagerAddress, "Project manager's postal address") %>
+      </div>
+
+      <div>
+        <%+ FloatingField::new(FieldKind::Text, "managers", "SciStarter accounts that manage this page", values.managers.as_str()).described_by("managers-help").errors(errors) %>
+        <p id="managers-help" class="field-help">The email addresses of the SciStarter accounts that may edit this project, separated by commas.<% if let Some(owner) = self.editing.as_ref().map(|editing| editing.owner.as_str()).filter(|owner| !owner.is_empty()) { %> The project's owner, <%= owner %>, may always edit it.<% } else if !editing { %> As the one adding it, you may always edit it.<% } %></p>
+      </div>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-promotion">
+      <h2 id="add-section-promotion" class="add-section-title"><%+ LineIcon::Megaphone.with_class("add-section-icon") %><span>Promoting your project</span></h2>
+      <fieldset class="choice-group">
+        <legend>When would you like SciStarter to promote it?</legend>
+        <div class="radio-options">
+          <% for (answer, means) in options(PROJECT_PROMOTION_TIMES) { %>
+          <label class="radio-option"><input type="radio" name="promotion_time" value="<%= &answer %>"<% if FormShell::is(values.promotion_time, &answer) { %> checked<% } %>> <span><%= means %></span></label>
+          <% if answer == PROMOTE_ON_TARGET.to_string() { %>
+          <div class="radio-option-field" data-when="specific">
+            <%+ FloatingField::new(FieldKind::Date, "promotion_target", "Preferred date", values.promotion_target.as_str()).icon(FieldIcon::Calendar).required().described_by("promotion-help").errors(errors) %>
+            <p id="promotion-help" class="field-help">We usually promote a project over two weeks.</p>
+          </div>
+          <% } %>
+          <% } %>
+        </div>
+      </fieldset>
+
+      <fieldset class="choice-group">
+        <legend>Media mentions and publications</legend>
+        <p class="field-help">Blog posts, articles, media coverage, and technical publications about your project from the past five years.</p>
+        <div class="list-rows" data-row-list="references">
+          <% for row in &values.references { %><%+ ReferenceRow { row, errors } %><% } %>
+        </div>
+        <button type="button" class="link-btn" data-add-row="references">+ Add a publication</button>
+      </fieldset>
+      <p class="field-help">We also offer premium services to promote your project. Email <a href="mailto:info@scistarter.org">info@SciStarter.org</a> to learn more.</p>
+    </section>
+
+    <section class="add-section" aria-labelledby="add-section-research">
+      <h2 id="add-section-research" class="add-section-title"><%+ LineIcon::Flask.with_class("add-section-icon") %><span>Reputation and research</span></h2>
+      <p class="field-help">This helps build your project's reputation with SciStarter and our partners, and gives researchers studying citizen science valuable data.</p>
+
+      <fieldset class="choice-group">
+        <legend>Principal investigators</legend>
+        <div class="list-rows" data-row-list="investigators">
+          <% for row in &values.investigators { %><%+ InvestigatorRow { row, errors } %><% } %>
+        </div>
+        <button type="button" class="link-btn" data-add-row="investigators">+ Add a principal investigator</button>
+      </fieldset>
+      <%+ text(Text::UniversityAffiliation, "Affiliated university") %>
+
+      <h3 class="add-subsection-title">The project's data</h3>
+      <div>
+        <%+ text(Text::DataResults, "What happens with the data?").described_by("data-results-help") %>
+        <p id="data-results-help" class="field-help">Will you make the data available to others, or anonymize it? What's planned for it in the long term? Good practice is a university repository, the <a href="https://osf.io/" target="_blank" rel="noopener">Open Science Framework</a>, or a repository listed at <a href="https://www.re3data.org" target="_blank" rel="noopener">re3data.org</a>.</p>
+      </div>
+      <div>
+        <%+ text(Text::DataLicense, "Data license").described_by("data-license-help") %>
+        <p id="data-license-help" class="field-help">The terms others may use the data under, such as one of the <a href="https://creativecommons.org/licenses" target="_blank" rel="noopener">Creative Commons licenses</a>.</p>
+      </div>
+      <%+ FormShell::checklist(&mut lists, List::DataAggregation) %>
+      <div>
+        <%+ text(Text::DataUrl, "Where the data is").described_by("data-url-help") %>
+        <p id="data-url-help" class="field-help">Ideally a persistent identifier for a time-stamped, unchanging copy; otherwise the data's repository.</p>
+      </div>
+      <div>
+        <%+ text(Text::MetadataUrl, "Where the metadata is").described_by("metadata-url-help") %>
+        <p id="metadata-url-help" class="field-help">Ideally with a data dictionary (codebook) full enough for an independent researcher to reproduce your analyses.</p>
+      </div>
+      <label class="checkbox-option"><input type="checkbox" name="<%= Flag::DataVisualization.name() %>" value="yes"<% if values.flag(Flag::DataVisualization) { %> checked<% } %>> <span>The data can be visualized online<span class="radio-option-note">Through an online service, such as an OGC Web Map Service (WMS).</span></span></label>
+      <%+ FormShell::checklist(&mut lists, List::DataAccess) %>
+      <%+ FormShell::checklist(&mut lists, List::DataConsent) %>
+
+      <h3 class="add-subsection-title">Outcomes, sponsors and stakeholders</h3>
+      <%+ FormShell::checklist(&mut lists, List::IntendedOutcomes) %>
+      <%+ text(Text::OutcomeOther, "Other intended outcomes") %>
+      <%+ FormShell::checklist(&mut lists, List::Sponsors) %>
+      <%+ FormShell::checklist(&mut lists, List::Stakeholders) %>
+    </section>
+
+    <%# What stopped the last submission: what's there when the person comes
+        back to submit again. %>
+    <%+ crate::component::floating_field::SubmitProblem::of(errors, editing) %>
+    <div class="add-area add-area-actions">
+      <% if let Some(editing) = &self.editing { %>
+      <button type="submit" class="btn btn-primary add-form-submit">Save changes</button>
+      <%# Leaving with changes unsaved asks first (js/detail-form.js). %>
+      <a class="add-form-cancel" href="<%= crate::project::detail::path(&editing.slug) %>" data-discard>Back to the project</a>
+      <% } else { %>
+      <p id="review-note" class="field-help">Once you submit your project, SciStarter staff will review it before publishing it.</p>
+      <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note">Submit project for review</button>
+      <a class="add-form-cancel" href="/add">Cancel</a>
+      <% } %>
+    </div>
+  </form>
+</div>

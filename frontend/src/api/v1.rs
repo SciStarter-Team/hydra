@@ -28,8 +28,8 @@ use serde::Deserialize;
 use ulid::Ulid;
 
 use super::{check_api_key_permission, origin};
-use crate::choice::{ChoiceList, ChoiceValue};
 use crate::api::fields::Notes;
+use crate::choice::{ChoiceList, ChoiceValue};
 
 #[derive(Debug, Deserialize)]
 struct ApiKeyQuery {

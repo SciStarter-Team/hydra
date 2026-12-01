@@ -318,7 +318,10 @@ pub async fn forward(req: &Request) -> Result<GeocodeForwardResponse, Error> {
         None => look_up(&query, &country).await?,
     };
 
-    if let Some(state) = message.within.as_ref().and_then(|within| within.state.as_deref())
+    if let Some(state) = message
+        .within
+        .as_ref()
+        .and_then(|within| within.state.as_deref())
         && !found.state_code.is_empty()
         && !found.state_code.eq_ignore_ascii_case(state.trim())
     {

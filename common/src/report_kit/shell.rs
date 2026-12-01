@@ -1,6 +1,6 @@
-//! The page a monthly report is served in (`shell.html`), and the chart
-//! section its data fragment opens with. **Shared file**; see
-//! `report_kit.rs`.
+//! The page a monthly report is served in (`shell.html`), the chart section
+//! its data fragment opens with, and the stylesheet (`style.css`) every
+//! report page shares. **Shared file**; see `report_kit.rs`.
 //!
 //! The markup lives here rather than in either site's templates because the
 //! two sites' template engines disagree on how a template names its fields,
@@ -12,6 +12,11 @@ use super::format::escape;
 use super::month::Range;
 
 const SHELL: &str = include_str!("shell.html");
+
+/// The report pages' stylesheet, for a page's `<style>` element. Reports
+/// that are not monthly, and so have their own document rather than
+/// [`page`]'s, use it too, so that every report looks the same.
+pub const STYLE: &str = include_str!("style.css");
 
 /// What distinguishes one report's page from another's.
 pub struct Page<'a> {
@@ -34,6 +39,7 @@ pub fn page(page: &Page<'_>, range: Range) -> String {
         .collect();
 
     SHELL
+        .replace("{{style}}", STYLE)
         .replace("{{title}}", &escape(page.title))
         .replace("{{standfirst}}", &escape(page.standfirst))
         .replace("{{links}}", &links.join("\n          "))

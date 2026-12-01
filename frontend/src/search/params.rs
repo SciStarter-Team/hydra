@@ -1,0 +1,202 @@
+//! A Project Finder search as its address spells it, which is how orrery's
+//! finder spells it (its `FinderParams`), so that a link to either server's
+//! finder reads the same here. Choices are written as hydra's slugs
+//! ([`FinderQuery::params`]) and read as a slug, an orrery id or an exact
+//! name ([`ChoiceValue::addressed`]).
+
+use url::form_urlencoded;
+
+use crate::choice::{ChoiceList, ChoiceLists, ChoiceValue};
+
+use super::query::{Filter, FinderQuery, Sort, coordinate};
+
+/// What a Project Finder address asks for.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FinderParams {
+    pairs: Vec<(String, String)>,
+}
+
+impl FinderParams {
+    /// The parameters of the query string `query`.
+    pub fn parse(query: &str) -> FinderParams {
+        FinderParams {
+            pairs: form_urlencoded::parse(query.as_bytes())
+                .into_owned()
+                .collect(),
+        }
+    }
+
+    /// Every value given for `name`, in order.
+    pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.pairs
+            .iter()
+            .filter(move |(given, _)| given == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The last value given for `name`, trimmed.
+    pub fn last<'a>(&'a self, name: &'a str) -> Option<&'a str> {
+        self.all(name).last().map(str::trim)
+    }
+
+    /// The text given for `name`, or "".
+    fn text(&self, name: &str) -> String {
+        self.last(name).unwrap_or_default().to_owned()
+    }
+
+    /// A yes-or-no that defaults to yes: a form's checkbox follows a hidden
+    /// `false`, so it says `true` last when it's ticked, and the last word
+    /// counts.
+    fn flag(&self, name: &str) -> bool {
+        self.last(name).is_none_or(|value| value != "false")
+    }
+
+    /// The page asked for, counting from 1.
+    pub fn page(&self) -> u32 {
+        self.last("page")
+            .and_then(|page| page.parse::<u32>().ok())
+            .unwrap_or(1)
+            .max(1)
+    }
+
+    /// Whether the visitor came asking for what's near them (`near=me`),
+    /// which the page asks their device for.
+    pub fn near_me(&self) -> bool {
+        self.last("near") == Some("me")
+    }
+
+    /// Where the visitor came from, when the page links back there.
+    pub fn back(&self) -> String {
+        self.text("back")
+    }
+
+    /// The slugs of the values of `list` given for `name`. A value that
+    /// names nothing is kept as given, and so matches nothing, as orrery's
+    /// search finds nothing for a value it doesn't know.
+    fn choices(&self, name: &str, list: ChoiceList, lists: &ChoiceLists) -> Vec<String> {
+        let values = lists.get(list);
+        let mut slugs: Vec<String> = Vec::new();
+        for given in self
+            .all(name)
+            .map(str::trim)
+            .filter(|given| !given.is_empty())
+        {
+            let slug = ChoiceValue::addressed(values, given)
+                .map_or_else(|| given.to_owned(), |value| value.slug.clone());
+            if !slugs.contains(&slug) {
+                slugs.push(slug);
+            }
+        }
+        slugs
+    }
+
+    /// The search asked for, its choices read against `lists`. Empty and
+    /// unknown filter numbers are ignored: the form's "Anywhere" gives an
+    /// empty one, and old links may carry numbers since retired.
+    pub fn query(&self, lists: &ChoiceLists) -> FinderQuery {
+        let mut filters: Vec<Filter> = Vec::new();
+        for filter in self
+            .all("filters")
+            .filter_map(|code| code.trim().parse::<i32>().ok())
+            .filter_map(Filter::from_code)
+        {
+            if !filters.contains(&filter) {
+                filters.push(filter);
+            }
+        }
+
+        FinderQuery {
+            phrase: self.text("phrase"),
+            location: self.text("location"),
+            longitude: coordinate(self.last("longitude")),
+            latitude: coordinate(self.last("latitude")),
+            activity: self.choices("activity", ChoiceList::Activity, lists),
+            topic: self.choices("topic", ChoiceList::Topic, lists),
+            audience: self.choices("audience", ChoiceList::Audience, lists),
+            filters,
+            sort: Sort::from_param(self.last("ordering").unwrap_or_default()),
+            tag: self.text("tag"),
+            sdg: self.text("SDG"),
+            events: self.flag("events"),
+            projects: self.flag("projects"),
+            active: self.flag("active"),
+            ..FinderQuery::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+
+    use super::*;
+
+    fn lists() -> ChoiceLists {
+        ChoiceLists::of([ChoiceValue {
+            list: ChoiceList::Topic,
+            slug: "ocean".into(),
+            name: "Ocean, Water, Marine & Terrestrial".into(),
+            position: 1,
+            orrery_id: Some(12),
+            deprecated: None,
+        }])
+    }
+
+    #[test]
+    fn a_query_reads_back_from_the_address_it_writes() {
+        let query = FinderQuery {
+            phrase: "rain gauge".into(),
+            topic: vec!["ocean".into()],
+            filters: vec![Filter::Affiliate, Filter::Online],
+            sort: Sort::Created,
+            events: false,
+            active: false,
+            tag: "birds".into(),
+            sdg: "SDG_13".into(),
+            ..FinderQuery::default()
+        };
+        let address = super::super::view::address("", &query.params());
+        let read = FinderParams::parse(address.trim_start_matches('?')).query(&lists());
+        check!(read == query);
+    }
+
+    #[test]
+    fn a_choice_is_read_by_slug_orrery_id_or_name() {
+        for given in ["ocean", "12", "Ocean, Water, Marine & Terrestrial"] {
+            let address = format!("topic={}", urlencoding::encode(given));
+            check!(FinderParams::parse(&address).query(&lists()).topic == ["ocean"]);
+        }
+        check!(FinderParams::parse("topic=99").query(&lists()).topic == ["99"]);
+    }
+
+    #[test]
+    fn a_checkbox_says_true_last_when_ticked() {
+        check!(
+            FinderParams::parse("events=false&events=true")
+                .query(&lists())
+                .events
+        );
+        check!(!FinderParams::parse("events=false").query(&lists()).events);
+        check!(FinderParams::parse("").query(&lists()).events);
+    }
+
+    #[test]
+    fn empty_and_unknown_filters_are_ignored() {
+        let query = FinderQuery {
+            filters: vec![Filter::WithinUsa],
+            ..FinderQuery::default()
+        };
+        check!(
+            FinderParams::parse("filters=&filters=6&filters=42&filters=x").query(&lists()) == query
+        );
+    }
+
+    #[test]
+    fn the_page_and_the_visitors_requests_are_read() {
+        let params = FinderParams::parse("page=3&near=me&back=philly");
+        check!(params.page() == 3);
+        check!(params.near_me());
+        check!(params.back() == "philly");
+        check!(FinderParams::parse("page=0").page() == 1);
+    }
+}

@@ -1,0 +1,11 @@
+<%# The rows the project form's script copies when one is added to a list
+    (`RowTemplates`, src/project/form.rs): blank, with the key 0, which the
+    script renames for the key it gives each, and a related project as the
+    picker adds it. %>
+<% use crate::project::form::{InvestigatorRow, ReferenceRow, RelatedItem, ResourceRow}; %>
+<% use crate::project::form::values::{Investigator, Reference, Resource}; %>
+<% let errors = &crate::component::floating_field::FormErrors::new(); %>
+<template id="project-row-references"><%+ ReferenceRow { row: &Reference::default(), errors } %></template>
+<template id="project-row-investigators"><%+ InvestigatorRow { row: &Investigator::default(), errors } %></template>
+<template id="project-row-resources"><%+ ResourceRow { row: &Resource::default(), errors } %></template>
+<template id="project-related-item"><%+ RelatedItem { prefix: String::new(), id: "", name: "" } %></template>

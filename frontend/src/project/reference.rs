@@ -16,6 +16,7 @@ use crate::peering::LoadStorePeered;
     strum::EnumString,
     strum::Display,
     PartialEq,
+    Eq,
 )]
 pub enum ReferenceType {
     #[default]
@@ -54,6 +55,14 @@ impl ReferenceType {
         ReferenceType::MediaCoverageList,
         ReferenceType::PublicationsList,
     ];
+
+    /// Orrery's number for the kind.
+    pub fn orrery_code(self) -> i64 {
+        ReferenceType::ALL
+            .iter()
+            .position(|kind| *kind == self)
+            .expect("every kind is numbered") as i64
+    }
 
     /// The kind orrery numbers `code`.
     pub fn from_orrery_code(code: i64) -> Option<ReferenceType> {

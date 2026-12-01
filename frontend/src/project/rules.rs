@@ -43,8 +43,8 @@ impl Summary {
         if text.is_empty() {
             return Some(
                 match self {
-                    Summary::Goal => "What is the project's goal?",
-                    Summary::Task => "What does a participant do to help the project?",
+                    Summary::Goal => "Enter the project's goal.",
+                    Summary::Task => "Say what a participant does to help the project.",
                 }
                 .to_string(),
             );
@@ -54,7 +54,7 @@ impl Summary {
         }
         (text.chars().count() > SUMMARY_LIMIT).then(|| {
             format!(
-                "Please enter a shorter description of the {} ({SUMMARY_LIMIT} characters)",
+                "Shorten the {} to {SUMMARY_LIMIT} characters or fewer.",
                 self.field()
             )
         })
@@ -69,10 +69,10 @@ mod tests {
 
     #[test]
     fn a_goal_and_a_task_are_required() {
-        check!(Summary::Goal.problem(" ", None).as_deref() == Some("What is the project's goal?"));
+        check!(Summary::Goal.problem(" ", None).as_deref() == Some("Enter the project's goal."));
         check!(
             Summary::Task.problem("", Some("")).as_deref()
-                == Some("What does a participant do to help the project?")
+                == Some("Say what a participant does to help the project.")
         );
     }
 
@@ -84,7 +84,7 @@ mod tests {
             Summary::Task
                 .problem(&format!("{at_limit}!"), None)
                 .as_deref()
-                == Some("Please enter a shorter description of the task (64 characters)")
+                == Some("Shorten the task to 64 characters or fewer.")
         );
     }
 

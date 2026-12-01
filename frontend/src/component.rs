@@ -1,4 +1,5 @@
 pub mod admin_layout;
+pub mod coverage_map;
 pub mod date_row;
 pub mod detail_page;
 pub mod detail_page_edit;
@@ -12,6 +13,7 @@ pub mod header;
 pub mod htmx_runtime;
 pub mod image_field;
 pub mod layout;
+pub mod line_icon;
 pub mod location_picker;
 pub mod notification;
 pub mod pagination;

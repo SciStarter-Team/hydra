@@ -26,6 +26,24 @@ where
     }
 }
 
+/// Deserialize an optional field, treating an empty string as `None`, as a
+/// form submits a field left unanswered.
+pub fn empty_as_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value: Option<String> = Option::deserialize(deserializer)?;
+    match value.as_deref() {
+        None | Some("") => Ok(None),
+        Some(s) => {
+            T::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(s))
+                .map(Some)
+                .map_err(serde::de::Error::custom)
+        }
+    }
+}
+
 /// Custom form extractor using serde_qs to support array notation (field[])
 /// For POST request bodies
 pub struct QsForm<T>(pub T);

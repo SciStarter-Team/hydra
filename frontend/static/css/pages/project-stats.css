@@ -4,10 +4,6 @@
     @apply text-lg mt-6 mb-3;
 }
 
-.ss-project-stats .ps-back {
-    @apply text-sm mb-2;
-}
-
 .ss-project-stats .ps-through,
 .ss-project-stats .ps-note {
     @apply text-sm opacity-80 mb-4;

@@ -382,7 +382,7 @@
           .then(function (suggestions) {
             if (mine !== seq) return;
             if (!suggestions || !suggestions.length) {
-              failed("No places were found near you. Please search for the place instead.");
+              failed("No places were found near you. Search for the place instead.");
               return;
             }
             locating(false);
@@ -390,10 +390,10 @@
             input.focus();
           })
           .catch(function () {
-            failed("Places near you couldn\u2019t be found just now. Please search for the place instead.");
+            failed("Places near you couldn\u2019t be found just now. Search for the place instead.");
           });
       }, function () {
-        failed("Your browser didn\u2019t share your location. Please search for the place instead.");
+        failed("Your browser didn\u2019t share your location. Search for the place instead.");
       }, { timeout: 15000, maximumAge: 60000 });
     }
     if (locateButton && navigator.geolocation) {

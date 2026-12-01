@@ -1,11 +1,6 @@
 use anyhow::Error;
 use aws_sdk_sesv2::Client as SesClient;
-use common::{
-    message::user::{UserEmailInfo, UserEmailInfoRequest},
-    service::request,
-    shared::db,
-    timestring::TimeString,
-};
+use common::{shared::db, timestring::TimeString};
 use std::time::Duration;
 use ulid::Ulid;
 
@@ -18,6 +13,7 @@ use crate::{
     ses::{SendFailure, from_email, send_email},
     template::{Merged, merge_template},
     triggers::resolve_trigger_recipients,
+    withholding::{self, Addressee, Delivery, Withheld},
 };
 
 /// Why a send was skipped. Each variant corresponds to a per-reason counter
@@ -34,13 +30,16 @@ enum SkipReason {
     NotPrimary,
 }
 
-/// Reject addresses whose domain has no TLD component (e.g. `user@clever`,
-/// `user@broward`). Flanker-style parsers accept single-label hostnames as
-/// technically valid, but they can never be delivered.
-fn is_valid_email_format(email: &str) -> bool {
-    match email.split_once('@') {
-        Some((local, domain)) => !local.is_empty() && domain.contains('.'),
-        None => false,
+impl From<Withheld> for SkipReason {
+    fn from(withheld: Withheld) -> Self {
+        match withheld {
+            Withheld::Unverified => SkipReason::Unverified,
+            Withheld::OptedOut => SkipReason::OptedOut,
+            Withheld::Invalid => SkipReason::Invalid,
+            Withheld::Unsubscribed => SkipReason::Unsubscribed,
+            Withheld::Bounced => SkipReason::Bounced,
+            Withheld::Complained => SkipReason::Complained,
+        }
     }
 }
 
@@ -152,131 +151,38 @@ async fn process_next_email(ses_client: &SesClient) -> Result<QueueStep, Error> 
 
     // Process the email, handling errors with retry logic
     let result = async {
-        // Resolve email address. For user_id targets, enforce the user's
-        // verified and accept_emails flags before doing anything else.
-        let (email_address, user_id_opt) = match item.target_type.as_str() {
-            "email" => {
-                tracing::debug!(email = %item.target_value, "Target is email address");
-                (item.target_value.clone(), None)
-            }
-            "user_id" => {
-                let user_id = item.target_value.parse::<Ulid>()?;
-                tracing::debug!(user_id = %user_id, "Fetching user email info from user-service");
-                tracing::debug!("Calling NATS endpoint: user.info.email_info");
-                let user_info = request::<UserEmailInfo>(
-                    "user.info.email_info",
-                    UserEmailInfoRequest { user_id },
-                )
-                .await
-                .map_err(|e| {
-                    tracing::error!(
-                        user_id = %user_id,
-                        endpoint = "user.info.email_info",
-                        error = %e,
-                        "Failed to call user-service endpoint"
-                    );
-                    e
-                })?;
+        // Resolve where the message goes, and whether it is withheld. For a
+        // user, their verified and accept_emails flags come before anything
+        // about their address.
+        let addressee = Addressee::of_target(&item.target_type, &item.target_value)?;
+        tracing::debug!(addressee = ?addressee, "Resolving the message's addressee");
+        let Delivery {
+            email_address,
+            user_id: user_id_opt,
+            withheld,
+        } = withholding::delivery(&addressee).await?;
 
-                let queue_id = item
-                    .queue_id
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("queue_id is NULL"))?;
-
-                if !user_info.verified {
-                    tracing::info!(
-                        user_id = %user_id,
-                        email = %user_info.primary_email,
-                        sending_id = %item.sending_id,
-                        "User is not verified, skipping"
-                    );
-                    record_skip(
-                        queue_id,
-                        &item.sending_id,
-                        &user_info.primary_email,
-                        "unverified",
-                    )
-                    .await?;
-                    delete_from_queue(queue_id).await?;
-                    update_sending_skipped(&item.sending_id, SkipReason::Unverified).await?;
-                    return Ok(QueueStep::Handled);
-                }
-
-                if !user_info.accept_emails {
-                    tracing::info!(
-                        user_id = %user_id,
-                        email = %user_info.primary_email,
-                        sending_id = %item.sending_id,
-                        "User has opted out of emails, skipping"
-                    );
-                    record_skip(
-                        queue_id,
-                        &item.sending_id,
-                        &user_info.primary_email,
-                        "opted_out",
-                    )
-                    .await?;
-                    delete_from_queue(queue_id).await?;
-                    update_sending_skipped(&item.sending_id, SkipReason::OptedOut).await?;
-                    return Ok(QueueStep::Handled);
-                }
-
-                tracing::debug!(
-                    user_id = %user_id,
-                    email = %user_info.primary_email,
-                    "Resolved user to email address"
-                );
-                (user_info.primary_email, Some(user_id))
-            }
-            _ => anyhow::bail!("Invalid target_type: {}", item.target_type),
-        };
-
-        // Reject syntactically-valid-but-undeliverable addresses (no TLD, etc.)
-        // before bothering SES with them.
-        if !is_valid_email_format(&email_address) {
-            tracing::warn!(
+        if let Some(withheld) = withheld {
+            tracing::info!(
+                addressee = ?addressee,
                 email = %email_address,
                 sending_id = %item.sending_id,
-                "Email address has no deliverable domain, skipping"
+                reason = withheld.skip_reason(),
+                "Message is withheld, skipping"
             );
             let queue_id = item
                 .queue_id
                 .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("queue_id is NULL"))?;
-            record_skip(queue_id, &item.sending_id, &email_address, "invalid").await?;
+            record_skip(
+                queue_id,
+                &item.sending_id,
+                &email_address,
+                withheld.skip_reason(),
+            )
+            .await?;
             delete_from_queue(queue_id).await?;
-            update_sending_skipped(&item.sending_id, SkipReason::Invalid).await?;
-            return Ok(QueueStep::Handled);
-        }
-
-        // Check do_not_send table and break out the skip by suppression reason.
-        let blocked = sqlx::query!(
-            r#"SELECT reason FROM do_not_send WHERE email_address = ?"#,
-            email_address
-        )
-        .fetch_optional(db())
-        .await?;
-
-        if let Some(row) = blocked {
-            let skip_reason = match row.reason.as_str() {
-                "unsubscribe" => SkipReason::Unsubscribed,
-                "bounce" => SkipReason::Bounced,
-                "complaint" => SkipReason::Complained,
-                _ => SkipReason::Unsubscribed,
-            };
-            tracing::warn!(
-                email = %email_address,
-                sending_id = %item.sending_id,
-                reason = %row.reason,
-                "Email address is on do-not-send list, skipping"
-            );
-            let queue_id = item
-                .queue_id
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("queue_id is NULL"))?;
-            record_skip(queue_id, &item.sending_id, &email_address, &row.reason).await?;
-            delete_from_queue(queue_id).await?;
-            update_sending_skipped(&item.sending_id, skip_reason).await?;
+            update_sending_skipped(&item.sending_id, withheld.into()).await?;
             return Ok(QueueStep::Handled);
         }
 
@@ -357,7 +263,12 @@ async fn process_next_email(ses_client: &SesClient) -> Result<QueueStep, Error> 
         )?;
 
         // Merge subject
-        let merged_subject = merge_template(&item.subject, &all_field_names, &all_field_values, Merged::Text)?;
+        let merged_subject = merge_template(
+            &item.subject,
+            &all_field_names,
+            &all_field_values,
+            Merged::Text,
+        )?;
 
         // An email its recipient cannot opt out of offers no way to
         // unsubscribe: not in the footer, and not in the headers below.

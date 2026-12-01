@@ -28,13 +28,14 @@ pub mod sequence;
 pub mod serde_utils;
 pub mod service;
 pub mod shared;
+pub mod ssa_progress;
 pub mod tag;
-#[cfg(feature = "database")]
-pub mod user_deletions;
 #[cfg(test)]
 mod test_nats;
 pub mod timestring;
 #[cfg(feature = "database")]
 pub mod transaction;
 pub mod ulid;
+#[cfg(feature = "database")]
+pub mod user_deletions;
 pub mod webauthn;

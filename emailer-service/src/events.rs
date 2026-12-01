@@ -5,10 +5,12 @@ use common::{
         email::{BounceEvent, ComplaintEvent, OpenEvent, UnsubscribeEvent},
         user::BouncedEmail,
     },
-    service::send,
+    service::{request, send},
     shared::db,
     timestring::TimeString,
 };
+
+use crate::withholding::{self, Addressee, Suppression};
 
 /// Handle bounce event
 /// Adds email to do_not_send, tells the user service the address is no longer
@@ -33,13 +35,12 @@ pub async fn handle_bounce(req: &Request) -> Result<(), Error> {
     }
 
     // Add to do_not_send list
-    sqlx::query!(
-        r#"INSERT OR IGNORE INTO do_not_send (email_address, reason, suppressed_at)
-           VALUES (?, 'bounce', ?)"#,
-        event.email_address,
-        suppressed_at
+    withholding::suppress(
+        db(),
+        &event.email_address,
+        Suppression::Bounce,
+        &suppressed_at,
     )
-    .execute(db())
     .await?;
 
     // An address that bounces is not one its owner is reading, whatever was
@@ -111,13 +112,12 @@ pub async fn handle_complaint(req: &Request) -> Result<(), Error> {
     }
 
     // Add to do_not_send list
-    sqlx::query!(
-        r#"INSERT OR IGNORE INTO do_not_send (email_address, reason, suppressed_at)
-           VALUES (?, 'complaint', ?)"#,
-        event.email_address,
-        suppressed_at
+    withholding::suppress(
+        db(),
+        &event.email_address,
+        Suppression::Complaint,
+        &suppressed_at,
     )
-    .execute(db())
     .await?;
 
     // Update sending metrics if sending_id is provided
@@ -153,52 +153,77 @@ pub async fn handle_complaint(req: &Request) -> Result<(), Error> {
     Ok(())
 }
 
-/// Handle unsubscribe event
-/// Adds email to do_not_send and updates sending metrics
+/// Unsubscribe whoever an unsubscribe link was for: a user opts out of email
+/// altogether, as on orrery, and an address that the sending named directly
+/// goes on `do_not_send`.
+///
+/// The sending the link came from counts an unsubscribe only when this was
+/// what stopped its mail reaching them: they were being reached until now, and
+/// this call made the change. Following a link twice, or the footer link and
+/// then the one-click header, counts once. Nothing marks which message was
+/// unsubscribed from; see the migration creating `email_deliveries` for why.
 #[tracing::instrument(skip_all)]
 pub async fn handle_unsubscribe(req: &Request) -> Result<(), Error> {
     let event: UnsubscribeEvent = flexbuffers::from_slice(&req.message.payload)?;
-    let suppressed_at = TimeString::now();
+    let addressee = match event.user_id {
+        Some(user_id) => Addressee::User(user_id),
+        None => Addressee::Address(event.email_address.clone()),
+    };
 
-    // Add to do_not_send list
-    sqlx::query!(
-        r#"INSERT OR IGNORE INTO do_not_send (email_address, reason, suppressed_at)
-           VALUES (?, 'unsubscribe', ?)"#,
-        event.email_address,
-        suppressed_at
-    )
-    .execute(db())
-    .await?;
+    // Not knowing whether they were being reached only costs the count, which
+    // must never stand in the way of the unsubscribe.
+    let before = withholding::delivery(&addressee)
+        .await
+        .inspect_err(|e| {
+            tracing::warn!(addressee = ?addressee, error = %e, "Could not tell whether the unsubscriber was being reached");
+        })
+        .ok();
+    let reached = before
+        .as_ref()
+        .is_some_and(|delivery| delivery.withheld.is_none());
 
-    // Update sending metrics if sending_id is provided
-    if let Some(sending_id) = event.sending_id {
-        let sending_id_str = sending_id.to_string();
-        sqlx::query!(
-            r#"UPDATE sendings SET unsubscribes = unsubscribes + 1 WHERE sending_id = ?"#,
-            sending_id_str
-        )
-        .execute(db())
-        .await?;
-    }
+    let stopped = match &addressee {
+        Addressee::User(user_id) => request::<bool>("user.profile.stop_emails", *user_id).await?,
+        Addressee::Address(address) => {
+            withholding::suppress(db(), address, Suppression::Unsubscribe, &TimeString::now())
+                .await?
+        }
+    };
 
     tracing::info!(
-        email = %event.email_address,
-        user_id = ?event.user_id,
+        addressee = ?addressee,
+        sending_id = ?event.sending_id,
+        stopped,
         "Unsubscribe processed"
     );
 
-    // Log the unsubscribe event
-    if let Some(sending_id) = event.sending_id {
-        let _ = common::service::log_email_event(
-            None,
-            "unsubscribe",
-            sending_id,
-            &event.email_address,
-            event.user_id,
-            None::<String>,
+    let Some(sending_id) = event.sending_id else {
+        return Ok(());
+    };
+
+    if reached && stopped {
+        let sending_id = sending_id.to_string();
+
+        if let Err(e) = sqlx::query!(
+            r#"UPDATE sendings SET unsubscribes = unsubscribes + 1 WHERE sending_id = ?"#,
+            sending_id
         )
-        .await;
+        .execute(db())
+        .await
+        {
+            tracing::error!(sending_id = %sending_id, error = %e, "Failed to count an unsubscribe");
+        }
     }
+
+    let _ = common::service::log_email_event(
+        None,
+        "unsubscribe",
+        sending_id,
+        before.map_or(event.email_address, |delivery| delivery.email_address),
+        event.user_id,
+        None::<String>,
+    )
+    .await;
 
     Ok(())
 }

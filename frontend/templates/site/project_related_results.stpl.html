@@ -1,0 +1,8 @@
+<%# The projects a related-project search found (`RelatedResults`,
+    src/project/form.rs), each picked by its button (js/project-form.js). %>
+<% for found in &self.found { %>
+<li><button type="button" class="place-search-result" data-pick-related data-id="<%= &found.id %>" data-name="<%= &found.name %>"><%= &found.name %></button></li>
+<% } %>
+<% if self.found.is_empty() { %>
+<li class="place-search-empty">No matching projects.</li>
+<% } %>

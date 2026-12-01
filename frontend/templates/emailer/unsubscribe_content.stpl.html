@@ -1,9 +1,10 @@
+<% match self.stage { UnsubscribeStage::Confirm => { %>
 <h1>Unsubscribe from Email Communications</h1>
 
 <p>You are about to unsubscribe from future email communications from SciStarter.</p>
 
-<% if let Some(email) = &self.email { %>
-  <p>Email address: <strong><%= email %></strong></p>
+<% if let Some(address) = &self.address { %>
+  <p>Email address: <strong><%= address %></strong></p>
 <% } %>
 
 <p>If you continue, you will no longer receive emails from us.</p>
@@ -11,5 +12,26 @@
 <form method="post">
   <input type="submit" class="btn btn-primary" value="Confirm Unsubscribe">
 </form>
+<% } UnsubscribeStage::Done => { %>
+<h1>Unsubscribed Successfully</h1>
+
+<p>You have been successfully unsubscribed from email communications.</p>
+
+<% if let Some(address) = &self.address { %>
+  <p>Email address: <strong><%= address %></strong></p>
+<% } %>
+
+<p>You will no longer receive emails from us at this address.</p>
+<% } UnsubscribeStage::Broken => { %>
+<h1>Unsubscribe Link Not Recognized</h1>
+
+<p>This unsubscribe link is incomplete or damaged, so we could not tell whose email to stop.</p>
+
+<p>You can choose which emails you receive from the <a href="/dashboard/settings">email preferences</a> on your dashboard.</p>
+<% } UnsubscribeStage::Failed => { %>
+<h1>Unsubscribe Did Not Complete</h1>
+
+<p>Something went wrong on our side, and you have not been unsubscribed yet. Please try again in a few minutes.</p>
+<% } } %>
 
 <p><a href="/">Return to homepage</a></p>

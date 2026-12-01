@@ -10,6 +10,9 @@
         <p class="text-sm text-gray-500 mt-1">
             An open is the first time an email's logo loads. Apple Mail can load images without the message being read, and some clients block them, so these numbers are best used to compare emails with each other.
         </p>
+        <p class="text-sm text-gray-500 mt-1">
+            Unsubscribes are those of the email's sendings begun in the period. Each person counts once per sending, and only when the sending was still reaching them.
+        </p>
     </div>
     <% if self.rates.is_empty() { %>
         <div class="p-6 text-center text-gray-500">
@@ -33,7 +36,15 @@
                     </div>
                     <div class="xl:col-span-2">
                         <div class="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Open rate</div>
-                        <div class="text-sm text-gray-700"><%= format!("{:.1}", rate.percent()) %>%</div>
+                        <div class="text-sm text-gray-700"><%= format!("{:.1}", rate.open_percent()) %>%</div>
+                    </div>
+                    <div class="xl:col-span-2">
+                        <div class="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Unsubscribed</div>
+                        <div class="text-sm text-gray-700"><%= rate.unsubscribed %></div>
+                    </div>
+                    <div class="xl:col-span-2">
+                        <div class="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Unsubscribe rate</div>
+                        <div class="text-sm text-gray-700"><%= format!("{:.1}", rate.unsubscribe_percent()) %>%</div>
                     </div>
                 </div>
             <% } %>

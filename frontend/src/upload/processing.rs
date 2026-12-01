@@ -265,7 +265,7 @@ impl ProcessingPipeline {
     pub fn new() -> Self {
         Self {
             processors: vec![
-                FileProcessor::Svg(SvgSanitizer),        // Sanitize SVGs before storage
+                FileProcessor::Svg(SvgSanitizer), // Sanitize SVGs before storage
                 FileProcessor::Image(ImageProcessor),
                 FileProcessor::Document(DocumentProcessor),
             ],

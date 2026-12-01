@@ -116,4 +116,11 @@
   } else {
     initAll();
   }
+  // Swapped-in content, such as a form an edit's save shows again, once it's
+  // in the page.
+  document.addEventListener("htmx:after:process", function (e) {
+    if (e.target && e.target.querySelectorAll) {
+      e.target.querySelectorAll("[data-tag-input]").forEach(init);
+    }
+  });
 })();

@@ -1,0 +1,746 @@
+//! An event as its page shows it, and as the forms of the page written for
+//! machines (Markdown, schema.org) describe it: everything they say, loaded
+//! once, as orrery's `EventDetail` (src/event/detail.rs) loads it for its
+//! event page.
+
+use anyhow::Error;
+use common::shared::db;
+use jiff::{Timestamp, tz::TimeZone};
+use ulid::Ulid;
+
+use super::{
+    admission::{Admission, EventAdmission},
+    part_of::LargerEvent,
+    registration::{EventRegistration, Registration},
+    session::Session,
+    zone::EventVenue,
+};
+use crate::{
+    choice::{ChoiceList, ChoiceValue},
+    component::detail_page::PublishStatus,
+    project::location::LocationMode,
+};
+
+/// The address of the site the canonical addresses of pages are on.
+const DOMAIN: &str = env!("DOMAIN");
+
+/// The path of the page of the event `slug`.
+pub fn path(slug: &str) -> String {
+    format!("/events/{slug}")
+}
+
+/// The canonical address of the page of the event `slug`, which its share
+/// tags, its canonical link and its Markdown name (Daniel, 2026-11-25).
+pub fn page_url(slug: &str) -> String {
+    format!("https://{DOMAIN}{}", path(slug))
+}
+
+/// Where an event is held, as its page writes it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Place {
+    /// It gave no location type.
+    Unstated,
+
+    /// Online only.
+    Virtual,
+
+    /// Anywhere on the planet.
+    Anywhere,
+
+    /// Somewhere within an area: `label` names it, and `coverage` is its
+    /// GeoJSON, for a map, when it has one to draw.
+    Area {
+        label: String,
+        coverage: Option<String>,
+    },
+
+    /// At an address. Each part is empty when the event didn't give it.
+    Venue {
+        name: String,
+        street: String,
+        city: String,
+        state: String,
+        zip: String,
+        country: String,
+
+        /// Where it is on the map, when the event has been placed there.
+        point: Option<Point>,
+
+        /// Whether people can also join online.
+        also_online: bool,
+    },
+}
+
+/// A place on the map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+/// An event's location fields as stored, which its page and its finder
+/// cards read the same way ([`Place::stored`]).
+#[derive(Debug, Clone)]
+pub struct StoredPlace<'a> {
+    pub location_type: &'a str,
+    pub entirely_online: bool,
+    pub also_online: bool,
+    pub name: &'a str,
+    pub location_description: &'a str,
+    pub street: &'a str,
+    pub city: &'a str,
+    pub state: &'a str,
+    pub zip: &'a str,
+    pub country: &'a str,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+
+    /// Its regions as GeoJSON, when it has any.
+    pub coverage: Option<String>,
+}
+
+impl Place {
+    /// Where the event `stored` describes is held. Every part is trimmed.
+    pub fn stored(stored: StoredPlace) -> Place {
+        let trimmed = |text: &str| text.trim().to_string();
+        let (city, state, country, street) = (
+            trimmed(stored.city),
+            trimmed(stored.state),
+            trimmed(stored.country),
+            trimmed(stored.street),
+        );
+
+        match LocationMode::of_event(stored.location_type, stored.entirely_online) {
+            None => Place::Unstated,
+            Some(LocationMode::Online) => Place::Virtual,
+            Some(LocationMode::Anywhere) => Place::Anywhere,
+            Some(LocationMode::Region) => Place::Area {
+                label: area_label(
+                    stored.location_description.trim(),
+                    &city,
+                    &state,
+                    &country,
+                    &street,
+                ),
+                coverage: stored.coverage,
+            },
+            Some(LocationMode::InPerson) => Place::Venue {
+                name: trimmed(stored.name),
+                street,
+                city,
+                state,
+                zip: trimmed(stored.zip),
+                country,
+                point: match (stored.latitude, stored.longitude) {
+                    // Null Island is where an event lands that was never
+                    // placed.
+                    (Some(latitude), Some(longitude)) if (latitude, longitude) != (0.0, 0.0) => {
+                        Some(Point {
+                            latitude,
+                            longitude,
+                        })
+                    }
+                    _ => None,
+                },
+                also_online: stored.also_online,
+            },
+        }
+    }
+
+    /// Where it's held, a line at a time, as a card writes it: a venue's
+    /// name, street, locality and country, each it gave.
+    pub fn lines(&self) -> Vec<String> {
+        match self {
+            Place::Unstated => Vec::new(),
+            Place::Virtual => vec!["Virtual".to_owned()],
+            Place::Anywhere => vec!["Anywhere on the planet".to_owned()],
+            Place::Area { label, .. } => vec![label.clone()],
+            Place::Venue {
+                name,
+                street,
+                country,
+                ..
+            } => [
+                name.clone(),
+                street.clone(),
+                self.locality(),
+                country.clone(),
+            ]
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .collect(),
+        }
+    }
+
+    /// Its area as GeoJSON, when it's held across one with a map to draw.
+    pub fn coverage(&self) -> Option<&str> {
+        match self {
+            Place::Area { coverage, .. } => coverage.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// A venue's town, state and postal code, on one line as an address
+    /// writes them: "Calverton, New York 11933". Empty for anything else.
+    pub fn locality(&self) -> String {
+        let Place::Venue {
+            city, state, zip, ..
+        } = self
+        else {
+            return String::new();
+        };
+
+        let region = joined([state.as_str(), zip.as_str()], " ");
+        joined([city.as_str(), region.as_str()], ", ")
+    }
+}
+
+/// The parts that aren't empty, joined with `separator`.
+fn joined<'a>(parts: impl IntoIterator<Item = &'a str>, separator: &str) -> String {
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+/// An area's label, as orrery names one (`Where::new` for "NEAR"): its
+/// location note, else the most specific part of an address it gave.
+fn area_label(note: &str, city: &str, state: &str, country: &str, address: &str) -> String {
+    if !note.is_empty() {
+        return note.to_string();
+    }
+    if !city.is_empty() && !state.is_empty() {
+        return format!("{city}, {state}");
+    }
+    [city, state, country, address]
+        .into_iter()
+        .find(|part| !part.is_empty())
+        .unwrap_or("In an area or range")
+        .to_string()
+}
+
+/// What the page offers as the way to go: register, when the event takes
+/// registrations at a link, else learn more at its webpage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Register,
+    LearnMore,
+}
+
+impl Action {
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::Register => "Register",
+            Action::LearnMore => "Learn more",
+        }
+    }
+}
+
+/// An event as its page shows it.
+#[derive(Debug, Clone)]
+pub struct EventDetail {
+    pub event_id: Ulid,
+    pub slug: String,
+    pub name: String,
+    pub image: String,
+    pub image_credit: String,
+    pub publish_status: PublishStatus,
+    pub presenter: String,
+
+    /// Its webpage.
+    pub url: Option<String>,
+
+    /// How people sign up: whether they must, where, and when it opens.
+    pub registration: EventRegistration,
+
+    pub admission: EventAdmission,
+
+    /// The description and how to participate, as stored (Quill Delta, or
+    /// what they were written in before), and as HTML that's safe to show.
+    pub description: String,
+    pub description_html: String,
+    pub how_to_join: String,
+    pub how_to_join_html: String,
+
+    /// The names of its formats, kinds of venue and programs, in list
+    /// order; never Online, which its place says.
+    pub formats: Vec<String>,
+    pub venues: Vec<String>,
+    pub programs: Vec<String>,
+    pub topics: Vec<String>,
+
+    /// The ages it's recommended for, in list order.
+    pub ages: Vec<String>,
+
+    /// Who may come, when it's limited to a group; empty for an event open
+    /// to everyone.
+    pub limited_to: String,
+
+    /// Every session, earliest first.
+    pub sessions: Vec<Session>,
+
+    /// The zone of its venue, whose clocks its times are told on; `None`
+    /// tells them on the reader's.
+    pub zone: Option<TimeZone>,
+
+    pub place: Place,
+
+    /// A note on where to meet, or what an area covers; empty for a virtual
+    /// event, which isn't held anywhere.
+    pub location_note: String,
+
+    /// The tags the viewer is shown.
+    pub tags: Vec<String>,
+
+    /// The larger event it's part of, while that one is published.
+    pub part_of: Option<LargerEvent>,
+
+    /// The label and address of what came of it, which staff add after it.
+    pub outcomes: Option<(String, String)>,
+}
+
+impl EventDetail {
+    /// The event `event_id`, whose page is at `slug` and is `published` or
+    /// not, as it's shown to someone who is staff or not (`is_staff`).
+    pub async fn load(
+        event_id: Ulid,
+        slug: &str,
+        published: bool,
+        is_staff: bool,
+    ) -> Result<EventDetail, Error> {
+        let id = event_id.to_string();
+        let row = sqlx::query!(
+            r#"
+            SELECT
+                name,
+                published_at IS NOT NULL as "ever_published!: bool",
+                presenter,
+                description,
+                image,
+                image_credit,
+                url,
+                how_to_join,
+                location_type,
+                entirely_online as "entirely_online: bool",
+                also_online as "also_online: bool",
+                location_name,
+                location_description,
+                address,
+                city,
+                state,
+                zip,
+                country,
+                ticketing_begins,
+                ticket_url,
+                registration,
+                admission,
+                cost,
+                limited_to,
+                part_of,
+                outcomes_label,
+                outcomes_link,
+                AsGeoJSON(regions) as "region_geojson: Option<String>",
+                ST_Y(point) as "latitude: f64",
+                ST_X(point) as "longitude: f64"
+            FROM events
+            WHERE event_id = ?
+            "#,
+            id
+        )
+        .fetch_optional(db())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Event not found: {event_id}"))?;
+
+        let (instances, tags, formats, venues, programs, topics, ages) = tokio::try_join!(
+            super::read_instances(db(), &id),
+            async {
+                sqlx::query_scalar!(
+                    "SELECT tag FROM event_tags WHERE event_id = ? ORDER BY tag",
+                    id
+                )
+                .fetch_all(db())
+                .await
+                .map_err(Error::from)
+            },
+            type_names(ChoiceList::EventFormat, &id),
+            type_names(ChoiceList::EventVenue, &id),
+            type_names(ChoiceList::EventProgram, &id),
+            ChoiceValue::names_of_target(ChoiceList::Topic, &id),
+            ChoiceValue::names_of_target(ChoiceList::Audience, &id),
+        )?;
+
+        let part_of = match row.part_of.as_deref().map(str::parse::<Ulid>).transpose()? {
+            Some(part_of) => LargerEvent::published(part_of).await?,
+            None => None,
+        };
+
+        let zone = EventVenue {
+            latitude: row.latitude,
+            longitude: row.longitude,
+            location_type: &row.location_type,
+            entirely_online: row.entirely_online,
+        }
+        .zone();
+
+        let trimmed = |text: &str| text.trim().to_string();
+        let present = |text: &str| Some(text.trim().to_string()).filter(|text| !text.is_empty());
+        let location_description = trimmed(&row.location_description);
+
+        let place = Place::stored(StoredPlace {
+            location_type: &row.location_type,
+            entirely_online: row.entirely_online,
+            also_online: row.also_online,
+            name: &row.location_name,
+            location_description: &row.location_description,
+            street: &row.address,
+            city: &row.city,
+            state: &row.state,
+            zip: &row.zip,
+            country: &row.country,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            coverage: row.region_geojson.flatten(),
+        });
+
+        // An area is named by its note when it has one, which isn't said
+        // twice.
+        let location_note = match &place {
+            Place::Virtual => String::new(),
+            Place::Area { label, .. } if *label == location_description => String::new(),
+            _ => location_description,
+        };
+
+        let outcomes = match (
+            row.outcomes_label.as_deref().map(str::trim),
+            row.outcomes_link.as_deref().map(str::trim),
+        ) {
+            (Some(label), Some(link)) if !label.is_empty() && !link.is_empty() => {
+                Some((label.to_string(), link.to_string()))
+            }
+            _ => None,
+        };
+
+        Ok(EventDetail {
+            event_id,
+            slug: slug.to_string(),
+            publish_status: PublishStatus::of(published, row.ever_published),
+            presenter: trimmed(&row.presenter),
+            image: trimmed(&row.image),
+            image_credit: trimmed(&row.image_credit),
+            url: present(&row.url),
+            registration: EventRegistration {
+                registration: Registration::parse(&row.registration),
+                ticket_url: trimmed(&row.ticket_url),
+                ticketing_begins: row
+                    .ticketing_begins
+                    .and_then(|at| common::timestring::TimeString::try_from(at).ok()),
+            },
+            admission: EventAdmission {
+                admission: Admission::parse(&row.admission),
+                cost: row.cost,
+            },
+            description_html: crate::rich_text::html(&row.description),
+            description: row.description,
+            how_to_join_html: crate::rich_text::html(&row.how_to_join),
+            how_to_join: row.how_to_join,
+            formats,
+            venues,
+            programs,
+            topics,
+            ages,
+            limited_to: trimmed(&row.limited_to),
+            sessions: Session::all(&instances),
+            zone,
+            place,
+            location_note,
+            tags: tags
+                .into_iter()
+                .filter(|tag| crate::tag::shown_to(tag, is_staff))
+                .collect(),
+            part_of,
+            outcomes,
+            name: row.name,
+        })
+    }
+
+    /// The address of its page.
+    pub fn path(&self) -> String {
+        path(&self.slug)
+    }
+
+    /// The canonical address of its page.
+    pub fn page_url(&self) -> String {
+        page_url(&self.slug)
+    }
+
+    /// Where it takes registrations, if it gave a link for it.
+    pub fn ticket_url(&self) -> Option<&str> {
+        Some(self.registration.ticket_url.as_str()).filter(|url| !url.is_empty())
+    }
+
+    /// What the page offers as the way to go, if anything: register at the
+    /// registration link, unless the event says none is needed or it's
+    /// over, else learn more at its webpage.
+    pub fn action(&self, now: Timestamp) -> Option<Action> {
+        if self.ticket_url().is_some()
+            && self.registration.registration != Some(Registration::NotNeeded)
+            && !self.is_over(now)
+        {
+            Some(Action::Register)
+        } else if self.url.is_some() {
+            Some(Action::LearnMore)
+        } else {
+            None
+        }
+    }
+
+    /// Where `action` leads.
+    pub fn action_url(&self, action: Action) -> Option<&str> {
+        match action {
+            Action::Register => self.ticket_url(),
+            Action::LearnMore => self.url.as_deref(),
+        }
+    }
+
+    /// Whether every session has ended. An event that gave no dates hasn't.
+    pub fn is_over(&self, now: Timestamp) -> bool {
+        !self.sessions.is_empty() && self.sessions.iter().all(|session| session.is_over(now))
+    }
+
+    /// The sessions still to end, which a visitor can add to a calendar,
+    /// with their places among all the sessions.
+    pub fn upcoming_sessions(&self, now: Timestamp) -> impl Iterator<Item = (usize, &Session)> {
+        self.sessions
+            .iter()
+            .enumerate()
+            .filter(move |(_, session)| !session.is_over(now))
+    }
+
+    /// The sessions its page and its Markdown list at `now` (Daniel,
+    /// 2026-11-30): those still to end; or, once every one has ended, the
+    /// last, so that the page still says when the event was.
+    pub fn listed_sessions(&self, now: Timestamp) -> Vec<&Session> {
+        let upcoming: Vec<&Session> = self.upcoming_sessions(now).map(|(_, s)| s).collect();
+        if upcoming.is_empty() {
+            self.sessions.last().into_iter().collect()
+        } else {
+            upcoming
+        }
+    }
+
+    /// When registration opens, while that's still to come at `now`, for an
+    /// event people register for.
+    pub fn registration_opens(&self, now: Timestamp) -> Option<Timestamp> {
+        if !Registration::asks_opening(self.registration.registration) {
+            return None;
+        }
+        self.registration
+            .ticketing_begins
+            .as_ref()
+            .and_then(|at| at.parse::<Timestamp>().ok())
+            .filter(|opens| *opens > now)
+    }
+
+    /// Where it's held, on one line, as a calendar names the place.
+    pub fn location_line(&self) -> String {
+        match &self.place {
+            Place::Unstated | Place::Anywhere => String::new(),
+            Place::Virtual => "Online".into(),
+            Place::Area { label, .. } => label.clone(),
+            Place::Venue {
+                name,
+                street,
+                country,
+                ..
+            } => {
+                let locality = self.place.locality();
+                joined(
+                    [
+                        name.as_str(),
+                        street.as_str(),
+                        locality.as_str(),
+                        country.as_str(),
+                    ],
+                    ", ",
+                )
+            }
+        }
+    }
+
+    /// What names session `session` in a calendar for good: the event and
+    /// when the session begins, which stay put when other sessions come and
+    /// go.
+    pub fn session_uid(&self, session: &Session) -> String {
+        format!(
+            "event-{}-{}@scistarter.org",
+            self.event_id,
+            session.begin.as_second()
+        )
+    }
+}
+
+/// The names of the values of `list`, one of the event-type lists, that
+/// the event `id` picks, in list order, but Online, which its place says.
+async fn type_names(list: ChoiceList, id: &str) -> Result<Vec<String>, Error> {
+    Ok(ChoiceValue::picked_by(list, id)
+        .await?
+        .into_iter()
+        .filter(super::type_is_chosen)
+        .map(|value| value.name)
+        .collect())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use assert2::check;
+
+    use super::*;
+    use crate::event::session::tests::{at, session};
+
+    /// A published beach hike on the 25th of November 2026, which says
+    /// nothing else.
+    pub(crate) fn hike() -> EventDetail {
+        EventDetail {
+            event_id: Ulid::nil(),
+            slug: "beach-hike".into(),
+            name: "Beach Hike".into(),
+            image: String::new(),
+            image_credit: String::new(),
+            publish_status: PublishStatus::Published,
+            presenter: String::new(),
+            url: None,
+            registration: EventRegistration::default(),
+            admission: EventAdmission::default(),
+            description: String::new(),
+            description_html: String::new(),
+            how_to_join: String::new(),
+            how_to_join_html: String::new(),
+            formats: Vec::new(),
+            venues: Vec::new(),
+            programs: Vec::new(),
+            topics: Vec::new(),
+            ages: Vec::new(),
+            limited_to: String::new(),
+            sessions: vec![session("2026-11-25T16:30:00Z", "2026-11-25T17:30:00Z")],
+            zone: None,
+            place: Place::Unstated,
+            location_note: String::new(),
+            tags: Vec::new(),
+            part_of: None,
+            outcomes: None,
+        }
+    }
+
+    const BEFORE: &str = "2026-11-24T12:00:00Z";
+    const AFTER: &str = "2026-11-26T12:00:00Z";
+
+    #[test]
+    fn the_way_to_go_is_registering_when_there_is_a_link_to_register_at() {
+        let mut event = hike();
+        event.url = Some("https://parks.ny.gov/hike".into());
+        event.registration.ticket_url = "https://tickets.example/hike".into();
+        event.registration.registration = Some(Registration::Required);
+
+        check!(event.action(at(BEFORE)) == Some(Action::Register));
+        check!(event.action_url(Action::Register) == Some("https://tickets.example/hike"));
+
+        event.registration.registration = None;
+        check!(event.action(at(BEFORE)) == Some(Action::Register));
+    }
+
+    #[test]
+    fn the_way_to_go_is_learning_more_when_registration_isnt_needed_or_is_past() {
+        let mut event = hike();
+        event.url = Some("https://parks.ny.gov/hike".into());
+        event.registration.ticket_url = "https://tickets.example/hike".into();
+
+        event.registration.registration = Some(Registration::NotNeeded);
+        check!(event.action(at(BEFORE)) == Some(Action::LearnMore));
+
+        event.registration.registration = Some(Registration::Required);
+        check!(event.action(at(AFTER)) == Some(Action::LearnMore));
+
+        event.url = None;
+        check!(event.action(at(AFTER)) == None);
+    }
+
+    #[test]
+    fn a_venue_is_written_on_one_line_for_calendars() {
+        let mut event = hike();
+        event.place = Place::Venue {
+            name: "Wildwood State Park".into(),
+            street: "1368 Sound Avenue".into(),
+            city: "Calverton".into(),
+            state: "New York".into(),
+            zip: "11933".into(),
+            country: "United States".into(),
+            point: None,
+            also_online: false,
+        };
+
+        check!(event.place.locality() == "Calverton, New York 11933");
+        check!(
+            event.location_line()
+                == "Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States"
+        );
+
+        event.place = Place::Virtual;
+        check!(event.location_line() == "Online");
+    }
+
+    #[test]
+    fn an_area_is_named_by_its_note_else_by_its_address() {
+        check!(
+            area_label("Long Island beaches", "Calverton", "NY", "", "") == "Long Island beaches"
+        );
+        check!(area_label("", "Calverton", "NY", "US", "") == "Calverton, NY");
+        check!(area_label("", "", "", "US", "") == "US");
+        check!(area_label("", "", "", "", "") == "In an area or range");
+    }
+
+    #[test]
+    fn only_sessions_still_to_end_go_to_a_calendar() {
+        let mut event = hike();
+        event
+            .sessions
+            .push(session("2026-12-02T16:30:00Z", "2026-12-02T17:30:00Z"));
+
+        let upcoming: Vec<usize> = event.upcoming_sessions(at(AFTER)).map(|(i, _)| i).collect();
+        check!(upcoming == vec![1]);
+        check!(!event.is_over(at(AFTER)));
+        check!(event.is_over(at("2026-12-03T00:00:00Z")));
+    }
+
+    #[test]
+    fn ended_sessions_are_listed_only_once_every_one_has() {
+        let mut event = hike();
+        event
+            .sessions
+            .push(session("2026-12-02T16:30:00Z", "2026-12-02T17:30:00Z"));
+
+        let listed = |now| -> Vec<Timestamp> {
+            event
+                .listed_sessions(at(now))
+                .iter()
+                .map(|s| s.begin)
+                .collect()
+        };
+        check!(listed(BEFORE).len() == 2);
+        check!(listed(AFTER) == vec![at("2026-12-02T16:30:00Z")]);
+        check!(listed("2026-12-03T00:00:00Z") == vec![at("2026-12-02T16:30:00Z")]);
+    }
+
+    #[test]
+    fn registration_opening_is_told_only_while_it_is_ahead() {
+        let mut event = hike();
+        event.registration.registration = Some(Registration::Required);
+        event.registration.ticketing_begins = Some(at("2026-11-25T00:00:00Z").into());
+
+        check!(event.registration_opens(at(BEFORE)) == Some(at("2026-11-25T00:00:00Z")));
+        check!(event.registration_opens(at(AFTER)) == None);
+
+        event.registration.registration = Some(Registration::NotNeeded);
+        check!(event.registration_opens(at(BEFORE)) == None);
+    }
+}

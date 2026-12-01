@@ -5,10 +5,14 @@ use std::sync::Arc;
 use crate::{
     component::{Component, Head, StandardLayout},
     concierge::ConciergeSection,
-    event::CardDate,
     home::{HomeSettings, UserState, WelcomeMessage},
     middleware::authorization::Authenticated,
-    search::{EventCardDates, FinderResult},
+    search::{
+        card::{Card, cards_near},
+        location::Location,
+        projects::finder_address,
+        query::FinderQuery,
+    },
 };
 
 /// The "projects & events near you" section shown above the featured list.
@@ -16,10 +20,12 @@ use crate::{
 #[template(path = "pages/index_nearby.stpl.html")]
 struct NearbySection {
     heading: String,
-    items: Vec<FinderResult>,
-    /// What the cards of the events among `items` tell of their dates.
-    event_dates: EventCardDates,
+    items: Vec<Card>,
     see_all_url: String,
+
+    /// When the list was made: an event's banner names the day of its first
+    /// session not over by then.
+    now: jiff::Timestamp,
 }
 
 #[derive(sailfish::TemplateOnce)]
@@ -86,12 +92,7 @@ async fn resolve_location(client_ip: Option<std::net::IpAddr>) -> LocationInfo {
 /// carries `(0.0, 0.0)` as its "no location" sentinel, so null island is
 /// treated as unknown rather than a real position.
 fn resolved_point(location: &LocationInfo) -> Option<common::message::location::Point> {
-    let point = location.as_point()?;
-    if point.latitude == 0.0 && point.longitude == 0.0 {
-        None
-    } else {
-        Some(point)
-    }
+    Location::of_visitor(location).point
 }
 
 /// Build the "near you" section for the home page, or `None` when it is
@@ -104,30 +105,30 @@ async fn build_nearby_section(
         return None;
     }
 
-    let point = resolved_point(location)?;
-    let items =
-        crate::search::nearby_entities(point.latitude, point.longitude, settings.nearby_limit)
-            .await
-            .ok()?;
+    let visitor = Location::of_visitor(location);
+    let point = visitor.point?;
+    let limit = u32::try_from(settings.nearby_limit).unwrap_or(0);
+    let hits = FinderQuery::nearest(point.latitude, point.longitude, limit)
+        .await
+        .ok()?;
+    let items = cards_near(&hits, point).await.ok()?;
     if items.is_empty() {
         return None;
     }
-    let event_dates = EventCardDates::of(&items).await.ok()?;
 
-    // Hand the same coordinates to the finder so "see all" continues the search.
-    let location_name = location_display_from_ip(location);
-    let see_all_url = format!(
-        "/finder?lat={}&lng={}&location_name={}",
-        point.latitude,
-        point.longitude,
-        urlencoding::encode(&location_name),
-    );
+    // Hand the same place to the finder so "see all" continues the search.
+    let see_all_url = finder_address(&FinderQuery {
+        location: visitor.name,
+        longitude: Some(point.longitude),
+        latitude: Some(point.latitude),
+        ..FinderQuery::default()
+    });
 
     Some(NearbySection {
         heading: settings.nearby_heading.clone(),
         items,
-        event_dates,
         see_all_url,
+        now: jiff::Timestamp::now(),
     })
 }
 

@@ -5,6 +5,7 @@
   // be written as a span.
   var OPTIONS = {
     'date': { year: 'numeric', month: 'long', day: 'numeric' },
+    'long-date': { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' },
     'short-date': { year: 'numeric', month: 'short', day: 'numeric' },
     'time': { hour: 'numeric', minute: '2-digit' },
     'datetime': { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }

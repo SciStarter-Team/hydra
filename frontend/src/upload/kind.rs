@@ -266,7 +266,7 @@ impl UploadKind {
 
         if wanted == Wanted::Image && !kind.is_image() {
             return Err(Refused(
-                "That isn't a picture. Please choose one.".to_string(),
+                "That isn't a picture. Choose one instead.".to_string(),
             ));
         }
         if !kind.holds(data) {

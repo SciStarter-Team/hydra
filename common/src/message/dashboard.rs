@@ -581,6 +581,52 @@ pub struct ReferralsResponse {
     pub months: Vec<crate::referrals::report::MonthReport>,
 }
 
+/// The Solar System Ambassadors roster's size and every account on it, with
+/// what each has reached (`user.ssa.progress`).
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct SsaProgressResponse {
+    /// How many distinct addresses are on the roster.
+    pub roster_size: u64,
+
+    /// One per account and roster address it matched; an account matching
+    /// two roster addresses appears once for each.
+    pub accounts: Vec<SsaAccount>,
+}
+
+impl SsaProgressResponse {
+    /// The report: one entry per person, folded from the accounts.
+    pub fn progress(self) -> crate::ssa_progress::report::Progress {
+        use crate::ssa_progress::report::{Milestone, Milestones, Progress};
+
+        Progress::collect(
+            usize::try_from(self.roster_size).unwrap_or(usize::MAX),
+            self.accounts.into_iter().map(|account| {
+                (
+                    account.address,
+                    Milestones::of_account(&[
+                        (Milestone::FoundationsTraining, account.foundations_training),
+                        (Milestone::FoundationsBadge, account.foundations_badge),
+                        (Milestone::ChampionCertificate, account.champion_certificate),
+                        (Milestone::Ambassador, account.ambassador),
+                    ]),
+                )
+            }),
+        )
+    }
+}
+
+/// An account on the Solar System Ambassadors roster, and the milestones
+/// beyond having an account that it has reached.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaAccount {
+    /// The roster address the account matched, in lower case.
+    pub address: String,
+    pub foundations_training: bool,
+    pub foundations_badge: bool,
+    pub champion_certificate: bool,
+    pub ambassador: bool,
+}
+
 /// Every Foundations completion, by month and whether the account came
 /// through EvolveMe, oldest first (`user.foundations.monthly`). The whole
 /// history, since the report's running total needs it; one row per month.
@@ -1404,6 +1450,43 @@ pub struct LibrarySignupUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ssa_account_reports_each_milestone_it_reached() {
+        use crate::ssa_progress::report::Milestone;
+
+        let progress = SsaProgressResponse {
+            roster_size: 1234,
+            accounts: vec![
+                SsaAccount {
+                    address: "a@example.invalid".to_string(),
+                    foundations_training: true,
+                    foundations_badge: false,
+                    champion_certificate: true,
+                    ambassador: false,
+                },
+                SsaAccount {
+                    address: "a@example.invalid".to_string(),
+                    ambassador: true,
+                    ..SsaAccount::default()
+                },
+            ],
+        }
+        .progress();
+
+        assert2::check!(progress.roster_size == 1234);
+        assert2::check!(progress.members.len() == 1);
+
+        for (milestone, reached) in [
+            (Milestone::Account, true),
+            (Milestone::FoundationsTraining, true),
+            (Milestone::FoundationsBadge, false),
+            (Milestone::ChampionCertificate, true),
+            (Milestone::Ambassador, true),
+        ] {
+            assert2::check!(progress.members[0].reached.contains(milestone) == reached);
+        }
+    }
 
     /// Somebody who has reached nothing at all.
     fn nobody() -> AmbassadorMilestones {

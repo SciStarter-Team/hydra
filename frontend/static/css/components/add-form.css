@@ -19,54 +19,19 @@ form .add-stack {
     @apply flex flex-col gap-2;
 }
 
-/* On a desktop screen the form is two columns: the image on the left, the
-   name, when and where on the right (about the image's height together), and
-   the long or optional parts (details, the optional sections) across both
-   beneath. The areas are the same groups,
-   in the same order, that stack in the single column, so reading and tab
-   order are unchanged. */
-@media (min-width: 64rem) {
-    /* Wide enough that each column fits a date, a time and a zone across. */
-    .add-form-shell {
-        max-width: 66rem;
-    }
-    form.add-form {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-areas:
-            "note     note"
-            "image    main"
-            "details  details"
-            "sections sections"
-            "actions  actions";
-        column-gap: 2rem;
-        row-gap: 1rem;
-        align-items: start;
-    }
-    form .add-area-note { grid-area: note; }
-    form .add-area-image { grid-area: image; }
-    form .add-area-main { grid-area: main; }
-    form .add-area-details { grid-area: details; }
-    form .add-sections { grid-area: sections; }
-    form .add-area-actions { grid-area: actions; }
-}
-
-/* The event form is one column at every width, each section open under its
-   heading, as orrery's is. */
-.add-form-shell.add-form-single {
+/* A form is one column at every width, each section open under its
+   heading, as orrery's are. */
+.add-form-shell {
     max-width: 40rem;
 }
-.add-form-single form.add-form {
-    display: flex;
-}
 @media (min-width: 40rem) {
-    .add-form-single form .add-area-actions {
+    form .add-area-actions {
         @apply items-center;
     }
-    .add-form-single form .add-area-actions .field-help {
+    form .add-area-actions .field-help {
         @apply text-center;
     }
-    .add-form-single form .add-form-submit {
+    form .add-form-submit {
         max-width: 22rem;
     }
 }
@@ -183,8 +148,7 @@ form :is([data-one-required], [data-required-by-answer]) .pill-body:has(> :is(in
     display: none;
 }
 
-/* A field the refused submission was about: a heavier red edge, alongside
-   the message at the top of the form that names the problem. */
+/* A field with a problem: a heavier red edge, and the problem under it. */
 form .pill-field:has([aria-invalid="true"]) {
     border-color: var(--color-alert);
     outline: 1px solid var(--color-alert);
@@ -193,28 +157,46 @@ form .pill-field:has([aria-invalid="true"]) {
 form .pill-field:has([aria-invalid="true"]):focus-within {
     outline-width: 2px;
 }
-.form-error-notice:focus {
+
+/* A field and the problems told under it (`FieldProblems`): the box, then
+   what's wrong with its value. A holder of a field that lays its parts out
+   itself (the cover image, the area's map) takes no part in the layout. */
+form .pill-slot {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 1.5);
+    min-width: 0;
+}
+form .problem-holder {
+    display: contents;
+}
+form .field-problems {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 1);
+}
+form .field-problems:empty {
+    display: none;
+}
+form .field-problem {
+    @apply m-0 text-sm font-semibold text-alert;
+}
+/* Each field of a pair its own height: a problem told under one doesn't
+   stretch its neighbour. */
+form :is(.field-pair, .when-pair, .when-row) {
+    align-items: start;
+}
+
+/* What stopped the last submission, just above the submit button
+   (`SubmitProblem`): a problem, at the size of the form's own text. */
+form .submit-problem {
+    margin: 0 0 calc(var(--spacing) * 3);
+    font-size: 1rem;
+    line-height: 1.5rem;
+}
+form .submit-problem:focus {
     outline: 2px solid var(--color-alert);
     outline-offset: 2px;
-}
-/* A refused submission's problems, each a button that goes to its field. */
-.form-error-notice .form-error-intro {
-    margin: 0 0 calc(var(--spacing) * 2);
-}
-.form-error-notice .form-error-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-.form-error-notice .form-error-list button {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: inherit;
-    text-decoration: underline;
-    cursor: pointer;
 }
 form .pill-field input,
 form .pill-field select,
@@ -248,7 +230,6 @@ form .field-help {
 /* Dates and times size their fields by the room they have, not the
    screen's width, since the same row sits in spaces of different widths. */
 form .instance-row,
-form .add-section-body,
 form [data-zone-scope] {
     container-type: inline-size;
 }
@@ -442,10 +423,23 @@ form section.add-section {
     padding-top: calc(var(--spacing) * 5);
     border-top: 1px solid var(--color-neutral-light);
 }
+/* Each section's heading leads with its icon, the one the published page
+   marks the same facts with where it has one (`LineIcon`), drawn in the
+   heading's own colour. A heading that wraps keeps its lines clear of the
+   icon. */
 form section.add-section > .add-section-title {
     @apply m-0 text-neutral-dark font-bold;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     font-size: 1.25rem;
     line-height: 1.75rem;
+}
+
+form section.add-section > .add-section-title > .add-section-icon {
+    flex: none;
+    width: 24px;
+    height: 24px;
 }
 
 /* A field's own label, over a control that has none in its box (the cover
@@ -462,47 +456,12 @@ form .field-example {
 }
 
 /* A missing image, outlined as an invalid pill field is. */
-form .image-cover.image-cover-invalid {
+form .image-cover:has(input[type="file"][aria-invalid="true"]) {
     border-color: var(--color-alert);
     outline: 1px solid var(--color-alert);
     outline-offset: -1px;
 }
 
-/* The project form's optional sections: a list of rows, each an icon, a
-   bold title and a chevron, opening in place. */
-form .add-sections {
-    border-top: 1px solid var(--color-neutral-light);
-}
-form details.add-section {
-    border-bottom: 1px solid var(--color-neutral-light);
-}
-form .add-section > summary {
-    @apply flex items-center gap-3 py-3 cursor-pointer;
-    list-style: none;
-}
-form .add-section > summary::-webkit-details-marker {
-    display: none;
-}
-form .add-section > summary::after {
-    content: "";
-    @apply ml-auto w-2 h-2 shrink-0;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
-    transform: translateY(-25%) rotate(45deg);
-    transition: transform 120ms ease;
-}
-form .add-section[open] > summary::after {
-    transform: translateY(25%) rotate(-135deg);
-}
-.add-section-icon {
-    @apply w-5 h-5 shrink-0 text-neutral-dark;
-}
-.add-section-title {
-    @apply font-semibold;
-}
-form .add-section-body {
-    @apply flex flex-col gap-2 pb-4;
-}
 form .checkbox-grid {
     display: grid;
     grid-template-columns: 1fr;
@@ -614,45 +573,9 @@ form .add-form-submit {
 form .add-form-cancel {
     @apply self-center text-sm text-neutral-mid underline;
 }
-/* The fields that follow the description, out in the open rather than in
-   a section of their own: stacked on a phone, beside each other on a desktop
-   screen as in a section's body. */
-form .add-more-fields {
-    @apply flex flex-col gap-3;
-}
-
 @media (min-width: 64rem) {
-    form .add-more-fields {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 0.5rem 1rem;
-    }
-    form .add-more-fields > :not(.pill-field, [data-tag-input]),
-    form .add-more-fields > .pill-field-multiline {
-        grid-column: 1 / -1;
-    }
-
-    /* The optional sections stay one list of rows (a grid of them would share
-       row heights, so opening one would open a gap beside it); inside an open
-       one, the fields sit two across, and help lines and multi-part widgets
-       take the full width. */
-    form .add-section-body {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 0.5rem 1rem;
-    }
-    form .add-section-body > :not(.pill-field, [data-tag-input]) {
-        grid-column: 1 / -1;
-    }
     form .checkbox-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    /* A full-width button across 60rem would read as a banner, not a button. */
-    form .add-area-actions {
-        @apply items-center;
-    }
-    form .add-form-submit {
-        max-width: 22rem;
     }
 }
 
@@ -707,6 +630,12 @@ form .add-more-fields {
 }
 .image-cover:has(.image-cover-preview img) .image-cover-status {
     @apply px-2 py-1 rounded bg-white;
+}
+
+/* An image too narrow to look sharp: said plainly, under the help, in the
+   form's text color, not the help's grey, but not as a problem either. */
+.image-small {
+    @apply font-semibold text-neutral-dark;
 }
 
 /* The inline image field's preview thumbnail. */
@@ -843,9 +772,80 @@ form fieldset.instance-row + fieldset.instance-row {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    form .pill-body .pill-label,
-    form .add-section > summary::after {
+    form .pill-body .pill-label {
         transition: none;
     }
 }
 
+
+/* The project form's own (src/project/form.rs). */
+
+/* Parts of the form only some answers need (`data-when`), shown while those
+   answers are chosen. */
+#project-form:not(:has(input[name="location_type"][value="NEAR"]:checked)) [data-when="near"],
+#project-form:not(:has(input[name="location_type"][value="AT"]:checked)) [data-when="at"],
+#project-form:not(:has(input[name="location_type"]:is([value="NEAR"], [value="ANY"]):checked)) [data-when="near-or-any"],
+#project-form:not(:has(input[name="contact_is_manager"][value="no"]:checked)) [data-when="manager"],
+#project-form:not(:has(input[name="promotion_time"][value="SPECIFIC"]:checked)) [data-when="specific"] {
+    display: none !important;
+}
+
+/* A section's parts, under their own headings. */
+#project-form .add-subsection-title {
+    @apply mt-4 text-lg font-semibold;
+}
+
+/* Lists of rows (publications, investigators, resources): each row a box
+   of its fields, with the way to remove it under them. */
+#project-form .list-rows {
+    @apply flex flex-col gap-3;
+}
+#project-form .list-rows:empty {
+    display: none;
+}
+#project-form fieldset.list-row {
+    @apply flex flex-col gap-2 m-0 p-3 border border-linework rounded-md;
+    min-width: 0;
+}
+#project-form .list-row > .link-btn,
+#project-form .choice-group > .link-btn {
+    align-self: flex-start;
+}
+
+/* A resource's link, with the upload that fills it in beside it. */
+#project-form .resource-link {
+    @apply flex items-center gap-3;
+}
+#project-form .resource-link > :first-child {
+    flex: auto;
+    min-width: 0;
+}
+#project-form .resource-upload {
+    flex: none;
+    cursor: pointer;
+}
+
+/* Related projects: those picked, as pills, over the search. */
+#project-form .related-picker {
+    @apply flex flex-col gap-2;
+}
+#project-form .related-picked {
+    @apply flex flex-wrap gap-2 m-0 p-0;
+    list-style: none;
+}
+#project-form .related-item {
+    @apply inline-flex items-center gap-1 py-1 pr-2 pl-3 rounded-full bg-primary-light text-neutral-dark;
+}
+#project-form .related-picker .place-search-results:empty {
+    display: none;
+}
+#project-form .place-search-result {
+    @apply block w-full px-4 py-2 text-left cursor-pointer;
+}
+#project-form .place-search-result:hover,
+#project-form .place-search-result:focus-visible {
+    @apply bg-primary-light;
+}
+#project-form .place-search-empty {
+    @apply px-4 py-2 text-sm text-neutral-mid;
+}

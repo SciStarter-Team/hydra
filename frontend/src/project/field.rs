@@ -73,7 +73,10 @@ pub const DATA_CONSENT_VOCABULARY: Vocabulary = Vocabulary(&[
 ]);
 
 pub const DATA_ACCESS_VOCABULARY: Vocabulary = Vocabulary(&[
-    (108, "Bulk download of all data at once (e.g. by FTP download)"),
+    (
+        108,
+        "Bulk download of all data at once (e.g. by FTP download)",
+    ),
     (109, "User-customizable download of selected parts"),
     (110, "User-customizable services for computation"),
 ]);
@@ -96,7 +99,10 @@ pub const INTENDED_OUTCOMES_VOCABULARY: Vocabulary = Vocabulary(&[
     (133, "Individual Learning : self-efficacy (confidence)"),
     (134, "Individual Learning : skills"),
     (135, "Research advancement : baseline monitoring"),
-    (136, "Research advancement : build or use sensors / instruments"),
+    (
+        136,
+        "Research advancement : build or use sensors / instruments",
+    ),
     (137, "Research advancement : data classification"),
     (138, "Research advancement : data gathering"),
     (139, "Research advancement : knowledge generation"),
@@ -119,7 +125,10 @@ pub const SPONSORS_VOCABULARY: Vocabulary = Vocabulary(&[
     (157, "NASA (National Aeronautics and Space Administration)"),
     (158, "NIH (National Institute of Health)"),
     (159, "NMFS (National Marine Fisheries Service)"),
-    (160, "NOAA (National Oceanic and Atmospheric Administration)"),
+    (
+        160,
+        "NOAA (National Oceanic and Atmospheric Administration)",
+    ),
     (161, "NPS (National Park Service)"),
     (162, "NSF (National Science Foundation)"),
     (163, "NWS (National Weather Service)"),
@@ -210,6 +219,22 @@ pub const SUSTAINABLE_DEVELOPMENT_GOALS_VOCABULARY: &[&str] = &[
     "Peace, Justice and Strong Institutions",
     "Partnerships for the Goals",
 ];
+
+/// The name of the Sustainable Development Goal an address names by code,
+/// as `SDG_13`, whatever its case: the goal numbered so, counting from 1, of
+/// [`SUSTAINABLE_DEVELOPMENT_GOALS_VOCABULARY`].
+pub fn sustainable_development_goal(code: &str) -> Option<&'static str> {
+    let code = code.trim();
+    let number = code
+        .get(..4)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("SDG_"))
+        .and(code.get(4..))?
+        .parse::<usize>()
+        .ok()?;
+    SUSTAINABLE_DEVELOPMENT_GOALS_VOCABULARY
+        .get(number.checked_sub(1)?)
+        .copied()
+}
 
 // Note: The `tags_text` database column is NOT included in ProjectFieldType
 // as it's a computed field for FTS search optimization, not a real project field.

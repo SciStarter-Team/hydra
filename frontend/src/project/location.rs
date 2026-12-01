@@ -150,19 +150,65 @@ pub fn missing_place(place: PlaceGiven, of: PlaceOf) -> Option<String> {
     }
     Some(
         if of == PlaceOf::Event && !place.location_name.trim().is_empty() {
-            "Please add the venue\u{2019}s city or street address.".to_string()
+            "Add the venue\u{2019}s city or street address.".to_string()
         } else if !place.place_query.trim().is_empty() {
             format!(
-                "Please choose a place from the list, or choose to use what you typed as the {}.",
+                "Choose a place from the list, or use what you typed as the {}.",
                 of.typed_as()
             )
         } else {
             format!(
-                "Please provide an address or city for the in-person {}.",
+                "Enter the address or city where the {} takes place.",
                 of.noun()
             )
         },
     )
+}
+
+/// A project's location fields as stored, which its page and its finder
+/// card read the same way ([`StoredLocation::read`]).
+#[derive(Debug, Clone, Copy)]
+pub struct StoredLocation<'a> {
+    pub location_type: &'a str,
+    pub landuse: &'a str,
+    pub regions_description: &'a str,
+    pub location_description: &'a str,
+    pub city: &'a str,
+    pub state: &'a str,
+    pub country: &'a str,
+    pub address: &'a str,
+
+    /// Its regions as GeoJSON, when it has any.
+    pub regions: Option<&'a str>,
+}
+
+impl StoredLocation<'_> {
+    /// Where the project is, as a reader should see it, and its area as
+    /// GeoJSON when that has a map to draw. An area is named by its regions
+    /// description, else its location description, as orrery's `Where::new`
+    /// names it.
+    pub fn read(self) -> (Where, Option<String>) {
+        let area_description = [self.regions_description, self.location_description]
+            .into_iter()
+            .map(str::trim)
+            .find(|text| !text.is_empty())
+            .unwrap_or_default();
+        let location = Where::new(
+            self.location_type,
+            self.landuse,
+            area_description,
+            self.regions.is_some(),
+            self.city,
+            self.state,
+            self.country,
+            self.address,
+        );
+        let coverage = self
+            .regions
+            .filter(|_| location.has_map())
+            .map(str::to_owned);
+        (location, coverage)
+    }
 }
 
 /// A project's location, as a reader should see it.

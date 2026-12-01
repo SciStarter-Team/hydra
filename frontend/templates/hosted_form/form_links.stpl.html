@@ -15,7 +15,7 @@
     </span>
     <span class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
       <a href="/-form/<%= link.form.form_id|disp %>/submissions" class="text-primary-action hover:underline">See the submissions</a>
-      <a href="/-form/<%= link.form.form_id|disp %>/submissions.csv" class="text-primary-action hover:underline" download>Download them (CSV)</a>
+      <a href="<%= crate::hosted_form::submissions_csv_path(link.form.form_id) %>" class="text-primary-action hover:underline" download>Download them (CSV)</a>
     </span>
   </li>
   <% } %>

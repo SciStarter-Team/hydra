@@ -1,6 +1,7 @@
 //! Building blocks shared by the monthly staff reports: months and ranges,
-//! formatting, chart drawing, and the page shell with its range controls and
-//! PNG download.
+//! formatting, chart drawing, the page shell with its range controls and PNG
+//! download, and the stylesheet that every report page, monthly or not,
+//! shares.
 //!
 //! **Shared files.** This module and everything under `report_kit/` are
 //! byte-identical in orrery (`src/staff/report_kit`) and hydra

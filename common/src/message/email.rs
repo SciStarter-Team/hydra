@@ -137,20 +137,33 @@ pub struct OpenRatesResponse {
     pub rates: Vec<OpenRate>,
 }
 
-/// How often one email has been opened, across everyone it went to.
+/// How often one email has been opened, and unsubscribed from, across
+/// everyone it went to.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenRate {
     pub label: String,
     pub delivered: u32,
     pub opened: u32,
+    /// Unsubscribes counted by the email's sendings; see
+    /// `SendingMetrics::unsubscribes`.
+    #[serde(default)]
+    pub unsubscribed: u32,
 }
 
 impl OpenRate {
-    pub fn percent(&self) -> f64 {
+    pub fn open_percent(&self) -> f64 {
+        self.percent_of_delivered(self.opened)
+    }
+
+    pub fn unsubscribe_percent(&self) -> f64 {
+        self.percent_of_delivered(self.unsubscribed)
+    }
+
+    fn percent_of_delivered(&self, count: u32) -> f64 {
         if self.delivered == 0 {
             0.0
         } else {
-            100.0 * f64::from(self.opened) / f64::from(self.delivered)
+            100.0 * f64::from(count) / f64::from(self.delivered)
         }
     }
 }
@@ -203,6 +216,9 @@ pub struct SendingMetrics {
     #[serde(default)]
     pub opens_by_sending: bool,
     pub messages_bounced: u32,
+    /// Unsubscribes that stopped this sending's mail reaching someone: each
+    /// person counts once, however often they follow the link, and only if
+    /// the sending was still reaching them.
     pub unsubscribes: u32,
     pub complaints: u32,
     pub skipped_unsubscribed: u32,

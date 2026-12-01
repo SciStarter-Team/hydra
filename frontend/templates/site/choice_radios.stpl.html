@@ -1,4 +1,5 @@
-<fieldset class="choice-group choice-category"<% if let Some(problem) = &self.problem { %> aria-describedby="<%= problem %>"<% } %>>
+<% let told = self.told.clone(); %>
+<fieldset class="choice-group choice-category"<% if let Some(problem) = &self.problem { %> aria-describedby="<%= problem %>"<% } %><% if told.is_some() { %> data-problem-holder<% } %>>
   <legend><%= &self.legend %></legend>
   <div class="checkbox-grid">
     <% for value in &self.values { %>
@@ -12,4 +13,5 @@
       None of these
     </label>
   </div>
+  <% if let Some(told) = told { %><%+ told %><% } %>
 </fieldset>

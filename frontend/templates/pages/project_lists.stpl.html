@@ -1,0 +1,43 @@
+<%# "Add to my lists" (`ListsControl`): the visitor's lists the project is
+    on, each to take it off, and a way to put it on another, a new one
+    included. Every change swaps it for itself, left open. %>
+<%
+  use crate::project::visitor::ListEntry;
+  let marked: Vec<&ListEntry> = self.lists.iter().filter(|list| list.marked()).collect();
+  let unmarked: Vec<&ListEntry> = self.lists.iter().filter(|list| !list.marked()).collect();
+%>
+<% if !self.signed_in { %>
+<a class="detail__link-action project__lists" id="project-lists" href="/login?next=<%= urlencoding::encode(self.path).to_string() %>">Add to my lists</a>
+<% } else { %>
+<details class="project__lists" id="project-lists"<% if self.open { %> open<% } %>>
+  <summary class="detail__link-action"><% if marked.is_empty() { %>Add to my lists<% } else { %>On my lists<% } %></summary>
+  <div class="project__lists-menu">
+    <% if !marked.is_empty() { %>
+    <ul class="project__listed">
+      <% for list in marked.iter() { %>
+      <li>
+        <%= &list.name %>
+        <button type="button" class="project__unlist" hx-post="/-detail/<%= self.target_id %>/lists/<%= list.list_id.to_string() %>/remove" hx-target="#project-lists" hx-swap="outerHTML" aria-label="Remove the project from <%= &list.name %>">&times;</button>
+      </li>
+      <% } %>
+    </ul>
+    <% } %>
+    <form hx-post="/-detail/<%= self.target_id %>/lists" hx-target="#project-lists" hx-swap="outerHTML">
+      <label for="project-list-choice">Add to a list</label>
+      <select name="list" id="project-list-choice">
+        <% for list in unmarked.iter() { %>
+        <option value="<%= list.list_id.to_string() %>"><%= &list.name %></option>
+        <% } %>
+        <option value="new"<% if unmarked.is_empty() { %> selected<% } %>>A new list, named below</option>
+      </select>
+      <label for="project-list-name" class="sr-only">Name of the new list</label>
+      <input type="text" name="name" id="project-list-name" placeholder="New list name">
+      <button type="submit" class="project__button">Add to list</button>
+    </form>
+    <% if let Some(problem) = self.problem { %>
+    <p class="project__problem" role="alert"><%= problem %></p>
+    <% } %>
+    <p><a href="/dashboard/lists">Go to my lists</a></p>
+  </div>
+</details>
+<% } %>

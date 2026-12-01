@@ -1,542 +1,923 @@
-//! A project's page.
+//! A project's page, in the look Darlene approved for orrery's (src/project/
+//! page.rs there): its picture over its goal, task and where, then its
+//! description, how to get started, its details and its reviews; and beside
+//! them a panel of the ways to take part, and projects the visitor may like.
+//! The page isn't edited in place: its editors are shown the way to the
+//! project's edit form.
+//!
+//! What a visitor does on the page (liking it, listing it, saying they've
+//! joined, reviewing it, connecting their account on its platform) swaps in
+//! the part of the page that changed.
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::Error;
-use common::{
-    message::user::{
-        BasicInfo, BookmarkCheckRequest, BookmarkCheckResponse, ProjectJoinCheckRequest,
-        ProjectJoinCheckResponse,
-    },
-    service::request,
-    shared::db,
-    timestring::TimeString,
+use common::message::{
+    log::{ReviewEntry, ReviewSetRequest},
+    user::{BasicInfo, JoinSource},
+};
+use common::service::request;
+use jiff::Timestamp;
+use poem::{
+    IntoResponse, handler,
+    http::StatusCode,
+    web::{Form, Html, Path},
 };
 use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use super::{
-    ContactDisplay, DetailPageKind, DetailPageStatus, EditableFields, GetStartedGuidance,
-    LastChanged, ManagerDisplay, OpenGraph, ParticipantCount, PlatformAccountForm,
-    PlatformAccountOutcome, PlatformAccountVisitor, PublishStatus, ReviewForDisplay,
-    cached_project_reviews, contacts, edit_permission, enrich_reviews, likes, managers,
-    page_response, saved_platform_username, shown_tags,
+    DESCRIPTION_LIMIT, DetailPageKind, PageHead, PlatformAccountForm, PlatformAccountOutcome,
+    PlatformAccountVisitor, Representation, ReviewForDisplay, cached_project_reviews,
+    edit_permission, enrich_reviews, fresh_project_reviews, json_ld, markdown_response,
+    page_response, summary_of,
 };
 use crate::{
-    choice::ChoiceList,
-    component::{Component, Head, detail_page_edit::choice_field_value},
-    lazy_cache::get_cached,
-    local_time::{TimeFormat, local_time},
-    participant_file::ParticipantFile,
-    peering::LoadStorePeered,
-    project::ProjectStatus,
+    component::Head,
+    entity::{Entity, EntityKind},
+    middleware::authorization::Authenticated,
+    project::{
+        detail::{Opening, ProjectDetail},
+        visitor::{Action, Actions, Likes, ListEntry, TOOK_PART_THANKS, Visitor},
+    },
 };
 
-/// The page of the project `target_id`, before it's loaded.
+/// How long a description is, in characters of its text, before the page
+/// shows only its beginning until it's asked for whole, as orrery's page
+/// collapses one.
+const COLLAPSE_AT: usize = 1000;
+
+/// The page of the project `target_id`, at `slug`, before it's loaded.
 pub struct ProjectPage {
-    pub slug: String,
     pub target_id: Ulid,
-    /// Whether the page is published, which staff are shown.
+    pub slug: String,
+    /// Whether the page is published.
     pub published: bool,
-    /// The path and query the page was requested at, which signing in from
-    /// it comes back to.
-    pub return_to: String,
+    /// Whether the page was opened straight after the project was submitted
+    /// for review ([`super::NEW_SUBMISSION_QUERY`]), which thanks the
+    /// submitter.
+    pub new_submission: bool,
 }
 
 impl ProjectPage {
-    /// The whole page, served at `path`.
+    /// The whole page, served at `path`, in the form asked for.
     pub async fn response(
         self,
         user_info: Option<Arc<BasicInfo>>,
         path: String,
+        representation: Representation,
     ) -> Result<poem::Response, Error> {
-        let content = self.prepare(user_info.clone()).await?;
+        let user = user_info.as_deref();
+        let (can_edit, is_staff) =
+            edit_permission(user, DetailPageKind::Project.page(self.target_id)).await?;
+        let (project, reviews) = tokio::try_join!(
+            ProjectDetail::load(self.target_id, &self.slug, self.published, is_staff),
+            shown_reviews(self.target_id),
+        )?;
+        store_normalized(&project);
 
-        let mut head = Head::default().with_maplibre();
-        if content.can_edit {
-            head = head.with_quill();
+        if representation == Representation::Markdown {
+            return Ok(markdown_response(
+                crate::project::markdown::page(&project, &reviews.reviews, Timestamp::now()),
+                &project.page_url(),
+            ));
         }
-        let open_graph = OpenGraph {
-            title: content.name.clone(),
-            description: content.meta_description.clone(),
-            image: content.image.clone(),
+
+        let page = PageHead {
+            title: project.name.clone(),
+            description: meta_description(&project),
+            image: project.image.clone(),
+            canonical: project.page_url(),
+            markdown: Some(crate::project::markdown::path(&project.slug)),
+            structured_data: Some(json_ld(&crate::project::schema_org::project(
+                &project,
+                &reviews.reviews,
+            ))),
+        };
+        let head = if project.coverage.is_some() {
+            Head::default().with_maplibre()
+        } else {
+            Head::default()
         };
 
-        page_response(content, head, open_graph, path, user_info).await
+        let (visitor, featured) = tokio::try_join!(
+            Visitor::of(user, &project, can_edit),
+            featured_projects(project.project_id),
+        )?;
+        let content = ProjectPageContent {
+            new_submission: self.new_submission
+                && can_edit
+                && !project.publish_status.is_published(),
+            platform: platform_form(&project, &visitor),
+            actions: Actions::of(&project, &visitor),
+            reviews,
+            visitor,
+            project,
+            can_edit,
+            is_staff,
+            featured,
+            now: Timestamp::now(),
+        };
+
+        page_response(content, head, page, path, user_info).await
     }
+}
+
+/// Stores the Deltas `project`'s rich text was read as, when it wasn't
+/// stored as Deltas yet, so that later readings skip the conversion.
+fn store_normalized(project: &ProjectDetail) {
+    use crate::{
+        peering::LoadStorePeered,
+        project::field::{ProjectField, ProjectFieldValue},
+    };
+
+    let project_id = project.project_id;
+    let normalized = project.normalized.clone();
+    if normalized.description.is_none() && normalized.how_to_join.is_none() {
+        return;
+    }
+    tokio::spawn(async move {
+        let fields = [
+            normalized.description.map(ProjectFieldValue::Description),
+            normalized.how_to_join.map(ProjectFieldValue::HowToJoin),
+        ];
+        for field in fields.into_iter().flatten() {
+            let stored = ProjectField {
+                project_id,
+                field,
+                source: None,
+            }
+            .store()
+            .await;
+            if let Err(e) = stored {
+                tracing::warn!("Failed to save a project's normalized rich text: {e}");
+            }
+        }
+    });
+}
+
+/// What the page says it's about, to search engines and the sites it's
+/// shared on: its description, cut short; else its goal.
+pub fn meta_description(project: &ProjectDetail) -> String {
+    let about = summary_of(
+        &crate::rich_text::plain_text(&project.description),
+        DESCRIPTION_LIMIT,
+    );
+    if about.is_empty() {
+        summary_of(&project.goal, DESCRIPTION_LIMIT)
+    } else {
+        about
+    }
+}
+
+/// The page's reviews, as a reader sees them, and how many there are.
+pub struct ShownReviews {
+    pub reviews: Vec<ReviewForDisplay>,
+    pub count: i64,
+}
+
+async fn shown_reviews(project_id: Ulid) -> Result<ShownReviews, Error> {
+    let cached = cached_project_reviews(project_id).await?;
+    Ok(ShownReviews {
+        reviews: enrich_reviews(cached.reviews).await?,
+        count: cached.count,
+    })
+}
+
+/// "How to get started" for a project on a platform whose accounts
+/// SciStarter credits, when that's how it begins for the visitor.
+fn platform_form(project: &ProjectDetail, visitor: &Visitor) -> Option<PlatformAccountForm> {
+    let Opening::Platform(platform) = project.opening(visitor.signed_in()) else {
+        return None;
+    };
+    Some(PlatformAccountForm {
+        target_id: project.project_id.to_string(),
+        platform,
+        project_name: project.name.clone(),
+        visitor: if visitor.signed_in() {
+            PlatformAccountVisitor::SignedIn {
+                saved: visitor.platform_username.clone().unwrap_or_default(),
+            }
+        } else {
+            PlatformAccountVisitor::SignedOut {
+                return_to: project.path(),
+            }
+        },
+        changing: false,
+        outcome: PlatformAccountOutcome::Unsubmitted,
+    })
+}
+
+/// A project offered as one the visitor may like.
+pub struct Featured {
+    pub name: String,
+    pub href: String,
+}
+
+/// The projects SciStarter features now, but `project_id`, in their
+/// featured order.
+async fn featured_projects(project_id: Ulid) -> Result<Vec<Featured>, Error> {
+    let this = project_id.to_string();
+    Ok(crate::schedule::Schedule::get_current_featured_items()
+        .await?
+        .into_iter()
+        .filter(|item| item.entity_kind == EntityKind::Project)
+        .filter(|item| item.entity_slug != this)
+        .map(|item| Featured {
+            href: item.link(),
+            name: item.name,
+        })
+        .collect())
 }
 
 #[derive(TemplateOnce)]
 #[template(path = "pages/project_page_content.stpl.html")]
 pub struct ProjectPageContent {
-    pub slug: String,
-    pub target_id: String,
-    pub publish_status: PublishStatus,
+    pub project: ProjectDetail,
+    pub visitor: Visitor,
 
-    // Hero
-    pub name: String,
-    pub presenter: String,
-    pub image: String,
-    pub image_credit: String,
-    pub url: String,
-    pub status: DetailPageStatus,
-
-    // Engagement
-    pub like_count: i64,
-    pub user_has_liked: bool,
-    pub saved: bool,
-    pub joined: bool,
-
-    // Info cards
-    pub goal: String,
-    pub task: String,
-    pub description: String,
-    /// Plain-text excerpt of the description, for the og:description share tag.
-    pub meta_description: String,
-    pub how_to_join: String,
-    /// Whether the project credits participation to the participant's
-    /// SciStarter account.
-    pub is_affiliate: bool,
-    /// What the "How to Get Started" box says ahead of `how_to_join`.
-    pub guidance: GetStartedGuidance,
-
-    // Location
-    pub entirely_online: bool,
-    pub location_name: String,
-    /// Name of the geographic area a NEAR-located project covers ("Middleborough,
-    /// MA"). Projects imported without an address carry their only human-readable
-    /// location here, so the Where card must show it.
-    pub regions_description: String,
-    pub location_description: String,
-    pub address: String,
-    pub city: String,
-    pub state: String,
-    pub zip: String,
-    pub country: String,
-    pub has_point: bool,
-
-    // More Info accordion
-    pub total_expense: String,
-    pub time_per_participation: String,
-    /// The slugs of the project's audiences, as its choice field holds them.
-    pub audiences: String,
-    pub participation_schedule: String,
-    pub mobile_app_url: String,
-    pub mobile_app_url_ios: String,
-    pub mobile_app_url_android: String,
-    pub training_materials: String,
-    pub classroom_materials: String,
-    pub participant_files: Vec<ParticipantFile>,
-    pub video_url: String,
-
-    // Social media
-    pub twitter_name: String,
-    pub facebook_page: String,
-    pub instagram_page: String,
-
-    pub tags: Vec<String>,
-
-    // Metadata
-    pub last_updated: Option<TimeString>,
-    pub member_count: i64,
-
-    pub contacts: Vec<ContactDisplay>,
-    /// Non-staff page managers (editors), shown to editors only.
-    pub managers: Vec<ManagerDisplay>,
-
-    pub user_info: Option<Arc<BasicInfo>>,
-
-    // Reviews
-    pub reviews: Vec<ReviewForDisplay>,
-    pub review_count: i64,
-
-    // Editing permissions
+    /// Whether the visitor may edit it, which shows them the way to.
     pub can_edit: bool,
-    pub is_staff_editor: bool,
+    pub is_staff: bool,
 
-    /// Additional editable fields, for editors only.
-    pub additional_fields: Vec<crate::component::detail_page_edit::AdditionalField>,
+    /// Whether the page thanks the person who just submitted it for review.
+    pub new_submission: bool,
 
-    /// The project's hosted forms, for its editors, who may see what was sent
-    /// through them. `None` for anyone else.
-    pub forms: Option<crate::hosted_form::FormLinks>,
-
-    pub fields: EditableFields,
+    pub actions: Actions,
+    pub platform: Option<PlatformAccountForm>,
+    pub reviews: ShownReviews,
+    pub featured: Vec<Featured>,
+    pub now: Timestamp,
 }
 
-impl Component for ProjectPage {
-    type Param = Option<Arc<BasicInfo>>;
-    type Prepared = ProjectPageContent;
+impl ProjectPageContent {
+    fn target_id(&self) -> String {
+        self.project.project_id.to_string()
+    }
 
-    async fn prepare(self, user_info: Self::Param) -> Result<Self::Prepared, Error> {
-        let id_str = self.target_id.to_string();
+    /// Whether the description is long enough to show only its beginning
+    /// until it's asked for whole.
+    fn collapses(&self) -> bool {
+        crate::rich_text::plain_text(&self.project.description)
+            .chars()
+            .count()
+            > COLLAPSE_AT
+    }
+}
 
-        let row = sqlx::query!(
-            r#"
-            SELECT
-                name,
-                published_at IS NOT NULL as "ever_published!: bool",
-                status as "status: ProjectStatus",
-                presenter,
-                goal,
-                task,
-                description,
-                image,
-                image_credit,
-                url,
-                video_url,
-                twitter_name,
-                facebook_page,
-                instagram_page,
-                how_to_join,
-                entirely_online as "entirely_online: bool",
-                location_name,
-                regions_description,
-                location_description,
-                address,
-                city,
-                state,
-                zip,
-                country,
-                total_expense,
-                time_per_participation,
-                training_materials,
-                classroom_materials,
-                mobile_app_url,
-                mobile_app_url_android,
-                mobile_app_url_ios,
-                participation_schedule,
-                point IS NOT NULL as "has_point: bool",
-                created,
-                is_affiliate as "is_affiliate: bool",
-                is_inaturalist as "is_inaturalist: bool",
-                prefix_how_to_logged_in,
-                prefix_how_to_logged_out
-            FROM projects
-            WHERE project_id = ?
-            "#,
-            id_str
-        )
-        .fetch_optional(db())
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Project not found: {}", self.target_id))?;
+/// The heart, and how many like the project.
+#[derive(TemplateOnce)]
+#[template(path = "pages/project_like.stpl.html")]
+pub struct LikeButton<'a> {
+    pub target_id: &'a str,
+    /// The page's path, which signing in to like it comes back to.
+    pub path: &'a str,
+    pub likes: Likes,
+    pub signed_in: bool,
+}
 
-        let project_id = self.target_id;
+/// "Add to my lists": the visitor's lists the project is on, and a way to
+/// put it on another.
+#[derive(TemplateOnce)]
+#[template(path = "pages/project_lists.stpl.html")]
+pub struct ListsControl<'a> {
+    pub target_id: &'a str,
+    pub path: &'a str,
+    pub signed_in: bool,
+    pub lists: &'a [ListEntry],
 
-        let linked_platform = crate::project::linked_platform::for_project(
-            project_id,
-            row.is_affiliate,
-            row.is_inaturalist,
-        )
-        .await?;
+    /// Whether it's open, as it is once it's been used.
+    pub open: bool,
 
-        let (
-            tags,
-            audiences,
-            participant_files,
-            (like_count, user_has_liked),
-            (saved, joined),
-            (reviews, review_count),
-            member_count,
-            last_edited_str,
-            (can_edit, is_staff_editor),
-            platform_username,
-        ) = tokio::try_join!(
-            async {
-                sqlx::query_scalar!(
-                    "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY tag",
-                    id_str
-                )
-                .fetch_all(db())
-                .await
-                .map_err(Error::from)
-            },
-            // Audiences, as the editor's choice field holds them
-            choice_field_value(ChoiceList::Audience, &id_str),
-            // Participant files (additional resources): a list of name -> URL pairs.
-            async {
-                sqlx::query!(
-                    "SELECT name, url FROM project_participant_files WHERE project_id = ? ORDER BY name, url",
-                    id_str
-                )
-                .fetch_all(db())
-                .await
-                .map(|rows| {
-                    rows.into_iter()
-                        .map(|row| ParticipantFile {
-                            name: row.name,
-                            url: row.url,
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .map_err(Error::from)
-            },
-            likes(project_id, user_info.as_deref()),
-            // Whether the visitor saved and joined the project
-            async {
-                if let Some(ref user) = user_info {
-                    let (saved, joined) = tokio::try_join!(
-                        async {
-                            let resp: BookmarkCheckResponse = request(
-                                "user.bookmarks.check",
-                                BookmarkCheckRequest {
-                                    user_id: user.user_id,
-                                    project_id: id_str.clone(),
-                                },
-                            )
-                            .await?;
-                            Ok::<_, Error>(resp.has_bookmark)
-                        },
-                        async {
-                            let resp: ProjectJoinCheckResponse = request(
-                                "user.joins.check",
-                                ProjectJoinCheckRequest {
-                                    user_id: user.user_id,
-                                    project_id: id_str.clone(),
-                                },
-                            )
-                            .await?;
-                            Ok::<_, Error>(resp.has_joined)
-                        },
-                    )?;
-                    Ok((saved, joined))
-                } else {
-                    Ok((false, false))
-                }
-            },
-            // Reviews: cached per-project (public list + total public count).
-            async {
-                let resp = cached_project_reviews(project_id).await?;
-                let reviews = enrich_reviews(resp.reviews).await?;
-                Ok::<_, Error>((reviews, resp.count))
-            },
-            // Member count (lazy cached)
-            async {
-                let cached = get_cached(&ParticipantCount { project_id }).await?;
-                cached
-                    .parse::<i64>()
-                    .map_err(|e| anyhow::anyhow!("parse member count: {e}"))
-            },
-            // Last changed (lazy cached)
-            async {
-                get_cached(&LastChanged {
-                    target_id: project_id,
-                })
-                .await
-            },
-            edit_permission(
-                user_info.as_deref(),
-                DetailPageKind::Project.page(project_id)
-            ),
-            // The visitor's username on the platform that credits this project
-            async {
-                match (linked_platform, &user_info) {
-                    (Some(platform), Some(user)) => {
-                        Ok::<_, Error>(Some(saved_platform_username(user.user_id, platform).await?))
-                    }
-                    _ => Ok(None),
-                }
-            },
-        )?;
+    /// Why the last change didn't happen.
+    pub problem: Option<&'a str>,
+}
 
-        let tags = shown_tags(tags, is_staff_editor);
-        let contacts = contacts(DetailPageKind::Project, &id_str).await?;
-        let managers = if can_edit {
-            managers(DetailPageKind::Project, &id_str).await?
-        } else {
-            Vec::new()
-        };
+/// The panel's actions, which change as the visitor joins.
+#[derive(TemplateOnce)]
+#[template(path = "pages/project_actions.stpl.html")]
+pub struct PanelActions<'a> {
+    pub target_id: &'a str,
+    pub name: &'a str,
+    pub actions: &'a Actions,
+    pub saved: bool,
 
-        let additional_fields = if can_edit {
-            crate::component::detail_page_edit::load_additional_fields(
-                &id_str,
-                DetailPageKind::Project,
-            )
-            .await
-            .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+    /// What the panel says after the visitor has done something there.
+    pub note: Option<&'a str>,
 
-        // Render editable fields from the row we already loaded — no extra queries.
-        let field_values: HashMap<&'static str, String> = HashMap::from([
-            ("presenter", row.presenter.clone()),
-            ("name", row.name.clone()),
-            ("url", row.url.clone()),
-            ("goal", row.goal.clone()),
-            ("task", row.task.clone()),
-            ("description", row.description.clone()),
-            (
-                "entirely_online",
-                (if row.entirely_online { "true" } else { "false" }).to_string(),
-            ),
-            ("location_name", row.location_name.clone()),
-            ("regions_description", row.regions_description.clone()),
-            ("location_description", row.location_description.clone()),
-            ("address", row.address.clone()),
-            ("city", row.city.clone()),
-            ("state", row.state.clone()),
-            ("zip", row.zip.clone()),
-            ("country", row.country.clone()),
-            ("how_to_join", row.how_to_join.clone()),
-            ("video_url", row.video_url.clone()),
-            (
-                "total_expense",
-                row.total_expense.map(|v| v.to_string()).unwrap_or_default(),
-            ),
-            ("time_per_participation", row.time_per_participation.clone()),
-            ("audiences", audiences.clone()),
-            ("participation_schedule", row.participation_schedule.clone()),
-            ("mobile_app_url_android", row.mobile_app_url_android.clone()),
-            ("mobile_app_url_ios", row.mobile_app_url_ios.clone()),
-            ("mobile_app_url", row.mobile_app_url.clone()),
-            ("training_materials", row.training_materials.clone()),
-            ("classroom_materials", row.classroom_materials.clone()),
-            ("facebook_page", row.facebook_page.clone()),
-            ("twitter_name", row.twitter_name.clone()),
-            ("instagram_page", row.instagram_page.clone()),
-            ("tags", tags.join(", ")),
-        ]);
-        let fields =
-            EditableFields::render(&id_str, DetailPageKind::Project, can_edit, &field_values).await;
+    /// Whether it goes in place of the panel's actions out of band (htmx
+    /// `hx-swap-oob`), beside a response that's put somewhere else.
+    pub out_of_band: bool,
+}
 
-        let forms = if can_edit {
-            Some(crate::hosted_form::FormLinks::of_project(self.target_id).await)
-        } else {
-            None
-        };
+/// One of the panel's actions: its button, when `primary`, or a link
+/// after it. `name` is the project's.
+#[derive(TemplateOnce)]
+#[template(path = "pages/project_action.stpl.html")]
+pub struct ActionLink<'a> {
+    pub action: &'a Action,
+    pub primary: bool,
+    pub name: &'a str,
+}
 
-        let status: DetailPageStatus = row.status.into();
-        let last_updated = if last_edited_str.is_empty() {
-            TimeString::try_from(row.created).ok()
-        } else {
-            TimeString::try_from(last_edited_str).ok()
-        };
+/// What a link that opens in a new tab adds to its words.
+#[derive(TemplateOnce)]
+#[template(path = "pages/project_external.stpl.html")]
+pub struct External;
 
-        let (description_html, description_delta) =
-            crate::rich_text::rendered(&row.description);
-        let (how_to_join_html, how_to_join_delta) =
-            crate::rich_text::rendered(&row.how_to_join);
+/// What came of a review just written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewOutcome {
+    /// It's saved, and shown to readers unless it's `private`.
+    Saved { private: bool },
+    /// It isn't, for this reason.
+    Refused(String),
+}
 
-        let meta_description = common::quill::delta_to_excerpt(
-            description_delta.as_deref().unwrap_or(&row.description),
-            200,
-        );
+/// The reviews, and the form that adds one.
+#[derive(TemplateOnce)]
+#[template(path = "pages/project_reviews.stpl.html")]
+pub struct ReviewsSection<'a> {
+    pub target_id: &'a str,
+    pub path: &'a str,
+    pub reviews: &'a [ReviewForDisplay],
+    pub count: i64,
+    pub signed_in: bool,
+    pub outcome: Option<ReviewOutcome>,
+}
 
-        // Save back normalized Delta so future renders skip conversion
-        if description_delta.is_some() || how_to_join_delta.is_some() {
-            tokio::spawn(async move {
-                if let Some(delta) = description_delta {
-                    let field = crate::project::field::ProjectField {
-                        project_id,
-                        field: crate::project::field::ProjectFieldValue::Description(delta),
-                        source: None,
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized description delta: {e}");
-                    }
-                }
-                if let Some(delta) = how_to_join_delta {
-                    let field = crate::project::field::ProjectField {
-                        project_id,
-                        field: crate::project::field::ProjectFieldValue::HowToJoin(delta),
-                        source: None,
-                    };
-                    if let Err(e) = field.store().await {
-                        tracing::warn!("Failed to save normalized how_to_join delta: {e}");
-                    }
-                }
-            });
+/// A part of the page, for htmx to swap in.
+fn fragment(part: impl TemplateOnce) -> poem::Result<poem::Response> {
+    let html = part.render_once().map_err(internal)?;
+    Ok(Html(html).into_response())
+}
+
+fn internal(e: impl std::fmt::Display) -> poem::Error {
+    poem::Error::from_string(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+fn signed_in(user_info: Option<Arc<BasicInfo>>) -> poem::Result<Arc<BasicInfo>> {
+    user_info.ok_or_else(|| {
+        poem::Error::from_string("Authentication required", StatusCode::UNAUTHORIZED)
+    })
+}
+
+/// The project `id` names, when its page is shown to the visitor: what's
+/// done on a page is done only to a project whose page the visitor may see.
+async fn shown(
+    id: &str,
+    user: Option<&BasicInfo>,
+    session: &poem::session::Session,
+) -> poem::Result<(Ulid, Entity)> {
+    let project_id: Ulid = id
+        .parse()
+        .map_err(|_| poem::Error::from_status(StatusCode::NOT_FOUND))?;
+    let entity = Entity::shown_target(EntityKind::Project, project_id, user, session).await?;
+    Ok((project_id, entity))
+}
+
+/// The project and what `user` has done there, as they stand now.
+async fn now(
+    project_id: Ulid,
+    entity: &Entity,
+    user: &BasicInfo,
+) -> Result<(ProjectDetail, Visitor), Error> {
+    let (can_edit, is_staff) =
+        edit_permission(Some(user), DetailPageKind::Project.page(project_id)).await?;
+    let project =
+        ProjectDetail::load(project_id, entity.slug(), entity.publish(), is_staff).await?;
+    let visitor = Visitor::of(Some(user), &project, can_edit).await?;
+    Ok((project, visitor))
+}
+
+/// POST `/-detail/:id/like`: likes the project, or takes the visitor's
+/// like back.
+#[handler]
+pub async fn toggle_like(
+    Path(id): Path<String>,
+    Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
+) -> poem::Result<poem::Response> {
+    use common::message::log::{ProjectLikesRequest, ProjectLikesResponse, RatingSetRequest};
+
+    let user = signed_in(user_info)?;
+    let (project_id, entity) = shown(&id, Some(&user), session).await?;
+    let user_id = user.user_id.to_string();
+
+    // The log service keeps the likes, orrery's and hydra's alike.
+    let current: ProjectLikesResponse = request(
+        "log.project_likes",
+        ProjectLikesRequest {
+            project_id: project_id.to_string(),
+            user_id: Some(user_id.clone()),
+        },
+    )
+    .await
+    .map_err(internal)?;
+    let updated: ProjectLikesResponse = request(
+        "log.rating_set",
+        RatingSetRequest {
+            project_id: project_id.to_string(),
+            user_id,
+            liked: !current.liked,
+        },
+    )
+    .await
+    .map_err(internal)?;
+    // The count this instance caches is brought up to date at once, so that
+    // the page shows the like when it's next loaded here.
+    if let Err(e) = super::fresh_like_count(project_id).await {
+        tracing::warn!("Couldn't refresh the like count of {project_id}: {e:#}");
+    }
+
+    fragment(LikeButton {
+        target_id: &id,
+        path: &entity.canonical_path(),
+        likes: Likes {
+            count: updated.count,
+            liked: updated.liked,
+        },
+        signed_in: true,
+    })
+}
+
+/// What's chosen to add the project to: one of the visitor's lists, by
+/// id, or `new`, for a list called `name`.
+#[derive(serde::Deserialize)]
+pub struct ListChoice {
+    list: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// POST `/-detail/:id/lists`: puts the project on a list of the visitor's,
+/// making the list first if it's new.
+#[handler]
+pub async fn add_to_list(
+    Path(id): Path<String>,
+    Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
+    Form(choice): Form<ListChoice>,
+) -> poem::Result<poem::Response> {
+    use crate::dashboard::lists::{add_entry_for, create_list};
+
+    let user = signed_in(user_info)?;
+    let (_, entity) = shown(&id, Some(&user), session).await?;
+
+    let list = if choice.list == "new" {
+        match create_list(user.user_id, &choice.name, String::new(), false).await {
+            Ok(Some(list)) => Ok(list.list_id),
+            Ok(None) => Err("Please name the new list.".to_string()),
+            Err(e) => {
+                tracing::warn!("Couldn't make a list: {e:#}");
+                Err("The list could not be made.".to_string())
+            }
         }
+    } else {
+        choice
+            .list
+            .parse::<Ulid>()
+            .map_err(|_| "Choose a list, or name a new one.".to_string())
+    };
 
-        let guidance = GetStartedGuidance::for_project(
-            user_info.is_some(),
-            row.prefix_how_to_logged_in,
-            row.prefix_how_to_logged_out,
-            row.is_affiliate,
-            linked_platform.map(|platform| PlatformAccountForm {
-                target_id: id_str.clone(),
-                platform,
-                project_name: row.name.clone(),
-                project_url: row.url.clone(),
-                visitor: match platform_username {
-                    Some(saved) => PlatformAccountVisitor::SignedIn { saved },
-                    None => PlatformAccountVisitor::SignedOut {
-                        return_to: self.return_to.clone(),
-                    },
-                },
-                changing: false,
-                outcome: PlatformAccountOutcome::Unsubmitted,
-            }),
-        );
+    let problem = match list {
+        Ok(list) => add_entry_for(user.user_id, list, entity.slug(), String::new())
+            .await
+            .err()
+            .map(|e| e.to_string()),
+        Err(problem) => Some(problem),
+    };
 
-        Ok(ProjectPageContent {
-            fields,
-            slug: self.slug,
-            publish_status: PublishStatus::of(self.published, row.ever_published),
-            target_id: id_str,
-            name: row.name,
-            presenter: row.presenter,
-            image: row.image,
-            image_credit: row.image_credit,
-            url: row.url,
-            status,
-            like_count,
-            user_has_liked,
-            saved,
-            joined,
-            goal: row.goal,
-            task: row.task,
-            description: description_html,
-            meta_description,
-            how_to_join: how_to_join_html,
-            is_affiliate: row.is_affiliate,
-            guidance,
-            entirely_online: row.entirely_online,
-            location_name: row.location_name,
-            regions_description: row.regions_description,
-            location_description: row.location_description,
-            address: row.address,
-            city: row.city,
-            state: row.state,
-            zip: row.zip,
-            country: row.country,
-            has_point: row.has_point,
-            total_expense: row
-                .total_expense
-                .map(|v| {
-                    if v == 0.0 {
-                        "Free".to_string()
-                    } else {
-                        format!("${:.2}", v)
-                    }
-                })
-                .unwrap_or_default(),
-            time_per_participation: row.time_per_participation,
-            audiences,
-            participation_schedule: row.participation_schedule,
-            mobile_app_url: row.mobile_app_url,
-            mobile_app_url_ios: row.mobile_app_url_ios,
-            mobile_app_url_android: row.mobile_app_url_android,
-            training_materials: row.training_materials,
-            classroom_materials: row.classroom_materials,
-            participant_files,
-            video_url: row.video_url,
-            twitter_name: row.twitter_name,
-            facebook_page: row.facebook_page,
-            instagram_page: row.instagram_page,
-            tags,
-            last_updated,
-            member_count,
-            contacts,
-            managers,
-            user_info,
-            reviews,
-            review_count,
-            can_edit,
-            is_staff_editor,
-            additional_fields,
-            forms,
-        })
+    lists_after(&id, &entity, &user, problem.as_deref()).await
+}
+
+/// POST `/-detail/:id/lists/:list/remove`: takes the project off one of the
+/// visitor's lists.
+#[handler]
+pub async fn remove_from_list(
+    Path((id, list)): Path<(String, String)>,
+    Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
+) -> poem::Result<poem::Response> {
+    let user = signed_in(user_info)?;
+    let (_, entity) = shown(&id, Some(&user), session).await?;
+    let list: Ulid = list
+        .parse()
+        .map_err(|_| poem::Error::from_status(StatusCode::NOT_FOUND))?;
+
+    let lists = crate::project::visitor::lists(user.user_id, entity.slug())
+        .await
+        .map_err(internal)?;
+    let problem = match lists
+        .iter()
+        .find(|entry| entry.list_id == list)
+        .and_then(|entry| entry.entry_id)
+    {
+        Some(entry) => crate::dashboard::lists::remove_entry_for(user.user_id, list, entry)
+            .await
+            .err()
+            .map(|e| e.to_string()),
+        None => None,
+    };
+
+    lists_after(&id, &entity, &user, problem.as_deref()).await
+}
+
+/// The lists control once a change has been made, or refused.
+async fn lists_after(
+    id: &str,
+    entity: &Entity,
+    user: &BasicInfo,
+    problem: Option<&str>,
+) -> poem::Result<poem::Response> {
+    let lists = crate::project::visitor::lists(user.user_id, entity.slug())
+        .await
+        .map_err(internal)?;
+    fragment(ListsControl {
+        target_id: id,
+        path: &entity.canonical_path(),
+        signed_in: true,
+        lists: &lists,
+        open: true,
+        problem,
+    })
+}
+
+/// POST `/-detail/:id/join`: records that the visitor has joined the
+/// project, as they say, and gives the panel's actions as they are now.
+#[handler]
+pub async fn took_part(
+    Path(id): Path<String>,
+    Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
+) -> poem::Result<poem::Response> {
+    let user = signed_in(user_info)?;
+    let (project_id, entity) = shown(&id, Some(&user), session).await?;
+
+    crate::project::join(user.user_id, &id, JoinSource::Explicit)
+        .await
+        .map_err(internal)?;
+
+    let (project, visitor) = now(project_id, &entity, &user).await.map_err(internal)?;
+    let actions = Actions::of(&project, &visitor);
+    fragment(PanelActions {
+        target_id: &id,
+        name: &project.name,
+        actions: &actions,
+        saved: visitor.saved,
+        note: Some(TOOK_PART_THANKS),
+        out_of_band: false,
+    })
+}
+
+#[derive(serde::Deserialize)]
+pub struct ReviewForm {
+    pub text: String,
+    /// A checkbox, absent when it isn't checked: a review is public unless
+    /// it's kept private.
+    #[serde(default)]
+    pub private: bool,
+}
+
+/// POST `/-detail/:id/review`: saves the visitor's review, which replaces
+/// any they wrote before, and gives the reviews as they are now.
+#[handler]
+pub async fn write_review(
+    Path(id): Path<String>,
+    Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
+    Form(form): Form<ReviewForm>,
+) -> poem::Result<poem::Response> {
+    let user = signed_in(user_info)?;
+    let (project_id, entity) = shown(&id, Some(&user), session).await?;
+
+    let outcome = if form.text.trim().is_empty() {
+        ReviewOutcome::Refused("Please write your review.".into())
+    } else {
+        // The log service keeps the reviews, orrery's and hydra's alike.
+        let stored: Result<ReviewEntry, Error> = request(
+            "log.review_set",
+            ReviewSetRequest {
+                project_id: project_id.to_string(),
+                user_id: user.user_id.to_string(),
+                text: form.text.clone(),
+                private: form.private,
+            },
+        )
+        .await;
+        match stored {
+            Ok(_) => ReviewOutcome::Saved {
+                private: form.private,
+            },
+            Err(e) => {
+                tracing::warn!("Couldn't save a review of {project_id}: {e:#}");
+                ReviewOutcome::Refused(
+                    "Your review couldn't be saved. Please try again in a moment.".into(),
+                )
+            }
+        }
+    };
+
+    let fresh = fresh_project_reviews(project_id).await.map_err(internal)?;
+    let reviews = enrich_reviews(fresh.reviews).await.map_err(internal)?;
+    fragment(ReviewsSection {
+        target_id: &id,
+        path: &entity.canonical_path(),
+        reviews: &reviews,
+        count: fresh.count,
+        signed_in: true,
+        outcome: Some(outcome),
+    })
+}
+
+/// What else on the page turns on the visitor's platform account, once
+/// they've connected it from the page of `project_id`: in place of the
+/// panel's actions, theirs now, which start them on the project; and in
+/// place of the project's own "how to join", nothing, since the platform
+/// block says how. The page left that out already if their account
+/// `was_connected`, and they've changed it.
+pub async fn after_connecting(
+    project_id: Ulid,
+    user: &BasicInfo,
+    was_connected: bool,
+) -> Result<String, Error> {
+    let entity = Entity::page_of(EntityKind::Project, project_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Project {project_id} has no page"))?;
+    let (project, visitor) = now(project_id, &entity, user).await?;
+    let actions = Actions::of(&project, &visitor);
+
+    let mut html = PanelActions {
+        target_id: &project_id.to_string(),
+        name: &project.name,
+        actions: &actions,
+        saved: visitor.saved,
+        note: None,
+        out_of_band: true,
+    }
+    .render_once()?;
+    if !was_connected && !project.how_to_join_html.trim().is_empty() {
+        html.push_str(r#"<div id="project-how-to" hx-swap-oob="delete"></div>"#);
+    }
+    Ok(html)
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+
+    use super::*;
+    use crate::project::{
+        detail::tests::{hosted_form, inspector},
+        visitor::{Standing, TOOK_PART},
+    };
+
+    fn visitor(standing: Standing) -> Visitor {
+        Visitor {
+            standing,
+            likes: Likes {
+                count: 43,
+                liked: false,
+            },
+            saved: false,
+            may_edit: false,
+            lists: Vec::new(),
+            platform_username: None,
+        }
+    }
+
+    fn content(project: ProjectDetail, visitor: Visitor) -> ProjectPageContent {
+        ProjectPageContent {
+            platform: platform_form(&project, &visitor),
+            actions: Actions::of(&project, &visitor),
+            reviews: ShownReviews {
+                reviews: Vec::new(),
+                count: 0,
+            },
+            visitor,
+            project,
+            can_edit: false,
+            is_staff: false,
+            new_submission: false,
+            featured: Vec::new(),
+            now: "2026-11-25T12:00:00Z".parse().unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_visitor_signed_out_is_asked_before_leaving_for_the_website() {
+        let html = content(inspector(), visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+
+        check!(html.contains(r#"data-open-dialog="project-leaving""#));
+        check!(html.contains("You are about to leave SciStarter"));
+        check!(html.contains("Off-site Project"));
+        check!(html.contains("Connect Your Zooniverse Account"));
+        // Signing in to like it, or to list it, comes back to the page.
+        check!(html.contains("/login?next=%2Fprojects%2Fartifact-inspector"));
+        check!(!html.contains("Edit this project"));
+    }
+
+    #[test]
+    fn a_visit_is_marked_as_one_for_the_count_of_visits() {
+        let html = content(inspector(), visitor(Standing::NotJoined))
+            .render_once()
+            .unwrap();
+
+        check!(html.contains(
+            r#"href="https://www.zooniverse.org/projects/inspector" target="_blank" rel="noopener" data-visit"#
+        ));
+        check!(html.contains(TOOK_PART));
+        check!(!html.contains("project-leaving"));
+    }
+
+    #[test]
+    fn a_connected_account_leaves_the_project_how_to_join_unsaid() {
+        let mut project = inspector();
+        project.how_to_join_html = "<p>Sign up at Zooniverse.</p>".into();
+        let mut connected = visitor(Standing::NotJoined);
+        connected.platform_username = Some("stargazer".into());
+
+        let html = content(project.clone(), connected).render_once().unwrap();
+        check!(html.contains("Start Artifact InSPECtor"));
+        check!(!html.contains("Sign up at Zooniverse."));
+
+        let html = content(project, visitor(Standing::NotJoined))
+            .render_once()
+            .unwrap();
+        check!(html.contains(r#"id="project-how-to""#));
+    }
+
+    #[test]
+    fn a_hosted_project_offers_its_form() {
+        let mut project = inspector();
+        project.platform = None;
+        project.form = Some(hosted_form());
+
+        let html = content(project, visitor(Standing::NotJoined))
+            .render_once()
+            .unwrap();
+
+        check!(html.contains(r#"href="/form/inspector""#));
+        check!(html.contains("SciStarter Hosted Project"));
+        check!(html.contains("Click the <strong>Participate</strong> button"));
+    }
+
+    #[test]
+    fn an_editor_is_shown_the_way_to_the_form_and_the_projects_standing() {
+        let mut page = content(inspector(), visitor(Standing::NotJoined));
+        page.can_edit = true;
+
+        let html = page.render_once().unwrap();
+
+        check!(html.contains(r#"href="/projects/artifact-inspector/edit""#));
+        check!(html.contains("Published &middot; Active"));
+    }
+
+    #[test]
+    fn a_project_that_has_ended_says_so_over_its_picture() {
+        let mut project = inspector();
+        project.end = Some("2026-11-01T00:00:00Z".parse().unwrap());
+
+        let html = content(project, visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+
+        check!(html.contains("This project has ended"));
+    }
+
+    #[test]
+    fn a_long_description_is_shown_in_part_until_asked_for() {
+        let mut project = inspector();
+        project.description = "word ".repeat(COLLAPSE_AT / 5 + 1);
+
+        let html = content(project, visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+
+        check!(html.contains("project__collapsible"));
+        check!(html.contains("See more"));
+    }
+
+    #[test]
+    fn the_rows_link_their_choices_to_the_finder() {
+        let html = content(inspector(), visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+
+        check!(html.contains(r#"href="/finder?topic=Astronomy%20%26%20Space""#));
+        check!(html.contains("Ideal age group"));
+        check!(html.contains("Last updated"));
+    }
+
+    #[test]
+    fn the_description_is_cut_for_previews_else_the_goal_is_given() {
+        let mut project = inspector();
+        project.description = String::new();
+        check!(meta_description(&project) == project.goal);
+
+        project.description = "word ".repeat(60);
+        let description = meta_description(&project);
+        check!(description.ends_with('…'));
+        check!(description.chars().count() <= DESCRIPTION_LIMIT);
+    }
+
+    #[test]
+    fn a_review_kept_private_is_thanked_for_as_one() {
+        let html = ReviewsSection {
+            target_id: "01JN83CEPG945JDYRZAJT1BQRW",
+            path: "/projects/artifact-inspector",
+            reviews: &[],
+            count: 0,
+            signed_in: true,
+            outcome: Some(ReviewOutcome::Saved { private: true }),
+        }
+        .render_once()
+        .unwrap();
+
+        check!(html.contains("Reviews (0)"));
+        check!(html.contains("which is kept private"));
+        check!(html.contains(r#"hx-post="/-detail/01JN83CEPG945JDYRZAJT1BQRW/review""#));
+
+        let html = ReviewsSection {
+            signed_in: false,
+            outcome: None,
+            ..ReviewsSection {
+                target_id: "01JN83CEPG945JDYRZAJT1BQRW",
+                path: "/projects/artifact-inspector",
+                reviews: &[],
+                count: 0,
+                signed_in: true,
+                outcome: None,
+            }
+        }
+        .render_once()
+        .unwrap();
+        check!(!html.contains("<form"));
+        check!(html.contains("/login?next=%2Fprojects%2Fartifact-inspector"));
+    }
+
+    #[test]
+    fn a_list_the_project_is_on_offers_to_take_it_off() {
+        let on = Ulid::from_string("01JN83CEPG945JDYRZAJT1BQRA").unwrap();
+        let off = Ulid::from_string("01JN83CEPG945JDYRZAJT1BQRB").unwrap();
+        let lists = [
+            ListEntry {
+                list_id: on,
+                name: "Stars".into(),
+                entry_id: Some(Ulid::nil()),
+            },
+            ListEntry {
+                list_id: off,
+                name: "Oceans".into(),
+                entry_id: None,
+            },
+        ];
+
+        let html = ListsControl {
+            target_id: "01JN83CEPG945JDYRZAJT1BQRW",
+            path: "/projects/artifact-inspector",
+            signed_in: true,
+            lists: &lists,
+            open: true,
+            problem: Some("Please name the new list."),
+        }
+        .render_once()
+        .unwrap();
+
+        check!(html.contains("On my lists"));
+        check!(html.contains(&format!("/lists/{on}/remove")));
+        check!(!html.contains(&format!("/lists/{off}/remove")));
+        check!(html.contains(&format!(r#"<option value="{off}">Oceans</option>"#)));
+        check!(!html.contains(&format!(r#"<option value="{on}">"#)));
+        check!(html.contains(" open>"));
+        check!(html.contains("Please name the new list."));
+    }
+
+    #[test]
+    fn connecting_replaces_the_panels_actions_out_of_band() {
+        let mut connected = visitor(Standing::Joined);
+        connected.platform_username = Some("stargazer".into());
+        let project = inspector();
+        let actions = Actions::of(&project, &connected);
+
+        let html = PanelActions {
+            target_id: "01JN83CEPG945JDYRZAJT1BQRW",
+            name: &project.name,
+            actions: &actions,
+            saved: false,
+            note: None,
+            out_of_band: true,
+        }
+        .render_once()
+        .unwrap();
+
+        check!(html.trim_start().starts_with(
+            r#"<div class="project__actions" id="project-actions" hx-swap-oob="true">"#
+        ));
+        check!(html.contains(r#"class="detail__primary" href="https://www.zooniverse.org/projects/inspector" target="_blank" rel="noopener" data-visit>Start Artifact InSPECtor"#));
+        check!(html.contains("You have joined this project!"));
+        check!(!html.contains(TOOK_PART));
     }
 }

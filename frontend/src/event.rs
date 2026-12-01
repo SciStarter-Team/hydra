@@ -13,21 +13,23 @@ use crate::event::attendance::Attendance;
 pub mod admission;
 pub mod all;
 pub mod attendance;
+pub mod calendar;
+pub mod detail;
 pub mod facebook;
 pub mod field;
+pub mod form;
 pub mod location;
+pub mod markdown;
 pub mod part_of;
 pub mod registration;
 pub mod repeat;
 pub mod rules;
+pub mod schema_org;
+pub mod session;
 pub mod zone;
 
 /// The most topics an event may pick, as orrery allows.
 pub const TOPIC_LIMIT: usize = 3;
-
-/// The query an event's page is opened with straight after it is submitted
-/// for review, which thanks its submitter, as orrery's `?new=true` does.
-pub const NEW_SUBMISSION_QUERY: &str = "new=true";
 
 /// What the event forms and page call an event's presenter (Darlene's
 /// review): the organization hosting it.
@@ -52,7 +54,7 @@ pub fn refuse_picks(list: ChoiceList, picked: usize) -> Option<String> {
     let limit = pick_limit(list)?;
     (picked > limit).then(|| {
         format!(
-            "Please pick no more than {limit} {}.",
+            "Choose no more than {limit} {}.",
             list.label().to_lowercase()
         )
     })
@@ -320,14 +322,6 @@ fn ages_when_none(values: &[ChoiceValue]) -> BTreeSet<String> {
 /// grid: the ages are a short list read top to bottom, youngest first.
 pub fn choice_stacked(list: ChoiceList) -> bool {
     list == ChoiceList::Audience
-}
-
-/// How an event's page heads what it picked from `list`.
-pub fn choice_row_heading(list: ChoiceList) -> &'static str {
-    match list {
-        ChoiceList::Audience => "Recommended ages",
-        _ => list.heading(),
-    }
 }
 
 /// Whether the event forms take one answer from `list`, or none: the kind of

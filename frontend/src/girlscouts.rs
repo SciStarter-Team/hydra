@@ -70,6 +70,8 @@ impl TakeActionContent {
                 heading: None,
                 required: false,
                 problem: None,
+                errors: None,
+                help: None,
             },
         }
     }

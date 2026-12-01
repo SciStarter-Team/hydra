@@ -121,9 +121,9 @@ async fn upload_tracked_file(
                     let filename = field.file_name().map(|s| s.to_string());
                     let content_type = field.content_type().map(|s| s.to_string());
 
-                    let data = read_upload(field).await.map_err(|e| {
-                        upload_failure("Failed to read uploaded file", &e)
-                    })?;
+                    let data = read_upload(field)
+                        .await
+                        .map_err(|e| upload_failure("Failed to read uploaded file", &e))?;
 
                     file_data = Some((
                         filename.unwrap_or_else(|| "unknown".to_string()),
@@ -409,9 +409,7 @@ async fn get_untracked_file(Path(file_id): Path<String>) -> Result<impl IntoResp
         .map_err(|_| poem::Error::from_string("Invalid file ID", StatusCode::BAD_REQUEST))?;
 
     match STORAGE.get_file(file_id, None).await {
-        Ok((metadata, data)) => {
-            Ok(served(metadata, data))
-        }
+        Ok((metadata, data)) => Ok(served(metadata, data)),
         Err(e) => {
             error!("Failed to retrieve untracked file {}: {}", file_id, e);
             Err(poem::Error::from_string(

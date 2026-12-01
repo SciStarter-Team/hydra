@@ -2,13 +2,14 @@
 //! scripts written against it. The /api page documents it as "Search
 //! SciStarter's projects".
 //!
-//! Its parameters are orrery's: `q` (or `phrase`); `lat` and `lng`; `topic`
-//! and `activity` as orrery's choice ids, or exact names; `page`; the
-//! `projects` and `events` switches, which search projects alone unless told
-//! otherwise; `all-status=true` to take in finished projects; and
-//! `format=csv`. The search is the finder's own, ten results to a page as
-//! orrery gave them, and each result carries orrery's names and shapes for
-//! the fields hydra holds.
+//! Its parameters are orrery's (its `PublicParams`): `q` (or `phrase`);
+//! `lat` and `lng`; `topic` and `activity` as orrery's choice ids, or exact
+//! names; `tag`; `page`; the `projects` and `events` switches, which search
+//! projects alone unless told otherwise; `all-status=true` to take in
+//! projects of any status; and `format=csv`. The search is the Project
+//! Finder's own ([`FinderQuery`]), ten results to a page as orrery gives
+//! them, and each result carries orrery's names and shapes for the fields
+//! hydra holds.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -18,12 +19,9 @@ use poem::{IntoResponse, Request, Response, handler, http::StatusCode, web::Json
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
-use super::{FinderQuery, FinderResult, FtsTermStyle, ResultPage, SearchKinds, run_finder_search};
+use super::query::{Filter, FinderQuery, Hit, HitKind, PAGE_SIZE, coordinate};
 use crate::choice::{ChoiceList, ChoiceLists, ChoiceValue};
 use crate::project::ProjectStatus;
-
-/// How many results orrery's API gave to a page.
-const PAGE_SIZE: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -35,7 +33,6 @@ enum Format {
 #[derive(Debug)]
 struct ApiQuery {
     finder: FinderQuery,
-    kinds: SearchKinds,
     page: u32,
     format: Format,
 }
@@ -57,26 +54,14 @@ impl ApiQuery {
         };
         let switch = |key: &str, default: bool| last(key).map_or(default, |value| value == "true");
 
-        // orrery ignored a coordinate it could not read, and one of zero.
-        let coordinate = |key: &str| {
-            last(key)
-                .and_then(|value| value.parse::<f64>().ok())
-                .filter(|value| value.is_finite() && *value != 0.0)
-        };
-
-        // A choice orrery could not find matched no project, so one that
-        // names nothing here is kept as given, and matches none either.
+        // A choice orrery can't find matches no project, so one that names
+        // nothing here is kept as given, and matches none either.
         let choice = |key: &str, values: &[ChoiceValue]| {
             last(key)
                 .filter(|value| !value.is_empty())
                 .map(|value| {
-                    let named = match value.parse::<i64>() {
-                        Ok(id) => Value::from(id),
-                        Err(_) => Value::from(value),
-                    };
-
-                    ChoiceValue::partner_named(values, &named)
-                        .map_or(value, |value| value.name.as_str())
+                    ChoiceValue::addressed(values, value)
+                        .map_or(value, |value| value.slug.as_str())
                         .to_string()
                 })
                 .into_iter()
@@ -86,23 +71,23 @@ impl ApiQuery {
         let words = last("q")
             .filter(|q| !q.is_empty())
             .or_else(|| last("phrase"))
-            .filter(|q| !q.is_empty());
+            .unwrap_or_default();
 
         let finder = FinderQuery {
-            q: words.map(str::to_string),
-            lat: coordinate("lat"),
-            lng: coordinate("lng"),
+            phrase: words.to_string(),
+            longitude: coordinate(last("lng")),
+            latitude: coordinate(last("lat")),
             topic: choice("topic", lists.get(ChoiceList::Topic)),
             activity: choice("activity", lists.get(ChoiceList::Activity)),
-            show_completed: switch("all-status", false).then(|| "on".to_string()),
-            ..Default::default()
-        };
-
-        let kinds = match (switch("projects", true), switch("events", false)) {
-            (true, true) => SearchKinds::Both,
-            (true, false) => SearchKinds::ProjectsOnly,
-            (false, true) => SearchKinds::EventsOnly,
-            (false, false) => SearchKinds::Neither,
+            tag: last("tag").unwrap_or_default().to_string(),
+            projects: switch("projects", true),
+            events: switch("events", false),
+            filters: if switch("all-status", false) {
+                vec![Filter::AllStatuses]
+            } else {
+                Vec::new()
+            },
+            ..FinderQuery::default()
         };
 
         let page = last("page")
@@ -117,7 +102,6 @@ impl ApiQuery {
 
         ApiQuery {
             finder,
-            kinds,
             page,
             format,
         }
@@ -129,25 +113,19 @@ pub async fn handle(req: &Request) -> Result<Response, poem::Error> {
     let lists = ChoiceLists::load().await.map_err(internal)?;
     let query = ApiQuery::parse(req.uri().query().unwrap_or(""), &lists);
 
-    let found = run_finder_search(
-        &query.finder,
-        ResultPage {
-            number: query.page,
-            size: PAGE_SIZE,
-        },
-        FtsTermStyle::Phrase,
-        query.kinds,
-    )
-    .await
-    .map_err(internal)?;
+    let found = query
+        .finder
+        .page_of(query.page, PAGE_SIZE)
+        .await
+        .map_err(internal)?;
 
-    let entities = entity_records(&found.results).await.map_err(internal)?;
+    let entities = entity_records(&found.hits).await.map_err(internal)?;
 
     match query.format {
         Format::Json => Ok(Json(json!({
             "name": "Matches",
             "total": found.total,
-            "page": query.page,
+            "page": found.page,
             "entities": entities,
         }))
         .into_response()),
@@ -176,36 +154,31 @@ fn internal(err: impl std::fmt::Display) -> poem::Error {
 
 /// The search's results, each as orrery's API described it, in the search's
 /// order.
-async fn entity_records(results: &[FinderResult]) -> Result<Vec<Map<String, Value>>, Error> {
-    let slugs = |kind: &str| -> Result<String, Error> {
+async fn entity_records(hits: &[Hit]) -> Result<Vec<Map<String, Value>>, Error> {
+    let slugs = |kind: HitKind| -> Result<String, Error> {
         Ok(serde_json::to_string(
-            &results
+            &hits
                 .iter()
-                .filter(|result| result.entity_type == kind)
-                .map(|result| result.slug.as_str())
+                .filter(|hit| hit.kind == kind)
+                .map(|hit| hit.slug.as_str())
                 .collect::<Vec<_>>(),
         )?)
     };
 
-    let mut records = project_records(&slugs("Project")?).await?;
-    records.extend(event_records(&slugs("Event")?).await?);
+    let mut records = project_records(&slugs(HitKind::Project)?).await?;
+    records.extend(event_records(&slugs(HitKind::Event)?).await?);
 
-    Ok(results
+    Ok(hits
         .iter()
-        .filter_map(|result| {
-            let mut record = records.remove(&(result.entity_type.clone(), result.slug.clone()))?;
-            record.insert("link".into(), json!(result.link()));
-
-            if result.entity_type == "Event" {
-                record.insert("begin".into(), json!(result.event_begin));
-            }
-
+        .filter_map(|hit| {
+            let mut record = records.remove(&(hit.kind, hit.slug.clone()))?;
+            record.insert("link".into(), json!(hit.link()));
             Some(record)
         })
         .collect())
 }
 
-type Records = HashMap<(String, String), Map<String, Value>>;
+type Records = HashMap<(HitKind, String), Map<String, Value>>;
 
 /// The fields every record carries, under orrery's names.
 fn common_fields(kind: &str, slug: &str, name: &str) -> Map<String, Value> {
@@ -337,17 +310,21 @@ async fn project_records(slugs: &str) -> Result<Records, Error> {
                 record.insert(field.into(), json!(value));
             }
 
-            (("Project".to_string(), row.slug), record)
+            ((HitKind::Project, row.slug), record)
         })
         .collect())
 }
 
-/// The events among `slugs`, a JSON array, by kind and slug. An event has no
-/// orrery number here, so its `id` is null.
+/// The events among `slugs`, a JSON array, by kind and slug, each with the
+/// beginning of its next session as `begin`. An event has no orrery number
+/// here, so its `id` is null.
 async fn event_records(slugs: &str) -> Result<Records, Error> {
+    let now = common::timestring::TimeString::now();
     let rows = sqlx::query!(
         r#"SELECT
              e.slug AS "slug!",
+             (SELECT MIN(i."begin") FROM event_instances i
+              WHERE i.event_id = v.event_id AND i."begin" >= ?2) AS "begin: String",
              v.name, v.url, v.image, v.image_credit, v.presenter, v.description,
              v.origin, v.how_to_join,
              v.address, v.city, v.state, v.zip, v.country,
@@ -357,8 +334,9 @@ async fn event_records(slugs: &str) -> Result<Records, Error> {
            FROM entities e
            JOIN events v ON v.event_id = e.target
            WHERE e.kind = 'Event'
-             AND e.slug IN (SELECT value FROM json_each(?))"#,
-        slugs
+             AND e.slug IN (SELECT value FROM json_each(?1))"#,
+        slugs,
+        now
     )
     .fetch_all(db())
     .await?;
@@ -370,6 +348,7 @@ async fn event_records(slugs: &str) -> Result<Records, Error> {
             record.insert("id".into(), Value::Null);
             record.insert("point".into(), point(row.lng, row.lat));
             record.insert("entirely_online".into(), json!(row.entirely_online));
+            record.insert("begin".into(), json!(row.begin));
 
             for (field, value) in [
                 ("url", row.url),
@@ -388,7 +367,7 @@ async fn event_records(slugs: &str) -> Result<Records, Error> {
                 record.insert(field.into(), json!(value));
             }
 
-            (("Event".to_string(), row.slug), record)
+            ((HitKind::Event, row.slug), record)
         })
         .collect())
 }
@@ -444,57 +423,62 @@ mod tests {
 
     #[test]
     fn a_search_is_read_with_orrerys_names_and_defaults() {
-        let query = parse("q=butterfly&lat=35.78&lng=-78.64&topic=13&activity=40&page=2");
+        let query = parse("q=butterfly&lat=35.78&lng=-78.64&topic=13&activity=40&tag=moth&page=2");
 
-        check!(query.finder.q.as_deref() == Some("butterfly"));
-        check!(query.finder.lat == Some(35.78));
-        check!(query.finder.lng == Some(-78.64));
-        check!(query.finder.topic == ["Astronomy & Space"]);
-        check!(query.finder.activity == ["On a hike"]);
-        check!(query.finder.show_completed.is_none());
-        check!(query.kinds == SearchKinds::ProjectsOnly);
+        check!(query.finder.phrase == "butterfly");
+        check!(query.finder.latitude == Some(35.78));
+        check!(query.finder.longitude == Some(-78.64));
+        check!(query.finder.topic == ["astronomy-space"]);
+        check!(query.finder.activity == ["on-a-hike"]);
+        check!(query.finder.tag == "moth");
+        check!(query.finder.filters.is_empty());
+        check!(query.finder.projects);
+        check!(!query.finder.events);
         check!(query.page == 2);
         check!(query.format == Format::Json);
     }
 
     #[test]
     fn phrase_stands_in_for_an_empty_q() {
-        check!(parse("q=&phrase=amateur").finder.q.as_deref() == Some("amateur"));
-        check!(parse("q=moths&phrase=amateur").finder.q.as_deref() == Some("moths"));
-        check!(parse("").finder.q.is_none());
+        check!(parse("q=&phrase=amateur").finder.phrase == "amateur");
+        check!(parse("q=moths&phrase=amateur").finder.phrase == "moths");
+        check!(parse("").finder.phrase.is_empty());
     }
 
     #[test]
     fn a_choice_may_be_named_and_one_naming_nothing_matches_nothing() {
-        check!(parse("topic=Birds").finder.topic == ["Birds"]);
+        check!(parse("topic=Birds").finder.topic == ["birds"]);
         check!(parse("topic=99999").finder.topic == ["99999"]);
         check!(parse("topic=").finder.topic.is_empty());
     }
 
     #[test]
     fn the_last_of_a_repeated_parameter_counts() {
-        check!(parse("topic=13&topic=11").finder.topic == ["Birds"]);
+        check!(parse("topic=13&topic=11").finder.topic == ["birds"]);
     }
 
     #[test]
     fn events_are_searched_only_when_asked_for() {
-        check!(parse("events=true").kinds == SearchKinds::Both);
-        check!(parse("events=true&projects=false").kinds == SearchKinds::EventsOnly);
-        check!(parse("projects=false").kinds == SearchKinds::Neither);
+        let both = parse("events=true").finder;
+        check!((both.projects, both.events) == (true, true));
+        let events = parse("events=true&projects=false").finder;
+        check!((events.projects, events.events) == (false, true));
+        let neither = parse("projects=false").finder;
+        check!((neither.projects, neither.events) == (false, false));
     }
 
     #[test]
-    fn all_status_takes_in_finished_projects() {
-        check!(parse("all-status=true").finder.show_completed.as_deref() == Some("on"));
-        check!(parse("all-status=false").finder.show_completed.is_none());
+    fn all_status_takes_in_projects_of_any_status() {
+        check!(parse("all-status=true").finder.filters == [Filter::AllStatuses]);
+        check!(parse("all-status=false").finder.filters.is_empty());
     }
 
     #[test]
     fn an_unreadable_or_zero_coordinate_or_page_is_ignored() {
         let query = parse("lat=north&lng=0&page=-3");
 
-        check!(query.finder.lat.is_none());
-        check!(query.finder.lng.is_none());
+        check!(query.finder.latitude.is_none());
+        check!(query.finder.longitude.is_none());
         check!(query.page == 1);
     }
 

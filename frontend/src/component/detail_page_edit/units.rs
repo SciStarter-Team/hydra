@@ -1,39 +1,27 @@
-//! Parts of an event the event page changes as a whole, as orrery's event
-//! form changes them, because their values depend on each other: where it is
-//! held ([`super::EventLocationDisplay`]), how people sign up for it
-//! ([`EventRegistrationDisplay`]), what attending costs
-//! ([`EventAdmissionDisplay`]), who can participate
-//! ([`EventAttendanceDisplay`]), and the larger event it is part of
-//! ([`EventPartOfDisplay`]). Each is shown, opened for change and saved the
-//! same way, by [`show`], [`edit`] and [`save`].
+//! A part of an event its edit page changes on its own, beside the event
+//! form: the larger event it is part of ([`EventPartOfDisplay`]), which the
+//! form doesn't ask. It is shown, opened for change and saved by [`show`],
+//! [`edit`] and [`save`].
 
 use anyhow::Error;
-use common::{message::user::BasicInfo, service::log_activity, shared::db, timestring::TimeString};
-use jiff::Timestamp;
+use common::{message::user::BasicInfo, service::log_activity};
 use poem::{IntoResponse, Response, web::Html};
 use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use crate::{
-    choice::{ChoiceList, ChoiceValue},
     component::{
         detail_page::DetailPageKind, event_answers::PartOfSelected, floating_field::FormErrors,
     },
     event::{
-        EventInstance,
-        admission::{Admission, EventAdmission},
-        attendance::{Attendance, EventAttendance},
         field::{EventField, EventFieldValue},
         part_of::{self, LargerEvent},
-        registration::{EventRegistration, Opening, Registration},
-        rules::{self, Refusal},
     },
-    local_time::{Clocks, TimeFormat},
     page_change::record_edit,
     peering::LoadStorePeered,
 };
 
-use super::{WaysToJoin, check_edit_permission, choice_row, instance_editor, internal_error};
+use super::{check_edit_permission, internal_error};
 
 /// A part of an event the event page changes as a whole: its display, which
 /// opens, to an editor, onto the form that changes it.
@@ -103,8 +91,28 @@ pub fn may_edit<U: EventUnit>(can_edit: bool, is_staff: bool) -> bool {
 /// Whether `user` may change the event `id`'s part `U`, and is staff; or why
 /// they can't.
 pub async fn unit_editor<U: EventUnit>(id: &str, user: Option<&BasicInfo>) -> poem::Result<bool> {
-    let is_staff = instance_editor(id, user).await?;
+    let is_staff = event_editor(id, user).await?;
     if !may_edit::<U>(true, is_staff) {
+        return Err(poem::Error::from_string(
+            "Forbidden",
+            poem::http::StatusCode::FORBIDDEN,
+        ));
+    }
+    Ok(is_staff)
+}
+
+/// Whether `user` may edit the event `id`, and is staff; or why they can't.
+async fn event_editor(id: &str, user: Option<&BasicInfo>) -> poem::Result<bool> {
+    let user = user.ok_or_else(|| {
+        poem::Error::from_string(
+            "Authentication required",
+            poem::http::StatusCode::UNAUTHORIZED,
+        )
+    })?;
+    let (can_edit, is_staff) = check_edit_permission(id, user)
+        .await
+        .map_err(internal_error)?;
+    if !can_edit {
         return Err(poem::Error::from_string(
             "Forbidden",
             poem::http::StatusCode::FORBIDDEN,
@@ -120,7 +128,7 @@ fn respond(unit: impl TemplateOnce) -> poem::Result<Response> {
 /// GET `/-detail/:id/<part>`: the part as it now stands.
 pub async fn show<U: EventUnit>(id: &str, user: Option<&BasicInfo>) -> poem::Result<Response> {
     let (can_edit, is_staff) = match user {
-        Some(user) => check_edit_permission(id, user, DetailPageKind::Event)
+        Some(user) => check_edit_permission(id, user)
             .await
             .unwrap_or((false, false)),
         None => (false, false),
@@ -186,383 +194,6 @@ pub async fn save<U: EventUnit>(
     let mut unit = U::load(id, true, is_staff).await.map_err(internal_error)?;
     unit.saved(id, is_staff).await.map_err(internal_error)?;
     respond(unit)
-}
-
-// ---------------------------------------------------------------------------
-// Admission
-// ---------------------------------------------------------------------------
-
-/// The event page's Admission row: whether attending is free, paid or a
-/// suggested donation, with the price or the donation, or the cost an event
-/// never asked gave.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_admission.stpl.html")]
-pub struct EventAdmissionDisplay {
-    target_id: String,
-    can_edit: bool,
-    admission: EventAdmission,
-    editing: Option<AdmissionForm>,
-    errors: FormErrors,
-}
-
-impl EventAdmissionDisplay {
-    /// The row from the event page's own values.
-    pub fn new(target_id: String, can_edit: bool, admission: EventAdmission) -> Self {
-        EventAdmissionDisplay {
-            target_id,
-            can_edit,
-            admission,
-            editing: None,
-            errors: FormErrors::new(),
-        }
-    }
-}
-
-/// Admission as its editor submits it, named as the add event form names it.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-pub struct AdmissionForm {
-    admission: String,
-    cost: String,
-}
-
-impl EventUnit for EventAdmissionDisplay {
-    const NAME: &'static str = "admission";
-    type Form = AdmissionForm;
-    type Value = EventAdmission;
-
-    async fn load(id: &str, can_edit: bool, _is_staff: bool) -> Result<Self, Error> {
-        Ok(EventAdmissionDisplay::new(
-            id.to_string(),
-            can_edit,
-            EventAdmission::read(Ulid::from_string(id)?).await?,
-        ))
-    }
-
-    async fn stored(id: &str) -> Result<EventAdmission, Error> {
-        EventAdmission::read(Ulid::from_string(id)?).await
-    }
-
-    async fn form_of(id: &str) -> Result<AdmissionForm, Error> {
-        let stored = Self::stored(id).await?;
-        Ok(AdmissionForm {
-            admission: Admission::stored(stored.admission).to_string(),
-            cost: stored.cost,
-        })
-    }
-
-    async fn open(&mut self, form: AdmissionForm, errors: FormErrors) -> Result<(), Error> {
-        self.editing = Some(form);
-        self.errors = errors;
-        Ok(())
-    }
-
-    async fn settle(
-        _id: &str,
-        form: &AdmissionForm,
-        stored: &EventAdmission,
-    ) -> Result<Result<EventAdmission, FormErrors>, Error> {
-        Ok(
-            rules::admission(Admission::parse(&form.admission), &form.cost, Some(stored))
-                .map_err(|refusal| refusal.into_form_error(0).into()),
-        )
-    }
-
-    fn change(value: EventAdmission) -> EventFieldValue {
-        EventFieldValue::Admission(value)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
-
-/// The event page's Registration row: whether people must register, where
-/// they register or get tickets, and when registration opens while that's
-/// still to come, on the clocks of the event's zone, or that it's open, until
-/// the event is over.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_registration.stpl.html")]
-pub struct EventRegistrationDisplay {
-    target_id: String,
-    can_edit: bool,
-    registration: EventRegistration,
-    /// The event's venue's time zone, which the opening is shown on; `None`
-    /// shows it on the viewer's clocks.
-    zone: Option<jiff::tz::TimeZone>,
-    /// When the event's last date ends, after which it's over; `None` for an
-    /// event with no dates.
-    ends: Option<Timestamp>,
-    editing: Option<RegistrationForm>,
-    errors: FormErrors,
-}
-
-impl EventRegistrationDisplay {
-    /// The row from the event page's own values, `instances` its dates.
-    pub fn new(
-        target_id: String,
-        can_edit: bool,
-        registration: EventRegistration,
-        zone: Option<jiff::tz::TimeZone>,
-        instances: &[EventInstance],
-    ) -> Self {
-        EventRegistrationDisplay {
-            target_id,
-            can_edit,
-            registration,
-            zone,
-            ends: crate::event::last_end(instances),
-            editing: None,
-            errors: FormErrors::new(),
-        }
-    }
-
-    /// What the page says of when registration opens: when, while that's to
-    /// come, or that it's open, until the event is over.
-    fn opening(&self) -> Option<String> {
-        match self.registration.opening(Timestamp::now(), self.ends)? {
-            Opening::Upcoming(opens) => Some(format!(
-                "Opens {}",
-                crate::local_time::zoned_time(
-                    opens,
-                    TimeFormat::DateTime,
-                    Clocks::of(self.zone.as_ref()),
-                )
-            )),
-            Opening::Open => Some("Registration open".to_string()),
-        }
-    }
-}
-
-/// Registration as its editor submits it, named as the add event form names
-/// it.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-pub struct RegistrationForm {
-    registration: String,
-    ticket_url: String,
-    ticketing_date: String,
-    ticketing_time: String,
-    ticketing_timezone: String,
-}
-
-impl EventUnit for EventRegistrationDisplay {
-    const NAME: &'static str = "registration";
-    type Form = RegistrationForm;
-    type Value = EventRegistration;
-
-    async fn load(id: &str, can_edit: bool, _is_staff: bool) -> Result<Self, Error> {
-        Ok(EventRegistrationDisplay::new(
-            id.to_string(),
-            can_edit,
-            Self::stored(id).await?,
-            crate::event::zone::of_event(id).await?,
-            &crate::event::read_instances(db(), id).await?,
-        ))
-    }
-
-    async fn stored(id: &str) -> Result<EventRegistration, Error> {
-        EventRegistration::read(Ulid::from_string(id)?).await
-    }
-
-    /// The opening is given on the clocks of the event's zone, or UTC's for
-    /// an event with none.
-    async fn form_of(id: &str) -> Result<RegistrationForm, Error> {
-        let stored = Self::stored(id).await?;
-        let zone = crate::event::zone::of_event(id)
-            .await?
-            .unwrap_or(jiff::tz::TimeZone::UTC);
-        let opens = stored
-            .ticketing_begins
-            .as_deref()
-            .map(str::parse::<Timestamp>)
-            .transpose()?
-            .map(|opens| opens.to_zoned(zone.clone()));
-        Ok(RegistrationForm {
-            registration: Registration::stored(stored.registration).to_string(),
-            ticket_url: stored.ticket_url,
-            ticketing_date: opens
-                .as_ref()
-                .map(|opens| opens.strftime("%Y-%m-%d").to_string())
-                .unwrap_or_default(),
-            ticketing_time: opens
-                .as_ref()
-                .map(|opens| opens.strftime("%H:%M").to_string())
-                .unwrap_or_default(),
-            ticketing_timezone: zone.iana_name().unwrap_or("UTC").to_string(),
-        })
-    }
-
-    async fn open(&mut self, form: RegistrationForm, errors: FormErrors) -> Result<(), Error> {
-        self.editing = Some(form);
-        self.errors = errors;
-        Ok(())
-    }
-
-    /// A virtual event keeps a way to join, which its registration link may
-    /// be.
-    async fn settle(
-        id: &str,
-        form: &RegistrationForm,
-        stored: &EventRegistration,
-    ) -> Result<Result<EventRegistration, FormErrors>, Error> {
-        let answer = Registration::parse(&form.registration);
-        let ticket_url = form.ticket_url.trim();
-        let ways = WaysToJoin::of_event(id).await?;
-        let mut errors = FormErrors::new();
-        let refused = |refusal: Refusal| refusal.into_form_error(0);
-        errors.take(
-            rules::ticket_link(ticket_url, answer, Some(&stored.ticket_url))
-                .and_then(|()| {
-                    if ticket_url == stored.ticket_url.trim() {
-                        Ok(())
-                    } else {
-                        ways.with_ticket_url(ticket_url).check()
-                    }
-                })
-                .map_err(refused),
-        );
-        let opens = errors.take(
-            rules::registration_opens(
-                answer,
-                &form.ticketing_date,
-                &form.ticketing_time,
-                &form.ticketing_timezone,
-            )
-            .map_err(refused),
-        );
-        let Some(opens) = opens else {
-            return Ok(Err(errors));
-        };
-        Ok(errors.into_result().map(|()| EventRegistration {
-            registration: answer,
-            ticket_url: ticket_url.to_string(),
-            ticketing_begins: opens.map(TimeString::from),
-        }))
-    }
-
-    fn change(value: EventRegistration) -> EventFieldValue {
-        EventFieldValue::Registration(value)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Who can participate
-// ---------------------------------------------------------------------------
-
-/// The event page's "Who can participate" row: everyone, or the audience the
-/// event is meant for, and then the ages it suits, which are shown only of
-/// an event for a specific audience, as only it is asked them.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_attendance.stpl.html")]
-pub struct EventAttendanceDisplay {
-    target_id: String,
-    can_edit: bool,
-    limited_to: String,
-    /// The values of the ages the event picks, in list order.
-    ages: Vec<ChoiceValue>,
-    /// The form, with the ages it offers.
-    editing: Option<(AttendanceForm, Vec<ChoiceValue>)>,
-    errors: FormErrors,
-}
-
-impl EventAttendanceDisplay {
-    /// The row from the event page's own values: the audience the event is
-    /// limited to, and the values of the ages it picks.
-    pub fn new(
-        target_id: String,
-        can_edit: bool,
-        limited_to: String,
-        ages: Vec<ChoiceValue>,
-    ) -> Self {
-        EventAttendanceDisplay {
-            target_id,
-            can_edit,
-            limited_to,
-            ages,
-            editing: None,
-            errors: FormErrors::new(),
-        }
-    }
-
-    /// The row of the ages, shown of an event for a specific audience.
-    fn ages_row(&self) -> Option<String> {
-        Attendance::of(&self.limited_to)
-            .asks_ages()
-            .then(|| choice_row(ChoiceList::Audience, &self.ages, self.can_edit))
-            .filter(|row| !row.is_empty())
-    }
-}
-
-/// Who can participate as its editor submits it, named as the add event form
-/// names it.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-pub struct AttendanceForm {
-    attendance: Attendance,
-    limited_to: String,
-    audience: Vec<String>,
-}
-
-impl EventUnit for EventAttendanceDisplay {
-    const NAME: &'static str = "attendance";
-    type Form = AttendanceForm;
-    type Value = EventAttendance;
-
-    async fn load(id: &str, can_edit: bool, _is_staff: bool) -> Result<Self, Error> {
-        let stored = Self::stored(id).await?;
-        Ok(EventAttendanceDisplay::new(
-            id.to_string(),
-            can_edit,
-            stored.limited_to,
-            ChoiceValue::picked_by(ChoiceList::Audience, id).await?,
-        ))
-    }
-
-    async fn stored(id: &str) -> Result<EventAttendance, Error> {
-        EventAttendance::read(Ulid::from_string(id)?).await
-    }
-
-    async fn form_of(id: &str) -> Result<AttendanceForm, Error> {
-        let stored = Self::stored(id).await?;
-        Ok(AttendanceForm {
-            attendance: stored.attendance(),
-            limited_to: stored.limited_to,
-            audience: stored.ages.into_iter().collect(),
-        })
-    }
-
-    async fn open(&mut self, form: AttendanceForm, errors: FormErrors) -> Result<(), Error> {
-        let kept = ChoiceValue::of_target(ChoiceList::Audience, &self.target_id).await?;
-        self.editing = Some((
-            form,
-            ChoiceValue::offered(ChoiceList::Audience, &kept).await?,
-        ));
-        self.errors = errors;
-        Ok(())
-    }
-
-    /// The ages ticked are read against those the form offers the event.
-    async fn settle(
-        _id: &str,
-        form: &AttendanceForm,
-        stored: &EventAttendance,
-    ) -> Result<Result<EventAttendance, FormErrors>, Error> {
-        let ages = ChoiceValue::known(
-            ChoiceList::Audience,
-            form.audience.iter().cloned(),
-            &stored.ages,
-        )
-        .await?;
-        Ok(
-            rules::attendance(form.attendance, &form.limited_to, ages, Some(stored))
-                .map_err(|refusal| refusal.into_form_error(0).into()),
-        )
-    }
-
-    fn change(value: EventAttendance) -> EventFieldValue {
-        EventFieldValue::Attendance(value)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -680,180 +311,6 @@ mod tests {
     use assert2::check;
 
     use super::*;
-    use crate::component::floating_field::FormError;
-
-    fn admission_row(admission: Option<Admission>, cost: &str, can_edit: bool) -> String {
-        EventAdmissionDisplay::new(
-            Ulid::nil().to_string(),
-            can_edit,
-            EventAdmission {
-                admission,
-                cost: cost.to_string(),
-            },
-        )
-        .render_once()
-        .unwrap()
-    }
-
-    #[test]
-    fn the_admission_row_says_the_answer_with_its_price() {
-        let row = admission_row(Some(Admission::Donation), "$5", false);
-        check!(row.contains(
-            r#"<span class="font-semibold">Admission:</span><span>Suggested donation: $5</span>"#
-        ));
-        check!(!row.contains("edit-only"));
-
-        // An event never asked, that gave no cost, has no row but to its
-        // editors.
-        let row = admission_row(None, "", false);
-        check!(!row.contains("Admission:"));
-        let row = admission_row(None, "", true);
-        check!(row.contains("Admission:"));
-        check!(row.contains(r#"<div id="event-admission" class="relative edit-only">"#));
-    }
-
-    #[test]
-    fn admission_opens_onto_the_add_forms_question() {
-        let mut row =
-            EventAdmissionDisplay::new(Ulid::nil().to_string(), true, EventAdmission::default());
-        row.editing = Some(AdmissionForm {
-            admission: "paid".to_string(),
-            cost: String::new(),
-        });
-        row.errors = FormError::at("cost", "Please give the admission price.").into();
-        let html = row.render_once().unwrap();
-        check!(html.contains(r#"hx-put="/-detail/00000000000000000000000000/admission""#));
-        check!(html.contains("Please give the admission price."));
-        check!(html.contains(r#"name="admission" value="paid" required checked"#));
-        check!(html.contains("Admission price"));
-    }
-
-    fn registration_row(registration: EventRegistration) -> String {
-        EventRegistrationDisplay::new(Ulid::nil().to_string(), false, registration, None, &[])
-            .render_once()
-            .unwrap()
-    }
-
-    #[test]
-    fn the_registration_row_says_the_answer_the_link_and_when_it_opens() {
-        let row = registration_row(EventRegistration {
-            registration: Some(Registration::Required),
-            ticket_url: "https://example.org/register".to_string(),
-            ticketing_begins: Some(
-                TimeString::try_from("2099-10-01T14:00:00Z".to_string()).unwrap(),
-            ),
-        });
-        check!(row.contains("<span>Registration required</span>"));
-        check!(row.contains(r#"href="https://example.org/register""#));
-        check!(row.contains("<span>Opens "));
-
-        // Nobody registers for an event that needs none, though its link may
-        // serve for tickets.
-        let row = registration_row(EventRegistration {
-            registration: Some(Registration::NotNeeded),
-            ticket_url: "https://example.org/tickets".to_string(),
-            ticketing_begins: None,
-        });
-        check!(row.contains("<span>No registration needed</span>"));
-        check!(row.contains(r#"href="https://example.org/tickets""#));
-        check!(!row.contains("Opens"));
-
-        // Once it has opened, it's open until the event is over.
-        let opened = EventRegistration {
-            registration: Some(Registration::Required),
-            ticket_url: String::new(),
-            ticketing_begins: Some(
-                TimeString::try_from("2020-10-01T14:00:00Z".to_string()).unwrap(),
-            ),
-        };
-        let ending = |end: &str| {
-            let at = TimeString::try_from(end.to_string()).unwrap();
-            EventRegistrationDisplay::new(
-                Ulid::nil().to_string(),
-                false,
-                opened.clone(),
-                None,
-                &[EventInstance {
-                    begin: at.clone(),
-                    end: at,
-                }],
-            )
-            .render_once()
-            .unwrap()
-        };
-        check!(ending("2099-11-01T14:00:00Z").contains("<span>Registration open</span>"));
-        let over = ending("2020-11-01T14:00:00Z");
-        check!(!over.contains("Registration open"));
-        check!(!over.contains("Opens"));
-
-        check!(!registration_row(EventRegistration::default()).contains("Registration:"));
-    }
-
-    fn age(slug: &str, name: &str) -> ChoiceValue {
-        ChoiceValue {
-            list: ChoiceList::Audience,
-            slug: slug.to_string(),
-            name: name.to_string(),
-            position: 0,
-            orrery_id: None,
-            deprecated: None,
-        }
-    }
-
-    fn attendance_row(limited_to: &str, can_edit: bool) -> String {
-        EventAttendanceDisplay::new(
-            Ulid::nil().to_string(),
-            can_edit,
-            limited_to.to_string(),
-            vec![age("adults", "Adults")],
-        )
-        .render_once()
-        .unwrap()
-    }
-
-    #[test]
-    fn an_event_says_who_can_participate_and_the_ages_of_a_specific_audience() {
-        let row = attendance_row("K–12 teachers & aides", false);
-        check!(row.contains(
-            r#"<span class="font-semibold">Who can participate:</span>K–12 teachers &amp; aides</p>"#
-        ));
-        check!(row.contains(">Recommended ages</span>"));
-        check!(row.contains(">Adults</span>"));
-
-        // An event for everyone keeps its ages for the finder, unshown, even
-        // to its editors, as its form doesn't ask them.
-        for can_edit in [false, true] {
-            let row = attendance_row("", can_edit);
-            check!(row.contains(
-                r#"<span class="font-semibold">Who can participate:</span>Everyone is welcome</p>"#
-            ));
-            check!(!row.contains("Recommended ages"));
-            check!(!row.contains("Adults"));
-        }
-    }
-
-    #[test]
-    fn who_can_participate_opens_onto_the_add_forms_question() {
-        let mut row =
-            EventAttendanceDisplay::new(Ulid::nil().to_string(), true, String::new(), Vec::new());
-        row.editing = Some((
-            AttendanceForm {
-                attendance: Attendance::Limited,
-                limited_to: String::new(),
-                audience: vec!["adults".to_string()],
-            },
-            vec![age("families", "Families"), age("adults", "Adults")],
-        ));
-        row.errors = FormError::at("limited_to", "Please say who the event is for.").into();
-        let html = row.render_once().unwrap();
-        check!(html.contains(r#"hx-put="/-detail/00000000000000000000000000/attendance""#));
-        check!(html.contains(r#"name="attendance" value="limited" checked>"#));
-        check!(html.contains(r#"<div class="radio-option-field" data-limited-only >"#));
-        check!(html.contains("Who is this event for?"));
-        check!(html.contains("Please say who the event is for."));
-        check!(html.contains(r#"value="adults" checked"#), "{html}");
-        check!(!html.contains(r#"value="families" checked"#));
-    }
 
     fn part_of_row(
         part_of: Option<Ulid>,
@@ -892,7 +349,6 @@ mod tests {
         check!(!part_of_row(Some(id), None, true, false).contains("Part of"));
         check!(may_edit::<EventPartOfDisplay>(true, true));
         check!(!may_edit::<EventPartOfDisplay>(true, false));
-        check!(may_edit::<EventAdmissionDisplay>(true, false));
     }
 
     #[test]

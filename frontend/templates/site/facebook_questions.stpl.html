@@ -17,7 +17,7 @@
 
   <div class="facebook-follow-up facebook-if-yes">
     <p id="facebook-share-note" class="field-help">We'd love to help spread the word by sharing it through SciStarter's Facebook account.</p>
-    <%+ FloatingField::new(FieldKind::Url, URL_FIELD, "Please share the link to your Facebook event", self.answers.url().unwrap_or_default()).described_by("facebook-share-note").errors(self.errors) %>
+    <%+ FloatingField::new(FieldKind::Url, URL_FIELD, "Please share the link to your Facebook event", self.answers.url().unwrap_or_default()).described_by("facebook-share-note").marked_by(self.errors) %>
   </div>
 
   <div class="facebook-follow-up facebook-if-no">

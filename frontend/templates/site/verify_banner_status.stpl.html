@@ -10,5 +10,5 @@
 <% if let Some(link) = &self.link { %>
   <button type="button" class="underline cursor-pointer font-bold text-primary-action-dark hover:text-primary-dark"
           hx-post="/resend-verification" hx-target="closest .verify-banner-status" hx-swap="innerHTML"
-          hx-disabled-elt="this"><%= link %><span class="htmx-indicator ml-1">…</span></button>
+          hx-disable="this"><%= link %><span class="htmx-indicator ml-1">…</span></button>
 <% } %>

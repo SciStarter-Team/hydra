@@ -1,0 +1,4 @@
+<p>
+  <a href="<%= self.fallback %>" aria-haspopup="dialog" data-open-dialog="<%= crate::component::coverage_map::DIALOG_ID %>" data-coverage-dialog="coverage-geojson<%= self.key %>" data-coverage-name="<%= self.name %>">View map<span class="sr-only"> of <%= self.name %></span>&hellip;</a>
+</p>
+<script id="coverage-geojson<%= self.key %>" type="application/json"><%- self.geojson.replace("</", "<\\/") %></script>

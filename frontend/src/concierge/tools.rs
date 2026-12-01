@@ -29,10 +29,16 @@ use aws_sdk_bedrockruntime::types::{Tool, ToolConfiguration, ToolInputSchema, To
 use common::message::user::CommunityInfo;
 use common::shared::db;
 
+use crate::choice::{ChoiceList, ChoiceLists, ChoiceValue, names_in_use};
 use crate::concierge::TOOL_RESULTS_TO_MODEL;
 use crate::concierge::engine::json_to_document;
 use crate::geocode::geocode_address_to_point;
-use crate::search::{self, FinderQuery, FinderResult, FtsTermStyle, ResultPage, SearchKinds};
+use crate::search::{
+    self,
+    card::{Card, cards, cards_near},
+    projects::finder_address,
+    query::{Filter, FinderQuery, Hit, HitKind, PhraseStyle},
+};
 
 /// The most-used project tags, minus any that duplicate a facet value.
 /// Tags are baked into the FTS summaries, so every one of these works as a
@@ -610,7 +616,7 @@ pub fn render_assistant_html(text: &str, urls: &[&'static str]) -> String {
 /// per-user data belong here; per-request context is prefixed to the first
 /// user message instead.
 pub async fn system_prompt() -> Result<String, Error> {
-    let (topics, audiences, activities) = search::load_filter_options().await?;
+    let (topics, audiences, activities) = names_in_use().await?;
     let common_tags = load_common_tags(&topics, &audiences, &activities).await?;
     let sections = destination_sections(&available_destinations().await);
 
@@ -779,15 +785,15 @@ pub struct ConciergeCard {
     pub snippet: String,
 }
 
-impl From<&FinderResult> for ConciergeCard {
-    fn from(result: &FinderResult) -> ConciergeCard {
+impl From<&Card> for ConciergeCard {
+    fn from(card: &Card) -> ConciergeCard {
         ConciergeCard {
-            link: result.link(),
-            image: result.image.clone(),
-            title: result.title.clone(),
-            meta: result.location_display.clone(),
-            distance_mi: result.distance_mi(),
-            snippet: result.description_snippet.clone(),
+            link: card.link(),
+            image: card.shown_picture().to_owned(),
+            title: card.name.clone(),
+            meta: card.place_label(),
+            distance_mi: card.distance_mi(),
+            snippet: card.summary.clone(),
         }
     }
 }
@@ -866,17 +872,25 @@ fn facet_arg(input: &serde_json::Value, key: &str, vocabulary: &[String]) -> Vec
 /// Fetch the tags for each search result, keyed by slug. Best-effort: a
 /// lookup failure degrades to tagless digests rather than failing the
 /// search.
-async fn tags_for_results(results: &[FinderResult]) -> HashMap<String, Vec<String>> {
+async fn tags_for_results(hits: &[Hit]) -> HashMap<String, Vec<String>> {
     let mut map: HashMap<String, Vec<String>> = HashMap::new();
 
-    for (kind, join) in [
-        ("Project", "JOIN project_tags t ON t.project_id = e.target"),
-        ("Event", "JOIN event_tags t ON t.event_id = e.target"),
+    for (hit_kind, kind, join) in [
+        (
+            HitKind::Project,
+            "Project",
+            "JOIN project_tags t ON t.project_id = e.target",
+        ),
+        (
+            HitKind::Event,
+            "Event",
+            "JOIN event_tags t ON t.event_id = e.target",
+        ),
     ] {
-        let slugs: Vec<&str> = results
+        let slugs: Vec<&str> = hits
             .iter()
-            .filter(|r| r.entity_type == kind)
-            .map(|r| r.slug.as_str())
+            .filter(|hit| hit.kind == hit_kind)
+            .map(|hit| hit.slug.as_str())
             .collect();
         if slugs.is_empty() {
             continue;
@@ -925,21 +939,20 @@ fn point_to_lat_lng(geojson: &str) -> Option<(f64, f64)> {
 
 /// Run a `search_projects` tool call against the real Finder.
 pub async fn dispatch_search(input: &serde_json::Value) -> Result<ToolCallResult, Error> {
-    let (topics_vocab, audiences_vocab, activities_vocab) = search::load_filter_options().await?;
+    let (topics_vocab, audiences_vocab, activities_vocab) = names_in_use().await?;
 
-    let kinds = match string_arg(input, "what").as_deref() {
-        Some("projects") => SearchKinds::ProjectsOnly,
-        Some("events") => SearchKinds::EventsOnly,
-        _ => SearchKinds::Both,
+    let (projects, events) = match string_arg(input, "what").as_deref() {
+        Some("projects") => (true, false),
+        Some("events") => (false, true),
+        _ => (true, true),
     };
 
-    let keywords = string_arg(input, "keywords");
+    let keywords = string_arg(input, "keywords").unwrap_or_default();
     let topics = facet_arg(input, "topics", &topics_vocab);
     let audiences = facet_arg(input, "audiences", &audiences_vocab);
     let activities = facet_arg(input, "activities", &activities_vocab);
 
-    let location_type = string_arg(input, "location_type")
-        .filter(|v| matches!(v.as_str(), "remote" | "onsite" | "either"));
+    let location_type = string_arg(input, "location_type");
 
     let city = string_arg(input, "location_city").unwrap_or_default();
     let state = string_arg(input, "location_state").unwrap_or_default();
@@ -961,45 +974,64 @@ pub async fn dispatch_search(input: &serde_json::Value) -> Result<ToolCallResult
         }
     }
 
-    let query = FinderQuery {
-        q: keywords,
-        lat,
-        lng,
-        location_name: if location_name.is_empty() {
-            None
-        } else {
-            Some(location_name)
-        },
-        page: None,
-        location_type,
-        topic: topics,
-        audience: audiences,
-        activity: activities,
-        show_completed: None,
-        misc_filter: Vec::new(),
-        // The link this tool hands back opens the finder on the same kinds
-        // the tool searched.
-        kind: kinds.as_params().iter().map(|k| k.to_string()).collect(),
-        start: None,
-        end: None,
-        show_past: None,
+    // The vocabularies are names; the finder asks for values by slug.
+    let lists = ChoiceLists::load().await?;
+    let slugs = |list: ChoiceList, names: Vec<String>| -> Vec<String> {
+        names
+            .iter()
+            .filter_map(|name| ChoiceValue::addressed(lists.get(list), name))
+            .map(|value| value.slug.clone())
+            .collect()
     };
 
-    let finder_url = query.url();
-    let search_result =
-        search::run_finder_search(&query, ResultPage::finder(1), FtsTermStyle::AllWords, kinds)
-            .await?;
+    let query = FinderQuery {
+        phrase: keywords,
+        phrase_style: PhraseStyle::AllWords,
+        location: location_name,
+        longitude: lng,
+        latitude: lat,
+        topic: slugs(ChoiceList::Topic, topics),
+        audience: slugs(ChoiceList::Audience, audiences),
+        activity: slugs(ChoiceList::Activity, activities),
+        filters: if location_type.as_deref() == Some("remote") {
+            vec![Filter::Online]
+        } else {
+            Vec::new()
+        },
+        in_person: location_type.as_deref() == Some("onsite"),
+        projects,
+        events,
+        ..FinderQuery::default()
+    };
 
-    let mut results = search_result.results;
-    results.truncate(TOOL_RESULTS_TO_MODEL);
+    // The link this tool hands back opens the finder on the same search, as
+    // far as the finder's addresses can say it: they've no way to ask for
+    // only what's done in person.
+    let finder_url = finder_address(&query);
+    let size = u32::try_from(TOOL_RESULTS_TO_MODEL).unwrap_or(u32::MAX);
+    let found = query.page_of(1, size).await?;
 
-    let result_tags = tags_for_results(&results).await;
+    let results = match query.longitude.zip(query.latitude) {
+        Some((longitude, latitude)) => {
+            cards_near(
+                &found.hits,
+                common::message::location::Point {
+                    latitude,
+                    longitude,
+                },
+            )
+            .await?
+        }
+        None => cards(&found.hits).await?,
+    };
+
+    let result_tags = tags_for_results(&found.hits).await;
 
     let digest: Vec<serde_json::Value> = results
         .iter()
         .enumerate()
         .map(|(index, result)| {
-            let mut blurb = result.description_snippet.clone();
+            let mut blurb = result.summary.clone();
             if blurb.len() > 160 {
                 let mut end = 160;
                 while !blurb.is_char_boundary(end) {
@@ -1012,12 +1044,17 @@ pub async fn dispatch_search(input: &serde_json::Value) -> Result<ToolCallResult
                 .get(&result.slug)
                 .map(|tags| &tags[..tags.len().min(5)])
                 .unwrap_or_default();
+            let kind = if result.event().is_some() {
+                "Event"
+            } else {
+                "Project"
+            };
             serde_json::json!({
                 "n": index + 1,
-                "title": result.title,
-                "type": result.entity_type,
+                "title": result.name,
+                "type": kind,
                 "blurb": blurb,
-                "location": result.location_display,
+                "location": result.place_label(),
                 "distance_mi": result.distance_mi().map(|mi| mi.round()),
                 "tags": tags,
             })
@@ -1026,7 +1063,7 @@ pub async fn dispatch_search(input: &serde_json::Value) -> Result<ToolCallResult
 
     Ok(ToolCallResult {
         json_for_model: serde_json::json!({
-            "total_matches": search_result.total,
+            "total_matches": found.total,
             "results": digest,
         }),
         cards: results.iter().map(ConciergeCard::from).collect(),

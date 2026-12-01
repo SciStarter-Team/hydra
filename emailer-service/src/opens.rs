@@ -109,18 +109,39 @@ pub async fn note_open(pool: &SqlitePool, token: &str, user_agent: &str) -> Resu
     Ok(())
 }
 
-/// Sent and opened for each email sent in the last `days` days, busiest first.
+/// Sent, opened and unsubscribed from for each email sent in the last `days`
+/// days, busiest first.
+///
+/// Unsubscribes are counted by the sendings, never by the messages: marking
+/// the message someone unsubscribed from would pick out their row in
+/// `email_deliveries`, since the unsubscribe itself is recorded by name. So
+/// they are those of the email's sendings begun in the period, which matches
+/// the messages sent in it apart from a sending that spans its start.
 pub async fn open_rates(pool: &SqlitePool, days: u32) -> Result<Vec<OpenRate>, Error> {
     let since = format!("-{days} days");
 
     let rows = sqlx::query!(
-        r#"SELECT label,
-                  COUNT(*) AS "delivered!: i64",
-                  COUNT(first_opened_at) AS "opened!: i64"
-           FROM email_deliveries
-           WHERE sent_on >= date('now', ?)
-           GROUP BY label
-           ORDER BY 2 DESC, label"#,
+        r#"WITH delivered AS (
+               SELECT label,
+                      COUNT(*) AS delivered,
+                      COUNT(first_opened_at) AS opened
+               FROM email_deliveries
+               WHERE sent_on >= date('now', ?1)
+               GROUP BY label
+           ),
+           unsubscribed AS (
+               SELECT open_label AS label, SUM(unsubscribes) AS unsubscribed
+               FROM sendings
+               WHERE open_label IS NOT NULL AND created_at >= date('now', ?1)
+               GROUP BY open_label
+           )
+           SELECT delivered.label AS "label!: String",
+                  delivered.delivered AS "delivered!: i64",
+                  delivered.opened AS "opened!: i64",
+                  COALESCE(unsubscribed.unsubscribed, 0) AS "unsubscribed!: i64"
+           FROM delivered
+           LEFT JOIN unsubscribed ON unsubscribed.label = delivered.label
+           ORDER BY delivered.delivered DESC, delivered.label"#,
         since
     )
     .fetch_all(pool)
@@ -132,6 +153,7 @@ pub async fn open_rates(pool: &SqlitePool, days: u32) -> Result<Vec<OpenRate>, E
             label: row.label,
             delivered: row.delivered as u32,
             opened: row.opened as u32,
+            unsubscribed: row.unsubscribed as u32,
         })
         .collect())
 }
@@ -414,6 +436,69 @@ mod tests {
             .collect();
 
         assert_eq!(rates, [("newsletter", 2, 1), ("reminder", 1, 0)]);
+    }
+
+    /// A sending begun now, for `label`, that has counted `unsubscribes`.
+    async fn sending_for(pool: &SqlitePool, label: &str, unsubscribes: i64) {
+        sqlx::query(
+            "INSERT INTO sendings (sending_id, created_at, subject, total_queued, template_html, open_label, unsubscribes)
+             VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'Hello', 1, '', ?, ?)",
+        )
+        .bind(ulid::Ulid::new().to_string())
+        .bind(label)
+        .bind(unsubscribes)
+        .execute(pool)
+        .await
+        .expect("sending");
+    }
+
+    #[tokio::test]
+    async fn rates_add_up_the_unsubscribes_of_each_emails_sendings() {
+        let pool = with_a_sending().await;
+
+        for (token, label) in [("a", "reminder"), ("b", "newsletter"), ("c", "newsletter")] {
+            record_delivery(&pool, token, label, None)
+                .await
+                .expect("delivery");
+        }
+
+        sending_for(&pool, "newsletter", 2).await;
+        sending_for(&pool, "newsletter", 1).await;
+        sending_for(&pool, "reminder", 0).await;
+        // Unsubscribes from an email sent nothing in the period show nowhere.
+        sending_for(&pool, "digest", 4).await;
+
+        let rates = open_rates(&pool, 30).await.expect("rates");
+        let rates: Vec<_> = rates
+            .iter()
+            .map(|rate| (rate.label.as_str(), rate.delivered, rate.unsubscribed))
+            .collect();
+
+        assert_eq!(rates, [("newsletter", 2, 3), ("reminder", 1, 0)]);
+    }
+
+    #[tokio::test]
+    async fn unsubscribes_cover_only_sendings_begun_in_the_period() {
+        let pool = with_a_sending().await;
+        record_delivery(&pool, "abc", "newsletter", None)
+            .await
+            .expect("delivery");
+
+        sending_for(&pool, "newsletter", 1).await;
+        sqlx::query(
+            "UPDATE sendings
+             SET open_label = 'newsletter', unsubscribes = 5,
+                 created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-60 days')
+             WHERE sending_id = ?",
+        )
+        .bind(SENDING)
+        .execute(&pool)
+        .await
+        .expect("old sending");
+
+        let rates = open_rates(&pool, 30).await.expect("rates");
+
+        assert_eq!(rates[0].unsubscribed, 1);
     }
 
     #[tokio::test]

@@ -9,7 +9,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use sailfish::TemplateOnce;
 
 use crate::{
-    component::floating_field::FormErrors,
+    component::floating_field::{FieldProblems, FormErrors},
     event::{EventInstance, repeat::Repetition},
 };
 
@@ -69,6 +69,9 @@ pub struct DateRowFields {
     /// Whether the row is shown on UTC's clocks only because the server
     /// doesn't know the viewer's: the script moves it to theirs.
     follow_viewer: bool,
+    /// The saved date's place among the event's dates, which the event form
+    /// submits to name the date the row shows.
+    stored_index: Option<usize>,
     /// How the row repeats, when it offers "Make this a recurring event"
     /// among the links under its start.
     repeat: Option<Repetition>,
@@ -82,6 +85,7 @@ impl DateRowFields {
             errors: FormErrors::new(),
             stored: None,
             follow_viewer: false,
+            stored_index: None,
             repeat: None,
         }
     }
@@ -90,6 +94,17 @@ impl DateRowFields {
     /// repeating as `repetition` says.
     pub fn with_repeat(mut self, repetition: Repetition) -> Self {
         self.repeat = Some(repetition);
+        self
+    }
+
+    /// Show the event's saved date `instance`, its `index`th, earliest
+    /// first, which the row names when it's submitted. Shown on UTC's clocks
+    /// for an event with no zone of its own, it moves to the viewer's
+    /// (`follow_viewer`).
+    pub fn saved(mut self, index: usize, instance: &EventInstance, follow_viewer: bool) -> Self {
+        self.stored = Some(instance.clone());
+        self.stored_index = Some(index);
+        self.follow_viewer = follow_viewer;
         self
     }
 
@@ -117,6 +132,24 @@ impl DateRowFields {
         } else {
             format!("{}[{part}]", self.prefix)
         }
+    }
+
+    /// The problems the row tells under its dates and times: those told
+    /// under its date, time and zone controls. Its repetition's end tells its
+    /// own, under it.
+    fn told(&self) -> FieldProblems {
+        let parts = [
+            "begin_date",
+            "begin_time",
+            "timezone",
+            "end_date",
+            "end_time",
+            "has_end",
+        ]
+        .map(|part| self.name(part));
+        FieldProblems::under_any(&self.errors, |control| {
+            parts.iter().any(|part| part == control)
+        })
     }
 
     /// The id of the row's element `part`, unique among the form's rows.

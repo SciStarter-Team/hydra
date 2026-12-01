@@ -23,76 +23,21 @@
       </div>
     </details>
 
-    <%# The event page's own editors: staff change each part just as its
-        organizer does, through the same requests and under the same rules.
-        The raw fields page sets the columns directly instead, for what
-        those rules won't allow; neither page shows a value the other
-        edits, so neither goes stale. %>
+    <%# The event form and the edit page's panels, which the event's
+        organizers edit it with: staff change it just as they do, under the
+        same rules. The raw fields page sets the columns directly instead,
+        for what those rules won't allow. %>
     <p class="text-sm text-gray-600">
-      These are the event page's own editors, which hold staff to the rules organizers are held to.
+      This is the event's own edit page, which holds staff to the rules organizers are held to.
       To set a field directly, bypassing those rules, use the
       <a href="/-admin/events/<%= self.event.id %>/raw" class="text-indigo-600 underline">raw fields</a>.
     </p>
 
-    <% let crate::component::detail_page_edit::EventEditors { fields, location, instances, registration, admission, attendance, part_of, managers } = self.editors; %>
-
-    <!-- About the event -->
-    <div class="mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
-      <h4 class="text-blue-800 mb-4 text-lg font-semibold">About the Event</h4>
-      <div class="flex flex-col md:flex-row gap-8">
-        <%+ fields.field("image") %>
-        <div class="flex-1">
-          <%+ fields.field("presenter") %>
-          <%+ fields.field("name") %>
-          <%+ fields.field("url") %>
-        </div>
-      </div>
-      <%+ fields.field("description") %>
-    </div>
-
-    <!-- When -->
-    <div class="mb-6 bg-indigo-50 border border-indigo-200 rounded-lg p-4">
-      <h4 class="text-indigo-800 mb-4 text-lg font-semibold">When</h4>
-      <%+ instances %>
-    </div>
-
-    <!-- Where, and how to participate -->
-    <div class="mb-6 bg-green-50 border border-green-200 rounded-lg p-4">
-      <h4 class="text-green-800 mb-4 text-lg font-semibold">Where and How to Participate</h4>
-      <%+ location %>
-      <%+ fields.field("how_to_join") %>
-    </div>
-
-    <!-- Registration and Admission -->
-    <div class="mb-6 bg-amber-50 border border-amber-200 rounded-lg p-4">
-      <h4 class="text-amber-800 mb-4 text-lg font-semibold">Registration and Admission</h4>
-      <%+ registration %>
-      <%+ admission %>
-    </div>
-
-    <!-- Who, and how people find it -->
-    <div class="mb-6 bg-purple-50 border border-purple-200 rounded-lg p-4">
-      <h4 class="text-purple-800 mb-4 text-lg font-semibold">Audience and Discovery</h4>
-      <%+ attendance %>
-      <%+ fields.field("formats") %>
-      <%+ fields.field("programs") %>
-      <%+ fields.field("venues") %>
-      <%+ fields.field("topics") %>
-      <%+ fields.field("tags") %>
-      <%+ part_of %>
-    </div>
-
-    <!-- Managers -->
-    <%+ managers %>
-
-    <!-- Facebook Promotion Section: the organizer-facing card, so staff read
-         and change the answers through the same component -->
-    <%+ crate::component::detail_page_edit::FacebookEventDisplay { target_id: self.event.id.clone(), facebook_event: self.event.facebook_event.clone(), refused: None } %>
-
-    <!-- Organizer Contacts Section: the card the event page shows its
-         editors, so staff read and change the contacts through the same
-         component -->
-    <%+ crate::component::detail_page_edit::ContactsDisplay { target_id: self.event.id.clone(), contacts: self.event.contacts.clone(), can_edit: true } %>
+    <% match self.form { Some(form) => { %>
+    <%+ form %>
+    <% } None => { %>
+    <p class="text-sm text-gray-600">This event has no page, so it has no edit page; its fields can be set on the raw fields page.</p>
+    <% } } %>
 
     <!-- Admin Section -->
     <div class="mb-6 bg-red-50 border border-red-200 rounded-lg p-4">

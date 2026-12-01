@@ -23,7 +23,10 @@ use std::{
 use anyhow::Error;
 use common::{shared::db, timestring::TimeString, transaction::Immediate};
 
-use crate::{component::floating_field::FormErrors, peering::LoadStorePeered};
+use crate::{
+    component::floating_field::{FieldProblems, FormErrors},
+    peering::LoadStorePeered,
+};
 
 /// The program Acts of Science Connected events pick, which the Citizen
 /// Science Month finder marks as signature events and can be narrowed to.
@@ -284,6 +287,21 @@ pub struct ChoiceValue {
     /// to what is already saved with it ([`ChoiceValue::offered_to`]).
     /// Everything else reads it like any other.
     pub deprecated: Option<TimeString>,
+}
+
+#[cfg(test)]
+impl ChoiceValue {
+    /// An offered value of `list`, first in it, for tests.
+    pub(crate) fn sample(list: ChoiceList, slug: &str, name: &str, orrery_id: Option<i64>) -> Self {
+        ChoiceValue {
+            list,
+            slug: slug.to_string(),
+            name: name.to_string(),
+            position: 0,
+            orrery_id,
+            deprecated: None,
+        }
+    }
 }
 
 impl ChoiceValue {
@@ -582,6 +600,22 @@ impl ChoiceValue {
         })
     }
 
+    /// The value among `values` that a finder's address names: by its slug,
+    /// as hydra writes them, else by its orrery id or its exact name, as
+    /// orrery's addresses do ([`ChoiceValue::partner_named`]), so that a
+    /// link to either server's finder reads the same here.
+    pub fn addressed<'v>(values: &'v [ChoiceValue], given: &str) -> Option<&'v ChoiceValue> {
+        let given = given.trim();
+        if let Some(value) = values.iter().find(|value| value.slug == given) {
+            return Some(value);
+        }
+        let named = match given.parse::<i64>() {
+            Ok(id) => serde_json::Value::from(id),
+            Err(_) => serde_json::Value::from(given),
+        };
+        Self::partner_named(values, &named)
+    }
+
     /// The slugs of the values among `values` that a partner's field names. A
     /// list names one value per item; anything else names one value. Items
     /// that name nothing are dropped, as orrery drops them.
@@ -605,6 +639,59 @@ impl ChoiceValue {
     pub fn partner_json(&self, id_key: &str, name_key: &str) -> serde_json::Value {
         serde_json::json!({ id_key: self.orrery_id, name_key: self.name })
     }
+}
+
+/// The names of the topics, age groups and activities something picks, in
+/// list order: what the exchange's sidebar offers, and the concierge's
+/// vocabulary.
+pub async fn names_in_use() -> Result<(Vec<String>, Vec<String>, Vec<String>), Error> {
+    let names = |values: Vec<ChoiceValue>| values.into_iter().map(|value| value.name).collect();
+
+    Ok((
+        names(ChoiceValue::in_use(ChoiceList::Topic).await?),
+        names(ChoiceValue::in_use(ChoiceList::Audience).await?),
+        names(ChoiceValue::in_use(ChoiceList::Activity).await?),
+    ))
+}
+
+/// How a condition names the values it asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueKey {
+    Slug,
+    Name,
+}
+
+/// Narrow the results to those whose `target` column names a project or
+/// event that picks any of `values` of `list`, named as `key` says. Nothing
+/// asked for narrows nothing.
+pub fn push_picks_any(
+    qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>,
+    target: &str,
+    list: ChoiceList,
+    key: ValueKey,
+    values: &[String],
+) {
+    if values.is_empty() {
+        return;
+    }
+    match key {
+        ValueKey::Slug => qb.push(format!(
+            " AND {target} IN (SELECT a.target FROM choice_assignments a WHERE a.list = "
+        )),
+        ValueKey::Name => qb.push(format!(
+            " AND {target} IN (SELECT n.target FROM choice_names n WHERE n.list = "
+        )),
+    };
+    qb.push_bind(list);
+    qb.push(match key {
+        ValueKey::Slug => " AND a.value IN (",
+        ValueKey::Name => " AND n.name IN (",
+    });
+    let mut separated = qb.separated(", ");
+    for value in values {
+        separated.push_bind(value.clone());
+    }
+    qb.push("))");
 }
 
 /// Every list's values as they stood when loaded, for reading what partners
@@ -656,16 +743,35 @@ pub struct ChoiceCheckboxes {
     field: String,
     legend: Option<Cow<'static, str>>,
     /// A line under the legend, which describes the fieldset.
-    help: Option<&'static str>,
+    help: Option<Cow<'static, str>>,
     /// Whether the boxes are one column rather than a grid.
     stacked: bool,
-    values: Vec<ChoiceValue>,
+    options: Vec<CheckboxOption>,
     picked: BTreeSet<String>,
     limit: Option<usize>,
     /// Whether at least one must be ticked, which the legend marks.
     required: bool,
     /// The id of the message telling the boxes' problem, when they have one.
     problem: Option<String>,
+    /// The problems told under the boxes, which hold them.
+    told: Option<FieldProblems>,
+}
+
+/// One checkbox of a [`ChoiceCheckboxes`]: what it submits, and its words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckboxOption {
+    pub value: String,
+    pub label: String,
+}
+
+impl From<ChoiceValue> for CheckboxOption {
+    /// A value of a list, submitted as its slug.
+    fn from(value: ChoiceValue) -> Self {
+        CheckboxOption {
+            value: value.slug,
+            label: value.name,
+        }
+    }
 }
 
 impl ChoiceCheckboxes {
@@ -676,16 +782,34 @@ impl ChoiceCheckboxes {
         picked: BTreeSet<String>,
         limit: Option<usize>,
     ) -> Self {
+        Self::of_options(
+            field,
+            values.into_iter().map(CheckboxOption::from).collect(),
+            picked,
+            limit,
+        )
+    }
+
+    /// Checkboxes for `options`, with those whose values are `picked`
+    /// ticked. A value picked that no option submits is carried through
+    /// unseen, so what was saved and isn't offered stays as it was.
+    pub fn of_options(
+        field: impl Into<String>,
+        options: Vec<CheckboxOption>,
+        picked: BTreeSet<String>,
+        limit: Option<usize>,
+    ) -> Self {
         ChoiceCheckboxes {
             field: field.into(),
             legend: None,
             help: None,
             stacked: false,
-            values,
+            options,
             picked,
             limit,
             required: false,
             problem: None,
+            told: None,
         }
     }
 
@@ -708,7 +832,7 @@ impl ChoiceCheckboxes {
 
     /// Whether there are no values to pick.
     pub fn is_empty(&self) -> bool {
-        self.values.is_empty()
+        self.options.is_empty()
     }
 
     /// The form field the boxes are submitted as.
@@ -723,8 +847,8 @@ impl ChoiceCheckboxes {
     }
 
     /// `help` under the legend, when the boxes have one.
-    pub fn with_help(mut self, help: Option<&'static str>) -> Self {
-        self.help = help;
+    pub fn with_help(mut self, help: Option<impl Into<Cow<'static, str>>>) -> Self {
+        self.help = help.map(Into::into);
         self
     }
 
@@ -740,15 +864,25 @@ impl ChoiceCheckboxes {
         self
     }
 
-    /// Mark the boxes invalid when one of `errors` is about their field.
+    /// Mark the boxes invalid when one of `errors` is about their field,
+    /// and tell under them the problems told under it.
     pub fn errors(mut self, errors: &FormErrors) -> Self {
         self.problem = errors.described_by(&self.field);
+        self.told = Some(FieldProblems::under(errors, &self.field));
         self
     }
 
     /// Whether as many are ticked as may be.
     fn full(&self) -> bool {
         self.limit.is_some_and(|limit| self.picked.len() >= limit)
+    }
+
+    /// The values picked that no option submits.
+    fn unoffered(&self) -> impl Iterator<Item = &str> {
+        self.picked
+            .iter()
+            .filter(|picked| !self.options.iter().any(|option| &option.value == *picked))
+            .map(String::as_str)
     }
 }
 
@@ -767,6 +901,8 @@ pub struct ChoiceRadios {
     /// The id of the message telling the buttons' problem, when they have
     /// one.
     problem: Option<String>,
+    /// The problems told under the buttons, which hold them.
+    told: Option<FieldProblems>,
 }
 
 impl ChoiceRadios {
@@ -783,6 +919,7 @@ impl ChoiceRadios {
             values,
             picked,
             problem: None,
+            told: None,
         }
     }
 
@@ -791,9 +928,11 @@ impl ChoiceRadios {
         self.values.is_empty()
     }
 
-    /// Mark the buttons invalid when one of `errors` is about their field.
+    /// Mark the buttons invalid when one of `errors` is about their field,
+    /// and tell under them the problems told under it.
     pub fn errors(mut self, errors: &FormErrors) -> Self {
         self.problem = errors.described_by(&self.field);
+        self.told = Some(FieldProblems::under(errors, &self.field));
         self
     }
 
@@ -1208,62 +1347,16 @@ impl ChoiceListCopy {
 mod tests {
     use super::*;
     use assert2::check;
-    use sqlx::{
-        Row, SqlitePool,
-        sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-    };
+    use sailfish::TemplateOnce;
+    use sqlx::{Row, SqlitePool};
+
+    use crate::test_db::{database, migrate};
 
     /// The migration that made the choice lists.
     const CHOICE_LISTS: i64 = 20261110195030;
 
     /// The migration that split the event types into three lists.
     const SPLIT_EVENT_TYPES: i64 = 20261110213547;
-
-    static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
-
-    /// A scratch database, migrated up to (but not including) `before`, or
-    /// fully when it is `None`.
-    async fn database(before: Option<i64>) -> SqlitePool {
-        // SAFETY: mod_spatialite is a trusted extension, the same one the
-        // application loads.
-        let options = unsafe { SqliteConnectOptions::new().extension("mod_spatialite") };
-
-        // One connection, because every connection to ":memory:" is a
-        // database of its own.
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options.filename(":memory:"))
-            .await
-            .unwrap();
-
-        // Made by common::shared::init before the migrations run.
-        sqlx::query(
-            r#"create table "misc" ("key" text primary key not null, "value" any not null) strict"#,
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        migrate(&pool, |version| {
-            before.is_none_or(|before| version < before)
-        })
-        .await;
-
-        pool
-    }
-
-    /// Run the migrations whose versions `wanted` picks, in order.
-    async fn migrate(pool: &SqlitePool, wanted: impl Fn(i64) -> bool) {
-        for migration in MIGRATOR
-            .iter()
-            .filter(|migration| wanted(migration.version))
-        {
-            sqlx::raw_sql(migration.sql.clone())
-                .execute(pool)
-                .await
-                .unwrap_or_else(|err| panic!("migration {} failed: {err}", migration.version));
-        }
-    }
 
     /// Add an event with nothing but a name, saved as EventAll saves, with
     /// INSERT OR REPLACE; and with its type, while the events table still has
@@ -1897,5 +1990,100 @@ mod tests {
                 &serde_json::json!([116, "Robots", "Pirates", 116])
             ) == BTreeSet::from(["adults".to_string(), "robots".to_string()])
         );
+    }
+
+    fn picked(slugs: &[&str]) -> BTreeSet<String> {
+        slugs.iter().map(|slug| slug.to_string()).collect()
+    }
+
+    fn audiences(slugs: &[&str]) -> Vec<ChoiceValue> {
+        slugs
+            .iter()
+            .map(|slug| ChoiceValue::sample(ChoiceList::Audience, slug, slug, None))
+            .collect()
+    }
+
+    #[test]
+    fn checkboxes_tick_what_is_picked() {
+        let values = vec![
+            ChoiceValue::sample(ChoiceList::Audience, "families", "Families", None),
+            ChoiceValue::sample(ChoiceList::Audience, "teens", "Teens / young adults", None),
+            ChoiceValue::sample(ChoiceList::Audience, "seniors", "Seniors", None),
+        ];
+        let html = ChoiceCheckboxes::new("value", values, picked(&["families", "seniors"]), None)
+            .render_once()
+            .unwrap();
+
+        check!(html.contains(r#"value="families" checked"#));
+        check!(html.contains(r#"value="seniors" checked"#));
+        check!(html.contains(r#"value="teens">"#));
+        check!(html.contains("Teens / young adults"));
+        check!(!html.contains("disabled"));
+        check!(!html.contains("<legend>"));
+    }
+
+    #[test]
+    fn checkboxes_with_a_legend_are_a_fieldset() {
+        let values = vec![ChoiceValue::sample(
+            ChoiceList::EventVenue,
+            "library",
+            "library",
+            None,
+        )];
+        let html = ChoiceCheckboxes::new("venues", values, picked(&[]), None)
+            .with_legend(ChoiceList::EventVenue.heading())
+            .render_once()
+            .unwrap();
+
+        check!(html.contains("<legend>Kind of venue</legend>"));
+        check!(html.contains(r#"name="venues[]" value="library">"#));
+    }
+
+    #[test]
+    fn at_the_limit_the_boxes_left_are_disabled() {
+        let html = ChoiceCheckboxes::new(
+            "value",
+            audiences(&["a", "b", "c", "d"]),
+            picked(&["a", "b", "c"]),
+            Some(3),
+        )
+        .render_once()
+        .unwrap();
+
+        check!(html.contains(r#"data-pick-limit="3""#));
+        check!(html.contains(r#"value="a" checked"#));
+        check!(html.contains(r#"value="d" disabled"#));
+    }
+
+    #[test]
+    fn below_the_limit_no_box_is_disabled() {
+        let html = ChoiceCheckboxes::new(
+            "value",
+            audiences(&["a", "b", "c"]),
+            picked(&["a"]),
+            Some(3),
+        )
+        .render_once()
+        .unwrap();
+
+        check!(html.contains(r#"data-pick-limit="3""#));
+        check!(!html.contains("disabled"));
+    }
+
+    #[test]
+    fn a_pick_no_box_offers_is_kept_as_it_is() {
+        let html =
+            ChoiceCheckboxes::new("audience", audiences(&["a"]), picked(&["a", "gone"]), None)
+                .render_once()
+                .unwrap();
+
+        check!(html.contains(r#"<input type="hidden" name="audience[]" value="gone">"#));
+        check!(!html.contains(r#"type="hidden" name="audience[]" value="a""#));
+    }
+
+    #[test]
+    fn a_limited_heading_says_how_many_may_be_picked() {
+        check!(limited_heading("Topics", Some(3)) == "Topics (up to 3)");
+        check!(limited_heading("Topics", None) == "Topics");
     }
 }

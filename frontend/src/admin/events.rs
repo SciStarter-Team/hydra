@@ -5,6 +5,8 @@
 
 use super::types::lookup_user_email;
 use crate::component::{AdminLayout, Component, admin_layout::AdminLayoutPrepared};
+use crate::entity::{Entity, EntityKind};
+use crate::event::form::{FormContent, build::Saved};
 use crate::local_time::{Clocks, TimeFormat, zoned_time};
 use crate::middleware::authorization::Authenticated;
 use crate::peering::LoadStorePeered;
@@ -71,9 +73,6 @@ pub struct AdminEventFull {
     pub zip: String,
     pub country: String,
     pub origin: String,
-    pub facebook_event: crate::event::facebook::FacebookEvent,
-    /// The organizer contacts, in the card the event page shows its editors.
-    pub contacts: Vec<crate::component::detail_page::ContactDisplay>,
 }
 
 impl AdminEventFull {
@@ -107,8 +106,6 @@ impl AdminEventFull {
             zip: event.zip,
             country: event.country,
             origin: event.origin,
-            facebook_event: event.facebook_event,
-            contacts: crate::component::detail_page_edit::contacts_to_display(&event.contacts),
         })
     }
 }
@@ -452,7 +449,8 @@ async fn events_search(
 
 /// Which of the event's two admin editors a page is.
 enum EditEventPage {
-    /// The event page's own editors, with what staff alone change.
+    /// The event form and the edit page's panels, which organizers edit the
+    /// event with, with what staff alone change.
     Editors(EditEventContent),
     /// Each of the event's columns, set directly.
     Raw(EditEventRawContent),
@@ -466,8 +464,17 @@ impl EditEventPage {
         Ok(if raw {
             EditEventPage::Raw(EditEventRawContent { event })
         } else {
-            let editors = crate::component::detail_page_edit::EventEditors::load(event_id).await?;
-            EditEventPage::Editors(EditEventContent { event, editors })
+            // The form edits the event at its page's address; an event with
+            // no page is edited only by its raw fields.
+            let form = match Entity::page_of(EntityKind::Event, event_id).await? {
+                Some(page) => {
+                    let saved =
+                        Saved::load(event_id, page.slug().to_string(), page.publish()).await?;
+                    Some(FormContent::edit(saved, true).await?)
+                }
+                None => None,
+            };
+            EditEventPage::Editors(EditEventContent { event, form })
         })
     }
 
@@ -482,8 +489,7 @@ impl EditEventPage {
                     .with_breadcrumb("Events", Some("/-admin/events"))
                     .with_breadcrumb_short(&title, "Event", None)
                     .with_sidebar_active("events")
-                    .with_quill()
-                    .with_event_editors()
+                    .with_event_form()
                     .into_response(user_info)
                     .await?)
             }
@@ -506,7 +512,9 @@ impl EditEventPage {
 #[template(path = "admin/edit_event_content.stpl.html")]
 struct EditEventContent {
     event: AdminEventFull,
-    editors: crate::component::detail_page_edit::EventEditors,
+    /// The event form, as its edit page has it; none for an event without a
+    /// page.
+    form: Option<FormContent>,
 }
 
 #[derive(TemplateOnce)]
@@ -665,12 +673,6 @@ mod tests {
     use assert2::check;
 
     use super::*;
-    use crate::component::detail_page::DetailPageKind;
-    use crate::component::detail_page_edit::{
-        EventAdmissionDisplay, EventAttendanceDisplay, EventEditors, EventLocationDisplay,
-        EventPartOfDisplay, EventRegistrationDisplay, FieldDisplay, InstancesDisplay,
-        ManagersDisplay,
-    };
 
     const ID: &str = "00000000000000000000000000";
 
@@ -682,86 +684,15 @@ mod tests {
         }
     }
 
-    fn field(field_type: &str) -> FieldDisplay {
-        FieldDisplay::build(
-            ID.to_string(),
-            field_type,
-            DetailPageKind::Event,
-            String::new(),
-            true,
-            String::new(),
-            true,
-        )
-    }
-
-    /// The editors of an event that has nothing set, open to staff.
-    fn editors() -> EventEditors {
-        EventEditors {
-            fields: EventEditors::FIELDS
-                .iter()
-                .map(|&name| (name, field(name)))
-                .collect(),
-            location: EventLocationDisplay::new(
-                ID.to_string(),
-                true,
-                field,
-                "",
-                false,
-                false,
-                false,
-                None,
-            ),
-            instances: InstancesDisplay::new(ID, Box::new([]), true, None),
-            registration: EventRegistrationDisplay::new(
-                ID.to_string(),
-                true,
-                Default::default(),
-                None,
-                &[],
-            ),
-            admission: EventAdmissionDisplay::new(ID.to_string(), true, Default::default()),
-            attendance: EventAttendanceDisplay::new(
-                ID.to_string(),
-                true,
-                String::new(),
-                Vec::new(),
-            ),
-            part_of: EventPartOfDisplay::new(ID.to_string(), true, true, None, None),
-            managers: ManagersDisplay {
-                target_id: ID.to_string(),
-                managers: Vec::new(),
-                can_edit: true,
-                error: None,
-            },
-        }
-    }
-
+    /// The editors page of an event with no page, which has no form; the
+    /// form itself is the event form's, tested with it.
     fn editor_page() -> String {
         EditEventContent {
             event: event(),
-            editors: editors(),
+            form: None,
         }
         .render_once()
         .unwrap()
-    }
-
-    #[test]
-    fn staff_edit_everything_the_event_page_does_with_its_own_editors() {
-        let html = editor_page();
-        for name in EventEditors::FIELDS {
-            check!(html.contains(&format!(r#"id="field-{name}""#)), "{name}");
-        }
-        for part in [
-            "location",
-            "instances",
-            "registration",
-            "admission",
-            "attendance",
-            "part_of",
-        ] {
-            check!(html.contains(&format!("/-detail/{ID}/{part}")), "{part}");
-        }
-        check!(html.contains(&format!("/-detail/{ID}/managers")));
     }
 
     #[test]

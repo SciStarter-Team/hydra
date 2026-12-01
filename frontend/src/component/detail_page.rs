@@ -8,8 +8,7 @@ use common::{
         dashboard::{UserProfile, UserProfileUpdate},
         log::{
             LastChangedRequest, LastChangedResponse, ProjectLikesRequest, ProjectLikesResponse,
-            ProjectMemberCountRequest, ProjectMemberCountResponse, ProjectReviewsRequest,
-            ProjectReviewsResponse, RatingSetRequest, ReviewEntry, ReviewSetRequest, SharePlatform,
+            ProjectReviewsRequest, ProjectReviewsResponse, ReviewEntry, SharePlatform,
         },
         user::{
             BasicInfo, BookmarkCreateRequest, BookmarkCreateResponse, BookmarkDeleteRequest,
@@ -30,19 +29,29 @@ use std::collections::HashMap;
 use ulid::Ulid;
 
 use crate::component::Component;
-use crate::event::EventStatus;
 use crate::lazy_cache::{LazyCached, get_cached};
 use crate::local_time::{TimeFormat, local_time};
 use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
-use crate::peering::LoadStorePeered;
-use crate::project::ProjectStatus;
 use crate::project::linked_platform::{NamedAccount, name_account};
 
 pub mod event;
+pub mod markdown;
 pub mod project;
 
 const DOMAIN: &str = env!("DOMAIN");
+
+/// The query a project's or an event's page is opened with straight after
+/// it is submitted for review, which thanks its submitter, as orrery's
+/// `?new=true` does.
+pub const NEW_SUBMISSION_QUERY: &str = "new=true";
+
+/// Whether `req` opens a page straight after it was submitted for review.
+pub fn is_new_submission(req: &poem::Request) -> bool {
+    req.uri()
+        .query()
+        .is_some_and(|query| query.split('&').any(|pair| pair == NEW_SUBMISSION_QUERY))
+}
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -87,67 +96,6 @@ impl DetailPageKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DetailPageStatus {
-    Active,
-    Finished,
-    Hiatus,
-    Pending,
-    Hidden,
-    Cancelled,
-}
-
-impl DetailPageStatus {
-    pub fn is_active(&self) -> bool {
-        matches!(self, Self::Active)
-    }
-
-    pub fn alert_message(&self) -> &'static str {
-        match self {
-            Self::Active => "",
-            Self::Finished => "This project is complete.",
-            Self::Hiatus => "This project is on hiatus.",
-            Self::Pending => "This project is pending review.",
-            Self::Hidden => "This project is not currently visible.",
-            Self::Cancelled => "This event has been cancelled.",
-        }
-    }
-
-    /// The status as staff are shown it.
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Active => "Active",
-            Self::Finished => "Complete",
-            Self::Hiatus => "On hiatus",
-            Self::Pending => "Pending review",
-            Self::Hidden => "Hidden",
-            Self::Cancelled => "Cancelled",
-        }
-    }
-}
-
-impl From<ProjectStatus> for DetailPageStatus {
-    fn from(s: ProjectStatus) -> Self {
-        match s {
-            ProjectStatus::Active | ProjectStatus::PeriodicallyActive => Self::Active,
-            ProjectStatus::Complete | ProjectStatus::Expired => Self::Finished,
-            ProjectStatus::Hiatus => Self::Hiatus,
-            ProjectStatus::Pending => Self::Pending,
-            ProjectStatus::Hidden => Self::Hidden,
-        }
-    }
-}
-
-impl From<EventStatus> for DetailPageStatus {
-    fn from(s: EventStatus) -> Self {
-        match s {
-            EventStatus::Active => Self::Active,
-            EventStatus::Cancelled => Self::Cancelled,
-            EventStatus::Expired => Self::Finished,
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Display structs
 // ---------------------------------------------------------------------------
@@ -162,35 +110,20 @@ pub struct ReviewForDisplay {
     pub when: TimeString,
 }
 
-// ---------------------------------------------------------------------------
-// Lazy-cached participant count
-// ---------------------------------------------------------------------------
-
-#[derive(Clone)]
-struct ParticipantCount {
-    project_id: Ulid,
-}
-
-impl LazyCached for ParticipantCount {
-    fn cache_key(&self) -> String {
-        format!("participant_count:{}", self.project_id)
-    }
-
-    fn max_age(&self) -> Duration {
-        Duration::from_secs(3600)
-    }
-
-    async fn fetch_fresh(&self) -> Result<String, Error> {
-        let resp: ProjectMemberCountResponse = request(
-            "log.project_member_count",
-            ProjectMemberCountRequest {
-                project_id: self.project_id.to_string(),
-            },
-        )
-        .await?;
-        Ok(resp.count.to_string())
+impl ReviewForDisplay {
+    /// The day it was written, as the page and its Markdown say it:
+    /// "November 11, 2026".
+    pub fn day(&self) -> String {
+        self.when
+            .parse::<jiff::Timestamp>()
+            .map(|when| when.strftime("%B %-d, %Y").to_string())
+            .unwrap_or_default()
     }
 }
+
+// ---------------------------------------------------------------------------
+// What the pages cache
+// ---------------------------------------------------------------------------
 
 /// When a page last changed, cached on each frontend instance.
 #[derive(Clone)]
@@ -222,6 +155,21 @@ impl LazyCached for LastChanged {
             .map(|change| change.when.to_string())
             .unwrap_or_default())
     }
+}
+
+/// When the page of `target_id` last changed, as the log records it, else
+/// when it was `created`.
+pub(crate) async fn last_updated(
+    target_id: Ulid,
+    created: &str,
+) -> Result<Option<jiff::Timestamp>, Error> {
+    let changed = get_cached(&LastChanged { target_id }).await?;
+    let when = if changed.is_empty() {
+        created
+    } else {
+        &changed
+    };
+    Ok(when.parse().ok())
 }
 
 /// How long the frontend holds a cached per-project like count / review list
@@ -260,6 +208,15 @@ impl LazyCached for LikeCount {
 /// The cached like count for a target (project or event).
 pub(crate) async fn cached_like_count(target_id: Ulid) -> Result<i64, Error> {
     Ok(get_cached(&LikeCount { target_id })
+        .await?
+        .parse()
+        .unwrap_or(0))
+}
+
+/// The like count of a target as it is now, cached in place of what was,
+/// for a page that's just been liked.
+pub(crate) async fn fresh_like_count(target_id: Ulid) -> Result<i64, Error> {
+    Ok(crate::lazy_cache::get_fresh(&LikeCount { target_id })
         .await?
         .parse()
         .unwrap_or(0))
@@ -312,7 +269,18 @@ impl LazyCached for ReviewsCache {
 pub(crate) async fn cached_project_reviews(
     target_id: Ulid,
 ) -> Result<ProjectReviewsResponse, Error> {
-    let json = get_cached(&ReviewsCache { target_id }).await?;
+    reviews_from(get_cached(&ReviewsCache { target_id }).await?)
+}
+
+/// The public reviews of a target as they are now, cached in place of what
+/// was, for a page that's just been reviewed.
+pub(crate) async fn fresh_project_reviews(
+    target_id: Ulid,
+) -> Result<ProjectReviewsResponse, Error> {
+    reviews_from(crate::lazy_cache::get_fresh(&ReviewsCache { target_id }).await?)
+}
+
+fn reviews_from(json: String) -> Result<ProjectReviewsResponse, Error> {
     Ok(
         serde_json::from_str(&json).unwrap_or(ProjectReviewsResponse {
             reviews: Vec::new(),
@@ -379,96 +347,6 @@ impl PublishStatus {
     }
 }
 
-/// A page's editable fields, each rendered through the display partial an
-/// inline save renders it with, so that a saved field always matches the
-/// field on a full page render.
-pub struct EditableFields {
-    target_id: String,
-    kind: DetailPageKind,
-    can_edit: bool,
-    rendered: HashMap<String, super::detail_page_edit::FieldDisplay>,
-}
-
-impl EditableFields {
-    /// The fields of the page `target_id`, from their saved `values`.
-    pub async fn render(
-        target_id: &str,
-        kind: DetailPageKind,
-        can_edit: bool,
-        values: &HashMap<&'static str, String>,
-    ) -> Self {
-        EditableFields {
-            target_id: target_id.to_string(),
-            kind,
-            can_edit,
-            rendered: super::detail_page_edit::render_fields(target_id, kind, can_edit, values)
-                .await,
-        }
-    }
-
-    /// The display partial for an editable field, for inclusion via `<%+ %>`.
-    pub fn get(&self, field_type: &str) -> super::detail_page_edit::FieldDisplay {
-        self.rendered.get(field_type).cloned().unwrap_or_else(|| {
-            super::detail_page_edit::FieldDisplay::build(
-                self.target_id.clone(),
-                field_type,
-                self.kind,
-                String::new(),
-                self.can_edit,
-                String::new(),
-                true,
-            )
-        })
-    }
-}
-
-/// What the "How to Get Started" box says ahead of the project's own
-/// instructions, in the order the cases are tried.
-#[derive(Clone)]
-pub enum GetStartedGuidance {
-    /// The project's own replacement for everything below, in the variant for
-    /// a signed-in or a signed-out visitor. Staff-written HTML.
-    Custom(String),
-    /// Connect an account on the platform that credits this project.
-    LinkedPlatform(PlatformAccountForm),
-    /// An affiliate that credits participation recorded under the
-    /// participant's SciStarter email address.
-    Affiliate,
-    Nothing,
-}
-
-impl GetStartedGuidance {
-    /// The guidance for a project page, by the precedence orrery's project
-    /// page gives it.
-    fn for_project(
-        signed_in: bool,
-        prefix_logged_in: String,
-        prefix_logged_out: String,
-        is_affiliate: bool,
-        platform_account: Option<PlatformAccountForm>,
-    ) -> Self {
-        let custom = if signed_in {
-            prefix_logged_in
-        } else {
-            prefix_logged_out
-        };
-
-        if !custom.is_empty() {
-            GetStartedGuidance::Custom(custom)
-        } else if let Some(form) = platform_account {
-            GetStartedGuidance::LinkedPlatform(form)
-        } else if is_affiliate {
-            GetStartedGuidance::Affiliate
-        } else {
-            GetStartedGuidance::Nothing
-        }
-    }
-
-    pub fn is_nothing(&self) -> bool {
-        matches!(self, GetStartedGuidance::Nothing)
-    }
-}
-
 /// The box a visitor connects their account on a project's platform with,
 /// replaced in place as they go. It shows exactly one of the three steps
 /// [`PlatformAccountStep`] names.
@@ -478,8 +356,6 @@ pub struct PlatformAccountForm {
     pub target_id: String,
     pub platform: LinkedPlatform,
     pub project_name: String,
-    /// The project's own site, which a connected visitor is sent on to.
-    pub project_url: String,
     pub visitor: PlatformAccountVisitor,
     /// Whether a connected visitor has asked to change their username.
     pub changing: bool,
@@ -625,112 +501,15 @@ impl PlatformAccountOutcome {
     }
 }
 
-/// The path a project's page is served at.
-pub fn project_page_path(slug: &str) -> String {
-    format!("{}{slug}", crate::entity::EntityKind::Project.path_prefix())
-}
-
 // ---------------------------------------------------------------------------
 // Include structs for template partials
 // ---------------------------------------------------------------------------
-
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_like_button.stpl.html")]
-pub struct LikeButtonInclude<'a> {
-    pub like_count: i64,
-    pub user_has_liked: bool,
-    pub target_id: &'a str,
-}
-
-/// The link that sends a visitor on to a project's own site. Every button
-/// that does so is this link, so that they all take the same path there.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_visit_link.stpl.html")]
-pub struct VisitLinkInclude<'a> {
-    pub url: &'a str,
-    pub label: &'a str,
-    /// Classes beyond the button's own.
-    pub class: &'a str,
-}
 
 #[derive(TemplateOnce)]
 #[template(path = "pages/detail_page_save_button.stpl.html")]
 pub struct SaveButtonInclude<'a> {
     pub saved: bool,
     pub target_id: &'a str,
-}
-
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_review_form.stpl.html")]
-pub struct ReviewFormInclude<'a> {
-    pub target_id: &'a str,
-}
-
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_review.stpl.html")]
-pub struct ReviewEntryInclude<'a> {
-    pub review: &'a ReviewForDisplay,
-    pub oob: bool,
-}
-
-/// Switches an editor's view of a page between editing and previewing it.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_edit_toggle.stpl.html")]
-pub struct EditModeToggle;
-
-/// What staff are told of a page's standing, and what everyone is told when
-/// it isn't active.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_status.stpl.html")]
-pub struct PageStatus<'a> {
-    pub staff_editor: bool,
-    pub status: &'a DetailPageStatus,
-    /// Whether staff are told the page's status as well as whether it's
-    /// published.
-    pub names_status: bool,
-    pub publish_status: PublishStatus,
-}
-
-/// A page's image and its credit.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_image.stpl.html")]
-pub struct DetailImage<'a> {
-    pub target_id: &'a str,
-    pub image: &'a str,
-    pub image_credit: &'a str,
-    /// The page's name, which describes the image.
-    pub name: &'a str,
-    pub can_edit: bool,
-}
-
-/// What a visitor can do with a page, beside its name.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_actions.stpl.html")]
-pub struct DetailActions<'a> {
-    pub target_id: &'a str,
-    /// The page's own site, which the visit button goes to; none when empty.
-    pub url: &'a str,
-    /// Whether the visitor saved the page, for a page that can be saved.
-    pub saved: Option<bool>,
-    pub signed_in: bool,
-    pub can_edit: bool,
-    /// Whether the visitor joined, for a page that can be joined.
-    pub joined: Option<bool>,
-}
-
-/// How to take part, under the page's description.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_page_how_to_join.stpl.html")]
-pub struct HowToJoinBox<'a> {
-    pub heading: &'a str,
-    /// What the page says ahead of the organizer's instructions, for a page
-    /// that gives guidance.
-    pub guidance: Option<&'a GetStartedGuidance>,
-    /// The organizer's instructions, as HTML.
-    pub how_to_join: &'a str,
-    /// Their editable field.
-    pub field: super::detail_page_edit::FieldDisplay,
-    pub can_edit: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -742,49 +521,142 @@ pub struct HowToJoinBox<'a> {
 pub struct DetailPageWrapper<C: TemplateOnce> {
     pub head: <crate::component::Head as Component>::Prepared,
     pub layout: crate::component::layout::StandardLayoutPrepared<C>,
-    pub title: String,
-    /// Open Graph metadata so social shares use the entity's own uploaded image
-    /// and details, rather than scraping the SciStarter logo from the header.
-    pub og_title: String,
-    pub og_description: String,
-    /// Absolute URL of the entity's uploaded image. Empty when none was uploaded.
-    pub og_image: String,
-    pub og_url: String,
+    /// What the page tells search engines and the sites it's shared on
+    /// about itself.
+    pub page: PageHead,
 }
 
-/// What a page tells the sites it's shared on about itself.
-pub struct OpenGraph {
+/// What a page tells search engines and the sites it's shared on about
+/// itself, beside its content: as orrery's detail pages' `HeadMeta`.
+pub struct PageHead {
+    /// The page's name, bare: its `<title>` adds the site's.
     pub title: String,
+    /// What it's about, in plain text; empty when it says nothing.
     pub description: String,
     /// Absolute URL of the page's uploaded image; empty when none was.
     pub image: String,
+    /// The page's canonical address, absolute: its share tags' and its
+    /// canonical link's.
+    pub canonical: String,
+    /// The path of the page as Markdown, for the page that has one.
+    pub markdown: Option<String>,
+    /// The schema.org description of what the page is about, as JSON-LD
+    /// that is safe inside a `<script>`; see [`json_ld`].
+    pub structured_data: Option<String>,
 }
 
-/// A whole project or event page at `path`: `content` in the site's layout,
-/// under `head` and the tags a share is drawn from.
-async fn page_response<C: TemplateOnce>(
+/// `value` as JSON-LD to place in a `<script>` element: the characters that
+/// could end the element or open markup inside it written as escapes, which
+/// JSON reads back as the same characters.
+pub fn json_ld(value: &serde_json::Value) -> String {
+    value
+        .to_string()
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026")
+}
+
+/// `text` on one line, cut at a word to at most `limit` characters, with an
+/// ellipsis to say so: a description for a search result or a link preview,
+/// as orrery's `summary_of` cuts one.
+pub fn summary_of(text: &str, limit: usize) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let whole = words.join(" ");
+    if whole.chars().count() <= limit {
+        return whole;
+    }
+
+    let mut summary = String::new();
+    for word in words {
+        let length = summary.chars().count() + usize::from(!summary.is_empty());
+        if length + word.chars().count() + 1 > limit {
+            break;
+        }
+        if !summary.is_empty() {
+            summary.push(' ');
+        }
+        summary.push_str(word);
+    }
+    if summary.is_empty() {
+        // One word longer than the limit.
+        summary = whole.chars().take(limit.saturating_sub(1)).collect();
+    }
+    summary.push('…');
+    summary
+}
+
+/// The longest description a search result or a link preview is given.
+pub const DESCRIPTION_LIMIT: usize = 160;
+
+/// Which form of a page a request asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Representation {
+    Html,
+    /// The page as Markdown, asked for at its address with `.md` on the end
+    /// or by naming `text/markdown` in `Accept`
+    /// ([`markdown::prefers_markdown`]).
+    Markdown,
+}
+
+impl Representation {
+    /// The form `req` asks for.
+    pub fn of(req: &poem::Request) -> Self {
+        let accept = req
+            .headers()
+            .get(poem::http::header::ACCEPT)
+            .and_then(|accept| accept.to_str().ok())
+            .unwrap_or("");
+        if req.uri().path().ends_with(".md") || markdown::prefers_markdown(accept) {
+            Representation::Markdown
+        } else {
+            Representation::Html
+        }
+    }
+}
+
+/// A page written as Markdown, whose canonical address is `canonical`. A
+/// page that answers in either form says it varies by what's accepted.
+pub fn markdown_response(markdown: String, canonical: &str) -> poem::Response {
+    poem::Response::builder()
+        .content_type("text/markdown; charset=utf-8")
+        .header(poem::http::header::VARY, "Accept")
+        .header(
+            poem::http::header::LINK,
+            format!("<{canonical}>; rel=\"canonical\""),
+        )
+        .body(markdown)
+}
+
+/// A whole page in the detail look at `path` (a project's or an event's, or
+/// a finder's): `content` in the site's layout, under `head` and what `page`
+/// tells others about it.
+pub(crate) async fn page_response<C: TemplateOnce>(
     content: C,
     head: crate::component::Head,
-    open_graph: OpenGraph,
+    page: PageHead,
     path: String,
     user_info: Option<Arc<BasicInfo>>,
 ) -> Result<poem::Response, Error> {
-    let og_url = format!("https://{}{}", DOMAIN, path);
     let layout = crate::component::StandardLayout::new(path, content)
         .prepare(user_info)
         .await?;
 
-    DetailPageWrapper {
+    let vary = page.markdown.is_some();
+    let mut response = DetailPageWrapper {
         head: head.prepare(None).await?,
         layout,
-        title: open_graph.title.clone(),
-        og_title: open_graph.title,
-        og_description: open_graph.description,
-        og_image: open_graph.image,
-        og_url,
+        page,
     }
     .into_response(None)
-    .await
+    .await?;
+    // A page that also answers as Markdown answers by what's accepted.
+    if vary {
+        response.headers_mut().insert(
+            poem::http::header::VARY,
+            poem::http::HeaderValue::from_static("Accept"),
+        );
+    }
+    Ok(response)
 }
 
 // ---------------------------------------------------------------------------
@@ -793,21 +665,13 @@ async fn page_response<C: TemplateOnce>(
 
 /// The like count of the page `target`, which is cached on each frontend,
 /// and whether `user` likes it, which is asked live.
-async fn likes(target: Ulid, user: Option<&BasicInfo>) -> Result<(i64, bool), Error> {
+pub(crate) async fn likes(target: Ulid, user: Option<&BasicInfo>) -> Result<(i64, bool), Error> {
     let count = cached_like_count(target).await?;
     let liked = match user {
         Some(user) => user_has_liked(target, user.user_id).await?,
         None => false,
     };
     Ok((count, liked))
-}
-
-/// The tags of a page that the viewer is shown: staff's own tags are shown
-/// to staff alone.
-fn shown_tags(tags: Vec<String>, is_staff_editor: bool) -> Vec<String> {
-    tags.into_iter()
-        .filter(|tag| crate::tag::shown_to(tag, is_staff_editor))
-        .collect()
 }
 
 struct ContactRow {
@@ -820,7 +684,7 @@ struct ContactRow {
 }
 
 /// The organizer contacts of the page `id`, which only its editors are shown.
-async fn contacts(kind: DetailPageKind, id: &str) -> Result<Vec<ContactDisplay>, Error> {
+pub(crate) async fn contacts(kind: DetailPageKind, id: &str) -> Result<Vec<ContactDisplay>, Error> {
     let rows = match kind {
         DetailPageKind::Project => sqlx::query_as!(
             ContactRow,
@@ -849,49 +713,6 @@ async fn contacts(kind: DetailPageKind, id: &str) -> Result<Vec<ContactDisplay>,
             email: c.email,
             phone: c.phone.unwrap_or_default(),
             url: c.url.unwrap_or_default(),
-        })
-        .collect())
-}
-
-/// The non-staff managers of the page `id`, by email, for its editors.
-async fn managers(kind: DetailPageKind, id: &str) -> Result<Vec<ManagerDisplay>, Error> {
-    let user_ids =
-        match kind {
-            DetailPageKind::Project => sqlx::query_scalar!(
-                r#"SELECT user_id FROM project_page_editors WHERE project_id = ? ORDER BY user_id"#,
-                id
-            )
-            .fetch_all(db())
-            .await?,
-            DetailPageKind::Event => {
-                sqlx::query_scalar!(
-                    r#"SELECT user_id FROM event_page_editors WHERE event_id = ? ORDER BY user_id"#,
-                    id
-                )
-                .fetch_all(db())
-                .await?
-            }
-        };
-    let user_ids: Vec<Ulid> = user_ids
-        .into_iter()
-        .filter_map(|s| s.parse::<Ulid>().ok())
-        .collect();
-
-    let resolved: HashMap<Ulid, String> =
-        crate::admin::autocomplete::resolve_user_names(user_ids.clone())
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-
-    Ok(user_ids
-        .into_iter()
-        .map(|uid| ManagerDisplay {
-            user_id: uid.to_string(),
-            email: resolved
-                .get(&uid)
-                .cloned()
-                .unwrap_or_else(|| uid.to_string()),
         })
         .collect())
 }
@@ -954,68 +775,6 @@ pub(crate) async fn enrich_reviews(
 // ---------------------------------------------------------------------------
 // HTMX endpoint handlers
 // ---------------------------------------------------------------------------
-
-/// Toggle like on a project/event
-#[handler]
-pub async fn toggle_like(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-) -> poem::Result<poem::Response> {
-    let user = user_info.ok_or_else(|| {
-        poem::Error::from_string(
-            "Authentication required",
-            poem::http::StatusCode::UNAUTHORIZED,
-        )
-    })?;
-    let user_id = user.user_id.to_string();
-
-    // Determine the current like state, then flip it. The log-service is the
-    // single source of truth for likes (orrery-synced history + new hydra likes).
-    let current: ProjectLikesResponse = request(
-        "log.project_likes",
-        ProjectLikesRequest {
-            project_id: id.clone(),
-            user_id: Some(user_id.clone()),
-        },
-    )
-    .await
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    let updated: ProjectLikesResponse = request(
-        "log.rating_set",
-        RatingSetRequest {
-            project_id: id.clone(),
-            user_id,
-            liked: !current.liked,
-        },
-    )
-    .await
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    #[derive(TemplateOnce)]
-    #[template(path = "pages/detail_page_like_button.stpl.html")]
-    struct LikeButton {
-        like_count: i64,
-        user_has_liked: bool,
-        target_id: String,
-    }
-
-    let html = LikeButton {
-        like_count: updated.count,
-        user_has_liked: updated.liked,
-        target_id: id,
-    }
-    .render_once()
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    Ok(Html(html).into_response())
-}
 
 /// Save a project for later.
 #[handler]
@@ -1225,137 +984,6 @@ pub async fn record_share(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Map modal
-#[handler]
-pub async fn map_modal(Path(id): Path<String>) -> poem::Result<poem::Response> {
-    // Try projects first, then events
-    let point = sqlx::query_scalar!(
-        r#"SELECT AsGeoJSON(point) as "point: String" FROM projects WHERE project_id = ?"#,
-        id
-    )
-    .fetch_optional(db())
-    .await
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?
-    .flatten();
-
-    let point = if point.is_none() {
-        sqlx::query_scalar!(
-            r#"SELECT AsGeoJSON(point) as "point: String" FROM events WHERE event_id = ?"#,
-            id
-        )
-        .fetch_optional(db())
-        .await
-        .map_err(|e| {
-            poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-        })?
-        .flatten()
-    } else {
-        point
-    };
-
-    let geojson = point.unwrap_or_default();
-
-    #[derive(TemplateOnce)]
-    #[template(path = "pages/detail_page_map_modal.stpl.html")]
-    struct MapModal {
-        geojson: String,
-    }
-
-    let html = MapModal { geojson }.render_once().map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    Ok(Html(html).into_response())
-}
-
-/// Submit a review
-#[handler]
-pub async fn submit_review(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-    poem::web::Form(form): poem::web::Form<ReviewForm>,
-) -> poem::Result<poem::Response> {
-    let user = user_info.ok_or_else(|| {
-        poem::Error::from_string(
-            "Authentication required",
-            poem::http::StatusCode::UNAUTHORIZED,
-        )
-    })?;
-    // Store the review in the log-service (single source of truth for reviews,
-    // unifying orrery-synced history with new hydra reviews).
-    let stored: ReviewEntry = request(
-        "log.review_set",
-        ReviewSetRequest {
-            project_id: id.clone(),
-            user_id: user.user_id.to_string(),
-            text: form.text.clone(),
-            private: form.private,
-        },
-    )
-    .await
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    // A private review is hidden from the public list, so don't echo a card back.
-    if form.private {
-        return Ok(Html(String::new()).into_response());
-    }
-
-    // Get user display info
-    let response: UserDisplayInfoBatchResponse = request(
-        "user.info.display_info_batch",
-        UserDisplayInfoBatchRequest {
-            user_ids: vec![user.user_id],
-        },
-    )
-    .await
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    let (handle, image) = response
-        .users
-        .into_iter()
-        .next()
-        .map(|u| (u.handle, u.image))
-        .unwrap_or_else(|| (format!("({})", user.user_id), String::new()));
-
-    #[derive(TemplateOnce)]
-    #[template(path = "pages/detail_page_review.stpl.html")]
-    struct ReviewCard {
-        review: ReviewForDisplay,
-        oob: bool,
-    }
-
-    let html = ReviewCard {
-        review: ReviewForDisplay {
-            user_id: user.user_id.to_string(),
-            user_handle: handle,
-            user_image: image,
-            text: stored.text,
-            when: TimeString::try_from(stored.when).unwrap_or_else(|_| TimeString::now()),
-        },
-        oob: true,
-    }
-    .render_once()
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    Ok(Html(html).into_response())
-}
-
-#[derive(serde::Deserialize)]
-pub struct ReviewForm {
-    pub text: String,
-    /// Checkbox; absent when unchecked, so default to public.
-    #[serde(default)]
-    pub private: bool,
-}
-
 /// Lists modal - show user's lists to add entity to
 #[handler]
 pub async fn lists_modal(
@@ -1394,27 +1022,21 @@ pub async fn lists_modal(
     Ok(Html(html).into_response())
 }
 
-/// Add entity to list
+/// Puts the page `id` on a list of the visitor's, chosen in the lists
+/// modal ([`lists_modal`]), which an exchange's project page offers.
 #[handler]
 pub async fn add_to_list(
     Path(id): Path<String>,
     Authenticated(user_info): Authenticated,
     poem::web::Form(form): poem::web::Form<AddToListForm>,
 ) -> poem::Result<poem::Response> {
-    let _user = user_info.ok_or_else(|| {
-        poem::Error::from_string(
-            "Authentication required",
-            poem::http::StatusCode::UNAUTHORIZED,
-        )
-    })?;
+    let user = signed_in(user_info)?;
 
     // Look up entity slug
     let slug = sqlx::query_scalar!("SELECT slug FROM entities WHERE target = ?", id)
         .fetch_optional(db())
         .await
-        .map_err(|e| {
-            poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-        })?
+        .map_err(|e| internal_error(e.into()))?
         .ok_or_else(|| {
             poem::Error::from_string("Entity not found", poem::http::StatusCode::NOT_FOUND)
         })?;
@@ -1423,21 +1045,9 @@ pub async fn add_to_list(
         poem::Error::from_string(e.to_string(), poem::http::StatusCode::BAD_REQUEST)
     })?;
 
-    let entry = crate::entity_list::EntityListEntry {
-        entry_id: Ulid::new(),
-        list_id,
-        priority: 0,
-        added_at: TimeString::now().to_string(),
-        entity_slug: slug,
-        note: String::new(),
-        link: String::new(),
-        // Adding a project to a list is the act of putting it there; drafting
-        // is a curation feature, reached from the list's own editor.
-        published: true,
-    };
-    entry.store().await.map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
+    crate::dashboard::lists::add_entry_for(user.user_id, list_id, &slug, String::new())
+        .await
+        .map_err(|e| poem::Error::from_string(e.to_string(), poem::http::StatusCode::FORBIDDEN))?;
 
     Ok(Html("<div>Added to list!</div>").into_response())
 }
@@ -1447,31 +1057,11 @@ pub struct AddToListForm {
     pub list_id: String,
 }
 
-/// "I already joined": the visitor says they take part in this project.
-#[handler]
-pub async fn record_join(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-) -> poem::Result<poem::Response> {
-    let user = user_info.ok_or_else(|| {
-        poem::Error::from_string(
-            "Authentication required",
-            poem::http::StatusCode::UNAUTHORIZED,
-        )
-    })?;
-
-    crate::project::join(user.user_id, &id, JoinSource::Explicit)
-        .await
-        .map_err(internal_error)?;
-
-    Ok(
-        Html("<div class=\"text-sm text-green-700\">Added to your dashboard.</div>")
-            .into_response(),
-    )
-}
-
 /// The username `user_id` has saved on `platform`, "" if none.
-async fn saved_platform_username(user_id: Ulid, platform: LinkedPlatform) -> Result<String, Error> {
+pub(crate) async fn saved_platform_username(
+    user_id: Ulid,
+    platform: LinkedPlatform,
+) -> Result<String, Error> {
     let profile: UserProfile = request("user.profile.get", user_id.to_string()).await?;
 
     Ok(profile.platform_username(platform).to_string())
@@ -1481,25 +1071,29 @@ async fn saved_platform_username(user_id: Ulid, platform: LinkedPlatform) -> Res
 /// for a handler to re-render.
 ///
 /// Which platform is the project's to say, not the request's, so the box can
-/// only ever name the username the page asks for.
+/// only ever name the username the page asks for; and the box is only for a
+/// project whose page the visitor may see.
 async fn signed_in_platform_account(
     id: &str,
     user_info: Option<Arc<BasicInfo>>,
+    session: &Session,
 ) -> poem::Result<(Arc<BasicInfo>, PlatformAccountForm)> {
-    let user = user_info.ok_or_else(|| {
-        poem::Error::from_string(
-            "Authentication required",
-            poem::http::StatusCode::UNAUTHORIZED,
-        )
-    })?;
+    let user = signed_in(user_info)?;
 
     let project_id: Ulid = id
         .parse()
         .map_err(|_| poem::Error::from_status(poem::http::StatusCode::NOT_FOUND))?;
+    crate::entity::Entity::shown_target(
+        crate::entity::EntityKind::Project,
+        project_id,
+        Some(&user),
+        session,
+    )
+    .await?;
     let id_str = project_id.to_string();
 
     let project = sqlx::query!(
-        r#"SELECT name, url, is_affiliate as "is_affiliate: bool",
+        r#"SELECT name, is_affiliate as "is_affiliate: bool",
                   is_inaturalist as "is_inaturalist: bool"
            FROM projects WHERE project_id = ?"#,
         id_str
@@ -1526,7 +1120,6 @@ async fn signed_in_platform_account(
         target_id: id_str,
         platform,
         project_name: project.name,
-        project_url: project.url,
         visitor: PlatformAccountVisitor::SignedIn { saved },
         changing: false,
         outcome: PlatformAccountOutcome::Unsubmitted,
@@ -1559,9 +1152,10 @@ pub struct PlatformAccountQuery {
 pub async fn show_platform_account(
     Path(id): Path<String>,
     Authenticated(user_info): Authenticated,
+    session: &Session,
     Query(query): Query<PlatformAccountQuery>,
 ) -> poem::Result<poem::Response> {
-    let (_, form) = signed_in_platform_account(&id, user_info).await?;
+    let (_, form) = signed_in_platform_account(&id, user_info, session).await?;
 
     render_platform_account(PlatformAccountForm {
         changing: query.change,
@@ -1578,14 +1172,21 @@ pub struct PlatformAccountSubmission {
 ///
 /// Saving through `user.profile.save` stamps the connection time, the floor
 /// for importing that platform's activity. The name is read, and a
-/// Zooniverse login looked up, by [`name_account`].
+/// Zooniverse login looked up, by [`name_account`]. Once it's saved, the
+/// rest of the page that turns on it is replaced out of band
+/// ([`project::after_connecting`]).
 #[handler]
 pub async fn connect_platform_account(
     Path(id): Path<String>,
     Authenticated(user_info): Authenticated,
+    session: &Session,
     Form(submission): Form<PlatformAccountSubmission>,
 ) -> poem::Result<poem::Response> {
-    let (user, form) = signed_in_platform_account(&id, user_info).await?;
+    let (user, form) = signed_in_platform_account(&id, user_info, session).await?;
+    let was_connected = matches!(
+        &form.visitor,
+        PlatformAccountVisitor::SignedIn { saved } if !saved.is_empty()
+    );
 
     let named = name_account(form.platform, &submission.username).await;
 
@@ -1610,13 +1211,25 @@ pub async fn connect_platform_account(
                 .await
                 .map_err(internal_error)?;
 
-            return render_platform_account(PlatformAccountForm {
+            let project_id = form
+                .target_id
+                .parse()
+                .map_err(|_| poem::Error::from_status(poem::http::StatusCode::NOT_FOUND))?;
+            let mut html = PlatformAccountForm {
                 visitor: PlatformAccountVisitor::SignedIn {
                     saved: username.clone(),
                 },
                 outcome: PlatformAccountOutcome::Saved,
                 ..form
-            });
+            }
+            .render_once()
+            .map_err(|e| internal_error(e.into()))?;
+            html.push_str(
+                &project::after_connecting(project_id, &user, was_connected)
+                    .await
+                    .map_err(internal_error)?,
+            );
+            return Ok(Html(html).into_response());
         }
     };
 
@@ -1658,7 +1271,7 @@ async fn inline_auth_project(id: &str) -> poem::Result<(Ulid, String)> {
     })?
     .ok_or_else(|| poem::Error::from_status(poem::http::StatusCode::NOT_FOUND))?;
 
-    Ok((project_id, project_page_path(&slug)))
+    Ok((project_id, crate::project::detail::path(&slug)))
 }
 
 fn render_inline_auth(form: InlineAuthForm) -> poem::Result<poem::Response> {
@@ -1963,67 +1576,6 @@ mod tests {
 
     use super::*;
 
-    fn actions(saved: Option<bool>, joined: Option<bool>) -> String {
-        DetailActions {
-            target_id: "01JN83CEPG945JDYRZAJT1BQRW",
-            url: "https://example.org",
-            saved,
-            signed_in: true,
-            can_edit: false,
-            joined,
-        }
-        .render_once()
-        .unwrap()
-    }
-
-    #[test]
-    fn a_page_offers_saving_and_joining_only_when_it_can_be() {
-        let event = actions(None, None);
-        check!(!event.contains(r#"id="save-button""#));
-        check!(!event.contains("I already joined"));
-
-        let project = actions(Some(false), Some(false));
-        check!(project.contains(r#"id="save-button""#));
-        check!(project.contains("I already joined"));
-
-        check!(!actions(Some(true), Some(true)).contains("I already joined"));
-    }
-
-    fn how_to_join(
-        guidance: Option<&GetStartedGuidance>,
-        how_to_join: &str,
-        can_edit: bool,
-    ) -> String {
-        HowToJoinBox {
-            heading: "How to participate",
-            guidance,
-            how_to_join,
-            field: crate::component::detail_page_edit::FieldDisplay::build(
-                "01JN83CEPG945JDYRZAJT1BQRW".into(),
-                "how_to_join",
-                DetailPageKind::Event,
-                String::new(),
-                can_edit,
-                how_to_join.into(),
-                how_to_join.is_empty(),
-            ),
-            can_edit,
-        }
-        .render_once()
-        .unwrap()
-    }
-
-    #[test]
-    fn nothing_on_how_to_join_is_shown_to_editors_alone() {
-        check!(!how_to_join(None, "", false).contains("How to participate"));
-        check!(how_to_join(None, "", true).contains("edit-only"));
-        check!(!how_to_join(None, "<p>Come</p>", false).contains("edit-only"));
-        check!(
-            how_to_join(Some(&GetStartedGuidance::Affiliate), "", false)
-                .contains("SciStarter Affiliate project")
-        );
-    }
-
     #[test]
     fn an_unlisted_page_says_whether_it_was_ever_listed() {
         check!(PublishStatus::of(true, false).label() == "Published");
@@ -2037,7 +1589,6 @@ mod tests {
             target_id: Ulid::new().to_string(),
             platform: LinkedPlatform::Zooniverse,
             project_name: "Artifact InSPECtor".to_string(),
-            project_url: "https://www.zooniverse.org/projects/artifact-inspector".to_string(),
             visitor: PlatformAccountVisitor::SignedIn {
                 saved: String::new(),
             },
@@ -2061,7 +1612,7 @@ mod tests {
     fn inline_auth_form() -> InlineAuthForm {
         InlineAuthForm {
             target_id: Ulid::new().to_string(),
-            page_path: project_page_path("backyard-worlds"),
+            page_path: crate::project::detail::path("backyard-worlds"),
             mode: InlineAuthMode::SignUp,
             email: String::new(),
             offer_newsletter: true,
@@ -2079,55 +1630,6 @@ mod tests {
         }
     }
 
-    fn guidance(
-        signed_in: bool,
-        prefixes: (&str, &str),
-        is_affiliate: bool,
-        platform: bool,
-    ) -> GetStartedGuidance {
-        GetStartedGuidance::for_project(
-            signed_in,
-            prefixes.0.to_string(),
-            prefixes.1.to_string(),
-            is_affiliate,
-            platform.then(platform_form),
-        )
-    }
-
-    #[test]
-    fn the_projects_own_guidance_replaces_everything_else() {
-        let signed_in = guidance(true, ("<p>in</p>", "<p>out</p>"), true, true);
-        assert!(matches!(signed_in, GetStartedGuidance::Custom(html) if html == "<p>in</p>"));
-
-        let signed_out = guidance(false, ("<p>in</p>", "<p>out</p>"), true, true);
-        assert!(matches!(signed_out, GetStartedGuidance::Custom(html) if html == "<p>out</p>"));
-    }
-
-    #[test]
-    fn guidance_for_the_other_visitor_does_not_apply() {
-        assert!(matches!(
-            guidance(true, ("", "<p>out</p>"), true, true),
-            GetStartedGuidance::LinkedPlatform(_)
-        ));
-    }
-
-    #[test]
-    fn a_platform_project_asks_for_the_account_ahead_of_the_email_advice() {
-        assert!(matches!(
-            guidance(true, ("", ""), true, true),
-            GetStartedGuidance::LinkedPlatform(_)
-        ));
-        assert!(matches!(
-            guidance(true, ("", ""), true, false),
-            GetStartedGuidance::Affiliate
-        ));
-    }
-
-    #[test]
-    fn a_project_that_credits_nothing_adds_nothing() {
-        assert!(guidance(true, ("", ""), false, false).is_nothing());
-    }
-
     #[test]
     fn a_signed_out_visitor_is_sent_to_sign_in_and_back() {
         let html = PlatformAccountForm {
@@ -2142,9 +1644,8 @@ mod tests {
         check!(html.contains(
             r#"href="/login?next=%2Fprojects%2Fartifact-inspector%3Fref%3Dnews">Log in or sign up on SciStarter</a>"#
         ));
-        check!(html.contains("Log in or sign up on Zooniverse</a>"));
-        check!(html.contains("Enter your Zooniverse username</span>"));
-        check!(html.contains("Log in to SciStarter to enter your Zooniverse username."));
+        check!(html.contains("Log in or sign up on Zooniverse<span"));
+        check!(html.contains("<li>Enter your Zooniverse username</li>"));
         check!(html.contains(
             "This is a one-time setup, even if you join more SciStarter Affiliate Zooniverse projects in the future!"
         ));
@@ -2158,7 +1659,7 @@ mod tests {
         let html = inaturalist_form(signed_in("")).render_once().unwrap();
 
         check!(html.contains("Logged in to SciStarter<span class=\"sr-only\"> (done)</span>"));
-        check!(html.contains("Log in or sign up on iNaturalist</a>"));
+        check!(html.contains("Log in or sign up on iNaturalist<span"));
         check!(html.contains(r#"placeholder="Enter your iNaturalist username""#));
         check!(html.contains("Connect My Account"));
         check!(html.contains("disabled>Connect My Account"));
@@ -2182,11 +1683,9 @@ mod tests {
         .render_once()
         .unwrap();
 
-        check!(
-            html.contains(
-                "<p class=\"mb-2\">Connect once to track contributions on SciStarter.</p>"
-            )
-        );
+        check!(html.contains(
+            "<p>Connect once to credit contributions to this project on your SciStarter Dashboard.</p>"
+        ));
         check!(!html.contains("hosted on"));
     }
 
@@ -2199,7 +1698,7 @@ mod tests {
     }
 
     #[test]
-    fn a_connected_visitor_is_sent_on_to_the_project() {
+    fn a_connected_visitor_is_told_so() {
         let html = PlatformAccountForm {
             outcome: PlatformAccountOutcome::Saved,
             ..inaturalist_form(signed_in("Stargazer"))
@@ -2208,13 +1707,12 @@ mod tests {
         .unwrap();
 
         check!(html.contains("You&rsquo;re connected and ready!"));
-        check!(html.contains("data-connected"));
         check!(html.contains(r#"tabindex="-1" autofocus"#));
         check!(html.contains("iNaturalist account: <strong>Stargazer</strong>"));
         check!(html.contains("?change=true"));
         check!(html.contains("New observations appear on your"));
-        check!(html.contains(">Start City Nature Challenge<svg"));
-        check!(html.contains(r#"href="https://www.zooniverse.org/projects/artifact-inspector""#));
+        // The panel's button starts them on the project, not this.
+        check!(!html.contains("Start City Nature Challenge"));
         check!(!html.contains("Connect Your"));
         check!(!html.contains("<input"));
     }
@@ -2276,7 +1774,6 @@ mod tests {
 
         check!(html.contains("Connect Your Zooniverse Account"));
         check!(!html.contains("connected and ready"));
-        check!(!html.contains("data-connected"));
         check!(html.contains("Zooniverse username not recognized: <strong>Star Gazer</strong>."));
         check!(html.contains(r#"value="Star Gazer""#));
         check!(!html.contains("disabled>Connect My Account"));
