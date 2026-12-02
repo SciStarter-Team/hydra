@@ -39,7 +39,6 @@ pub enum Field {
     /// The cover image, uploaded or linked.
     ImageLink,
     Url,
-    HowToJoin,
     TicketUrl,
     /// The answer to "Admission".
     Admission,
@@ -48,6 +47,8 @@ pub enum Field {
     LimitedTo,
     LocationMode,
     Address,
+    /// The area drawn on the map.
+    Regions,
     LocationDescription,
     TicketingDate,
     TicketingTimezone,
@@ -95,6 +96,9 @@ pub struct Refusal {
     /// marked with `field`, though the message is told once, at `field`.
     pub also: Vec<Field>,
     pub message: Cow<'static, str>,
+    /// Whether `field` is required and hasn't been filled in, rather than
+    /// filled in wrong.
+    pub missing: bool,
 }
 
 impl Refusal {
@@ -103,6 +107,15 @@ impl Refusal {
             field,
             also: Vec::new(),
             message: message.into(),
+            missing: false,
+        }
+    }
+
+    /// Refuse `field`, which is required, for not being filled in.
+    pub(crate) fn missing(field: Field, message: impl Into<Cow<'static, str>>) -> Self {
+        Refusal {
+            missing: true,
+            ..Refusal::new(field, message)
         }
     }
 
@@ -119,10 +132,15 @@ impl Refusal {
     /// page's editors name their controls alike; a date's are its date/time
     /// row `row`'s.
     pub fn into_form_error(self, row: usize) -> FormError {
-        self.also.iter().fold(
-            FormError::at(self.field.control(row), self.message),
-            |error, field| error.also(field.control(row)),
-        )
+        let control = self.field.control(row);
+        let error = if self.missing {
+            FormError::missing(control, self.message)
+        } else {
+            FormError::at(control, self.message)
+        };
+        self.also
+            .iter()
+            .fold(error, |error, field| error.also(field.control(row)))
     }
 }
 
@@ -135,13 +153,13 @@ impl Field {
             Field::Description => "description".to_string(),
             Field::ImageLink => ImageUrlInput::NAME.to_string(),
             Field::Url => "url".to_string(),
-            Field::HowToJoin => "how_to_join".to_string(),
             Field::TicketUrl => "ticket_url".to_string(),
             Field::Admission => "admission".to_string(),
             Field::Cost => "cost".to_string(),
             Field::LimitedTo => "limited_to".to_string(),
             Field::LocationMode => "location_mode".to_string(),
             Field::Address => "address".to_string(),
+            Field::Regions => "regions".to_string(),
             Field::LocationDescription => "location_description".to_string(),
             Field::TicketingDate => "ticketing_date".to_string(),
             Field::TicketingTimezone => "ticketing_timezone".to_string(),
@@ -172,14 +190,17 @@ fn changed(value: &str, stored: Option<&str>) -> bool {
 /// An event's name is required and, as a project's, may be of any length.
 pub fn name(name: &str) -> Checked {
     if name.trim().is_empty() {
-        return Err(Refusal::new(Field::Name, "Enter a name for your event."));
+        return Err(Refusal::missing(
+            Field::Name,
+            "Enter a name for your event.",
+        ));
     }
     Ok(())
 }
 
 pub fn description(description: &str) -> Checked {
     if description.trim().is_empty() {
-        return Err(Refusal::new(
+        return Err(Refusal::missing(
             Field::Description,
             "Add a description of your event.",
         ));
@@ -196,7 +217,7 @@ pub fn image(image: &str, stored: Option<&str>) -> Checked {
         return Ok(());
     }
     if image.is_empty() {
-        return Err(Refusal::new(
+        return Err(Refusal::missing(
             Field::ImageLink,
             "Add a cover image for your event.",
         ));
@@ -210,20 +231,38 @@ pub fn image(image: &str, stored: Option<&str>) -> Checked {
     Ok(())
 }
 
-/// A virtual event says how people join it: under "How to participate", or
-/// at its webpage, or where people register. The refusal is told under the
-/// instructions, and marks the links too.
-pub fn way_to_join(mode: LocationMode, how_to_join: &str, url: &str, ticket_url: &str) -> Checked {
+/// A virtual event says how people join it: at its webpage, or at
+/// `ticket_url`, where people register, as it's saved, or in the
+/// instructions it was saved with (`how_to_join`). The refusal is told under
+/// the webpage; it speaks of the registration link, and marks it, only while
+/// that's asked ([`Registration::asks_link`]).
+pub fn way_to_join(
+    mode: LocationMode,
+    how_to_join: &str,
+    url: &str,
+    ticket_url: &str,
+    registration: Option<Registration>,
+) -> Checked {
     let nothing = |value: &str| value.trim().is_empty();
-    if mode == LocationMode::Online && nothing(how_to_join) && nothing(url) && nothing(ticket_url) {
-        return Err(Refusal::new(
-            Field::HowToJoin,
-            "Explain how people join, or add the event\u{2019}s webpage or registration link.",
-        )
-        .also(Field::Url)
-        .also(Field::TicketUrl));
+    if mode != LocationMode::Online
+        || !nothing(how_to_join)
+        || !nothing(url)
+        || !nothing(ticket_url)
+    {
+        return Ok(());
     }
-    Ok(())
+    Err(if Registration::asks_link(registration) {
+        Refusal::missing(
+            Field::Url,
+            "Add the event\u{2019}s webpage or registration link, where people learn how to join.",
+        )
+        .also(Field::TicketUrl)
+    } else {
+        Refusal::missing(
+            Field::Url,
+            "Add the event\u{2019}s webpage, where people learn how to join.",
+        )
+    })
 }
 
 /// The event's webpage, when it has one.
@@ -238,17 +277,39 @@ pub fn link(url: &str, stored: Option<&str>) -> Checked {
     Ok(())
 }
 
-/// Where people register or get tickets: asked of every event, and required
-/// of one that requires registration.
+/// Where people register or get tickets, as it's saved when `typed` is
+/// submitted. While it isn't asked ([`Registration::asks_link`]), a link
+/// `stored` before stays as it was, unless it was cleared: what's typed in a
+/// field that's since been hidden can't be put right there.
+pub fn settled_ticket_link<'a>(
+    typed: &'a str,
+    registration: Option<Registration>,
+    stored: Option<&'a str>,
+) -> &'a str {
+    let typed = typed.trim();
+    if Registration::asks_link(registration) || typed.is_empty() {
+        typed
+    } else {
+        stored.unwrap_or_default()
+    }
+}
+
+/// Where people register or get tickets, settled
+/// ([`settled_ticket_link`]): required of an event that requires
+/// registration, and a whole web address where it's asked.
 pub fn ticket_link(url: &str, registration: Option<Registration>, stored: Option<&str>) -> Checked {
     let url = url.trim();
     if registration == Some(Registration::Required) && url.is_empty() {
-        return Err(Refusal::new(
+        return Err(Refusal::missing(
             Field::TicketUrl,
             "Add the link where people register.",
         ));
     }
-    if !url.is_empty() && changed(url, stored) && !is_web_address(url) {
+    if Registration::asks_link(registration)
+        && !url.is_empty()
+        && changed(url, stored)
+        && !is_web_address(url)
+    {
         return Err(Refusal::new(
             Field::TicketUrl,
             "Enter the registration page\u{2019}s whole address, such as https://example.org/register.",
@@ -268,7 +329,10 @@ pub fn topics(picked: usize, stored: Option<usize>) -> Checked {
         return Err(Refusal::new(Field::Topics, refusal));
     }
     if picked == 0 && stored != Some(0) {
-        return Err(Refusal::new(Field::Topics, "Choose at least one topic."));
+        return Err(Refusal::missing(
+            Field::Topics,
+            "Choose at least one topic.",
+        ));
     }
     Ok(())
 }
@@ -293,13 +357,13 @@ pub fn admission(
     };
 
     if answer.is_none() && answer_changed {
-        return Err(Refusal::new(
+        return Err(Refusal::missing(
             Field::Admission,
-            "Choose whether admission is free, paid, or a suggested donation.",
+            "Choose whether admission is free or paid.",
         ));
     }
     if answer == Some(Admission::Paid) && cost.is_empty() && (answer_changed || cost_changed) {
-        return Err(Refusal::new(Field::Cost, "Enter the admission price."));
+        return Err(Refusal::missing(Field::Cost, "Enter the admission price."));
     }
     Ok(EventAdmission {
         admission: answer,
@@ -312,7 +376,7 @@ pub fn limited_to(group: &str, limited: bool) -> Checked {
     // An event for everyone names no audience, whatever was left typed.
     let group = if limited { group.trim() } else { "" };
     if limited && group.is_empty() {
-        return Err(Refusal::new(
+        return Err(Refusal::missing(
             Field::LimitedTo,
             "Say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}",
         ));
@@ -353,7 +417,7 @@ pub fn attendance(
 }
 
 pub fn mode(mode: Option<LocationMode>) -> Checked<LocationMode> {
-    mode.ok_or_else(|| Refusal::new(Field::LocationMode, "Choose how people will attend."))
+    mode.ok_or_else(|| Refusal::missing(Field::LocationMode, "Choose how people will attend."))
 }
 
 /// An event held at an address has one, or at least a city
@@ -363,18 +427,19 @@ pub fn place(mode: LocationMode, place: PlaceGiven) -> Checked {
         return Ok(());
     }
     match missing_place(place, PlaceOf::Event) {
-        Some(message) => Err(Refusal::new(Field::Address, message)),
+        Some(message) => Err(Refusal::missing(Field::Address, message)),
         None => Ok(()),
     }
 }
 
-/// A region is described in words as well as drawn.
-pub fn location_note(mode: LocationMode, note: &str) -> Checked {
-    if mode == LocationMode::Region && note.trim().is_empty() {
-        return Err(Refusal::new(
-            Field::LocationDescription,
-            "Describe the area the event covers.",
-        ));
+/// An area is drawn (`regions`), or said in words (`note`), or both.
+pub fn area(mode: LocationMode, regions: &str, note: &str) -> Checked {
+    if mode == LocationMode::Region && regions.trim().is_empty() && note.trim().is_empty() {
+        return Err(Refusal::missing(
+            Field::Regions,
+            "Mark the area on the map, or describe it in the location note.",
+        )
+        .also(Field::LocationDescription));
     }
     Ok(())
 }
@@ -384,7 +449,7 @@ pub fn location_note(mode: LocationMode, note: &str) -> Checked {
 /// `stored` is the email and contact form link saved before.
 pub fn contact(name: &str, email: &str, url: &str, stored: Option<(&str, &str)>) -> Checked {
     if name.trim().is_empty() {
-        return Err(Refusal::new(
+        return Err(Refusal::missing(
             Field::ContactName,
             "Enter the contact person's name.",
         ));
@@ -409,7 +474,7 @@ pub fn contact(name: &str, email: &str, url: &str, stored: Option<(&str, &str)>)
         Ok(()) => Ok(()),
         Err(Unreachable::Neither) if reachable_as_stored => Ok(()),
         // Neither is given: either field would do, so both are at fault.
-        Err(Unreachable::Neither) => Err(Refusal::new(
+        Err(Unreachable::Neither) => Err(Refusal::missing(
             Field::ContactEmail,
             Unreachable::Neither.message(),
         )
@@ -507,6 +572,7 @@ pub fn date_row(
     now: &Zoned,
 ) -> Result<RowReading, Refusal> {
     let refuse = |part, message: &'static str| Err(Refusal::new(Field::Date(part), message));
+    let missing = |part, message: &'static str| Err(Refusal::missing(Field::Date(part), message));
     let begin_date = row.begin_date.trim();
     let begin_time = row.begin_time.trim();
 
@@ -514,20 +580,20 @@ pub fn date_row(
         return Ok(RowReading::Blank);
     }
     if begin_date.is_empty() {
-        return refuse(
+        return missing(
             RowPart::BeginDate,
             "Each date/time needs both a date and a start time.",
         );
     }
     if begin_time.is_empty() {
-        return refuse(
+        return missing(
             RowPart::BeginTime,
             "Each date/time needs both a date and a start time.",
         );
     }
     let timezone = row.timezone.trim();
     if timezone.is_empty() {
-        return refuse(RowPart::Timezone, "Choose a time zone for this date/time.");
+        return missing(RowPart::Timezone, "Choose a time zone for this date/time.");
     }
 
     let begin = parse_datetime(begin_date, begin_time, timezone)
@@ -597,7 +663,7 @@ fn starts_before_today(begin: &Zoned, now: &Zoned) -> bool {
 /// Refused when an event would be left with no dates.
 pub fn some_date(dated: bool) -> Checked {
     if !dated {
-        return Err(Refusal::new(
+        return Err(Refusal::missing(
             Field::Date(RowPart::BeginDate),
             "Add at least one date and start time.",
         ));
@@ -830,6 +896,47 @@ mod tests {
     }
 
     #[test]
+    fn an_area_is_drawn_or_described() {
+        let refusal = area(LocationMode::Region, " ", " ").unwrap_err();
+        check!(refusal.field == Field::Regions);
+        check!(refusal.also == vec![Field::LocationDescription]);
+        check!(refusal.missing);
+        check!(refusal.message == "Mark the area on the map, or describe it in the location note.");
+        check!(area(LocationMode::Region, "{}", "").is_ok());
+        check!(area(LocationMode::Region, "", "The Peconic watershed").is_ok());
+        for mode in [
+            LocationMode::InPerson,
+            LocationMode::Online,
+            LocationMode::Anywhere,
+        ] {
+            check!(area(mode, "", "").is_ok());
+        }
+    }
+
+    /// Only a required field left unfilled holds the submit button back: not
+    /// one filled in wrong.
+    #[test]
+    fn a_field_filled_in_wrong_isnt_missing() {
+        check!(name(" ").unwrap_err().missing);
+        check!(image("", None).unwrap_err().missing);
+        check!(!image("photo.jpg", None).unwrap_err().missing);
+        check!(!link("example", None).unwrap_err().missing);
+        check!(limited_to("", true).unwrap_err().missing);
+        check!(!limited_to(&"x".repeat(500), true).unwrap_err().missing);
+        check!(topics(0, None).unwrap_err().missing);
+        check!(!topics(4, None).unwrap_err().missing);
+
+        let missing = |row| date_row(row, None, &now()).unwrap_err().missing;
+        check!(missing(row("2027-03-12", "", None)));
+        check!(!missing(row("2027-03-01", "11:00", None)));
+        check!(!missing(row(
+            "2027-03-12",
+            "11:00",
+            Some(("2027-03-12", ""))
+        )));
+    }
+
+    #[test]
     fn a_name_is_required_whatever_its_length() {
         check!(name(&"x".repeat(500)).is_ok());
         check!(name(" ").is_err());
@@ -837,34 +944,69 @@ mod tests {
 
     #[test]
     fn a_virtual_event_says_how_people_join() {
-        let refusal = way_to_join(LocationMode::Online, " ", "", "").unwrap_err();
-        check!(refusal.field == Field::HowToJoin);
-        check!(refusal.also == vec![Field::Url, Field::TicketUrl]);
-        check!(
-            refusal.message
-                == "Explain how people join, or add the event\u{2019}s webpage or registration link."
-        );
+        let refused = |registration| {
+            way_to_join(LocationMode::Online, " ", "", "", registration).unwrap_err()
+        };
+        for asked in [Registration::Required, Registration::Optional] {
+            let refusal = refused(Some(asked));
+            check!(refusal.field == Field::Url);
+            check!(refusal.also == vec![Field::TicketUrl]);
+            check!(refusal.missing);
+            check!(
+                refusal.message
+                    == "Add the event\u{2019}s webpage or registration link, where people learn how to join."
+            );
+        }
+
+        // The registration link isn't spoken of while it isn't asked.
+        for unasked in [None, Some(Registration::NotNeeded)] {
+            let refusal = refused(unasked);
+            check!(refusal.field == Field::Url);
+            check!(refusal.also.is_empty());
+            check!(
+                refusal.message
+                    == "Add the event\u{2019}s webpage, where people learn how to join."
+            );
+        }
     }
 
     #[test]
     fn instructions_a_webpage_or_a_registration_link_will_do() {
-        check!(way_to_join(LocationMode::Online, "Dial in", "", "").is_ok());
-        check!(way_to_join(LocationMode::Online, "", "https://example.org", "").is_ok());
-        check!(way_to_join(LocationMode::Online, "", "", "https://example.org/register").is_ok());
+        let joined = |how, url, link| way_to_join(LocationMode::Online, how, url, link, None);
+        check!(joined("Dial in", "", "").is_ok());
+        check!(joined("", "https://example.org", "").is_ok());
+        check!(joined("", "", "https://example.org/register").is_ok());
     }
 
     #[test]
     fn an_event_held_somewhere_needn_t_say_how_people_join() {
-        check!(way_to_join(LocationMode::InPerson, "", "", "").is_ok());
-        check!(way_to_join(LocationMode::Anywhere, "", "", "").is_ok());
+        check!(way_to_join(LocationMode::InPerson, "", "", "", None).is_ok());
+        check!(way_to_join(LocationMode::Anywhere, "", "", "", None).is_ok());
     }
 
     #[test]
     fn a_saved_link_left_alone_is_not_checked_again() {
         check!(link("example.org", Some("example.org")).is_ok());
         check!(link("example.org", Some("")).is_err());
-        check!(ticket_link("tickets", None, Some("tickets")).is_ok());
-        check!(ticket_link("tickets", None, None).is_err());
+        let optional = Some(Registration::Optional);
+        check!(ticket_link("tickets", optional, Some("tickets")).is_ok());
+        check!(ticket_link("tickets", optional, None).is_err());
+    }
+
+    #[test]
+    fn the_registration_link_is_asked_once_people_may_register() {
+        let saved = Some("https://example.org/saved");
+        for asked in [Registration::Required, Registration::Optional] {
+            check!(settled_ticket_link(" typed ", Some(asked), saved) == "typed");
+            check!(settled_ticket_link("", Some(asked), saved) == "");
+        }
+        for unasked in [None, Some(Registration::NotNeeded)] {
+            // One saved is kept, unless it was cleared; another isn't taken.
+            check!(settled_ticket_link("typed", unasked, saved) == "https://example.org/saved");
+            check!(settled_ticket_link("typed", unasked, None) == "");
+            check!(settled_ticket_link(" ", unasked, saved) == "");
+            check!(ticket_link("typed", unasked, None).is_ok());
+        }
     }
 
     #[test]
@@ -899,9 +1041,7 @@ mod tests {
     fn a_new_event_answers_admission() {
         let refusal = admission(None, "$5", None).unwrap_err();
         check!(refusal.field == Field::Admission);
-        check!(
-            refusal.message == "Choose whether admission is free, paid, or a suggested donation."
-        );
+        check!(refusal.message == "Choose whether admission is free or paid.");
     }
 
     #[test]

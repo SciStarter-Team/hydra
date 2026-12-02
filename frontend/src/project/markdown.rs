@@ -15,9 +15,8 @@ use super::{
 };
 use crate::component::detail_page::{
     ReviewForDisplay,
-    markdown::{SUFFIX, autolink, destination, inline, site},
+    markdown::{SUFFIX, autolink, destination, finder_links, inline, site},
 };
-use crate::search::projects::finder_link;
 
 /// Where the page of the project `slug` is as Markdown.
 pub fn path(slug: &str) -> String {
@@ -229,13 +228,6 @@ fn rows(project: &ProjectDetail) -> Vec<String> {
     let site = site();
     let mut rows: Vec<String> = Vec::new();
     let link = |label: &str, url: &str| format!("[{}]({})", inline(label), destination(url));
-    let finder = |key: &str, names: &[String]| {
-        names
-            .iter()
-            .map(|name| link(name, &format!("{site}{}", finder_link(key, name))))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
 
     if let Some((label, url)) = &project.outcomes {
         rows.push(format!("**Outcomes:** {}", link(label, url)));
@@ -293,11 +285,14 @@ fn rows(project: &ProjectDetail) -> Vec<String> {
     if !project.audience.is_empty() {
         rows.push(format!(
             "**Ideal age group:** {}",
-            finder("audience", &project.audience)
+            finder_links(&project.audience)
         ));
     }
-    if let Some(setting) = project.setting {
-        rows.push(format!("**Spend the time:** {setting}"));
+    if !project.settings.is_empty() {
+        rows.push(format!(
+            "**Spend the time:** {}",
+            finder_links(&project.settings)
+        ));
     }
     if !project.frequency.is_empty() {
         rows.push(format!(
@@ -311,11 +306,11 @@ fn rows(project: &ProjectDetail) -> Vec<String> {
     if !project.activities.is_empty() {
         rows.push(format!(
             "**Type of activity:** {}",
-            finder("activity", &project.activities)
+            finder_links(&project.activities)
         ));
     }
     if !project.topics.is_empty() {
-        rows.push(format!("**Topics:** {}", finder("topic", &project.topics)));
+        rows.push(format!("**Topics:** {}", finder_links(&project.topics)));
     }
     if let Some(url) = &project.training_materials {
         rows.push(format!("**Training materials:** {}", autolink(url)));
@@ -430,9 +425,9 @@ Only classifications made after connecting can be credited.
 
 - **How-to video:** [How to do Artifact InSPECtor](<https://example.org/video>)
 - **Materials:** An internet-connected computer, tablet, or smartphone
-- **Ideal age group:** [Adults](<{site}/finder?audience=Adults>)
+- **Ideal age group:** [Adults](<{site}/finder?audience=adults>)
 - **Average time:** Fifteen minutes
-- **Topics:** [Physics](<{site}/finder?topic=Physics>), [Astronomy & Space](<{site}/finder?topic=Astronomy%20%26%20Space>)
+- **Topics:** [Physics](<{site}/finder?topic=physics>), [Astronomy & Space](<{site}/finder?topic=astronomy-space>)
 - **Tags:** nasa, universe
 - **Website:** [Artifact InSPECtor](<https://www.zooniverse.org/projects/inspector>)
 - **Last updated:** 2026-09-30

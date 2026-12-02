@@ -109,6 +109,7 @@ files = [
     "frontend/static/img/icons.svg",
     "frontend/static/js/webawesome.js",
     "frontend/static/js/scripts.js",
+    "frontend/static/js/site-menu.js",
     "frontend/static/js/copy-text.js",
     "frontend/static/js/notifications.js",
     "frontend/static/js/pagelife.js",
@@ -186,6 +187,8 @@ files = [
     "frontend/templates/pages/project_lists.stpl.html",
     "frontend/templates/pages/project_reviews.stpl.html",
     "frontend/templates/pages/event_page_content.stpl.html",
+    "frontend/templates/pages/event_session.stpl.html",
+    "frontend/templates/component/finder_links.stpl.html",
     "frontend/templates/component/share_links.stpl.html",
     "frontend/templates/component/video_preview.stpl.html",
     "frontend/src/component/detail_page.rs",
@@ -332,6 +335,14 @@ pages = ["/data"]
 
 [[map]]
 files = [
+    "frontend/templates/pages/brand.stpl.html",
+    "frontend/src/brand.rs",
+    "frontend/static/css/pages/brand.css",
+]
+pages = ["/brand"]
+
+[[map]]
+files = [
     "frontend/templates/pages/schema*.stpl.html",
     "frontend/src/schema.rs",
     "frontend/static/css/pages/schema.css",
@@ -441,6 +452,9 @@ files = [
     "frontend/templates/site/floating_field.stpl.html",
     "frontend/templates/site/field_problems.stpl.html",
     "frontend/templates/site/submit_problem.stpl.html",
+    "frontend/templates/site/check_answer.stpl.html",
+    "frontend/templates/site/left_to_do.stpl.html",
+    "frontend/templates/component/rewrite_offer.stpl.html",
     "frontend/templates/site/form_error_messages.stpl.html",
     "frontend/templates/site/image_*.stpl.html",
     "frontend/templates/site/add_image_uploaded.stpl.html",

@@ -81,7 +81,6 @@
     renumber(form);
     window.DetailForm.changed(form);
     form.querySelector("#add-instance").focus();
-    window.DetailForm.check(form);
   }
 
   // ---------------------------------------------------------------------

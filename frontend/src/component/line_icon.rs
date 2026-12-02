@@ -46,6 +46,7 @@ pub enum LineIcon {
     Megaphone,
     /// Research.
     Flask,
+    Sparkle,
 }
 
 impl LineIcon {
@@ -115,6 +116,9 @@ impl LineIcon {
             }
             LineIcon::Flask => {
                 r#"<path d="M9 3h6M10 3v6.5L4.6 18.6A1.6 1.6 0 0 0 6 21h12a1.6 1.6 0 0 0 1.4-2.4L14 9.5V3"/><path d="M7 15h10"/>"#
+            }
+            LineIcon::Sparkle => {
+                r#"<path d="M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9z"/><path d="M18.5 3v4M16.5 5h4M18.5 16v4M16.5 18h4"/>"#
             }
         }
     }

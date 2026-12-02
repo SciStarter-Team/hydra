@@ -80,7 +80,7 @@ pub async fn masquerade(
 
 fn page(error: Option<&str>) -> Response {
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Masquerade</title>\
          <style>body{font-family:sans-serif;margin:2rem;max-width:560px;}\
          label{display:block;margin:.5rem 0;}\

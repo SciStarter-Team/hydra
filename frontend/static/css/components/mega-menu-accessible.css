@@ -34,23 +34,23 @@ header #nav--users a:hover{
 
 
 /** Main nav **/
-[data-dropdown-button] {
+[data-menu-button] {
     @apply flex gap-2 items-center;
 }
 
-/* [data-dropdown-button]:hover {
+/* [data-menu-button]:hover {
   @apply text-primary-action-dark;
 } */
 
-[data-dropdown-button] svg {
+[data-menu-button] svg {
     width: 12px;
 }
 
-/* [data-dropdown-button][aria-expanded="true"] {
+/* [data-menu-button][aria-expanded="true"] {
   @apply text-accent1;
 } */
 
-[data-dropdown-button][aria-expanded="true"] svg.open {
+[data-menu-button][aria-expanded="true"] svg.open {
     display: block;
 }
 
@@ -58,15 +58,15 @@ header #nav--users a:hover{
   width:26px;
 }
 
-[data-dropdown-button][aria-expanded="true"] svg.closed {
+[data-menu-button][aria-expanded="true"] svg.closed {
     display: none;
 }
 
-[data-dropdown-button][aria-expanded="false"] svg.open {
+[data-menu-button][aria-expanded="false"] svg.open {
     display: none;
 }
 
-[data-dropdown-button][aria-expanded="false"] svg.closed {
+[data-menu-button][aria-expanded="false"] svg.closed {
     display: block;
 }
 
@@ -84,6 +84,18 @@ header #nav--users a:hover{
   }
   #menu:not(.off-canvas) {
     left:0;
+  }
+
+  /* Off the screen, the phone menu's links are out of the keyboard's reach. */
+  @media (max-width:767px) and (scripting: enabled) {
+    #menu.off-canvas {
+      visibility: hidden;
+      transition: left 150ms, visibility 0s 150ms;
+    }
+    /* Visible at once, so that the focus can move into it as it slides in. */
+    #menu:not(.off-canvas) {
+      transition: left 150ms;
+    }
   }
 
   #main-nav-logo {
@@ -170,12 +182,41 @@ header #nav--users a:hover{
 }
 
 @media (max-width:767px){
-    [data-dropdown-button] {
+    [data-menu-button] {
         width: 100%;
     }
-    [data-dropdown-button][aria-expanded="true"] {
+    [data-menu-button][aria-expanded="true"] {
         @apply text-2xl border-0;
     }
+}
+
+/** Without scripts nothing can open a menu, so the links show without being
+    opened: a drop-down under the pointer or the focus, and all of them on a
+    phone, below the logo. **/
+@media (scripting: none) and (min-width:768px) {
+  #menu > div:hover > .mega-menu, #menu > div:focus-within > .mega-menu {
+    display: block;
+  }
+}
+
+@media (scripting: none) and (max-width:767px) {
+  #nav--main > .ss-container {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  #site-menu-open, #site-menu-close {
+    display: none;
+  }
+  #menu {
+    position: static;
+    height: auto;
+  }
+  #menu .mega-menu {
+    display: block;
+  }
+  [data-menu-button] svg {
+    display: none!important;
+  }
 }
 
 /*** Search **/

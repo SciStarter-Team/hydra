@@ -20,7 +20,7 @@
 <% let invalid_attrs = |field: &str| match error.described_by(field) { Some(problem) => format!(r#" aria-invalid="true" aria-describedby="{problem}""#), None => String::new() }; %>
 <%# What the words typed in the place search are used as, which
     js/location-picker.js reads. %>
-<div data-location-picker data-typed-into="<%= self.place_of().typed_into() %>" data-typed-as="<%= self.place_of().typed_as() %>" class="space-y-2">
+<div data-location-picker data-typed-into="<%= self.place_of().typed_into() %>" data-typed-as="<%= self.place_of().typed_as() %>" class="add-stack">
   <fieldset class="choice-group" data-problem-holder>
     <legend><% if self.for_event { %>How will people attend?<% } else { %>Is it in person or virtual?<% } %><span class="pill-required" aria-hidden="true"> *</span></legend>
     <div class="radio-options">
@@ -57,9 +57,9 @@
 
   <%# Each mode's fields live in a fieldset that is disabled (so its controls
       don't submit) whenever that mode isn't selected. %>
-  <fieldset class="location-fields space-y-2 border-0 p-0 m-0" data-mode="in_person" <% if !inperson_active { %>hidden disabled<% } %>>
+  <fieldset class="location-fields add-stack border-0 p-0 m-0" data-mode="in_person" <% if !inperson_active { %>hidden disabled<% } %>>
     <%# The address's problems are told under the search that sets it. %>
-    <div class="place-search" data-place-search data-problem-holder>
+    <div class="place-search field-group" data-place-search data-problem-holder>
       <div class="place-search-row">
         <div class="pill-field">
           <%+ crate::component::line_icon::LineIcon::Pin.with_class("pill-icon") %>
@@ -74,7 +74,7 @@
                 say it went unused, and so it is still here to pick from. A
                 problem told as the visitor goes marks it too
                 (`data-problem-for`, js/detail-form.js). %>
-            <input id="place-search-input" type="search" name="place_query" value="<%= self.place_query %>" placeholder=" " aria-required="true" data-problem-for="address"
+            <input id="place-search-input" type="search" name="place_query" value="<%= self.place_query %>" aria-required="true" data-problem-for="address"
               autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false"
               aria-controls="place-search-results"<%- invalid_attrs("address") %>>
           </label>
@@ -109,7 +109,7 @@
         <span class="place-summary" data-place-summary hidden></span>
         <span class="place-summary-action" data-place-summary-action>Venue &amp; address details</span>
       </summary>
-      <div class="mt-2 space-y-2">
+      <div class="add-stack">
         <%+ FloatingField::new(FieldKind::Text, "location_name", "Venue name", self.location_name.as_str()).autocomplete("off").errors(error) %>
         <%+ FloatingField::new(FieldKind::Text, "address", "Street address", self.address.as_str()).autocomplete("off").marked_by(error) %>
         <div class="field-pair">
@@ -130,8 +130,17 @@
     <% } %>
   </fieldset>
 
-  <fieldset class="location-fields space-y-2 border-0 p-0 m-0" data-mode="region" <% if !region_active { %>hidden disabled<% } %>>
-    <%+ self.region_editor %>
+  <%# The area, drawn on the map or found by name; a location note can say
+      it instead. %>
+  <fieldset class="location-fields add-stack border-0 p-0 m-0" data-mode="region" <% if !region_active { %>hidden disabled<% } %>>
+    <div class="field-group">
+      <span class="field-label">Area<span class="pill-required" aria-hidden="true"> *</span></span>
+      <p id="regions-help" class="field-help">Mark the area on the map, describe it in a location note, or both.</p>
+      <div class="problem-holder" data-problem-holder>
+        <%+ self.region_editor.described_by("regions-help").errors(error) %>
+        <%+ FieldProblems::under(error, "regions") %>
+      </div>
+    </div>
     <% if !self.for_event { %>
     <button type="button" class="link-btn" data-mode-link="in_person">Back to a single place</button>
     <% } %>
@@ -139,7 +148,7 @@
 
   <%# Fields meaningful in every mode, held back until the "in person or
       virtual?" question is answered so the section starts as one control. %>
-  <div class="space-y-2" data-location-common <% if self.mode.is_empty() { %>hidden<% } %>>
+  <div class="add-stack" data-location-common <% if self.mode.is_empty() { %>hidden<% } %>>
     <%# A project's link; an event's webpage is asked with its registration
         link instead. %>
     <% if !self.for_event { %>
@@ -164,15 +173,15 @@
     <%# A location note (the area for a region, or a "meet at the north
         entrance"-style note), meaningful in every mode a place is joined in
         person, and, for a project, online too; the server drops an online
-        event's. Collapsed behind a quiet disclosure; region mode requires
-        it, so it opens there, and it and its disclosure are marked required
-        there alone (`data-required-by-answer`, followed by
-        js/location-picker.js). %>
+        event's. Collapsed behind a quiet disclosure until there's one, or
+        it's marked with a problem. %>
     <% let note_hidden = online_active && self.for_event; %>
-    <details class="quiet-disclosure location-note" data-required-by-answer<% if self.for_event { %> data-no-online-note<% } %> <% if region_active || !self.location_description.is_empty() { %>open<% } %><% if note_hidden { %> hidden<% } %>>
-      <summary>+ Add a location note<span class="pill-required" aria-hidden="true" data-only-mode="region"<% if !region_active { %> hidden<% } %>> *</span></summary>
-      <%+ FloatingField::new(FieldKind::Text, "location_description", "Location note", self.location_description.as_str()).id("location-description").required_unless(!region_active).described_by("location-description-help").errors(error) %>
-      <p id="location-description-help" class="field-help">The area it covers, or a note like &ldquo;meet at the north entrance.&rdquo;</p>
+    <details class="quiet-disclosure location-note"<% if self.for_event { %> data-no-online-note<% } %> <% if !self.location_description.is_empty() || error.is_about("location_description") { %>open<% } %><% if note_hidden { %> hidden<% } %>>
+      <summary>+ Add a location note</summary>
+      <div class="field-group">
+        <%+ FloatingField::new(FieldKind::Text, "location_description", "Location note", self.location_description.as_str()).id("location-description").described_by("location-description-help").errors(error) %>
+        <p id="location-description-help" class="field-help">The area it covers, or a note like &ldquo;meet at the north entrance.&rdquo;</p>
+      </div>
     </details>
   </div>
 
@@ -180,7 +189,7 @@
       the note, as the event page lists them; disabled in any other mode, and
       dropped by the server there too. %>
   <% if let Some(venues) = self.venues { %>
-  <fieldset class="location-fields space-y-2 border-0 p-0 m-0" data-mode="in_person" <% if !inperson_active { %>hidden disabled<% } %>>
+  <fieldset class="location-fields location-venue add-stack border-0 p-0 m-0" data-mode="in_person" <% if !inperson_active { %>hidden disabled<% } %>>
     <%+ venues %>
   </fieldset>
   <% } %>

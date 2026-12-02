@@ -89,6 +89,7 @@
 @import "./pages/project-stats.css" layer(hydra);
 @import "./pages/project-participants.css" layer(hydra);
 @import "./pages/finder.css" layer(hydra);
+@import "./pages/brand.css" layer(hydra);
 
 
 /** Load Page Specific **/

@@ -1,3 +1,4 @@
+<% let described_by = self.description_ids(); %>
 <div class="region-editor" data-region-editor data-target="<%= self.field_id %>">
   <input type="hidden" name="<%= self.field_name %>" id="<%= self.field_id %>" value="<%= self.initial %>">
   <div class="flex gap-2 mb-2 items-center">
@@ -6,7 +7,7 @@
         <span class="pill-label">Look up a place (city, state, or country)</span>
         <%# A problem with the area marks this, the control a visitor sees
             (`data-problem-for`, js/detail-form.js). %>
-        <input type="text" class="region-lookup-input" placeholder=" " data-problem-for="<%= self.field_name %>">
+        <input type="text" class="region-lookup-input" data-problem-for="<%= self.field_name %>"<% if self.problem.is_some() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %>>
       </label>
     </div>
     <button type="button" class="region-lookup-btn btn shrink-0">Look up</button>

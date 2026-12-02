@@ -44,6 +44,10 @@ pub struct RegionEditor {
     field_id: String,
     /// Existing geometry as a GeoJSON string (empty for a fresh editor).
     initial: String,
+    /// The id of the element giving guidance about the area.
+    description_id: Option<&'static str>,
+    /// The id of the message telling the area's problem, when it has one.
+    problem: Option<String>,
 }
 
 impl RegionEditor {
@@ -58,7 +62,33 @@ impl RegionEditor {
             field_name: field_name.into(),
             field_id: field_id.into(),
             initial: initial.into(),
+            description_id: None,
+            problem: None,
         }
+    }
+
+    /// The id of the element giving guidance about the area, which assistive
+    /// software reads with it.
+    pub fn described_by(mut self, id: &'static str) -> Self {
+        self.description_id = Some(id);
+        self
+    }
+
+    /// Mark the area invalid when one of `errors` is about it.
+    pub fn errors(mut self, errors: &FormErrors) -> Self {
+        self.problem = errors.described_by(&self.field_name);
+        self
+    }
+
+    /// The ids `aria-describedby` lists: its problem's message when it has
+    /// one, then its guidance.
+    fn description_ids(&self) -> String {
+        self.problem
+            .as_deref()
+            .into_iter()
+            .chain(self.description_id)
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 

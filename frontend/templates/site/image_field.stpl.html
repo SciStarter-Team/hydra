@@ -61,12 +61,14 @@
 <p class="field-help image-small" aria-live="polite" data-image-small hidden></p>
 
 <details class="quiet-disclosure" <% if !self.value.is_empty() || self.credit.as_deref().is_some_and(|c| !c.is_empty()) { %>open<% } %>>
-  <summary><% if self.credit.is_some() { %>+ Image source and credit (optional)<% } else { %>+ Image link (optional)<% } %></summary>
-  <div class="space-y-2">
+  <summary><% if self.credit.is_some() { %>+ Image source and credit<% } else { %>+ Image link<% } %></summary>
+  <div class="add-stack">
     <% if let Some(credit) = &self.credit { %>
     <% let field = crate::component::floating_field::FloatingField::new(crate::component::floating_field::FieldKind::Text, "image_credit", "Image source and credit", credit.as_str()).id("add-image-credit").hint("Photographer, organization, or source").described_by("image-credit-help"); %>
-    <% match &self.errors { Some(errors) => { %><%+ field.errors(errors) %><% } None => { %><%+ field %><% } } %>
-    <p id="image-credit-help" class="field-help">Only use images you have the rights to share. If using Creative Commons, please include the proper attribution (e.g., CC-BY-SA).</p>
+    <div class="field-group">
+      <% match &self.errors { Some(errors) => { %><%+ field.errors(errors) %><% } None => { %><%+ field %><% } } %>
+      <p id="image-credit-help" class="field-help">Only use images you have the rights to share. If using Creative Commons, please include the proper attribution (e.g., CC-BY-SA).</p>
+    </div>
     <% } %>
     <div class="pill-field">
       <label class="pill-body">

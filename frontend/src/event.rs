@@ -333,12 +333,12 @@ pub fn one_answer(list: ChoiceList) -> bool {
 
 /// What the event forms ask of `list`: its question, and, unless the help
 /// under it says how to choose, how many may be picked from it ("Topics (up
-/// to 3)"), or, for a list of one answer, that it's optional.
+/// to 3)").
 pub fn choice_legend(list: ChoiceList) -> std::borrow::Cow<'static, str> {
     let question = choice_question(list);
     match pick_limit(list) {
         _ if choice_help(list).is_some() => question.into(),
-        _ if one_answer(list) => format!("{question} (optional)").into(),
+        _ if one_answer(list) => question.into(),
         Some(limit) => crate::choice::limited_heading(question, Some(limit)),
         None => format!("{question} (choose any)").into(),
     }

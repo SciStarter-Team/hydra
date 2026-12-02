@@ -25,7 +25,7 @@ use crate::{
     contact::{Contact, ContactRole},
     event::{
         EventInstance,
-        admission::EventAdmission,
+        admission::{Admission, EventAdmission},
         all::EventAll,
         attendance::{Attendance, EventAttendance},
         location::{EventLocation, LocationInput, SavedAddress, answered_venue, settle_online},
@@ -99,6 +99,19 @@ impl Original {
         self.saved()
             .and_then(|saved| saved.event.picks(list))
             .unwrap_or(NOTHING_KEPT)
+    }
+
+    /// The answer to "Admission" it was saved with, which goes on being
+    /// offered.
+    pub fn kept_admission(&self) -> Option<Admission> {
+        self.saved().and_then(|saved| saved.event.admission)
+    }
+
+    /// Whether the form asks how to participate: only of an event saved with
+    /// instructions.
+    pub fn asks_how_to_join(&self) -> bool {
+        self.saved()
+            .is_some_and(|saved| !saved.event.how_to_join.trim().is_empty())
     }
 
     /// A saved value of the event, `value` of it, or `None` for a new event:
@@ -205,16 +218,16 @@ pub fn build(
             )
             .map_err(refused),
         );
-        errors.take(rules::location_note(mode, &form.location_description).map_err(refused));
+        errors.take(rules::area(mode, &form.regions, &form.location_description).map_err(refused));
     }
 
-    // About your event, the section after "When and where".
+    // Event details, the section after "When and where".
     errors.take(
         rules::image(&form.image, original.stored(|event| event.image.as_str())).map_err(refused),
     );
     errors.take(rules::description(&form.description).map_err(refused));
 
-    // Who can participate, the section after "About your event". The ages
+    // Who can participate, the section after "Event details". The ages
     // ticked are read against their list, and an event ticking none given
     // its ages, once it's built.
     let stored_attendance = original.saved().map(|saved| EventAttendance {
@@ -231,9 +244,17 @@ pub fn build(
         .map_err(refused),
     );
 
+    let how_to_join = form
+        .how_to_join
+        .as_deref()
+        .or(original.stored(|event| event.how_to_join.as_str()))
+        .unwrap_or_default();
+    let stored_ticket_url = original.stored(|event| event.ticket_url.as_str());
+    let ticket_url =
+        rules::settled_ticket_link(&form.ticket_url, form.registration, stored_ticket_url);
     if let Some(mode) = mode {
         errors.take(
-            rules::way_to_join(mode, &form.how_to_join, &form.url, &form.ticket_url)
+            rules::way_to_join(mode, how_to_join, &form.url, ticket_url, form.registration)
                 .map_err(refused),
         );
     }
@@ -241,12 +262,7 @@ pub fn build(
     errors
         .take(rules::link(&form.url, original.stored(|event| event.url.as_str())).map_err(refused));
     errors.take(
-        rules::ticket_link(
-            &form.ticket_url,
-            form.registration,
-            original.stored(|event| event.ticket_url.as_str()),
-        )
-        .map_err(refused),
+        rules::ticket_link(ticket_url, form.registration, stored_ticket_url).map_err(refused),
     );
 
     let stored_admission = original.saved().map(|saved| EventAdmission {
@@ -301,8 +317,10 @@ pub fn build(
     event.image = form.image.trim().to_string();
     event.image_credit = form.image_credit.trim().to_string();
     event.url = form.url.trim().to_string();
-    event.how_to_join = kept_text(&form.how_to_join, saved.map(|saved| &*saved.how_to_join));
-    event.ticket_url = form.ticket_url.trim().to_string();
+    if form.how_to_join.is_some() {
+        event.how_to_join = kept_text(how_to_join, saved.map(|saved| &*saved.how_to_join));
+    }
+    event.ticket_url = ticket_url.to_string();
     event.registration = form.registration;
     event.ticketing_begins = kept_opening(
         ticketing_begins,

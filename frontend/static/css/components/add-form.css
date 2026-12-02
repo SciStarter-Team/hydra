@@ -1,7 +1,8 @@
-/* Add Event / Add Project forms: floating-label fields in one narrow column
-   at every width, as orrery's are, its sections open under their headings
-   (the event form) or as collapsed rows (the project form), the cover
-   image, the place type-ahead and the calendar popover. */
+/* The event and project forms: one narrow column at every width, as
+   orrery's are. A field's title sits in the border of its box, as does a
+   question's; a section is a larger box around its fields, drawn lighter,
+   with its title, larger, in its border. Then the cover image, the place
+   type-ahead and what only one of the forms has. */
 
 .add-form-shell {
     max-width: 40rem;
@@ -19,12 +20,79 @@
 .add-form-crumbs a {
     @apply text-primary-action no-underline hover:underline;
 }
-form.add-form,
-form .add-area {
-    @apply flex flex-col gap-3;
+/* How far apart things are says how closely they belong together: a field
+   and what's about it (its help, its problem, its links) are close; the
+   fields of one subject are near each other; one subject is apart from the
+   next; and one section is set apart from another. A field's title takes up
+   the top of the distance above it. */
+form {
+    --form-close: calc(var(--spacing) * 1.5);
+    --form-near: calc(var(--spacing) * 4.5);
+    --form-apart: calc(var(--spacing) * 9);
+    --form-sections: calc(var(--spacing) * 14);
 }
+form.add-form {
+    @apply flex flex-col;
+    gap: var(--form-sections);
+}
+form .add-area,
 form .add-stack {
-    @apply flex flex-col gap-2;
+    @apply flex flex-col;
+    gap: var(--form-near);
+}
+form :is(.field-group, .end-block, .radio-option-field):not([hidden]) {
+    @apply flex flex-col;
+    gap: var(--form-close);
+    min-width: 0;
+}
+/* The form's introduction leads into its first field, and what stopped the
+   last submission is by the button that makes another. */
+form .add-area-note {
+    margin-bottom: calc(var(--form-apart) - var(--form-sections));
+}
+/* A title in a border needs room from what's above it: from help, so as not
+   to look like the same field's; from an answer it follows; and from the
+   words over a disclosure's fields. */
+form .add-stack > .field-group:has(> .field-help, > .problem-holder > .region-editor) + * {
+    margin-top: var(--form-close);
+}
+form .field-group > .problem-holder > .region-editor {
+    margin-top: calc(var(--form-near) - var(--form-close));
+}
+form .radio-option-field,
+form .choice-group > .field-pair {
+    margin-top: calc(var(--form-near) - var(--spacing) * 2);
+}
+form .field-group > .problem-holder > .quiet-disclosure[open] {
+    margin-top: calc(var(--form-near) - var(--form-close));
+}
+form .place-details[open] > summary {
+    margin-bottom: var(--form-near);
+}
+/* With nothing in it to show, it takes no room. */
+form [data-location-common]:not(:has(> :not([hidden]))) {
+    display: none;
+}
+/* The kind of venue is a subject of its own, and so is each date after the
+   first. */
+form .location-venue {
+    margin-top: calc(var(--form-apart) - var(--form-near));
+}
+/* A date's problems are about it; so are its buttons, evenly spaced from it
+   and from the way to add another. */
+form .date-row > .field-problems {
+    margin-top: calc(var(--form-close) - var(--form-near));
+}
+form .date-row > .when-chips {
+    margin: calc(var(--form-close) * 2 - var(--form-near)) 0 var(--form-close);
+}
+/* Fields in panels of other forms keep their help apart themselves. */
+form.add-form .field-help {
+    margin: 0;
+}
+/* Buttons are in the form's own font. */
+form :is(.link-btn, .chip, .add-form-submit, .rewrite-action) {
+    font-family: inherit;
 }
 
 /* The submit button and its note centred under the column, once there's
@@ -41,16 +109,11 @@ form .add-stack {
     }
 }
 
-/* A bordered field box with an optional leading icon. Its label sits inside
-   the box: small above the value, or, while the field is empty and unfocused,
-   placeholder-sized where the value will go (the control itself folds to no
-   height meanwhile; it is still there to be focused, by a click on the label
-   or the keyboard). The label stays in the flow, so a long one wraps and the
-   box grows, rather than being cut off, when the text is enlarged. Used by
-   FloatingField (component/floating_field.rs) and by the hand-written fields
-   that carry behaviour of their own. */
+/* A bordered field box with an optional leading icon, its label in its
+   border. Used by FloatingField (component/floating_field.rs) and by the
+   hand-written fields that carry behaviour of their own. */
 form .pill-field {
-    @apply flex items-center gap-3 bg-white rounded-lg px-4;
+    @apply relative flex items-center gap-3 bg-white rounded-lg px-4;
     border: 1px solid var(--color-field-border);
     min-height: 3.5rem;
 }
@@ -64,28 +127,22 @@ form .pill-field:focus-within {
     @apply w-5 h-5 text-neutral-mid shrink-0;
 }
 form .pill-body {
-    @apply flex flex-col grow self-stretch justify-center mb-0 min-w-0 relative;
+    @apply flex flex-col grow self-stretch justify-center mb-0 min-w-0;
     padding: 0.5rem 0;
 }
-form .pill-body .pill-label {
-    @apply block;
+form .pill-field .pill-label {
+    @apply absolute bg-white font-semibold pointer-events-none;
+    top: 0;
+    left: calc(var(--spacing) * 2.5);
+    max-width: calc(100% - var(--spacing) * 5);
+    padding-inline: calc(var(--spacing) * 1.5);
     color: var(--color-field-label);
-    font-size: 0.8125rem;
-    line-height: 1rem;
+    font-size: 0.875rem;
+    line-height: 1.125rem;
     overflow-wrap: anywhere;
-    transition: font-size 120ms ease, line-height 120ms ease;
+    transform: translateY(-50%);
 }
-form .pill-body:has(> :is(input, textarea):placeholder-shown:not(:focus)) .pill-label,
-form .pill-body:has(> select:invalid:not(:focus)) .pill-label,
-form .tz-pill.tz-enhanced .pill-body:has(> select:invalid) .pill-label {
-    font-size: 1rem;
-    line-height: 1.5rem;
-}
-form .pill-body > input:placeholder-shown:not(:focus) {
-    height: 0;
-}
-/* A field's hint ("https://") shows only while it has focus, once the label
-   has moved up out of its way. */
+/* A field's hint ("https://") shows only while it has focus. */
 form .pill-body > :is(input, textarea)::placeholder {
     color: var(--color-neutral-mid);
     opacity: 1;
@@ -93,27 +150,14 @@ form .pill-body > :is(input, textarea)::placeholder {
 form .pill-body > :is(input, textarea):not(:focus)::placeholder {
     color: transparent;
 }
-/* A select keeps its height even while its label stands in the value's place:
-   folded away, the first click would land on the label and only focus it,
-   leaving the list to a second click. The label lies over it instead, and
-   lets the click through. */
-form .pill-field:not(.tz-enhanced) .pill-body:has(> select:invalid:not(:focus)) .pill-label {
-    position: absolute;
-    inset-inline: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    pointer-events: none;
-}
 /* The select covers the field's whole height, the padding around it
-   included, so that a click anywhere in the box opens the list rather than
-   landing on the label and merely focusing it. */
+   included, so that a click anywhere in the box opens the list. */
 form .pill-field:not(.tz-enhanced) .pill-body > select {
     flex: 1 1 auto;
     margin-block: -0.5rem;
     padding-block: 0.5rem;
 }
-/* A select draws its own chevron: the browser's goes with the control while
-   the control is folded away under its label. */
+/* A select draws its own chevron. */
 form .pill-field:has(> .pill-body > select):not(.tz-enhanced)::after {
     content: "";
     @apply w-2 h-2 shrink-0 text-neutral-dark pointer-events-none;
@@ -126,9 +170,9 @@ form .pill-field .pill-body > select {
     cursor: pointer;
 }
 
-/* A multi-line field keeps its rows while empty; its label sits over them. */
+/* A long answer's first line keeps clear of the title. */
 form .pill-field-multiline .pill-body {
-    @apply justify-start;
+    @apply justify-start pt-4;
 }
 
 /* A field's character count, at the right inside its box; red past the
@@ -169,7 +213,7 @@ form .pill-field:has([aria-invalid="true"]):focus-within {
 form .pill-slot {
     display: flex;
     flex-direction: column;
-    gap: calc(var(--spacing) * 1.5);
+    gap: var(--form-close);
     min-width: 0;
 }
 form .problem-holder {
@@ -188,14 +232,14 @@ form .field-problem {
 }
 /* Each field of a pair its own height: a problem told under one doesn't
    stretch its neighbour. */
-form :is(.field-pair, .when-pair, .when-row) {
+form :is(.field-pair, .when-row) {
     align-items: start;
 }
 
 /* What stopped the last submission, just above the submit button
    (`SubmitProblem`): a problem, at the size of the form's own text. */
 form .submit-problem {
-    margin: 0 0 calc(var(--spacing) * 3);
+    margin: 0 0 calc(var(--form-near) - var(--form-sections));
     font-size: 1rem;
     line-height: 1.5rem;
 }
@@ -229,7 +273,7 @@ form .pill-field-multiline textarea {
 
 /* Help and notices under a field. */
 form .field-help {
-    @apply text-sm text-neutral-mid mt-1 mb-0;
+    @apply text-sm text-neutral-mid mt-2 mb-0;
 }
 
 /* Dates and times size their fields by the room they have, not the
@@ -245,7 +289,7 @@ form [data-zone-scope] {
 form .when-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.5rem;
+    gap: var(--form-near);
 }
 @container (max-width: 36rem) {
     form .when-row {
@@ -285,40 +329,26 @@ form .time-zone > .tz-pill {
 form .field-pair {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
-    gap: 0.5rem;
+    gap: var(--form-near);
 }
 form .pill-field,
 form .pill-field :is(input, select, textarea) {
     min-width: 0;
 }
-form .instance-row {
-    @apply flex flex-col gap-2 items-start;
+form .instance-row,
+form .date-row {
+    @apply flex flex-col items-start;
+    gap: var(--form-near);
 }
 form .instance-row > .date-row,
 form .date-row > :is(.when-row, .end-block, .repeat-block) {
     @apply self-stretch;
 }
-form .date-row {
-    @apply flex flex-col gap-2 items-start;
-}
 form .end-block {
-    @apply flex flex-col gap-2 items-start;
+    @apply items-start;
 }
 form .end-block > .when-row {
     @apply self-stretch;
-}
-
-/* A date and its time, side by side as Facebook has them, at any width they
-   fit at. */
-form .when-pair {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.5rem;
-}
-@container (max-width: 18rem) {
-    form .when-pair {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 
 /* The small links under a date (an end time, repeating): grey rounded
@@ -339,8 +369,14 @@ form .chip-icon {
 }
 
 /* Time zone: once the form script has written the zone's short name into the
-   field, the full list lies invisibly across it (across the field's body,
-   the positioned box), so a click there opens it. */
+   field, the full list lies invisibly across it, so a click there opens it.
+   The field is as wide as its title, on one line, needs. */
+form .tz-pill {
+    min-width: 7.5rem;
+}
+form .tz-pill .pill-label {
+    white-space: nowrap;
+}
 form .tz-pill .tz-short {
     @apply block whitespace-nowrap;
     font-size: 1rem;
@@ -421,23 +457,25 @@ form .place-details .place-summary-action {
     @apply text-primary-action underline;
 }
 
-/* The event form's sections, each open under its heading, a rule apart
-   from the one before. */
+/* A section: a light box around its fields. */
 form section.add-section {
-    @apply flex flex-col gap-3 m-0;
-    padding-top: calc(var(--spacing) * 5);
-    border-top: 1px solid var(--color-neutral-light);
+    @apply flex flex-col m-0 px-6 pb-7 rounded-lg;
+    padding-top: var(--form-apart);
+    gap: var(--form-apart);
+    border: 1px solid var(--color-neutral-light);
 }
 /* Each section's heading leads with its icon, the one the published page
    marks the same facts with where it has one (`LineIcon`), drawn in the
-   heading's own colour. A heading that wraps keeps its lines clear of the
-   icon. */
+   heading's own colour. The heading's first line is on the box's border; any
+   more are in the box, clear of the icon, with what's under them moved down
+   to suit. */
 form section.add-section > .add-section-title {
-    @apply m-0 text-neutral-dark font-bold;
+    @apply self-start px-2 bg-white text-neutral-dark font-bold;
+    margin: calc(-0.875rem - var(--form-apart)) 0 -0.875rem calc(var(--spacing) * -2);
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 10px;
-    font-size: 1.25rem;
+    font-size: 1.375rem;
     line-height: 1.75rem;
 }
 
@@ -445,14 +483,24 @@ form section.add-section > .add-section-title > .add-section-icon {
     flex: none;
     width: 24px;
     height: 24px;
+    margin-top: calc(0.875rem - 12px);
 }
 
-/* A field's own label, over a control that has none in its box (the cover
-   image, the larger event's search), set as a question's legend. */
+/* A field's own label, over a control that has none in its box (the area's
+   map, the larger event's search). */
 form .field-label {
     @apply block font-semibold;
     font-size: 1rem;
     line-height: 1.5rem;
+}
+/* The cover image's is in the image's border. */
+form .field-label:has(+ .image-cover) {
+    @apply relative z-1 self-start bg-white;
+    margin: 0 0 calc(-0.5625rem - var(--form-close)) calc(var(--spacing) * 2.5);
+    padding-inline: calc(var(--spacing) * 1.5);
+    color: var(--color-field-label);
+    font-size: 0.875rem;
+    line-height: 1.125rem;
 }
 
 /* An example of what to write, under the guidance it illustrates. */
@@ -470,7 +518,7 @@ form .image-cover:has(input[type="file"][aria-invalid="true"]) {
 form .checkbox-grid {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 0.25rem 1rem;
+    gap: calc(var(--spacing) * 2) 1rem;
 }
 @media (min-width: 640px) {
     form .checkbox-grid {
@@ -492,23 +540,34 @@ form .radio-option input {
     accent-color: var(--color-primary-action);
 }
 
-/* A question answered with radio buttons or checkboxes under it. */
+/* A question answered with radio buttons or checkboxes, in a box with the
+   question in its border. One whose section asks it needs no box of its
+   own. */
 form .choice-group {
-    @apply flex flex-col gap-1 m-0 p-0 border-0;
+    @apply flex flex-col gap-2 m-0 px-4 pt-3 pb-4 rounded-lg;
+    border: 1px solid var(--color-field-border);
 }
 form .choice-group > legend {
-    @apply p-0 mb-1;
-    font-weight: 600;
+    @apply m-0 font-semibold;
+    padding-inline: calc(var(--spacing) * 1.5);
+    color: var(--color-field-label);
+    font-size: 0.875rem;
+    line-height: 1.125rem;
+}
+form .choice-group:has(> legend.sr-only) {
+    @apply p-0 border-0;
+}
+form .choice-group > .field-help:first-of-type {
+    @apply m-0;
 }
 form .choice-options {
-    @apply flex flex-wrap gap-x-6 gap-y-1;
+    @apply flex flex-wrap gap-x-6 gap-y-2;
 }
 
 /* A question answered by one of a few radio buttons, one to a row
    ("Is it in person or virtual?", "Who can attend?"). */
 form .radio-options {
-    @apply flex flex-col;
-    gap: calc(var(--spacing) * 3);
+    @apply flex flex-col gap-2;
 }
 /* An answer explained under its words (where an in-person event takes
    place): the button level with the answer's first line. */
@@ -525,38 +584,27 @@ form .radio-option-note {
 }
 /* What one answer goes on to ask, under it and lined up with the answers'
    words rather than their buttons. */
-form .radio-option-field:not([hidden]) {
-    @apply flex flex-col gap-1;
+form .radio-option-field {
     padding-left: calc(1.25rem + var(--spacing) * 3);
 }
 
 /* Boxes in one column, read top to bottom (an event's ages), where the other
    lists are a grid. */
 form .stacked-options {
-    @apply flex flex-col;
-    row-gap: calc(var(--spacing) * 3);
+    @apply flex flex-col gap-2;
 }
 
-/* The ages an event suits, set apart from who can attend above them. The
-   rule is on a wrapper, since a fieldset draws its legend inside its own
-   border. */
-form .attendance-ages:not([hidden]) {
-    border-top: 1px solid var(--color-neutral-light);
-    padding-top: calc(var(--spacing) * 4);
+/* A question with a problem is marked at its border: an outline would go
+   around its legend too. One with no border of its own is outlined. */
+form .choice-group:has(:is([type="radio"], [type="checkbox"])[aria-invalid="true"]) {
+    padding: calc(var(--spacing) * 3 - 1px) calc(var(--spacing) * 4 - 1px) calc(var(--spacing) * 4 - 1px);
+    border: 2px solid var(--color-alert);
 }
-
-/* A question the form's error is about, outlined as an invalid pill field
-   is. */
-form .choice-group:has([aria-invalid="true"]) {
-    border-radius: var(--radius-lg);
+form .choice-group:has(> legend.sr-only):has(:is([type="radio"], [type="checkbox"])[aria-invalid="true"]) {
+    padding: 0;
+    border: 0;
     outline: 2px solid var(--color-alert);
     outline-offset: calc(var(--spacing) * 2);
-}
-
-/* One of the lists a choice section picks from, under the question it
-   answers ("Format", "Venue"), set apart from the next. */
-form .choice-group.choice-category:not(:last-child) {
-    margin-bottom: 1rem;
 }
 
 /* The Facebook questions (FacebookQuestions): each follow-up appears only
@@ -575,6 +623,25 @@ form .facebook-questions:has(input[name="facebook_event"][value="no"]:checked) .
 form .add-form-submit {
     @apply w-full mt-2 py-3 text-center;
 }
+/* Held until nothing's wrong with the form: pressed, it shows what is. */
+form .add-form-submit:is(:disabled, .add-form-submit-held) {
+    background-color: var(--color-neutral-mid);
+    opacity: 1;
+}
+form .add-form-submit:disabled {
+    cursor: not-allowed;
+}
+/* How much is left, and the way to it. Nothing left, it takes no room. */
+form .left-to-do {
+    @apply flex flex-wrap items-baseline gap-x-3 gap-y-1;
+}
+form .left-to-do:has(> [data-left-to-do]:empty) {
+    margin-bottom: calc(var(--form-near) * -1);
+}
+/* Said already, of a submission refused. */
+form .submit-problem[data-many] + .add-area-actions .left-to-do {
+    display: none;
+}
 form .add-form-cancel {
     @apply self-center text-sm text-neutral-mid underline;
 }
@@ -582,6 +649,28 @@ form .add-form-cancel {
     form .checkbox-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
+}
+
+/* The offer to rewrite a description, under its help. */
+form .rewrite-offer:not([hidden]) {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 text-sm;
+}
+form .rewrite-action {
+    @apply inline-flex items-center gap-1.5 p-0 border-0 bg-transparent text-primary-action underline cursor-pointer;
+    min-height: 1.5rem;
+}
+form .rewrite-action[aria-disabled="true"] {
+    @apply no-underline;
+    color: var(--color-field-label);
+    cursor: progress;
+}
+form .rewrite-action[hidden] {
+    display: none;
+}
+form .rewrite-icon {
+    @apply shrink-0;
+    width: 1.125rem;
+    height: 1.125rem;
 }
 
 /* The cover image: a banner-shaped upload area leading the form, showing the
@@ -772,16 +861,10 @@ form fieldset.instance-row {
     min-width: 0;
 }
 form fieldset.instance-row + fieldset.instance-row {
-    @apply mt-3 pt-3;
+    margin-top: var(--form-near);
+    padding-top: var(--form-apart);
     border-top: 1px solid var(--color-neutral-light);
 }
-
-@media (prefers-reduced-motion: reduce) {
-    form .pill-body .pill-label {
-        transition: none;
-    }
-}
-
 
 /* The project form's own (src/project/form.rs). */
 
@@ -797,20 +880,27 @@ form fieldset.instance-row + fieldset.instance-row {
 
 /* A section's parts, under their own headings. */
 #project-form .add-subsection-title {
-    @apply mt-4 text-lg font-semibold;
+    @apply text-lg font-semibold;
+    margin: calc(var(--form-sections) - var(--form-apart)) 0 calc(var(--form-near) - var(--form-apart));
 }
 
 /* Lists of rows (publications, investigators, resources): each row a box
    of its fields, with the way to remove it under them. */
 #project-form .list-rows {
-    @apply flex flex-col gap-3;
+    @apply flex flex-col;
+    gap: var(--form-near);
 }
-#project-form .list-rows:empty {
+#project-form .list-rows:not(:has(> *)) {
     display: none;
 }
 #project-form fieldset.list-row {
-    @apply flex flex-col gap-2 m-0 p-3 border border-linework rounded-md;
+    @apply flex flex-col m-0 px-3 pt-5 pb-3 border border-linework rounded-md;
+    gap: var(--form-near);
     min-width: 0;
+}
+/* A row's status takes up room once it says something. */
+#project-form .list-row > .field-help:empty {
+    position: absolute;
 }
 #project-form .list-row > .link-btn,
 #project-form .choice-group > .link-btn {
@@ -831,9 +921,6 @@ form fieldset.instance-row + fieldset.instance-row {
 }
 
 /* Related projects: those picked, as pills, over the search. */
-#project-form .related-picker {
-    @apply flex flex-col gap-2;
-}
 #project-form .related-picked {
     @apply flex flex-wrap gap-2 m-0 p-0;
     list-style: none;

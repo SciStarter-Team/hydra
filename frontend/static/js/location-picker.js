@@ -58,14 +58,10 @@
       // until its pane is shown — fix it up once the region pane is visible.
       if (mode === "region" && window.RegionEditor) window.RegionEditor.resizeAll();
       // The URL and location-note fields apply to every mode, but stay out of
-      // the way until the in-person-or-virtual question is answered. The note
-      // is required for a region, so drawing one opens it.
+      // the way until the in-person-or-virtual question is answered.
       var common = root.querySelector("[data-location-common]");
       if (common) common.hidden = mode === "";
       var note = root.querySelector(".location-note");
-      if (note && mode === "region") note.open = true;
-      var noteInput = note && note.querySelector('input[name="location_description"]');
-      if (noteInput) noteInput.required = mode === "region";
       // An online event has no location note; the server drops one anyway.
       if (note && note.hasAttribute("data-no-online-note")) note.hidden = mode === "online";
       applyUrlText(mode);
@@ -161,6 +157,12 @@
       if (status) status.textContent = text;
     }
 
+    // Tell the form that its fields have been filled in by a choice rather
+    // than by typing (js/detail-form.js listens).
+    function changed() {
+      root.dispatchEvent(new CustomEvent("ss:changed", { bubbles: true }));
+    }
+
     // One-line rendering of the structured address, shown on the collapsed
     // disclosure so a picked place can be checked without opening it, with the
     // disclosure's link then reading "Edit". The only copy of this rule: the
@@ -216,6 +218,7 @@
       syncSummary();
       close();
       announce("Selected " + input.value);
+      changed();
       // A picked venue pinpoints its time zone; forms with time-zone fields
       // (the event form) listen and default any untouched selects. Regions
       // and virtual events get no inference — a region may span zones.
@@ -253,6 +256,7 @@
       var details = root.querySelector(".place-details");
       if (details) details.open = true;
       announce("Using " + words + " as the " + typedAs + (asVenue ? "; the address details are open below" : ""));
+      changed();
     }
 
     function choose(option) {

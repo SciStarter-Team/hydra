@@ -2,7 +2,7 @@
   :root {
     --orange: #F26100;
     --orangeHover : #da5700;
-    --purple: #25284F;
+    --purple: #23284E;
     --blue: #0071C2;
   }
 
@@ -172,7 +172,7 @@
     top: 33%;
     left: 50%;
     transform: translate(-50%, 0);
-    background-color: rgba(37, 40, 79, 1);
+    background-color: rgba(35, 40, 78, 1);
     padding: 1rem;
     border-radius: 4px;
     opacity: 1;

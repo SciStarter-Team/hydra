@@ -806,7 +806,7 @@ mod tests {
             .render_once()
             .unwrap();
 
-        check!(html.contains(r#"href="/finder?topic=Astronomy%20%26%20Space""#));
+        check!(html.contains(r#"href="/finder?topic=astronomy-space""#));
         check!(html.contains("Ideal age group"));
         check!(html.contains("Last updated"));
     }

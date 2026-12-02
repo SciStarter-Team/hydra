@@ -46,18 +46,19 @@ use crate::{
         Component, Head, StandardLayout,
         detail_page::{DetailPageKind, PublishStatus},
         detail_page_edit::EventEditPanels,
-        floating_field::{FieldProblems, FormError, FormErrors},
+        floating_field::{CheckAnswer, FormError, FormErrors},
         image_field::{ImageField, ImageLayout, ImageUrlInput},
         location_picker::LocationPicker,
     },
     edit_access::{Editor, Page},
     entity::{Entity, EntityKind},
-    event::{all::persist_new_event, choice_checkboxes},
+    event::{admission::Admission, all::persist_new_event, choice_checkboxes},
     exchange::SubmissionExchange,
-    form::{QsForm, QsQuery},
+    form::QsForm,
     middleware::authorization::Authenticated,
     page_change::record_edit,
     peering::LoadStorePeered,
+    rewrite::{Described, RewriteOffer},
     submission::Submission,
 };
 
@@ -115,6 +116,12 @@ pub struct FormShell {
     image: ImageField,
     /// Whether the last submission saved the edit, until the next change.
     just_saved: bool,
+    /// The answer to "Admission" the event was saved with.
+    kept_admission: Option<Admission>,
+    /// Whether it asks how to participate.
+    asks_how_to_join: bool,
+    /// The offer to rewrite the description.
+    rewrite: RewriteOffer,
     /// Where the form posts.
     action: String,
 }
@@ -240,6 +247,9 @@ impl FormShell {
             location,
             image,
             just_saved: false,
+            kept_admission: original.kept_admission(),
+            asks_how_to_join: original.asks_how_to_join(),
+            rewrite: RewriteOffer::new(Described::Event, "event-description"),
             action,
         })
     }
@@ -582,41 +592,19 @@ pub async fn save(
     Ok(())
 }
 
-/// The fields the person has left, whose problems the form's script shows as
-/// they go, sent as `left[]` in the query.
-#[derive(Debug, Default, serde::Deserialize)]
-pub struct CheckQuery {
-    #[serde(default)]
-    left: Vec<String>,
-}
-
-/// What's wrong with the form as it stands, about the fields the person has
-/// left: each problem, for the page's script to tell under its field (see
-/// [`FieldProblems`]); none, when nothing is.
-fn check_reply(
-    form: &EventForm,
-    original: &Original,
-    left: &[String],
-) -> Result<Response, anyhow::Error> {
-    let mut errors = build(form, original, false).err().unwrap_or_default();
-    errors.retain(|error| {
-        error
-            .controls()
-            .any(|control| left.iter().any(|l| l == control))
-    });
-    let problems = FieldProblems::every(&errors).render_once()?;
-    Ok(Html(problems).into_response())
+/// What's wrong with the form as it stands, for the page's script
+/// ([`CheckAnswer`]).
+fn check_reply(form: &EventForm, original: &Original) -> Result<Response, anyhow::Error> {
+    let errors = build(form, original, false).err().unwrap_or_default();
+    Ok(Html(CheckAnswer::new(&errors).render_once()?).into_response())
 }
 
 /// POST `/add/event/check` -- what's wrong with a new event's form as it
 /// stands ([`check_reply`]).
 #[handler]
 #[tracing::instrument(skip(form))]
-pub async fn add_check(
-    QsQuery(query): QsQuery<CheckQuery>,
-    QsForm(form): QsForm<EventForm>,
-) -> Result<Response, anyhow::Error> {
-    check_reply(&form, &Original::New, &query.left)
+pub async fn add_check(QsForm(form): QsForm<EventForm>) -> Result<Response, anyhow::Error> {
+    check_reply(&form, &Original::New)
 }
 
 /// POST `/events/:slug/edit/check` -- what's wrong with an edit's form as it
@@ -627,12 +615,11 @@ pub async fn add_check(
 pub async fn edit_check(
     Authenticated(user_info): Authenticated,
     Path(slug): Path<String>,
-    QsQuery(query): QsQuery<CheckQuery>,
     QsForm(form): QsForm<EventForm>,
 ) -> poem::Result<Response> {
     let saved = editable(&slug, user_info.as_deref()).await?;
     let original = Original::Saved(Box::new(saved));
-    Ok(check_reply(&form, &original, &query.left)?)
+    Ok(check_reply(&form, &original)?)
 }
 
 #[cfg(test)]

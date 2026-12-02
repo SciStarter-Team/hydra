@@ -1,0 +1,100 @@
+<%# The brand page (`BrandPage`, src/brand.rs), as orrery's. %>
+<% use crate::brand::{COLORS, LOGO_GROUPS, TEXT_STYLES, TYPEFACES}; %>
+<main class="detail brand" id="detail-page" role="main">
+  <div class="detail__wrapper">
+    <header class="detail__header">
+      <h1 class="detail__title">Brand resources</h1>
+      <p class="detail__presenter">Our current logos, colors and fonts, for partners, press and anyone writing about SciStarter.</p>
+    </header>
+
+    <section class="detail__section" aria-labelledby="brand-name">
+      <h2 id="brand-name">Our name</h2>
+      <p>Write <strong>SciStarter</strong>: one word, with a capital S at the start and in the middle.</p>
+      <p>Our tagline is <strong>Science we can do together.</strong></p>
+    </section>
+
+    <section class="detail__section" aria-labelledby="brand-logos">
+      <h2 id="brand-logos">Logos</h2>
+      <p>SVG files stay sharp at any size. PNG files work almost anywhere. Each link opens the file in a new tab, where you can save it.</p>
+      <% for group in LOGO_GROUPS { %>
+      <h3><%= group.title %></h3>
+      <ul class="brand__logos">
+        <% for logo in group.logos { %>
+        <li class="brand__logo">
+          <div class="<%= logo.backdrop.class() %>">
+            <img src="<%= logo.svg() %>" width="<%= logo.width %>" height="<%= logo.height %>" loading="lazy" alt="<%= group.noun %>: <%= logo.title %>">
+          </div>
+          <p class="brand__logo-title"><%= logo.title %></p>
+          <p class="brand__files">
+            <a href="<%= logo.svg() %>" target="_blank" rel="noopener">SVG<span class="sr-only">: <%= group.title %>, <%= logo.title %> (opens in a new tab)</span></a>
+            <a href="<%= logo.png() %>" target="_blank" rel="noopener">PNG, <%= logo.width %> × <%= logo.height %><span class="sr-only">: <%= group.title %>, <%= logo.title %> (opens in a new tab)</span></a>
+          </p>
+        </li>
+        <% } %>
+      </ul>
+      <% } %>
+    </section>
+
+    <section class="detail__section" aria-labelledby="brand-colors">
+      <h2 id="brand-colors">Colors</h2>
+      <p>These are the colors in our main logo. The CMYK codes are for printing on coated paper. Printed colors can look a little different from colors on a screen.</p>
+      <ul class="brand__colors">
+        <% for color in COLORS { %>
+        <li class="brand__color">
+          <div class="brand__swatch" style="background: <%= color.hex() %>"></div>
+          <div class="brand__color-about">
+            <h3><%= color.name %></h3>
+            <dl>
+              <div><dt>HEX</dt><dd><%= color.hex() %></dd></div>
+              <div><dt>RGB</dt><dd><%= color.rgb() %></dd></div>
+              <div><dt>CMYK</dt><dd><%= color.cmyk() %></dd></div>
+            </dl>
+          </div>
+        </li>
+        <% } %>
+      </ul>
+    </section>
+
+    <section class="detail__section" aria-labelledby="brand-fonts">
+      <h2 id="brand-fonts">Fonts and typography</h2>
+      <p>We use two typefaces. Both are free from Google Fonts. The lettering in our logo is drawn as part of the logo, so use the logo files above instead of typing it.</p>
+      <ul class="brand__typefaces">
+        <% for typeface in TYPEFACES { %>
+        <li class="brand__typeface">
+          <div class="brand__sample <%= typeface.class %>" aria-hidden="true">
+            <p class="brand__sample-name"><%= typeface.name %></p>
+            <p>ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</p>
+          </div>
+          <div class="brand__typeface-about">
+            <h3><%= typeface.name %></h3>
+            <dl>
+              <div><dt>Use it for</dt><dd><%= typeface.used_for %></dd></div>
+              <div><dt>Weights</dt><dd><%= typeface.weights %></dd></div>
+            </dl>
+            <a href="<%= typeface.google_fonts %>" target="_blank" rel="noopener">Get <%= typeface.name %><span class="sr-only"> from Google Fonts (opens in a new tab)</span></a>
+          </div>
+        </li>
+        <% } %>
+      </ul>
+
+      <h3>Sizes on screens</h3>
+      <p>Line heights are multiples of the size of the text. Headings are in sentence case, with only the first word and names capitalized.</p>
+      <ul class="brand__texts">
+        <% for style in TEXT_STYLES { %>
+        <li class="brand__text">
+          <p class="brand__text-sample <%= style.class %>"><%= style.name %></p>
+          <p class="brand__text-about"><%= style.typeface %> <%= style.weight %>, <%= style.size %>px<% if let Some(size) = style.phone_size { %> (<%= size %>px on phones)<% } %>, line height <%= style.line_height %></p>
+        </li>
+        <% } %>
+      </ul>
+
+      <h3>When our fonts aren&rsquo;t available</h3>
+      <p>In email, or a program that can&rsquo;t load them, use Roboto, Helvetica or Arial.</p>
+    </section>
+
+    <section class="detail__section" aria-labelledby="brand-contact">
+      <h2 id="brand-contact">Questions</h2>
+      <p>For another file or format, write to <a href="mailto:info@scistarter.org">info@SciStarter.org</a>.</p>
+    </section>
+  </div>
+</main>

@@ -10,7 +10,7 @@ use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use super::{
-    ADD_PATH, Editing, FormShell,
+    ADD_PATH, CheckAnswer, Editing, FormShell,
     build::{Original, Saved, build, contact_of_account, event_type_picks},
     check_reply,
     values::{EventForm, FormValues, InstanceValues, StoredRow},
@@ -37,6 +37,7 @@ use crate::{
         rules,
     },
     project::location::{ANYWHERE, AT_AN_ADDRESS, IN_A_RANGE, LocationMode},
+    rewrite::{Described, RewriteOffer},
 };
 
 /// serde_qs reads the event form's indexed date/time rows and its
@@ -164,14 +165,18 @@ fn an_in_person_event_is_held_at_its_address() {
 
 #[test]
 fn a_virtual_event_says_how_people_join() {
-    let nothing = [("url", ""), ("ticket_url", ""), ("how_to_join", " ")];
+    let nothing = [
+        ("url", ""),
+        ("registration", "optional"),
+        ("ticket_url", ""),
+        ("how_to_join", " "),
+    ];
     let refused = submit_event(&nothing).unwrap_err();
-    check!(refused.is_about("how_to_join"));
-    check!(refused.is_about("url"));
+    check!(refused.is_told_under("url"));
     check!(refused.is_about("ticket_url"));
     check!(
         refused.message
-            == "Explain how people join, or add the event\u{2019}s webpage or registration link."
+            == "Add the event\u{2019}s webpage or registration link, where people learn how to join."
     );
 
     for (field, value) in [
@@ -202,10 +207,10 @@ fn a_new_event_needs_a_cover_image() {
 }
 
 #[test]
-fn admission_is_free_paid_or_a_suggested_donation() {
+fn admission_is_free_or_paid_or_a_donation_kept() {
     let refused = submit_event(&[("admission", "")]).unwrap_err();
     check!(refused.is_about("admission"));
-    check!(refused.message == "Choose whether admission is free, paid, or a suggested donation.");
+    check!(refused.message == "Choose whether admission is free or paid.");
 
     // A free event has no price, whatever was left typed.
     let free = submit_event(&[("cost", "$10")]).unwrap();
@@ -219,7 +224,7 @@ fn admission_is_free_paid_or_a_suggested_donation() {
     check!(paid.admission == Some(Admission::Paid));
     check!(paid.cost == "$10 per person");
 
-    // The donation is up to the organizer to suggest.
+    // The donation, kept, is up to the organizer to suggest.
     let donation = submit_event(&[("admission", "donation")]).unwrap();
     check!(donation.admission == Some(Admission::Donation));
     check!(donation.cost.is_empty());
@@ -246,15 +251,43 @@ fn registration_asks_its_link_and_when_it_opens() {
         .map(|opens| opens.parse::<jiff::Timestamp>().unwrap());
     check!(opens == Some("2099-10-01T14:00:00Z".parse().unwrap()));
 
-    // Nobody registers for an event that needs none, so it never opens;
-    // its link may still serve, for tickets.
+    // Nobody registers for an event that needs none, so it isn't asked for a
+    // link, and never opens.
     let none = submit_event(&[&opening[..], &[("registration", "none")]].concat()).unwrap();
     check!(none.registration == Some(Registration::NotNeeded));
-    check!(none.ticket_url == "https://example.org/register");
+    check!(none.ticket_url.is_empty());
     check!(none.ticketing_begins == None);
 
     let refused = submit_event(&[("ticketing_date", "2099-10-01")]).unwrap_err();
     check!(refused.is_about("ticketing_timezone"));
+}
+
+#[test]
+fn a_registration_link_no_longer_asked_is_kept_unless_cleared() {
+    let saved = saved_event(
+        &[
+            ("registration", "optional"),
+            ("ticket_url", "https://example.org/register"),
+        ],
+        &["2099-11-01T15:00:00Z"],
+    );
+    let link = |registration: &str, typed: &str| {
+        submit_edit(
+            &saved,
+            &[
+                ("registration".to_string(), registration),
+                ("ticket_url".to_string(), typed),
+            ],
+        )
+        .unwrap()
+        .ticket_url
+    };
+    for unasked in ["", "none"] {
+        check!(link(unasked, "https://example.org/register") == "https://example.org/register");
+        check!(link(unasked, "not a link") == "https://example.org/register");
+        check!(link(unasked, "").is_empty());
+    }
+    check!(link("optional", "https://example.org/new") == "https://example.org/new");
 }
 
 #[test]
@@ -359,6 +392,9 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
             help: None,
         },
         just_saved: false,
+        kept_admission: None,
+        asks_how_to_join: false,
+        rewrite: RewriteOffer::new(Described::Event, "event-description"),
         action: ADD_PATH.to_string(),
     }
 }
@@ -377,17 +413,16 @@ fn the_sections_come_in_orrerys_order() {
         "<span>When and where</span></h2>",
         "Start date",
         "How will people attend?",
-        "<span>About your event</span></h2>",
+        "<span>Event details</span></h2>",
         "Event cover image",
         "Event description",
         "Host organization",
         ">Who can participate?<span",
         "What ages is this event suitable for?",
-        "<span>How to participate</span></h2>",
         "<span>Event links &amp; registration</span></h2>",
         "Event webpage",
-        "Registration or ticket URL",
         "Registration required?",
+        "Registration or ticket URL",
         "+ Set registration opening date",
         ">Admission<span",
         "<span>Help people discover your event</span></h2>",
@@ -406,11 +441,11 @@ fn the_sections_come_in_orrerys_order() {
 #[test]
 fn each_section_heading_leads_with_its_icon() {
     let html = event_form(fresh_event(), None);
-    check!(html.matches(r#"<h2 id="add-section-"#).count() == 7);
+    check!(html.matches(r#"<h2 id="add-section-"#).count() == 6);
     check!(
         html.matches(r#"class="add-section-title"><svg class="line-icon add-section-icon""#)
             .count()
-            == 7
+            == 6
     );
 }
 
@@ -421,9 +456,7 @@ fn the_ages_are_asked_only_of_a_specific_audience() {
     check!(html.contains("<span>Everyone is welcome</span>"));
     check!(html.contains("<span>This event is intended for a specific audience</span>"));
 
-    let specific = html
-        .find(r#"<div class="attendance-ages" data-limited-only hidden>"#)
-        .unwrap();
+    let specific = html.find(r#"<div data-limited-only hidden>"#).unwrap();
     let ages = html
         .find("<legend>What ages is this event suitable for?</legend>")
         .unwrap();
@@ -473,7 +506,7 @@ fn each_question_is_a_list_of_radio_buttons() {
 
 #[test]
 fn each_answer_asks_its_own_fields() {
-    let html = event_form(
+    let mut form = new_event_form(
         FormValues {
             admission: Some(Admission::Donation),
             registration: Some(Registration::NotNeeded),
@@ -481,14 +514,36 @@ fn each_answer_asks_its_own_fields() {
         },
         None,
     );
+    form.kept_admission = Some(Admission::Donation);
+    let html = form.render_once().unwrap();
     let opening_tag = |marker: &str| {
         let at = html.find(marker).unwrap();
         html[at..at + html[at..].find('>').unwrap()].to_string()
     };
     check!(opening_tag(r#"data-cost-for="paid""#).ends_with("hidden disabled"));
     check!(!opening_tag(r#"data-cost-for="donation""#).contains("disabled"));
-    check!(opening_tag("data-ticketing").ends_with(" hidden"));
-    check!(html.contains("Suggested donation amount (optional)"));
+    check!(opening_tag(r#"<div class="field-group" data-registers"#).ends_with(" hidden"));
+    check!(opening_tag(r#"<details class="quiet-disclosure" data-registers"#).ends_with(" hidden"));
+    check!(html.contains(">Suggested donation amount</span>"));
+
+    // The registration link and the opening date show once people must or
+    // may register.
+    let shown = |registration| {
+        let html = event_form(
+            FormValues {
+                registration,
+                ..fresh_event()
+            },
+            None,
+        );
+        html.match_indices("data-registers")
+            .filter(|(at, _)| !html[*at..*at + html[*at..].find('>').unwrap()].contains("hidden"))
+            .count()
+    };
+    check!(shown(Some(Registration::Required)) == 2);
+    check!(shown(Some(Registration::Optional)) == 2);
+    check!(shown(Some(Registration::NotNeeded)) == 0);
+    check!(shown(None) == 0);
 
     // The registration link is marked required, and required, only
     // while registration is.
@@ -697,11 +752,15 @@ fn every_link_must_be_a_whole_web_address() {
         (ImageUrlInput::NAME, "/-uploaded/photo.jpg"),
         ("ticket_url", "tickets.example.org"),
     ] {
-        let refused = submit_event(&[(field, value)]).unwrap_err();
+        let refused = submit_event(&[("registration", "optional"), (field, value)]).unwrap_err();
         check!(refused.is_about(field), "{value}");
     }
 
-    let refused = submit_event(&[("ticket_url", "https:tickets")]).unwrap_err();
+    let refused = submit_event(&[
+        ("registration", "optional"),
+        ("ticket_url", "https:tickets"),
+    ])
+    .unwrap_err();
     check!(
         refused.message
             == "Enter the registration page\u{2019}s whole address, such as https://example.org/register."
@@ -710,6 +769,7 @@ fn every_link_must_be_a_whole_web_address() {
     let uploaded = format!("{}/{}", crate::upload::storage::UNTRACKED_PATH, Ulid::new());
     let event = submit_event(&[
         (ImageUrlInput::NAME, &uploaded),
+        ("registration", "optional"),
         ("ticket_url", " https://example.org/tickets "),
     ])
     .unwrap();
@@ -1140,30 +1200,71 @@ fn only_a_published_event_is_offered_the_switch() {
     let unpublished = html(PublishStatus::Unpublished);
     check!(!unpublished.contains(r#"id="publish-switch""#));
     check!(unpublished.contains("Only SciStarter staff can publish it again"));
-    check!(html(PublishStatus::Published).contains("Once it&rsquo;s unpublished, only SciStarter staff can publish it again"));
+    check!(
+        html(PublishStatus::Published)
+            .contains("Once it&rsquo;s unpublished, only SciStarter staff can publish it again")
+    );
     check!(!html(PublishStatus::NotYetPublished).contains("publish-switch"));
 }
 
 #[tokio::test]
-async fn the_check_tells_only_what_the_person_has_left() {
+async fn the_check_tells_everything_wrong() {
     let form = event_form_submitted(&[("name", " "), ("description", "")]);
-    let reply = async |left: &[&str]| {
-        let left = left.iter().map(|l| l.to_string()).collect::<Vec<_>>();
-        check_reply(&form, &Original::New, &left)
-            .unwrap()
-            .into_body()
-            .into_string()
-            .await
-            .unwrap()
-    };
+    let reply = check_reply(&form, &Original::New)
+        .unwrap()
+        .into_body()
+        .into_string()
+        .await
+        .unwrap();
 
-    check!(!reply(&[]).await.contains("<p"));
-    let name = reply(&["name"]).await;
-    check!(name.contains(r#"id="name-problem""#));
-    check!(!name.contains("description-problem"));
-    check!(name.contains(r#"data-for="name""#));
-    let both = reply(&["name", "description"]).await;
-    check!(both.contains("description-problem"));
+    let errors = build(&form, &Original::New, false).unwrap_err();
+    check!(errors.missing() > 1);
+    check!(reply.contains(&CheckAnswer::new(&errors).render_once().unwrap()));
+    check!(reply.contains(r#"data-for="name""#));
+    check!(reply.contains("description-problem"));
+}
+
+/// What's no longer asked is asked only of an event saved with it.
+#[test]
+fn whats_no_longer_asked_is_only_on_events_that_have_it() {
+    let added = event_form(fresh_event(), None);
+    check!(!added.contains(r#"name="how_to_join""#));
+    check!(!added.contains(r#"value="donation""#));
+    check!(added.contains(r#"value="paid""#));
+    check!(!added.contains("(optional)"));
+    check!(added.contains("Make it easier to read with AI"));
+
+    let mut form = new_event_form(fresh_event(), None);
+    form.asks_how_to_join = true;
+    form.kept_admission = Some(Admission::Donation);
+    let edited = form.render_once().unwrap();
+    check!(edited.contains(r#"name="how_to_join""#));
+    check!(edited.contains(r#"value="donation""#));
+
+    let plain = saved_event(&[], &["2030-05-01T15:00:00Z"]);
+    check!(!plain.asks_how_to_join());
+    check!(plain.kept_admission() == Some(Admission::Free));
+    let instructed = saved_event(
+        &[("how_to_join", "Dial 555-0100"), ("admission", "donation")],
+        &["2030-05-01T15:00:00Z"],
+    );
+    check!(instructed.asks_how_to_join());
+    check!(instructed.kept_admission() == Some(Admission::Donation));
+    check!(Original::New.kept_admission() == None);
+
+    // A form that didn't ask leaves the instructions as they were.
+    let mut form = EventForm {
+        how_to_join: None,
+        ..event_form_submitted(&[])
+    };
+    form.url.clear();
+    let kept = build(&form, &instructed, false).unwrap();
+    check!(kept.how_to_join == "Dial 555-0100");
+    // One that asked may clear them, given another way to join.
+    form.how_to_join = Some(String::new());
+    check!(build(&form, &instructed, false).is_err());
+    form.url = "https://example.org/bioblitz".to_string();
+    check!(build(&form, &instructed, false).unwrap().how_to_join == "");
 }
 
 /// Every field the form refuses tells its problem under it, once, in the
@@ -1181,13 +1282,13 @@ fn every_problem_is_told_under_its_field() {
         Field::Description,
         Field::ImageLink,
         Field::Url,
-        Field::HowToJoin,
         Field::TicketUrl,
         Field::Admission,
         Field::Cost,
         Field::LimitedTo,
         Field::LocationMode,
         Field::Address,
+        Field::Regions,
         Field::LocationDescription,
         Field::TicketingDate,
         Field::TicketingTimezone,

@@ -60,7 +60,7 @@ pub const TOOL_RESULTS_TO_MODEL: usize = 8;
 /// visitor from page to page.
 const SESSION_KEY: &str = "concierge_conversation";
 
-/// Whether the concierge may talk to a viewer, and if not, why not.
+/// Whether the concierge may talk to visitors, and if not, why not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Availability {
     Available,
@@ -68,24 +68,16 @@ pub enum Availability {
     SwitchedOff,
     /// Today's token budget is spent.
     BudgetExhausted,
-    /// The viewer has opted out of AI features.
-    OptedOut,
 }
 
 impl Availability {
-    /// Determine availability for a viewer. The local checks run first, so
-    /// the user service is asked about an opt-out only when it would matter.
-    pub async fn for_viewer(settings: &HomeSettings, user: Option<&BasicInfo>) -> Availability {
+    /// Whether the concierge is available now.
+    pub fn now(settings: &HomeSettings) -> Availability {
         if !settings.show_concierge {
             return Availability::SwitchedOff;
         }
         if !budget::available() {
             return Availability::BudgetExhausted;
-        }
-        if let Some(user) = user {
-            if ai_opted_out(user.user_id).await {
-                return Availability::OptedOut;
-            }
         }
         Availability::Available
     }
@@ -105,21 +97,8 @@ impl Availability {
                  finder is always open, though!",
                 "Come back tomorrow to chat with Flower.",
             )),
-            Availability::OptedOut => Some((
-                "AI features are switched off for your account. The project \
-                 finder has everything you need.",
-                "",
-            )),
         }
     }
-}
-
-/// Whether the user has opted out of AI features. Fails closed: if the
-/// lookup errors, the user is treated as opted out.
-async fn ai_opted_out(user_id: Ulid) -> bool {
-    common::service::request::<bool>("user.profile.ai_opt_out_status", user_id.to_string())
-        .await
-        .unwrap_or(true)
 }
 
 /// The visitor's current conversation: the one their session names, provided
@@ -140,14 +119,14 @@ pub struct ConciergeSection {
 }
 
 /// Build the home-page concierge section, or `None` when the concierge is
-/// presented some other way or is unavailable to this viewer.
+/// presented some other way or is unavailable.
 pub async fn section_for(
     settings: &HomeSettings,
     session: &Session,
     user: Option<&BasicInfo>,
 ) -> Option<ConciergeSection> {
     if settings.concierge_presentation != ConciergePresentation::Inline
-        || Availability::for_viewer(settings, user).await != Availability::Available
+        || Availability::now(settings) != Availability::Available
     {
         return None;
     }
@@ -166,11 +145,11 @@ pub async fn section_for(
 pub struct ConciergeLauncher {}
 
 /// Build the floating launcher for a standard page, or `None` when the
-/// concierge is presented some other way or is unavailable to this viewer.
-pub async fn launcher_for(user: Option<&BasicInfo>) -> Option<ConciergeLauncher> {
+/// concierge is presented some other way or is unavailable.
+pub async fn launcher() -> Option<ConciergeLauncher> {
     let settings = HomeSettings::current().await;
     (settings.concierge_presentation == ConciergePresentation::Floating
-        && Availability::for_viewer(&settings, user).await == Availability::Available)
+        && Availability::now(&settings) == Availability::Available)
         .then_some(ConciergeLauncher {})
 }
 
@@ -208,7 +187,7 @@ impl ConciergeChat {
         }
     }
 
-    /// The chat for a viewer the concierge is not available to: Flower's
+    /// The chat while the concierge is not available: Flower's
     /// explanation, and a form that offers the project finder instead.
     fn unavailable(reply: &str, form_notice: &str) -> ConciergeChat {
         ConciergeChat {
@@ -221,10 +200,7 @@ impl ConciergeChat {
     /// when available, otherwise the explanation of why not.
     async fn for_viewer(session: &Session, user: Option<&BasicInfo>) -> ConciergeChat {
         let settings = HomeSettings::current().await;
-        match Availability::for_viewer(&settings, user)
-            .await
-            .explanation()
-        {
+        match Availability::now(&settings).explanation() {
             None => ConciergeChat::for_session(session, user).await,
             Some((reply, form_notice)) => ConciergeChat::unavailable(reply, form_notice),
         }
@@ -238,7 +214,7 @@ enum FormState {
     Open { started: bool },
     /// The conversation reached [`MAX_TURNS`]; the form offers to start over.
     Ended,
-    /// The concierge is unavailable to this viewer; the form offers the
+    /// The concierge is unavailable; the form offers the
     /// project finder instead.
     Unavailable { notice: String },
 }
@@ -448,10 +424,7 @@ async fn handle_turn(
 
     // The chat may be open in a stale tab: re-check availability.
     let settings = HomeSettings::current().await;
-    if let Some((reply, form_notice)) = Availability::for_viewer(&settings, user)
-        .await
-        .explanation()
-    {
+    if let Some((reply, form_notice)) = Availability::now(&settings).explanation() {
         return notice_response(
             &message,
             reply,
@@ -608,7 +581,12 @@ async fn run_turn(conversation: &mut Conversation) -> Result<TurnOutcome, Error>
 
     for _ in 0..MAX_TOOL_ITERATIONS {
         let outcome = engine()
-            .converse(&system, &tools::TOOL_CONFIG, &conversation.transcript)
+            .converse(
+                &system,
+                Some(&tools::TOOL_CONFIG),
+                &conversation.transcript,
+                MAX_OUTPUT_TOKENS,
+            )
             .await?;
         usage.add(&outcome.usage);
 

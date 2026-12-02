@@ -37,7 +37,7 @@ pub async fn site_map() -> Result<Response, anyhow::Error> {
     .await?;
 
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Site Map</title>\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Site Map</title>\
          <style>body{font-family:sans-serif;margin:2rem;}h2{margin-top:1.5rem;}\
          .row{padding:2px 0;}.slug{color:#888;font-size:.85em;margin-left:.5rem;}</style>\
          </head><body><h1>Published entities</h1>",
@@ -72,7 +72,7 @@ pub async fn training_analytics() -> Result<Response, anyhow::Error> {
     let funnels: WorkflowFunnelResponse = request("user.workflow.funnel", ()).await?;
 
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Training Analytics</title>\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Training Analytics</title>\
          <style>body{font-family:sans-serif;margin:2rem;max-width:760px;}\
          h2{margin-top:2rem;}table{border-collapse:collapse;width:100%;}\
          td,th{padding:4px 8px;text-align:left;}th{border-bottom:1px solid #ccc;}\

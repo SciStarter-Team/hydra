@@ -127,7 +127,7 @@ impl Repetition {
     fn until(&self) -> Checked<civil::Date> {
         let until = self.until.trim();
         if until.is_empty() {
-            return Err(Refusal::new(UNTIL, "Choose the date it repeats until."));
+            return Err(Refusal::missing(UNTIL, "Choose the date it repeats until."));
         }
         civil::Date::strptime("%Y-%m-%d", until)
             .map_err(|_| Refusal::new(UNTIL, "Enter a valid date."))

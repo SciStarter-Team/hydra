@@ -18,6 +18,7 @@
 //! don't, [`tr_ctx`] distinguishes them.
 
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     sync::{LazyLock, OnceLock, RwLock},
 };
@@ -126,6 +127,10 @@ tokio::task_local! {
     /// in a background task, or a test -- means English, which is the same
     /// as having no translation, so nothing breaks when it is missing.
     static CURRENT_LANG: Lang;
+
+    /// Whether any authored content of the page being served was read in
+    /// translation; see [`content_lang`].
+    static CONTENT_TRANSLATED: Cell<bool>;
 }
 
 /// The language of the request being served, or English outside a request.
@@ -135,7 +140,24 @@ pub fn current_lang() -> Lang {
 
 /// Run `future` with `lang` as the current language.
 pub async fn with_lang<F: Future>(lang: Lang, future: F) -> F::Output {
-    CURRENT_LANG.scope(lang, future).await
+    CURRENT_LANG
+        .scope(lang, CONTENT_TRANSLATED.scope(Cell::new(false), future))
+        .await
+}
+
+/// The language a page of authored content is in, for its `<html lang>`: the
+/// request's, once any of the content has been translated into it, else
+/// English, which is what untranslated content is written in. A screen reader
+/// pronounces the page by it, so it says what the page is in rather than what
+/// its reader asked for.
+///
+/// It is asked once the content has been rendered.
+pub fn content_lang() -> Lang {
+    if CONTENT_TRANSLATED.try_with(Cell::get).unwrap_or(false) {
+        current_lang()
+    } else {
+        Lang::En
+    }
 }
 
 /// Translate a phrase into the language of the current request.
@@ -247,7 +269,14 @@ pub fn tr_content(context: &str, source: &str) -> String {
         discover(context, source, Origin::Content);
     }
 
-    translated(context, source, current_lang())
+    match lookup(context, source, current_lang()) {
+        Some(translation) => {
+            // Outside a request there's no page to say so of.
+            let _ = CONTENT_TRANSLATED.try_with(|translated| translated.set(true));
+            translation
+        }
+        None => source.to_owned(),
+    }
 }
 
 /// Whether a phrase has been translated into `lang`, and what it says.
@@ -874,6 +903,78 @@ pub async fn create_schema_for_test(pool: &sqlx::SqlitePool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn content_is_in_the_readers_language_only_once_translated() {
+        const PHRASE: &str = "Content told apart from its translation";
+        let mut phrase = Phrase::new("", PHRASE, Origin::Content);
+        phrase.set_translation(Lang::Es, "Contenido", Provenance::Human);
+        install_for_test(&phrase);
+
+        with_lang(Lang::Es, async {
+            tr_content("", "Content nobody has translated");
+            assert_eq!(content_lang(), Lang::En);
+            tr_content("", PHRASE);
+            assert_eq!(content_lang(), Lang::Es);
+        })
+        .await;
+        with_lang(Lang::Pt, async {
+            tr_content("", PHRASE);
+            assert_eq!(content_lang(), Lang::En);
+        })
+        .await;
+    }
+
+    /// Every template under `dir`, with its path.
+    fn templates(dir: &std::path::Path, found: &mut Vec<(std::path::PathBuf, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                templates(&path, found);
+            } else if path.to_string_lossy().ends_with(".stpl.html") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                found.push((path, text));
+            }
+        }
+    }
+
+    /// Each page's `<html>` tag, with its template's path and text.
+    fn pages() -> Vec<(std::path::PathBuf, String, String)> {
+        let mut found = Vec::new();
+        templates(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates"),
+            &mut found,
+        );
+        found
+            .into_iter()
+            .filter_map(|(path, text)| {
+                let tag = text.lines().find(|line| line.contains("<html"))?.to_owned();
+                Some((path, text, tag))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_page_says_its_language() {
+        let pages = pages();
+        assert!(!pages.is_empty());
+        for (path, _, tag) in pages {
+            assert!(tag.contains(" lang="), "{}: {tag}", path.display());
+        }
+    }
+
+    #[test]
+    fn a_translated_page_isnt_always_english() {
+        for (path, text, tag) in pages() {
+            let content = path
+                .to_string_lossy()
+                .replace(".stpl.html", "_content.stpl.html");
+            let content = std::fs::read_to_string(content).unwrap_or_default();
+            if text.contains("i18n::tr") || content.contains("i18n::tr") {
+                assert!(!tag.contains("lang=\"en\""), "{}: {tag}", path.display());
+            }
+        }
+    }
 
     #[test]
     fn regional_tags_match_their_language() {

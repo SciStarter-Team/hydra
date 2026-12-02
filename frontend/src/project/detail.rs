@@ -20,6 +20,7 @@ use crate::{
     component::detail_page::PublishStatus,
     entity::{Entity, EntityKind},
     participant_file::ParticipantFile,
+    search::{link::FinderLink, query::Filter},
 };
 
 /// The address of the site the canonical addresses of pages are on.
@@ -257,13 +258,13 @@ pub struct ProjectDetail {
 
     pub special_skills: String,
 
-    /// The names of the values it picks of each list, in list order.
-    pub audience: Vec<String>,
-    pub activities: Vec<String>,
-    pub topics: Vec<String>,
+    /// The values it picks of each list, in list order.
+    pub audience: Vec<FinderLink>,
+    pub activities: Vec<FinderLink>,
+    pub topics: Vec<FinderLink>,
 
-    /// Indoors, outdoors, or both, when it says.
-    pub setting: Option<&'static str>,
+    /// Indoors, outdoors, or both, as it says.
+    pub settings: Vec<FinderLink>,
 
     /// How often to take part (`participation_schedule`).
     pub frequency: String,
@@ -390,9 +391,9 @@ impl ProjectDetail {
                 .await
                 .map_err(Error::from)
             },
-            ChoiceValue::names_of_target(ChoiceList::Audience, &id),
-            ChoiceValue::names_of_target(ChoiceList::Activity, &id),
-            ChoiceValue::names_of_target(ChoiceList::Topic, &id),
+            picks(ChoiceList::Audience, &id),
+            picks(ChoiceList::Activity, &id),
+            picks(ChoiceList::Topic, &id),
             async {
                 sqlx::query_as!(
                     ParticipantFile,
@@ -460,13 +461,6 @@ impl ProjectDetail {
         .filter_map(|(network, url)| url.map(|url| Social { network, url }))
         .collect();
 
-        let setting = match (row.indoors, row.outdoors) {
-            (true, true) => Some("Indoors and Outdoors"),
-            (false, true) => Some("Outdoors"),
-            (true, false) => Some("Indoors"),
-            (false, false) => None,
-        };
-
         let (description_html, description_delta) = crate::rich_text::rendered(&row.description);
         let (how_to_join_html, how_to_join_delta) = crate::rich_text::rendered(&row.how_to_join);
 
@@ -516,7 +510,7 @@ impl ProjectDetail {
             audience,
             activities,
             topics,
-            setting,
+            settings: settings(row.indoors, row.outdoors),
             frequency: trimmed(&row.participation_schedule),
             average_time: average_time(&row.time_per_participation),
             training_materials: present(&row.training_materials),
@@ -668,11 +662,33 @@ fn provided_by(origin: &str) -> Option<String> {
     )
 }
 
+/// The values of `list` that the project `id` picks, in list order.
+async fn picks(list: ChoiceList, id: &str) -> Result<Vec<FinderLink>, Error> {
+    Ok(ChoiceValue::picked_by(list, id)
+        .await?
+        .iter()
+        .map(FinderLink::to_projects)
+        .collect())
+}
+
+/// The finder's filters for where a project's time is spent, as it says.
+fn settings(indoors: bool, outdoors: bool) -> Vec<FinderLink> {
+    [
+        (indoors, Filter::Indoors, "Indoors"),
+        (outdoors, Filter::Outdoors, "Outdoors"),
+    ]
+    .into_iter()
+    .filter(|(says, _, _)| *says)
+    .map(|(_, filter, name)| FinderLink::to_filter(filter, name))
+    .collect()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use assert2::check;
 
     use super::*;
+    use crate::search::link::tests::project_link;
 
     pub(crate) fn at(rfc3339: &str) -> Timestamp {
         rfc3339.parse().unwrap()
@@ -720,10 +736,13 @@ pub(crate) mod tests {
             materials: "An internet-connected computer, tablet, or smartphone".into(),
             materials_html: "<p>An internet-connected computer, tablet, or smartphone</p>".into(),
             special_skills: String::new(),
-            audience: vec!["Adults".into()],
+            audience: vec![project_link(ChoiceList::Audience, "adults", "Adults")],
             activities: Vec::new(),
-            topics: vec!["Physics".into(), "Astronomy & Space".into()],
-            setting: None,
+            topics: vec![
+                project_link(ChoiceList::Topic, "physics", "Physics"),
+                project_link(ChoiceList::Topic, "astronomy-space", "Astronomy & Space"),
+            ],
+            settings: Vec::new(),
             frequency: String::new(),
             average_time: Some("Fifteen minutes"),
             training_materials: None,
@@ -743,6 +762,21 @@ pub(crate) mod tests {
             form_id: Ulid::nil(),
             href: "/form/inspector".into(),
         }
+    }
+
+    #[test]
+    fn a_setting_is_each_filter_it_is_found_by() {
+        let found = |indoors, outdoors| {
+            settings(indoors, outdoors)
+                .into_iter()
+                .map(|link| (link.name, link.path))
+                .collect::<Vec<_>>()
+        };
+        let inside = ("Indoors".to_string(), "/finder?filters=11".to_string());
+        let outside = ("Outdoors".to_string(), "/finder?filters=12".to_string());
+        check!(found(true, true) == [inside, outside.clone()]);
+        check!(found(false, true) == [outside]);
+        check!(found(false, false).is_empty());
     }
 
     #[test]

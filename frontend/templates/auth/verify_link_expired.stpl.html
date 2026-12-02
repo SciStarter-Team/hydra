@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="<%= crate::i18n::current_lang().code() %>">
   <head>
     <%+ self.head %>
     <title><%= crate::i18n::tr("This Link Is No Longer Good") %></title>

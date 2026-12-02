@@ -7,7 +7,7 @@
   <div class="pill-field">
     <label class="pill-body">
       <span class="pill-label">Search events on SciStarter</span>
-      <input id="part-of-search" type="search" name="q" placeholder=" " autocomplete="off" aria-describedby="<% if let Some(problem) = &self.problem { %><%= problem %> <% } %>part-of-label part-of-help"<% if self.problem.is_some() { %> aria-invalid="true"<% } %>
+      <input id="part-of-search" type="search" name="q" autocomplete="off" aria-describedby="<% if let Some(problem) = &self.problem { %><%= problem %> <% } %>part-of-label part-of-help"<% if self.problem.is_some() { %> aria-invalid="true"<% } %>
         hx-get="/-detail/<%= &self.selected.event_id %>/part_of/search" hx-trigger="input changed delay:300ms, search"
         hx-target="#parent-results" hx-swap="innerHTML"
         hx-on:keydown="if (event.key === 'Enter') event.preventDefault()">

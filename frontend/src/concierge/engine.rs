@@ -1,5 +1,6 @@
-//! Bedrock Converse client for the concierge, plus a zero-cost stub engine
-//! for development and testing.
+//! Bedrock Converse client for the concierge and the description rewrites
+//! ([`crate::rewrite`]), plus a zero-cost stub engine for development and
+//! testing.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -16,7 +17,6 @@ use aws_sdk_bedrockruntime::{
 };
 use aws_smithy_types::{Document, Number};
 
-use crate::concierge::MAX_OUTPUT_TOKENS;
 use crate::concierge::convo::{TranscriptContent, TranscriptMsg, TranscriptRole};
 
 /// Wall-clock limit for a single Bedrock round trip.
@@ -64,6 +64,16 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| {
     if cfg!(debug_assertions) {
         Engine::Stub
     } else {
+        Engine::bedrock()
+    }
+});
+
+pub fn engine() -> &'static Engine {
+    &ENGINE
+}
+
+impl Engine {
+    pub(crate) fn bedrock() -> Engine {
         let region = Region::new(env!("AWS_REGION"));
         let credentials = Credentials::new(
             env!("AWS_ACCESS_KEY_ID"),
@@ -78,26 +88,23 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| {
             .build();
         Engine::Bedrock(Client::from_conf(config))
     }
-});
 
-pub fn engine() -> &'static Engine {
-    &ENGINE
-}
-
-impl Engine {
     /// Run one model call over the transcript, returning the assistant's
-    /// next message.
+    /// next message, of at most `max_tokens`, whatever thinking the model
+    /// does first included.
     pub async fn converse(
         &self,
         system: &str,
-        tools: &ToolConfiguration,
+        tools: Option<&ToolConfiguration>,
         transcript: &[TranscriptMsg],
+        max_tokens: i32,
     ) -> Result<ConverseOutcome, Error> {
         match self {
+            Engine::Stub if tools.is_none() => Ok(echo(transcript)),
             Engine::Stub => Ok(converse_stub(transcript)),
             Engine::Bedrock(client) => tokio::time::timeout(
                 CONVERSE_TIMEOUT,
-                converse_bedrock(client, system, tools, transcript),
+                converse_bedrock(client, system, tools, transcript, max_tokens),
             )
             .await
             .map_err(|_| anyhow!("Bedrock converse call timed out"))?,
@@ -108,8 +115,9 @@ impl Engine {
 async fn converse_bedrock(
     client: &Client,
     system: &str,
-    tools: &ToolConfiguration,
+    tools: Option<&ToolConfiguration>,
     transcript: &[TranscriptMsg],
+    max_tokens: i32,
 ) -> Result<ConverseOutcome, Error> {
     let messages = transcript
         .iter()
@@ -120,10 +128,10 @@ async fn converse_bedrock(
         .converse()
         .model_id(env!("BEDROCK_MODEL_ID"))
         .system(SystemContentBlock::Text(system.to_string()))
-        .tool_config(tools.clone())
+        .set_tool_config(tools.cloned())
         .inference_config(
             InferenceConfiguration::builder()
-                .max_tokens(MAX_OUTPUT_TOKENS)
+                .max_tokens(max_tokens)
                 .build(),
         );
     for message in messages {
@@ -259,6 +267,21 @@ pub fn document_to_json(doc: &Document) -> serde_json::Value {
                 .map(|(k, v)| (k.clone(), document_to_json(v)))
                 .collect(),
         ),
+    }
+}
+
+/// The stub engine's answer to a question asked with no tools: the question.
+fn echo(transcript: &[TranscriptMsg]) -> ConverseOutcome {
+    ConverseOutcome {
+        message: TranscriptMsg {
+            role: TranscriptRole::Assistant,
+            content: transcript
+                .last()
+                .map(|msg| msg.content.clone())
+                .unwrap_or_default(),
+        },
+        stop_reason: StopKind::EndTurn,
+        usage: TurnUsage::default(),
     }
 }
 

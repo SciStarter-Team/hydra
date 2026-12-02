@@ -1,0 +1,9 @@
+<% use crate::component::line_icon::LineIcon; %>
+<%# The offer to rewrite the description in the field with the id `field`
+    (`RewriteOffer`, src/rewrite.rs), which the form's script takes up
+    (js/detail-form.js). Without the script there's nothing to offer. %>
+<div class="rewrite-offer" data-rewrite="<%= self.field %>" data-rewrite-url="<%= crate::rewrite::PATH %>" data-rewrite-kind="<%= self.described.noun() %>" data-rewrite-blank="<%= crate::rewrite::Problem::Blank.message() %>" data-rewrite-failed="<%= crate::rewrite::Problem::Unavailable.message() %>" hidden>
+  <button type="button" class="rewrite-action" data-rewrite-go><%+ LineIcon::Sparkle.with_class("rewrite-icon") %>Make it easier to read with AI</button>
+  <button type="button" class="rewrite-action" data-rewrite-undo hidden>Undo the rewrite</button>
+  <span class="rewrite-status" role="status" data-rewrite-status></span>
+</div>

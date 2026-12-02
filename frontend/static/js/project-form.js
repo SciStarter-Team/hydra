@@ -58,7 +58,6 @@
     row.remove();
     window.DetailForm.changed(form);
     if (add) add.focus();
-    window.DetailForm.check(form);
   }
 
   // ---------------------------------------------------------------------
@@ -93,7 +92,6 @@
         if (!name.value.trim()) name.value = file.name.replace(/\.[^.]*$/, "");
         status.textContent = "Uploaded ✓";
         window.DetailForm.changed(form);
-        window.DetailForm.check(form);
       })
       .catch(function (err) {
         status.textContent = err.message || "Upload failed";

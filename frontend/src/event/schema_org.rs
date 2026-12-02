@@ -100,7 +100,7 @@ fn described(event: &EventDetail) -> Map<String, Value> {
         audiences.push(json!({"@type": "Audience", "audienceType": event.limited_to}));
     }
     for ages in &event.ages {
-        audiences.push(json!({"@type": "Audience", "audienceType": ages}));
+        audiences.push(json!({"@type": "Audience", "audienceType": ages.name}));
     }
     if !audiences.is_empty() {
         set("audience", Value::Array(audiences));
@@ -110,7 +110,7 @@ fn described(event: &EventDetail) -> Map<String, Value> {
         let topics: Vec<Value> = event
             .topics
             .iter()
-            .map(|topic| json!({"@type": "Thing", "name": topic}))
+            .map(|topic| json!({"@type": "Thing", "name": topic.name}))
             .collect();
         set("about", Value::Array(topics));
     }

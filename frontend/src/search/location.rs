@@ -41,6 +41,17 @@ impl Location {
         us_states::named_state(&self.name).is_some()
     }
 
+    /// What's at or near the place, as a phrase: "near Raleigh", "in Ohio".
+    pub fn nearness(&self) -> String {
+        if self.is_state() {
+            format!("in {}", self.name)
+        } else if self.name.is_empty() || self.name == UNNAMED {
+            "near you".to_owned()
+        } else {
+            format!("near {}", self.name)
+        }
+    }
+
     /// The visitor's surroundings, by where their network address is
     /// (`location.ip`), named for the city and region it's in. Nowhere when
     /// that can't be told, the lookup's `(0, 0)` among it.
@@ -169,6 +180,21 @@ mod tests {
     fn a_visitor_found_nowhere_is_nowhere() {
         check!(Location::of_visitor(&found("0", "0", "", "")) == Location::default());
         check!(Location::of_visitor(&found("", "", "", "")) == Location::default());
+    }
+
+    #[test]
+    fn a_place_is_near_or_in_or_where_the_visitor_is() {
+        let nearness = |name: &str| {
+            Location {
+                name: name.into(),
+                point: None,
+            }
+            .nearness()
+        };
+        check!(nearness("Raleigh, NC") == "near Raleigh, NC");
+        check!(nearness("Ohio") == "in Ohio");
+        check!(nearness(UNNAMED) == "near you");
+        check!(nearness("") == "near you");
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ pub mod api;
 pub mod articulate;
 pub mod auth;
 pub mod badge;
+mod brand;
 pub mod builder;
 pub mod catalogue;
 pub mod certificates;
@@ -51,6 +52,7 @@ pub mod misc;
 pub mod news;
 pub mod number;
 pub mod oauth2;
+pub mod organization;
 pub mod page_change;
 pub mod page_manager;
 pub mod pagebuilder;
@@ -65,6 +67,7 @@ pub mod project;
 pub mod region;
 pub mod remote_image;
 pub mod request_kind;
+pub mod rewrite;
 pub mod rich_text;
 pub mod schedule;
 pub mod schema;
@@ -316,6 +319,7 @@ fn user_facing() -> impl Endpoint {
             get(event::form::edit_page).post(event::form::edit_submit),
         )
         .at("/events/:slug/edit/check", post(event::form::edit_check))
+        .at(rewrite::PATH, post(rewrite::rewrite))
         .at("/add/tag-search", get(add::add_tag_search))
         .at("/add/upload-image", post(add::add_upload_image))
         .at("/add/region-lookup", get(add::add_region_lookup))
@@ -354,6 +358,7 @@ fn user_facing() -> impl Endpoint {
         )
         .at(search::events::PATH, get(search::events::event_finder))
         .at("/p/finder", get(search::legacy_api::handle))
+        .at(brand::PATH, get(brand::page))
         .at("/data", get(pages::data::data_page))
         .at("/schema", get(schema::schema_page))
         .at("/schema/:entity_type", get(schema::old_schema_address))
@@ -777,6 +782,7 @@ async fn main() -> Result<(), Error> {
     let _translation_updates = tokio::spawn(i18n::Phrase::peering_task());
     let _webinar_updates = tokio::spawn(webinar::Webinar::peering_task());
     concierge::spawn_background_tasks();
+    tokio::spawn(rewrite::Rewrites::peering_task());
     let _pagebuilder_component_updates =
         tokio::spawn(pagebuilder::PageBuilderComponent::peering_task());
     let _pagebuilder_page_updates = tokio::spawn(pagebuilder::PageBuilderPage::peering_task());

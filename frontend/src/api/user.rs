@@ -67,7 +67,7 @@ pub async fn delete_account(Authenticated(_user_info): Authenticated) -> Result<
     // For now, return a placeholder response
     Ok(poem::web::Html(
         r#"
-    <html>
+    <html lang="en">
       <head>
         <title>Account Deletion Not Yet Implemented</title>
       </head>

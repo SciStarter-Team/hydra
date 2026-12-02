@@ -67,7 +67,7 @@ pub fn project(project: &ProjectDetail, reviews: &[ReviewForDisplay]) -> Value {
         let audiences: Vec<Value> = project
             .audience
             .iter()
-            .map(|ages| json!({"@type": "Audience", "audienceType": ages}))
+            .map(|ages| json!({"@type": "Audience", "audienceType": ages.name}))
             .collect();
         set("audience", Value::Array(audiences));
     }
@@ -75,7 +75,7 @@ pub fn project(project: &ProjectDetail, reviews: &[ReviewForDisplay]) -> Value {
         let topics: Vec<Value> = project
             .topics
             .iter()
-            .map(|topic| json!({"@type": "Thing", "name": topic}))
+            .map(|topic| json!({"@type": "Thing", "name": topic.name}))
             .collect();
         set("knowsAbout", Value::Array(topics));
     }

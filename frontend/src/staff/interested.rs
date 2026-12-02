@@ -111,7 +111,7 @@ struct Report {
 
 fn page(form: &SlugsForm, report: Option<Report>) -> Response {
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Interested People</title>",
     );
     html.push_str(PAGE_STYLE);

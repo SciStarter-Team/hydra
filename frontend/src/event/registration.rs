@@ -67,7 +67,16 @@ impl Registration {
         }
     }
 
-    /// Whether an event answering `answer` is asked when registration opens:
+    /// Whether an event answering `answer` is asked where people register:
+    /// when they must or may.
+    pub fn asks_link(answer: Option<Registration>) -> bool {
+        matches!(
+            answer,
+            Some(Registration::Required | Registration::Optional)
+        )
+    }
+
+    /// Whether an event answering `answer` may say when registration opens:
     /// unless nobody registers.
     pub fn asks_opening(answer: Option<Registration>) -> bool {
         answer != Some(Registration::NotNeeded)
@@ -84,8 +93,8 @@ impl Registration {
 pub struct EventRegistration {
     /// `None` for an event that was never asked.
     pub registration: Option<Registration>,
-    /// Where people register or get tickets, whatever the answer: a ticket
-    /// link may serve an event nobody registers for.
+    /// Where people register or get tickets. Asked only of an event people
+    /// register for, but kept by any that has one.
     pub ticket_url: String,
     /// When registration opens; never set for an event nobody registers for.
     pub ticketing_begins: Option<TimeString>,

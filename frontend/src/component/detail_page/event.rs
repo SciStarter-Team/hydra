@@ -32,6 +32,10 @@ use crate::{
     middleware::authorization::Authenticated,
 };
 
+/// How many of an event's dates its page lists outright; the rest are a
+/// click away.
+const DATES_SHOWN: usize = 3;
+
 /// The page of the event `target_id`, at `slug`, before it's loaded.
 pub struct EventPage {
     pub target_id: Ulid,
@@ -300,10 +304,37 @@ mod tests {
         check!(html.contains("Girl Scouts"));
         check!(html.contains("calendar.google.com"));
         check!(html.contains(r#"href="/events/beach-hike/calendar/0""#));
-        // The webpage the button doesn't cover is a row of its own.
-        check!(html.contains("Event webpage"));
+        // The webpage the button doesn't lead to is linked under it.
+        check!(html.contains(r#"event__webpage" href="https://parks.ny.gov/hike""#));
+        check!(!html.contains("<dt>Event webpage"));
         check!(!html.contains("Registration link"));
         check!(!html.contains("Edit this event"));
+    }
+
+    #[test]
+    fn the_dates_after_the_soonest_few_are_a_click_away() {
+        let mut event = hike();
+        let first = event.sessions[0].clone();
+        let on = |days: i64| {
+            let mut session = first.clone();
+            session.begin += jiff::SignedDuration::from_hours(24 * days);
+            session.end += jiff::SignedDuration::from_hours(24 * days);
+            session
+        };
+        event.sessions = (0..3).map(on).collect();
+        let html = content(event.clone()).render_once().unwrap();
+        check!(html.matches(r#"<li class="event__session">"#).count() == 3);
+        check!(!html.contains("event__later"));
+
+        event.sessions = (0..5).map(on).collect();
+        let html = content(event).render_once().unwrap();
+        let (shown, later) = html
+            .split_once(r#"<details class="event__later">"#)
+            .unwrap();
+        check!(shown.matches(r#"<li class="event__session">"#).count() == 3);
+        check!(later.matches(r#"<li class="event__session">"#).count() == 2);
+        check!(later.contains("Show all 5 dates"));
+        check!(later.contains("Show fewer dates"));
     }
 
     #[test]

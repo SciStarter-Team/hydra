@@ -85,8 +85,9 @@ pub struct EventForm {
     pub image: String,
     #[serde(default)]
     pub image_credit: String,
+    /// Absent when the form didn't ask it, which keeps what was saved.
     #[serde(default)]
-    pub how_to_join: String,
+    pub how_to_join: Option<String>,
     #[serde(default)]
     pub tags: String,
     /// When registration opens, unless nobody registers.
@@ -96,7 +97,8 @@ pub struct EventForm {
     pub ticketing_time: String,
     #[serde(default)]
     pub ticketing_timezone: String,
-    /// Where people register or get tickets.
+    /// Where people register or get tickets, taken only when they must or
+    /// may register.
     #[serde(default)]
     pub ticket_url: String,
     /// The answer to "Registration required?".
@@ -296,7 +298,7 @@ impl FormValues {
             presenter: form.presenter.clone(),
             image: form.image.clone(),
             image_credit: form.image_credit.clone(),
-            how_to_join: form.how_to_join.clone(),
+            how_to_join: form.how_to_join.clone().unwrap_or_default(),
             tags: form.tags.clone(),
             ticketing_date: form.ticketing_date.clone(),
             ticketing_time: form.ticketing_time.clone(),

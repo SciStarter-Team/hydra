@@ -21,18 +21,15 @@
       return;
     }
 
-    // Registration: the link is required while registration is, and when it
-    // opens is asked unless nobody registers.
+    // Registration: where people register, and when registration opens, are
+    // asked when they must or may, and the link is required when they must.
     if (target.matches('[data-registration] input[name="registration"]')) {
       var registration = target.closest("[data-registration]");
       var link = registration.querySelector('input[name="ticket_url"]');
       if (link) link.required = target.value === "required";
-      var ticketing = registration.querySelector("[data-ticketing]");
-      if (ticketing) {
-        var asked = target.value !== "none";
-        ticketing.hidden = !asked;
-        ticketing.querySelector("fieldset").disabled = !asked;
-      }
+      registration.querySelectorAll("[data-registers]").forEach(function (part) {
+        part.hidden = target.value === "none";
+      });
       return;
     }
 

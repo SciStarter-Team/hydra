@@ -21,7 +21,7 @@ header.site-header.site-header-interim {
 
 .site-header.site-header-interim .nav--links ul li a:hover {
 	color: #004B5C;
-	border-bottom: 2px solid #F54017;
+	border-bottom: 2px solid #EE4323;
 }
 
 .site-header.site-header-interim button.menu-trigger {
@@ -79,7 +79,7 @@ html>body.raw .el-icon-search:before, html>body:not(.raw) .el-icon-search:before
 
 
 #footer.footer-interim #cookie-policy {
-	background-color: #24284E;
+	background-color: #23284E;
 }
 
 #footer.footer-interim {

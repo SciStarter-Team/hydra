@@ -22,8 +22,17 @@ pub enum Admission {
 }
 
 impl Admission {
-    /// The answers, in the order the forms offer them.
+    /// The answers, in order.
     pub const ALL: [Admission; 3] = [Admission::Free, Admission::Paid, Admission::Donation];
+
+    /// The answers the forms offer of an event saved with `kept` (`None` for
+    /// a new one): free or paid, and the suggested donation only to an event
+    /// that has one.
+    pub fn offered(kept: Option<Admission>) -> impl Iterator<Item = Admission> {
+        Admission::ALL
+            .into_iter()
+            .filter(move |answer| *answer != Admission::Donation || kept == Some(*answer))
+    }
 
     /// The answer as it is stored and submitted.
     pub fn as_str(self) -> &'static str {

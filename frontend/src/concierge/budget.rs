@@ -26,7 +26,7 @@ static SPENT_TODAY: AtomicI64 = AtomicI64::new(0);
 /// UTC day (days since epoch) the counter applies to.
 static DAY_KEY: AtomicU32 = AtomicU32::new(0);
 
-fn today_key() -> u32 {
+pub(crate) fn today_key() -> u32 {
     (jiff::Timestamp::now().as_second() / 86_400) as u32
 }
 

@@ -65,7 +65,7 @@
 .flower {
     --flower-ink: var(--color-primary-dark);
     --flower-paper: #f7f8fa;
-    --flower-hair: rgb(36 40 78 / 0.12);
+    --flower-hair: rgb(35 40 78 / 0.12);
     --flower-gap: 1.125rem;
     position: fixed;
     right: var(--flower-gap);

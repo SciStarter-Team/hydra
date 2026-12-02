@@ -5,4 +5,5 @@ pub mod error_pages;
 pub mod html;
 pub mod language;
 pub mod rate_limit;
+pub mod same_origin;
 pub mod session_cookie;

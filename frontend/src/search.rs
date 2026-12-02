@@ -13,12 +13,14 @@ use serde::Deserialize;
 pub mod card;
 pub mod events;
 pub mod legacy_api;
+pub mod link;
 pub mod location;
 pub mod pager;
 pub mod params;
 pub mod projects;
 pub mod query;
 pub mod view;
+pub mod when;
 
 #[cfg(test)]
 mod fixtures;

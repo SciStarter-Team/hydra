@@ -52,7 +52,7 @@
   <% if let Some(repeat) = &self.repeat { %>
   <% let repeating = repeat.repeats(); %>
   <% let help = self.id("repeat-help"); %>
-  <div class="add-stack repeat-block" data-repeat <% if !repeating { %>hidden<% } %>>
+  <div class="field-group repeat-block" data-repeat <% if !repeating { %>hidden<% } %>>
     <div class="field-pair">
       <div class="pill-field">
         <label class="pill-body">

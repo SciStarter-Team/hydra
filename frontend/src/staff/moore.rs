@@ -562,7 +562,7 @@ pub async fn index() -> Result<Response, anyhow::Error> {
     let ledger = fetch().await?;
 
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Moore Foundation Progress</title>\
          <style>body{font-family:sans-serif;margin:2rem;max-width:1100px;}\
          table{border-collapse:collapse;width:100%;margin-top:1rem;}\

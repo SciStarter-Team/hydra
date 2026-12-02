@@ -10,6 +10,7 @@ use sailfish::TemplateOnce;
 
 use super::{
     card::{Card, FinderCard, cards},
+    link::choice_param,
     location,
     pager::Pager,
     params::FinderParams,
@@ -100,7 +101,19 @@ const FILTER_CHOICES: &[FilterChoice] = &[
         group: FilterGroup::Where,
     },
     FilterChoice {
+        filter: Filter::Indoors,
+        label: "can be done indoors",
+        chip: "Indoors",
+        group: FilterGroup::Only,
+    },
+    FilterChoice {
         filter: Filter::Outdoors,
+        label: "can be done outdoors",
+        chip: "Outdoors",
+        group: FilterGroup::Only,
+    },
+    FilterChoice {
+        filter: Filter::OnlyOutdoors,
         label: "exclusively outdoors",
         chip: "Exclusively outdoors",
         group: FilterGroup::Only,
@@ -164,11 +177,7 @@ impl Narrowing {
 
     /// The parameter the form gives its values as.
     fn name(self) -> &'static str {
-        match self {
-            Narrowing::Topics => "topic",
-            Narrowing::Activities => "activity",
-            Narrowing::Audience => "audience",
-        }
+        choice_param(self.list())
     }
 
     fn legend(self) -> &'static str {
@@ -293,9 +302,14 @@ pub fn finder_address(query: &FinderQuery) -> String {
 }
 
 /// Where the search for what `name` names as `value` is: `topic` and a
-/// topic's name, `filters` and a filter's number, `phrase` and words.
+/// topic, `filters` and a filter's number, `phrase` and words.
 pub fn finder_link(name: &str, value: &str) -> String {
-    format!("{PATH}?{name}={}", urlencoding::encode(value))
+    address(PATH, &[(name, value.to_owned())])
+}
+
+/// Where the search for what `filter` narrows to is.
+pub fn filter_path(filter: Filter) -> String {
+    finder_link("filters", &filter.code().to_string())
 }
 
 /// Where page `page` of the search is.

@@ -16,15 +16,15 @@
       }
 
       .st4, .st8, .st2 {
-        stroke: #282c4c;
+        stroke: #23284e;
       }
 
       .st4, .st9, .st16 {
-        fill: #24284e;
+        fill: #23284e;
       }
 
       .st1, .st5, .st7, .st9, .st10, .st11, .st14, .st12, .st3, .st13 {
-        stroke: #24284e;
+        stroke: #23284e;
       }
 
       .st5 {
@@ -53,7 +53,7 @@
       }
 
       .st22 {
-        fill: #26b9e1;
+        fill: #00b1d8;
       }
 
       .st10, .st23 {

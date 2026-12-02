@@ -1,0 +1,8 @@
+<%# Beside the button that submits a form (`LeftToDo`,
+    src/component/floating_field.rs): how much is left to do before it can be,
+    which the form's script (js/detail-form.js) keeps up, and a way to what
+    that is. %>
+<div class="left-to-do">
+  <p class="field-help" role="status" data-left-to-do><%= self.words() %></p>
+  <button type="button" class="link-btn" data-show-problems hidden>Show what&rsquo;s left</button>
+</div>

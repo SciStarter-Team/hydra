@@ -6,12 +6,15 @@
   way to the event form; the page itself isn't edited.
 %>
 <%
+  use crate::search::link::FinderLinks;
+
   let event = &self.event;
   let now = self.now;
   let action = event.action(now);
   let location_line = event.location_line();
   let page_url = event.page_url();
   let listed = event.listed_sessions(now);
+  let (soonest, later) = listed.split_at(listed.len().min(DATES_SHOWN));
   let upcoming: Vec<(usize, &crate::event::session::Session)> = event.upcoming_sessions(now).collect();
   let admission = event.admission.text();
 %>
@@ -53,33 +56,20 @@
       <aside class="detail__panel" aria-label="When and where">
         <% if !listed.is_empty() { %>
         <ul class="event__sessions">
-          <% for session in listed.iter() { %>
-          <% let over = session.is_over(now); %>
-          <li class="event__session">
-            <% if session.spans_days() { %>
-            <div class="detail__fact">
-              <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %>
-              <span><%- self.span(session.begin, session.end, crate::local_time::TimeFormat::LongDate) %><% if over { %> <span class="event__over">(ended)</span><% } %></span>
-            </div>
-            <% } else { %>
-            <div class="detail__fact">
-              <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %>
-              <span><%- self.time(session.begin, crate::local_time::TimeFormat::LongDate) %><% if over { %> <span class="event__over">(ended)</span><% } %></span>
-            </div>
-            <div class="detail__fact">
-              <%+ crate::component::line_icon::LineIcon::Clock.with_class("detail__icon") %>
-              <span>
-                <% if let Some(end) = session.given_end() { %>
-                <%- self.span(session.begin, end, crate::local_time::TimeFormat::Time) %>
-                <% } else { %>
-                <%- self.time(session.begin, crate::local_time::TimeFormat::Time) %>
-                <% } %>
-              </span>
-            </div>
-            <% } %>
-          </li>
+          <% for session in soonest.iter() { %>
+          <% include!("./event_session.stpl.html"); %>
           <% } %>
         </ul>
+        <% if !later.is_empty() { %>
+        <details class="event__later">
+          <summary class="detail__link-action"><span class="event__later-show">Show all <%= listed.len() %> dates</span><span class="event__later-hide">Show fewer dates</span></summary>
+          <ul class="event__sessions">
+            <% for session in later.iter() { %>
+            <% include!("./event_session.stpl.html"); %>
+            <% } %>
+          </ul>
+        </details>
+        <% } %>
         <% } %>
 
         <% if event.place != Place::Unstated { %>
@@ -117,7 +107,7 @@
           <div>
             <p><% if event.limited_to.is_empty() { %>Open to everyone<% } else { %><%= &event.limited_to %><% } %></p>
             <% if !event.ages.is_empty() { %>
-            <p class="detail__note">Recommended ages: <%= event.ages.join(", ") %></p>
+            <p class="detail__note">Recommended ages: <%+ FinderLinks { links: &event.ages } %></p>
             <% } %>
           </div>
         </div>
@@ -145,6 +135,13 @@
         <a class="detail__primary" href="<%= url %>" target="_blank" rel="noopener">
           <%= action.map(Action::label).unwrap_or_default() %>
           <%+ crate::component::line_icon::LineIcon::ExternalLink.with_class("detail__icon detail__icon--inline") %>
+          <span class="sr-only">(opens in a new tab)</span>
+        </a>
+        <% } %>
+        <% if let Some(url) = event.webpage_beside(action) { %>
+        <a class="detail__link-action event__webpage" href="<%= url %>" target="_blank" rel="noopener">
+          Event webpage
+          <%+ crate::component::line_icon::LineIcon::ExternalLink.with_class("detail__icon") %>
           <span class="sr-only">(opens in a new tab)</span>
         </a>
         <% } %>
@@ -204,28 +201,22 @@
 
         <dl class="detail__rows">
           <% if !event.formats.is_empty() { %>
-          <div><dt><%= crate::choice::ChoiceList::EventFormat.heading() %></dt><dd><%= event.formats.join(", ") %></dd></div>
+          <div><dt><%= crate::choice::ChoiceList::EventFormat.heading() %></dt><dd><%+ FinderLinks { links: &event.formats } %></dd></div>
           <% } %>
           <% if !event.venues.is_empty() { %>
-          <div><dt><%= crate::choice::ChoiceList::EventVenue.heading() %></dt><dd><%= event.venues.join(", ") %></dd></div>
+          <div><dt><%= crate::choice::ChoiceList::EventVenue.heading() %></dt><dd><%+ FinderLinks { links: &event.venues } %></dd></div>
           <% } %>
           <% if !event.programs.is_empty() { %>
-          <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%= event.programs.join(", ") %></dd></div>
+          <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%+ FinderLinks { links: &event.programs } %></dd></div>
           <% } %>
           <% if let Some(larger) = &event.part_of { %>
           <div><dt>Part of</dt><dd><a href="<%= &larger.path %>"><%= &larger.name %></a></dd></div>
           <% } %>
           <% if !event.topics.is_empty() { %>
-          <div><dt>Topics</dt><dd><%= event.topics.join(", ") %></dd></div>
+          <div><dt>Topics</dt><dd><%+ FinderLinks { links: &event.topics } %></dd></div>
           <% } %>
           <% if !event.tags.is_empty() { %>
-          <div>
-            <dt>Tags</dt>
-            <dd><% for (i, tag) in event.tags.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="/events?tag=<%= urlencoding::encode(tag).to_string() %>"><%= tag %></a><% } %></dd>
-          </div>
-          <% } %>
-          <% if let Some(url) = event.url.as_deref().filter(|_| action != Some(Action::LearnMore)) { %>
-          <div><dt>Event webpage</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
+          <div><dt>Tags</dt><dd><%= event.tags.join(", ") %></dd></div>
           <% } %>
           <% if let Some(url) = event.ticket_url().filter(|_| action != Some(Action::Register)) { %>
           <div><dt>Registration link</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>

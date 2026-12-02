@@ -3,6 +3,7 @@
   <head>
     <%+ self.head %>
     <title>SciStarter</title>
+    <script type="application/ld+json"><%- crate::organization::json_ld() %></script>
   </head>
   <%+ self.layout %>
 </html>

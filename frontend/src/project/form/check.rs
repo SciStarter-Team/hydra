@@ -76,39 +76,43 @@ pub fn topics_help() -> String {
 /// accounts its managers field names found as `managers`.
 pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> FormErrors {
     let mut errors = FormErrors::new();
-    let mut refuse = |field: &str, message: &str| errors.push(FormError::at(field, message));
     let changed_text = |text: Text| original.changed(values, |v| v.text(text));
     let text = |text: Text| values.text(text).trim();
 
     // What the project is.
     if values.name.trim().is_empty() {
-        refuse("name", "Enter the project's name.");
+        errors.require("name", "Enter the project's name.");
     }
     for (summary, field) in [(Summary::Goal, Text::Goal), (Summary::Task, Text::Task)] {
         if changed_text(field)
             && let Some(message) = summary.problem(values.text(field), None)
         {
-            refuse(field.name(), &message);
+            let blank = values.text(field).trim().is_empty();
+            if blank {
+                errors.require(field.name(), &message);
+            } else {
+                errors.refuse(field.name(), &message);
+            }
         }
     }
     if changed_text(Text::Description) && text(Text::Description).is_empty() {
-        refuse(Text::Description.name(), "Describe the project.");
+        errors.require(Text::Description.name(), "Describe the project.");
     }
     if original.changed(values, |v| &v.image) && values.image.trim().is_empty() {
-        refuse(ImageUrlInput::NAME, "Add an image for the project.");
+        errors.require(ImageUrlInput::NAME, "Add an image for the project.");
     }
 
     // Taking part.
     if original.changed(values, |v| v.list(List::Audience))
         && values.list(List::Audience).is_empty()
     {
-        refuse(List::Audience.name(), "Choose who should take part.");
+        errors.require(List::Audience.name(), "Choose who should take part.");
     }
     if changed_text(Text::HowToJoin) && text(Text::HowToJoin).is_empty() {
-        refuse(Text::HowToJoin.name(), "Explain how to get started.");
+        errors.require(Text::HowToJoin.name(), "Explain how to get started.");
     }
     check_texts(
-        &mut refuse,
+        &mut errors,
         values,
         original,
         &[
@@ -123,14 +127,14 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
         let url = resource.url.trim();
         let name_field = resource_field(resource.key, "name");
         if name.is_empty() {
-            refuse(&name_field, "Name this resource.");
+            errors.refuse(&name_field, "Name this resource.");
         } else if name.chars().count() > RESOURCE_NAME_LIMIT {
-            refuse(
+            errors.refuse(
                 &name_field,
                 "Shorten this resource's name to 255 characters or fewer.",
             );
         } else if names.contains(&name) {
-            refuse(
+            errors.refuse(
                 &name_field,
                 "Another resource has this name. Give each its own.",
             );
@@ -138,22 +142,22 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
         names.push(name);
         let url_field = resource_field(resource.key, "url");
         if url.is_empty() {
-            refuse(&url_field, "Upload this resource, or enter its link.");
+            errors.refuse(&url_field, "Upload this resource, or enter its link.");
         } else if !crate::web_address::is_web_address(url) {
-            refuse(&url_field, NOT_A_LINK);
+            errors.refuse(&url_field, NOT_A_LINK);
         }
     }
 
     // Where and when.
     let location_changed = original.changed(values, |v| &v.location_type);
     if location_changed && values.location_type.is_none() {
-        refuse("location_type", "Choose where the project can be done.");
+        errors.require("location_type", "Choose where the project can be done.");
     }
     if values.location_type == Some(DONE_IN_A_RANGE)
         && (location_changed || original.changed(values, |v| &v.regions))
         && values.regions.trim().is_empty()
     {
-        refuse(
+        errors.require(
             "regions",
             "Mark the project's area on the map, or find it by name.",
         );
@@ -162,17 +166,17 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
         && (location_changed || changed_text(Text::Address))
         && text(Text::Address).is_empty()
     {
-        refuse(Text::Address.name(), "Enter the street address.");
+        errors.require(Text::Address.name(), "Enter the street address.");
     }
     let begin_changed = original.changed(values, |v| &v.begin);
     let end_changed = original.changed(values, |v| &v.end);
     let begin = date(&values.begin);
     let end = date(&values.end);
     if begin_changed && begin.is_err() {
-        refuse("begin", "Enter the date as year, month and day.");
+        errors.refuse("begin", "Enter the date as year, month and day.");
     }
     if end_changed && end.is_err() {
-        refuse("end", "Enter the date as year, month and day.");
+        errors.refuse("end", "Enter the date as year, month and day.");
     }
     if let (Ok(Some(begin)), Ok(Some(end))) = (begin, end)
         && (begin_changed || end_changed)
@@ -180,11 +184,10 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
     {
         errors.push(FormError::at("end", "The project can't end before it begins.").also("begin"));
     }
-    let mut refuse = |field: &str, message: &str| errors.push(FormError::at(field, message));
     if original.changed(values, |v| &v.month_completed)
         && !matches!(whole(&values.month_completed), Ok(None) | Ok(Some(1..=12)))
     {
-        refuse("month_completed", "Enter a month from 1 to 12.");
+        errors.refuse("month_completed", "Enter a month from 1 to 12.");
     }
     if original.changed(values, |v| &v.year_completed)
         && !matches!(
@@ -192,22 +195,22 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
             Ok(None) | Ok(Some(1900..=2100))
         )
     {
-        refuse("year_completed", "Enter a year, such as 2024.");
+        errors.refuse("year_completed", "Enter a year, such as 2024.");
     }
 
     // Helping people find it.
     let topics = values.list(List::Topics);
     if original.changed(values, |v| v.list(List::Topics)) {
         if topics.is_empty() {
-            refuse(List::Topics.name(), "Choose at least one topic.");
+            errors.require(List::Topics.name(), "Choose at least one topic.");
         } else if topics_max().is_some_and(|max| max > 0 && topics.len() > max) {
-            refuse(List::Topics.name(), &topics_help());
+            errors.refuse(List::Topics.name(), &topics_help());
         }
     }
 
     // Online.
     check_texts(
-        &mut refuse,
+        &mut errors,
         values,
         original,
         &[
@@ -223,21 +226,21 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
 
     // What participants need.
     if original.changed(values, |v| &v.total_expense) && amount(&values.total_expense).is_err() {
-        refuse("total_expense", "Enter an amount, such as 12.50.");
+        errors.refuse("total_expense", "Enter an amount, such as 12.50.");
     }
 
     // Who's behind it.
     if changed_text(Text::ContactName) && text(Text::ContactName).is_empty() {
-        refuse(Text::ContactName.name(), "Enter the contact person's name.");
+        errors.require(Text::ContactName.name(), "Enter the contact person's name.");
     }
     if changed_text(Text::ContactEmail) && text(Text::ContactEmail).is_empty() {
-        refuse(
+        errors.require(
             Text::ContactEmail.name(),
             "Enter the contact person's email address.",
         );
     }
     check_texts(
-        &mut refuse,
+        &mut errors,
         values,
         original,
         &[
@@ -247,7 +250,7 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
         ],
     );
     if original.changed(values, |v| &v.contact_is_manager) && values.contact_is_manager.is_none() {
-        refuse(
+        errors.require(
             "contact_is_manager",
             "Choose whether the contact person is also the project manager.",
         );
@@ -255,43 +258,44 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
     if original.changed(values, |v| &v.managers)
         && let Managers::Refused(message) = managers
     {
-        refuse("managers", message);
+        errors.refuse("managers", message);
     }
 
     // Promotion.
     if values.promotion_time == Some(PROMOTE_ON_TARGET)
         && (original.changed(values, |v| &v.promotion_time)
             || original.changed(values, |v| &v.promotion_target))
-        && !matches!(date(&values.promotion_target), Ok(Some(_)))
     {
-        refuse(
-            "promotion_target",
-            "Choose the date you'd like the project promoted.",
-        );
+        let message = "Choose the date you'd like the project promoted.";
+        match date(&values.promotion_target) {
+            Ok(Some(_)) => {}
+            Ok(None) => errors.require("promotion_target", message),
+            Err(()) => errors.refuse("promotion_target", message),
+        }
     }
     for reference in values.references.iter().filter(|row| !row.is_blank()) {
         if reference.label.trim().is_empty() {
-            refuse(
+            errors.refuse(
                 &reference_field(reference.key, "label"),
                 "Enter the publication's title.",
             );
         }
         if !crate::web_address::is_web_address(reference.url.trim()) {
-            refuse(&reference_field(reference.key, "url"), NOT_A_LINK);
+            errors.refuse(&reference_field(reference.key, "url"), NOT_A_LINK);
         }
     }
 
     // Research.
     for investigator in values.investigators.iter().filter(|row| !row.is_blank()) {
         if investigator.name.trim().is_empty() {
-            refuse(
+            errors.refuse(
                 &investigator_field(investigator.key),
                 "Enter the investigator's name.",
             );
         }
     }
     check_texts(
-        &mut refuse,
+        &mut errors,
         values,
         original,
         &[Text::DataUrl, Text::MetadataUrl],
@@ -301,12 +305,7 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
 }
 
 /// Checks the changed `texts` that are links or email addresses as such.
-fn check_texts(
-    refuse: &mut impl FnMut(&str, &str),
-    values: &FormValues,
-    original: &Original,
-    texts: &[Text],
-) {
+fn check_texts(errors: &mut FormErrors, values: &FormValues, original: &Original, texts: &[Text]) {
     for text in texts {
         if !original.changed(values, |v| v.text(*text)) {
             continue;
@@ -317,10 +316,10 @@ fn check_texts(
         }
         match text.kind() {
             TextKind::Url if !crate::web_address::is_web_address(value) => {
-                refuse(text.name(), NOT_A_LINK)
+                errors.refuse(text.name(), NOT_A_LINK)
             }
             TextKind::Email if !crate::contact::plausible_email(value) => {
-                refuse(text.name(), NOT_AN_EMAIL)
+                errors.refuse(text.name(), NOT_AN_EMAIL)
             }
             _ => {}
         }

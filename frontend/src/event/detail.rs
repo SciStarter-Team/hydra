@@ -19,6 +19,7 @@ use crate::{
     choice::{ChoiceList, ChoiceValue},
     component::detail_page::PublishStatus,
     project::location::LocationMode,
+    search::link::FinderLink,
 };
 
 /// The address of the site the canonical addresses of pages are on.
@@ -263,15 +264,15 @@ pub struct EventDetail {
     pub how_to_join: String,
     pub how_to_join_html: String,
 
-    /// The names of its formats, kinds of venue and programs, in list
-    /// order; never Online, which its place says.
-    pub formats: Vec<String>,
-    pub venues: Vec<String>,
-    pub programs: Vec<String>,
-    pub topics: Vec<String>,
+    /// Its formats, kinds of venue and programs, in list order; never
+    /// Online, which its place says.
+    pub formats: Vec<FinderLink>,
+    pub venues: Vec<FinderLink>,
+    pub programs: Vec<FinderLink>,
+    pub topics: Vec<FinderLink>,
 
     /// The ages it's recommended for, in list order.
-    pub ages: Vec<String>,
+    pub ages: Vec<FinderLink>,
 
     /// Who may come, when it's limited to a group; empty for an event open
     /// to everyone.
@@ -363,11 +364,11 @@ impl EventDetail {
                 .await
                 .map_err(Error::from)
             },
-            type_names(ChoiceList::EventFormat, &id),
-            type_names(ChoiceList::EventVenue, &id),
-            type_names(ChoiceList::EventProgram, &id),
-            ChoiceValue::names_of_target(ChoiceList::Topic, &id),
-            ChoiceValue::names_of_target(ChoiceList::Audience, &id),
+            picks(ChoiceList::EventFormat, &id),
+            picks(ChoiceList::EventVenue, &id),
+            picks(ChoiceList::EventProgram, &id),
+            picks(ChoiceList::Topic, &id),
+            picks(ChoiceList::Audience, &id),
         )?;
 
         let part_of = match row.part_of.as_deref().map(str::parse::<Ulid>).transpose()? {
@@ -503,6 +504,13 @@ impl EventDetail {
         }
     }
 
+    /// Its webpage, for the page to link beside `action`, unless that leads
+    /// there.
+    pub fn webpage_beside(&self, action: Option<Action>) -> Option<&str> {
+        let led_to = action.and_then(|action| self.action_url(action));
+        self.url.as_deref().filter(|url| led_to != Some(*url))
+    }
+
     /// Whether every session has ended. An event that gave no dates hasn't.
     pub fn is_over(&self, now: Timestamp) -> bool {
         !self.sessions.is_empty() && self.sessions.iter().all(|session| session.is_over(now))
@@ -580,14 +588,14 @@ impl EventDetail {
     }
 }
 
-/// The names of the values of `list`, one of the event-type lists, that
-/// the event `id` picks, in list order, but Online, which its place says.
-async fn type_names(list: ChoiceList, id: &str) -> Result<Vec<String>, Error> {
+/// The values of `list` that the event `id` picks, in list order, but
+/// Online, which its place says.
+async fn picks(list: ChoiceList, id: &str) -> Result<Vec<FinderLink>, Error> {
     Ok(ChoiceValue::picked_by(list, id)
         .await?
-        .into_iter()
-        .filter(super::type_is_chosen)
-        .map(|value| value.name)
+        .iter()
+        .filter(|value| super::type_is_chosen(value))
+        .map(FinderLink::to_events)
         .collect())
 }
 
@@ -663,6 +671,21 @@ pub(crate) mod tests {
 
         event.url = None;
         check!(event.action(at(AFTER)) == None);
+    }
+
+    #[test]
+    fn the_webpage_is_linked_unless_the_button_leads_there() {
+        let mut event = hike();
+        check!(event.webpage_beside(None) == None);
+
+        event.url = Some("https://parks.ny.gov/hike".into());
+        check!(event.webpage_beside(event.action(at(BEFORE))) == None);
+
+        event.registration.ticket_url = "https://tickets.example/hike".into();
+        check!(event.webpage_beside(event.action(at(BEFORE))) == Some("https://parks.ny.gov/hike"));
+
+        event.registration.ticket_url = "https://parks.ny.gov/hike".into();
+        check!(event.webpage_beside(event.action(at(BEFORE))) == None);
     }
 
     #[test]

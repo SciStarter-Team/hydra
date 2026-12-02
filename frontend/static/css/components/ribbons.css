@@ -11,7 +11,7 @@
     width: 0;
     height: 0;
     border-style: solid;
-    border-color: #25284F transparent transparent transparent;
+    border-color: #23284E transparent transparent transparent;
   }
   .ribbon::after {
       content: '';
@@ -21,7 +21,7 @@
       width: 0;
       height: 0;
       border-style: solid;
-      border-color: transparent transparent transparent #25284F;
+      border-color: transparent transparent transparent #23284E;
   }
 
   .ribbon-lg-4xl::before {
@@ -147,8 +147,8 @@
     position: absolute;
     top: 0;
     right: -12px;
-    border-top: 13.6px solid #252750;
-    border-bottom: 12px solid #252750;
+    border-top: 13.6px solid #23284e;
+    border-bottom: 12px solid #23284e;
     border-right: 12px solid transparent;
     border-left: 12px solid transparent;
     z-index: 0;

@@ -9,7 +9,7 @@ use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use super::{
-    ADD_PATH, Editing, FormShell,
+    ADD_PATH, DESCRIPTION_ID, Editing, FormShell,
     build::{Managers, Original, Saved, build, record},
     check::check as check_form,
     edit_path,
@@ -25,6 +25,7 @@ use crate::{
         location_picker::RegionEditor,
     },
     project::{ProjectStatus, all::ProjectAll, field::ProjectFieldType},
+    rewrite::{Described, RewriteOffer},
     schema::fields::{DONE_ANYWHERE, DONE_AT_AN_ADDRESS, PROJECT, PROMOTE_ANYTIME},
 };
 
@@ -245,6 +246,57 @@ async fn an_unchanged_edit_changes_nothing() {
     check!(!edit.changes_project());
 }
 
+/// The related-project search is sent the words typed under the name it reads
+/// them by.
+#[test]
+fn the_related_search_is_sent_what_it_reads() {
+    let picker = super::RelatedPicker {
+        name: "part_of",
+        label: "Part of a larger project",
+        help: "",
+        picked: Vec::new(),
+        single: true,
+        not: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+    };
+    let html = picker.render_once().unwrap();
+    check!(html.contains(r#"<input type="search" name="q" form="""#));
+    check!(html.contains("?not=01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    let query: super::RelatedQuery = serde_urlencoded::from_str("not=me&q=fern").unwrap();
+    check!(query.q == "fern");
+    check!(query.not == "me");
+}
+
+/// A name sent twice makes a submission unreadable, unless it's a list's
+/// (`topics[]`), so each control that's always sent has a name of its own.
+#[test]
+fn the_form_sends_no_name_twice() {
+    let html = shell(
+        &Original::New,
+        FormValues::blank(String::new()),
+        FormErrors::new(),
+    )
+    .render_once()
+    .unwrap();
+    let (form, _) = html.split_once("</form>").unwrap();
+    let mut sent = BTreeSet::new();
+    for tag in form.split('<').filter(|tag| {
+        ["input ", "select ", "textarea "]
+            .iter()
+            .any(|control| tag.starts_with(control))
+    }) {
+        let has = |attribute: &str| tag.contains(attribute);
+        if has(r#"type="radio""#) || has(r#"type="checkbox""#) || has(r#"form="""#) {
+            continue;
+        }
+        let Some((_, name)) = tag.split_once(r#" name=""#) else {
+            continue;
+        };
+        let name = name.split('"').next().unwrap();
+        check!(sent.insert(name.to_string()), "sent twice: {}", name);
+    }
+    check!(sent.contains("name"));
+}
+
 #[test]
 fn a_submission_is_read_whole() {
     let body = "name=Fern+Watch&goal=Count&task=Look&outdoors=yes&topics%5B%5D=birds\
@@ -304,6 +356,8 @@ fn a_new_project_is_asked_what_orrery_asks() {
     ] {
         check!(told.iter().any(|told| told == message), "{message}");
     }
+    // All of them are fields left unfilled, which hold the submit button.
+    check!(errors.missing() == errors.len());
     check!(problem(&errors, ImageUrlInput::NAME).is_some());
     check!(problem(&errors, "goal").is_some());
     check!(problem(&errors, "task").is_some());
@@ -461,6 +515,7 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
         publishes: false,
         lists,
         just_saved: false,
+        rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
         action,
     }
 }
@@ -477,6 +532,10 @@ fn a_new_projects_form_is_the_add_form() {
     check!(!html.contains("data-editing"));
     check!(html.contains("Submit project for review"));
     check!(html.contains("Cataloging Guidelines"));
+    check!(html.contains("<span>Project details</span></h2>"));
+    check!(!html.contains("(optional)"));
+    check!(html.contains(r#"data-rewrite="project-description""#));
+    check!(html.contains(r#"id="project-description""#));
     check!(html.contains("As the one adding it, you may always edit it."));
     // The saved rows keep their keys; the blank rows the script copies are
     // the page's, not the form's.

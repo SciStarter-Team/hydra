@@ -2,6 +2,8 @@
 //! read text rather than HTML: what the two pages share, as orrery's
 //! `detail::markdown` has it.
 
+use crate::search::link::FinderLink;
+
 /// What a page's address ends in to ask for it as Markdown. No slug has a
 /// dot in it.
 pub const SUFFIX: &str = ".md";
@@ -51,6 +53,22 @@ pub fn destination(url: &str) -> String {
     }
     written.push('>');
     written
+}
+
+/// Choices, each linked to the finder, in a sentence's list.
+pub fn finder_links(links: &[FinderLink]) -> String {
+    let site = site();
+    links
+        .iter()
+        .map(|link| {
+            format!(
+                "[{}]({})",
+                inline(&link.name),
+                destination(&format!("{site}{}", link.path))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// An address, as a link to itself.

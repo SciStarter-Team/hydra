@@ -69,13 +69,19 @@ pub enum Filter {
     WithinUsa,
     OutsideUsa,
     NationalScienceFoundation,
-    Outdoors,
+    OnlyOutdoors,
     Zooniverse,
+
+    /// Can be done indoors, and maybe outdoors too.
+    Indoors,
+
+    /// Can be done outdoors, and maybe indoors too.
+    Outdoors,
     AllStatuses,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 11] = [
+    pub const ALL: [Filter; 13] = [
         Filter::Online,
         Filter::ClassroomMaterials,
         Filter::MobileApp,
@@ -84,8 +90,10 @@ impl Filter {
         Filter::WithinUsa,
         Filter::OutsideUsa,
         Filter::NationalScienceFoundation,
-        Filter::Outdoors,
+        Filter::OnlyOutdoors,
         Filter::Zooniverse,
+        Filter::Indoors,
+        Filter::Outdoors,
         Filter::AllStatuses,
     ];
 
@@ -106,8 +114,10 @@ impl Filter {
             Filter::WithinUsa => 6,
             Filter::OutsideUsa => 7,
             Filter::NationalScienceFoundation => 8,
-            Filter::Outdoors => 9,
+            Filter::OnlyOutdoors => 9,
             Filter::Zooniverse => 10,
+            Filter::Indoors => 11,
+            Filter::Outdoors => 12,
             Filter::AllStatuses => 99,
         }
     }
@@ -121,8 +131,10 @@ impl Filter {
             | Filter::Affiliate
             | Filter::FederallyFunded
             | Filter::NationalScienceFoundation
-            | Filter::Outdoors
-            | Filter::Zooniverse => true,
+            | Filter::OnlyOutdoors
+            | Filter::Zooniverse
+            | Filter::Indoors
+            | Filter::Outdoors => true,
             Filter::Online | Filter::WithinUsa | Filter::OutsideUsa | Filter::AllStatuses => false,
         }
     }
@@ -899,18 +911,45 @@ fn push_project_filter(qb: &mut QueryBuilder<Sqlite>, filter: Filter) {
             qb.push_bind(NSF_SPONSOR);
             qb.push("))");
         }
-        Filter::Outdoors => {
+        Filter::OnlyOutdoors => {
             qb.push(" AND p.outdoors = 1 AND p.indoors = 0");
+        }
+        Filter::Indoors => {
+            qb.push(" AND p.indoors = 1");
+        }
+        Filter::Outdoors => {
+            qb.push(" AND p.outdoors = 1");
         }
         Filter::Zooniverse => push_zooniverse_affiliate_filter(qb),
         Filter::AllStatuses => {}
     }
 }
 
-/// Narrow events (`events ev`) to those that can be joined online: held
-/// online, or held in person and also online.
+/// Narrow events (`events ev`) to those that can be joined online.
 pub(super) fn push_online_event_condition(qb: &mut QueryBuilder<Sqlite>) {
-    qb.push(" AND (ev.entirely_online = 1 OR ev.also_online = 1)");
+    qb.push(" AND ");
+    qb.push(OnlineEvents::Joinable.test());
+}
+
+/// What makes an event an online one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OnlineEvents {
+    /// It can be joined online: held only online, or held in person and
+    /// also online.
+    Joinable,
+
+    /// It's held only online.
+    Only,
+}
+
+impl OnlineEvents {
+    /// Whether an event (`events ev`) is one, as an SQL expression.
+    pub(super) fn test(self) -> &'static str {
+        match self {
+            OnlineEvents::Joinable => "(ev.entirely_online = 1 OR ev.also_online = 1)",
+            OnlineEvents::Only => "(ev.entirely_online = 1)",
+        }
+    }
 }
 
 /// Push SQL true when the footprint of `table` lies in the box around

@@ -2,11 +2,8 @@ use std::borrow::Cow;
 
 use sailfish::TemplateOnce;
 
-/// A single-value form field whose label sits inside its box: large, in the
-/// place of a placeholder, while the field is empty and unfocused, and small
-/// above the value otherwise (the `.pill-field` rules in
-/// `components/add-form.css`). Date and time inputs always show a value
-/// template, so their labels always sit small.
+/// A single-value form field whose label sits in its box's border (the
+/// `.pill-field` rules in `components/add-form.css`).
 ///
 /// Fields with behaviour of their own (the place type-ahead, the time-zone
 /// picker, selects) write the same `.pill-field` markup by hand; this covers
@@ -112,17 +109,11 @@ impl FloatingField {
         self
     }
 
-    /// Show `hint` in the empty field while it has focus, once the label has
-    /// moved out of its way: what a value looks like, such as "https://".
+    /// Show `hint` in the empty field while it has focus: what a value looks
+    /// like, such as "https://".
     pub fn hint(mut self, hint: &'static str) -> Self {
         self.hint = Some(hint);
         self
-    }
-
-    /// The control's placeholder: the hint, or a blank one, since either is
-    /// what `:placeholder-shown` keys the label's resting position on.
-    fn placeholder(&self) -> &'static str {
-        self.hint.unwrap_or(" ")
     }
 
     /// The count of the value's characters, against the field's limit.
@@ -179,6 +170,9 @@ pub struct FormError {
     pub message: String,
     field: Option<String>,
     also: Vec<String>,
+    /// Whether the control is required and hasn't been filled in, rather than
+    /// filled in wrong.
+    missing: bool,
 }
 
 impl FormError {
@@ -191,7 +185,22 @@ impl FormError {
             message: message.into(),
             field: Some(field.into()),
             also: Vec::new(),
+            missing: false,
         }
+    }
+
+    /// An error about the control named `field`, which is required and
+    /// hasn't been filled in.
+    pub fn missing(field: impl Into<String>, message: impl Into<String>) -> Self {
+        FormError {
+            missing: true,
+            ..FormError::at(field, message)
+        }
+    }
+
+    /// Whether the control it's about is required and hasn't been filled in.
+    pub fn is_missing(&self) -> bool {
+        self.missing
     }
 
     /// Implicate the control named `field` as well.
@@ -206,6 +215,7 @@ impl FormError {
             message: message.into(),
             field: None,
             also: Vec::new(),
+            missing: false,
         }
     }
 
@@ -270,6 +280,17 @@ impl FormErrors {
         }
     }
 
+    /// Tell the control named `field` `message`.
+    pub fn refuse(&mut self, field: &str, message: &str) {
+        self.push(FormError::at(field, message));
+    }
+
+    /// Tell the control named `field`, which is required and hasn't been
+    /// filled in, `message`.
+    pub fn require(&mut self, field: &str, message: &str) {
+        self.push(FormError::missing(field, message));
+    }
+
     /// The value `checked` comes to, or `None` once what's wrong with it is
     /// told.
     pub fn take<T>(&mut self, checked: Result<T, FormError>) -> Option<T> {
@@ -313,6 +334,11 @@ impl FormErrors {
     /// The first problem told, as a form that shows one at a time shows it.
     pub fn first(&self) -> Option<&FormError> {
         self.0.first()
+    }
+
+    /// How many required fields haven't been filled in.
+    pub fn missing(&self) -> usize {
+        self.0.iter().filter(|error| error.is_missing()).count()
     }
 
     /// How many controls are marked: told a problem, or implicated in one.
@@ -485,6 +511,68 @@ impl SubmitProblem {
     }
 }
 
+/// By the button that submits a form, how much is left to do before it can be,
+/// and a way to what that is. It's empty until the page's script has asked
+/// (the form's `data-check`), and the answer fills it in.
+#[derive(Debug, Default, TemplateOnce)]
+#[template(path = "site/left_to_do.stpl.html")]
+pub struct LeftToDo {
+    /// How many required fields haven't been filled in.
+    missing: usize,
+    /// How many have been filled in wrong.
+    wrong: usize,
+}
+
+impl LeftToDo {
+    /// What `errors` leave to do.
+    pub fn of(errors: &FormErrors) -> Self {
+        let missing = errors.missing();
+        LeftToDo {
+            missing,
+            wrong: errors.iter().filter(|error| !error.is_general()).count() - missing,
+        }
+    }
+
+    fn words(&self) -> String {
+        let missing = match self.missing {
+            0 => None,
+            1 => Some("1 required field left to fill in".to_string()),
+            n => Some(format!("{n} required fields left to fill in")),
+        };
+        let wrong = match self.wrong {
+            0 => None,
+            1 => Some("1 field to fix".to_string()),
+            n => Some(format!("{n} fields to fix")),
+        };
+        let parts: Vec<String> = missing.into_iter().chain(wrong).collect();
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!("{}.", parts.join(", and "))
+        }
+    }
+}
+
+/// What a form's script is answered as the person goes: everything wrong with
+/// the form's fields, each problem for the script to tell under its field once
+/// the person has visited it, and how much is left to do.
+#[derive(TemplateOnce)]
+#[template(path = "site/check_answer.stpl.html")]
+pub struct CheckAnswer {
+    problems: FieldProblems,
+    left: LeftToDo,
+}
+
+impl CheckAnswer {
+    /// The answer about a form with `errors`.
+    pub fn new(errors: &FormErrors) -> Self {
+        CheckAnswer {
+            problems: FieldProblems::every(errors),
+            left: LeftToDo::of(errors),
+        }
+    }
+}
+
 /// A refused change's problems, told in a form that changes one part of a
 /// page, each in the element that describes its controls.
 #[derive(TemplateOnce)]
@@ -645,6 +733,45 @@ mod tests {
         );
         check!(failed.contains(r#"<p id="form-problem" class="field-problem submit-problem" tabindex="-1" data-submit-problem>The save failed.</p>"#));
         check!(!failed.contains("data-many"));
+    }
+
+    /// The answer tells every field's problem, and says how many required
+    /// fields are left unfilled and how many are filled in wrong.
+    #[test]
+    fn the_answer_tells_every_problem_and_counts_whats_left() {
+        let mut errors = FormErrors::new();
+        let answer = |errors: &FormErrors| CheckAnswer::new(errors).render_once().unwrap();
+        let says = |words: &str| format!("data-left-to-do>{words}</p>");
+        check!(answer(&errors).contains(&says("")));
+
+        errors.push(FormError::missing("name", "Enter a name.").also("handle"));
+        check!(answer(&errors).contains(&says("1 required field left to fill in.")));
+
+        errors.push(FormError::at("url", "Check the link."));
+        let both = answer(&errors);
+        check!(both.contains(&says(
+            "1 required field left to fill in, and 1 field to fix."
+        )));
+        check!(both.contains(r#"data-for="name handle">Enter a name.</p>"#));
+        check!(both.contains(r#"data-for="url">Check the link.</p>"#));
+
+        errors.push(FormError::missing("description", "Describe it."));
+        errors.push(FormError::at("cost", "Shorten the price."));
+        check!(answer(&errors).contains(&says(
+            "2 required fields left to fill in, and 2 fields to fix."
+        )));
+
+        // A problem with the submission as a whole is no field to fix.
+        let general = FormErrors::from(FormError::general("The save failed."));
+        check!(answer(&general).contains(&says("")));
+
+        let wrong = FormErrors::from(FormError::at("url", "Check the link."));
+        check!(answer(&wrong).contains(&says("1 field to fix.")));
+
+        // The form starts with nothing said.
+        let start = LeftToDo::default().render_once().unwrap();
+        check!(start.contains(&says("")));
+        check!(start.contains("data-show-problems hidden"));
     }
 
     /// The problems a form tells as the person goes: each a control's, for

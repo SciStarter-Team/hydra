@@ -174,7 +174,7 @@ const TRAILING_COLUMNS: &[&str] = &["topics", "audience", "contact_url"];
 /// GET `/staff/events/events.html` — the date-range form.
 #[handler]
 pub async fn form() -> Response {
-    let html = "<!doctype html><html><head><meta charset=\"utf-8\">\
+    let html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>SciStarter Events Export</title>\
          <style>body{font-family:sans-serif;margin:2rem;}\
          label{display:block;margin:.5rem 0;}</style></head>\

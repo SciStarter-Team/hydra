@@ -56,6 +56,8 @@
         const autocomplete = opencage.algoliaAutocomplete({
             container: holder,
             placeholder: 'City, State, or Zip Code',
+            /* Its input is labelled by its submit button. */
+            translations: { submitButtonTitle: 'Location' },
             initialState: name.value ? { query: name.value } : undefined,
             onStateChange: function (params) {
                 const query = params.state.query || '';
@@ -98,13 +100,11 @@
             ],
         });
 
-        /* The label names the input the autocomplete made. */
+        /* The form's own label leads to the input the autocomplete made,
+           under the id it was given. */
         const input = holder.querySelector('.aa-Input');
         const label = form.querySelector('label[for="' + name.id + '"]');
-        if (input && label) {
-            input.id = name.id + '-input';
-            label.htmlFor = input.id;
-        }
+        if (input && label) { label.htmlFor = input.id; }
 
         box.set_place = function (text, lon, lat) {
             settled = text;
@@ -116,16 +116,46 @@
     /* Typing a place in the Event Finder's box means searching there. */
     function at_place(box) {
         const where = box.closest('[data-whereabouts]');
-        const radio = where && where.querySelector('input[name="where"][value="place"]');
-        if (radio && !radio.checked) {
-            radio.checked = true;
+        const choice = where && where.querySelector('select[name="where"]');
+        if (choice && choice.value !== 'place') {
+            choice.value = 'place';
             show_place(where);
         }
     }
 
+    /* The Event Finder's fields that go with where it's asked to look. */
     function show_place(where) {
-        const chosen = where.querySelector('input[name="where"]:checked');
-        where.classList.toggle('is-at-place', !!chosen && chosen.value === 'place');
+        const choice = where.querySelector('select[name="where"]');
+        where.classList.toggle('is-at-place', choice.value === 'place');
+        where.classList.toggle('is-only-online', choice.value === 'online');
+    }
+
+    /* "Change location": the form's own box, brought into view and focused.
+       On a phone the autocomplete is a button that opens a search. */
+    function change_location(page) {
+        const where = page.querySelector('[data-whereabouts]');
+        const choice = where.querySelector('select[name="where"]');
+        if (choice.value !== 'place') {
+            choice.value = 'place';
+            show_place(where);
+            changed(choice.form);
+        }
+        const box = where.querySelector('.aa-Input, .aa-DetachedSearchButton, [data-location-name]');
+        where.scrollIntoView({ block: 'nearest' });
+        box.focus({ preventScroll: true });
+    }
+
+    /* Picking a month means searching it, and searching a month means
+       picking one. */
+    function month_picked(select) {
+        const radio = select.form.querySelector('input[name="when"][value="in-month"]');
+        if (select.value && !radio.checked) { radio.checked = true; }
+    }
+
+    function require_month(form) {
+        const select = form.querySelector('select[name="month"]');
+        if (!select) { return; }
+        select.required = form.querySelector('input[name="when"][value="in-month"]').checked;
     }
 
     /* The device's position, asked of the browser only when the visitor
@@ -179,10 +209,11 @@
             } else if (input.type === 'radio') {
                 const first = form.querySelector('input[type="radio"][name="' + input.name + '"]');
                 input.checked = input === first;
-            } else if (input.type === 'text' || input.type === 'search' || input.type === 'date') {
+            } else if (input.type === 'text' || input.type === 'search') {
                 input.value = '';
             }
         });
+        form.querySelectorAll('select').forEach(function (select) { select.selectedIndex = 0; });
         form.querySelectorAll('[data-clearable]').forEach(function (input) { input.remove(); });
 
         const box = form.querySelector('[data-location-box]');
@@ -192,6 +223,7 @@
         }
         const where = form.querySelector('[data-whereabouts]');
         if (where) { show_place(where); }
+        require_month(form);
         changed(form);
     }
 
@@ -243,12 +275,10 @@
         map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
 
         events.forEach(function (event) {
-            const dot = document.createElement('span');
-            dot.className = 'finder__dot';
             const link = document.createElement('a');
             link.href = event.link;
             link.textContent = event.name;
-            new maplibregl.Marker({ element: dot })
+            new maplibregl.Marker({ element: scistarter_maps.dot() })
                 .setLngLat([event.longitude, event.latitude])
                 .setPopup(new maplibregl.Popup({ offset: 10 }).setDOMContent(link))
                 .addTo(map);
@@ -279,6 +309,9 @@
             show_place(where);
         }
 
+        const form = page.querySelector('[data-finder-form]');
+        if (form) { require_month(form); }
+
         page.querySelectorAll('[data-location-box]').forEach(enhance_location);
         page.querySelectorAll('[data-clamp]').forEach(clamp);
         page.querySelectorAll('[data-events-map]').forEach(draw_map);
@@ -287,10 +320,18 @@
            the search made from there. */
         if (page.hasAttribute('data-near-me') && !page.near_asked) {
             page.near_asked = true;
-            const form = page.querySelector('[data-finder-form]');
             locate(form).then(function () { form.requestSubmit(); }, function () {});
         }
     }
+
+    /* Ahead of htmx, which would follow the link. */
+    document.addEventListener('click', function (event) {
+        const link = event.target.closest('#finder-page [data-change-location]');
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+        event.preventDefault();
+        event.stopPropagation();
+        change_location(link.closest('#finder-page'));
+    }, true);
 
     document.addEventListener('click', function (event) {
         const button = event.target.closest('#finder-page [data-locate], #finder-page [data-clear]');
@@ -307,6 +348,8 @@
         const form = event.target.closest && event.target.closest('#finder-page [data-finder-form]');
         if (!form) { return; }
         if (event.target.name === 'where') { show_place(event.target.closest('[data-whereabouts]')); }
+        if (event.target.name === 'month') { month_picked(event.target); }
+        require_month(form);
         if (event.target.matches('[data-location-name]') && event.target.value.trim()) {
             at_place(event.target.closest('[data-location-box]'));
         }
@@ -334,11 +377,12 @@
         if (status) { status.focus({ preventScroll: true }); }
     });
 
-    /* The autocomplete's library loads before this script; everything has
-       by DOMContentLoaded. */
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { enhance(document.getElementById('finder-page')); });
+    /* Every script the page loads has run by DOMContentLoaded, the
+       autocomplete's library and the map's among them. */
+    function enhance_page() { enhance(document.getElementById('finder-page')); }
+    if (document.readyState === 'complete') {
+        enhance_page();
     } else {
-        enhance(document.getElementById('finder-page'));
+        document.addEventListener('DOMContentLoaded', enhance_page);
     }
 })();

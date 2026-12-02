@@ -8,13 +8,14 @@
 %>
 <%
   use crate::component::coverage_map::CoverageMapDialog;
+  use crate::component::line_icon::LineIcon;
   use crate::number::thousands;
   use crate::search::events::{Display, PAGE_SIZE, PATH, Whereabouts};
   use crate::search::view::{LocationBox, showing};
+  use crate::search::when::When;
 
   let search = &self.search;
   let (location_name, longitude, latitude) = self.location_box();
-  let date_value = |date: Option<jiff::civil::Date>| date.map(|date| date.to_string()).unwrap_or_default();
 %>
 <main id="finder-page" class="finder finder--events" role="main"
       hx-target:inherited="#finder-page" hx-select:inherited="#finder-page" hx-swap:inherited="outerHTML show:none">
@@ -24,35 +25,47 @@
         <h1 class="finder__title">Event Finder</h1>
       </div>
       <div class="finder__head-actions">
-        <% if self.staff { %><a class="finder__secondary" href="/staff/events/events.html">Download CSV</a><% } %>
         <a class="finder__add" href="/add/event"><span aria-hidden="true">+</span> Add an Event</a>
       </div>
     </header>
 
     <div class="finder__columns">
       <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-boost="true" data-finder-form>
-        <fieldset class="finder__choices finder__choices--where" data-whereabouts>
-          <legend>Where</legend>
-          <% for whereabouts in Whereabouts::ALL { %>
-          <label class="finder__choice"><input type="radio" name="where" value="<%= whereabouts.param() %>"<% if search.whereabouts == whereabouts { %> checked<% } %>> <span><%= whereabouts.label() %></span></label>
-          <% } %>
+        <div class="finder__field" data-whereabouts>
+          <label for="finder-where">Where</label>
+          <select id="finder-where" name="where">
+            <% for whereabouts in Whereabouts::ALL { %>
+            <option value="<%= whereabouts.param() %>"<% if search.whereabouts == whereabouts { %> selected<% } %>><%= whereabouts.label() %></option>
+            <% } %>
+          </select>
           <div class="finder__field finder__field--place" data-place-field>
             <label for="finder-location" class="sr-only">Location</label>
             <%+ LocationBox { name: location_name, longitude, latitude, geosearch_key: self.geosearch_key } %>
+            <button type="button" class="finder__locate" data-locate>
+              <%+ LineIcon::Pin.with_class("finder__icon") %>
+              <span>Use my current location</span>
+            </button>
+            <p class="finder__message" role="status" data-location-message></p>
           </div>
-        </fieldset>
+          <label class="finder__choice finder__choice--with-online"><input type="checkbox" name="online" value="1"<% if search.with_online { %> checked<% } %>> <span>Include online events</span></label>
+        </div>
 
         <fieldset class="finder__choices finder__choices--dates">
           <legend>When</legend>
-          <div class="finder__dates">
-            <div class="finder__field">
-              <label for="finder-from">From</label>
-              <input type="date" id="finder-from" name="from" value="<%= date_value(search.from) %>">
-            </div>
-            <div class="finder__field">
-              <label for="finder-until">Until</label>
-              <input type="date" id="finder-until" name="until" value="<%= date_value(search.until) %>">
-            </div>
+          <% for when in When::NAMED { %>
+          <label class="finder__choice"><input type="radio" name="when" value="<%= when.param() %>"<% if search.when == when { %> checked<% } %>> <span><%= when.label() %></span></label>
+          <% } %>
+          <label class="finder__choice"><input type="radio" name="when" value="<%= When::IN_MONTH %>"<% if search.when.month().is_some() { %> checked<% } %>> <span>Choose a month</span></label>
+          <%# It opens on no month, so that picking any is a change, which the
+              script takes as choosing it. %>
+          <div class="finder__field finder__field--month">
+            <label for="finder-month" class="sr-only">Month</label>
+            <select id="finder-month" name="month">
+              <option value="">Pick a month</option>
+              <% for month in &self.months { %>
+              <option value="<%= month.param() %>"<% if search.when.month() == Some(*month) { %> selected<% } %>><%= month.label() %></option>
+              <% } %>
+            </select>
           </div>
           <input type="hidden" name="tz" value="<%= &search.zone %>" data-time-zone>
         </fieldset>
@@ -74,7 +87,8 @@
         <% } %>
 
         <%# What the search has that the form doesn't offer, kept as it is
-            (until Clear form clears the tag). %>
+            (until Clear form clears them). %>
+        <% for (name, slug) in self.kept_picks() { %><input type="hidden" name="<%= name %>" value="<%= slug %>" data-clearable><% } %>
         <% if !search.tag.is_empty() { %><input type="hidden" name="tag" value="<%= &search.tag %>" data-clearable><% } %>
         <% if search.display == Display::Map { %><input type="hidden" name="map" value=""><% } %>
 
@@ -96,9 +110,19 @@
         </div>
         <% } %>
 
-        <% if search.place_unknown() { %>
+        <% if self.nothing_near && self.total > 0 { %>
         <p class="finder__notice" role="status">
-          <% if search.whereabouts == Whereabouts::NearMe { %>We couldn&rsquo;t tell where you are, so these are events from anywhere.<% } else if search.location.name.is_empty() { %>Enter a location to find events near it. Until then, these are events from anywhere.<% } else { %>We couldn&rsquo;t find &ldquo;<%= &search.location.name %>&rdquo;, so these are events from anywhere.<% } %>
+          <% if !search.place_unknown() { %>We found no upcoming events <%= search.location.nearness() %><% if search.display == Display::Map { %> to put on the map<% } else if !self.chips.is_empty() { %> for this search<% } %>, so these are from anywhere, online events included.<% } else if search.whereabouts == Whereabouts::NearMe { %>We couldn&rsquo;t tell where you are, so these are events from anywhere, online events included.<% } else if search.location.name.is_empty() { %>Enter a location to find events near it. Until then, these are events from anywhere, online events included.<% } else { %>We couldn&rsquo;t find &ldquo;<%= &search.location.name %>&rdquo;, so these are events from anywhere, online events included.<% } %>
+          <%+ self.change_location.clone() %>
+        </p>
+        <% } else if search.whereabouts.is_near_somewhere() && !self.nothing_near { %>
+        <p class="finder__near">Events <strong><%= search.location.nearness() %></strong><% if search.with_online { %>, and online events<% } %>. <%+ self.change_location.clone() %></p>
+        <% } %>
+        <% if !self.offers.is_empty() { %>
+        <p class="finder__offers" hx-boost:inherited="true"><span><% if self.nothing_near { %>Show instead:<% } else { %>Also show:<% } %></span>
+          <% for offer in &self.offers { %>
+          <a class="finder__offer" href="<%= &offer.address %>"><% if !self.nothing_near { %><span aria-hidden="true">+ </span><% } %><%= offer.label %> (<%= thousands(i64::from(offer.count)) %>)</a>
+          <% } %>
         </p>
         <% } %>
 

@@ -31,22 +31,25 @@ pub struct AttendanceFields<'a> {
     pub errors: &'a FormErrors,
 }
 
-/// "Admission": free, paid or a suggested donation, the price asked under
-/// Paid and the donation under Suggested donation. The two are the one
-/// `cost`; the one not asked is disabled, so as not to submit.
+/// "Admission": free or paid, or, for an event saved with one, a suggested
+/// donation; the price is asked under Paid and the donation under Suggested
+/// donation. The two are the one `cost`; the one not asked is disabled, so
+/// as not to submit.
 #[derive(TemplateOnce)]
 #[template(path = "site/admission_fields.stpl.html")]
 pub struct AdmissionFields<'a> {
     pub admission: Option<Admission>,
+    /// The answer the event was saved with, if any ([`Admission::offered`]).
+    pub kept: Option<Admission>,
     pub cost: &'a str,
     /// Whether the answers carry their own legend, where nothing heads them.
     pub legend_shown: bool,
     pub errors: &'a FormErrors,
 }
 
-/// Where people register or get tickets, "Registration required?", and,
-/// unless nobody registers, when registration opens, on the clocks of a time
-/// zone named as of that date.
+/// "Registration required?", and, when people must or may register, where
+/// they register or get tickets, and when registration opens, on the clocks
+/// of a time zone named as of that date.
 #[derive(TemplateOnce)]
 #[template(path = "site/registration_fields.stpl.html")]
 pub struct RegistrationFields<'a> {

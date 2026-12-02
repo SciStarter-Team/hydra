@@ -43,13 +43,12 @@ use crate::{
     component::{
         Component, Head, StandardLayout,
         detail_page::{DetailPageKind, NEW_SUBMISSION_QUERY},
-        floating_field::{FieldKind, FieldProblems, FloatingField, FormError, FormErrors},
+        floating_field::{CheckAnswer, FieldKind, FloatingField, FormError, FormErrors},
         image_field::{ImageField, ImageLayout, ImageUrlInput},
         location_picker::RegionEditor,
     },
     entity::{Entity, EntityKind},
     exchange::SubmissionExchange,
-    form::QsQuery,
     middleware::authorization::Authenticated,
     page_change::record_edit,
     peering::LoadStorePeered,
@@ -61,9 +60,13 @@ use crate::{
         investigator::ProjectInvestigator,
         reference::{ProjectReference, ReferenceType},
     },
+    rewrite::{Described, RewriteOffer},
     schema::fields::PROJECT,
     submission::Submission,
 };
+
+/// The id of the description's field.
+pub const DESCRIPTION_ID: &str = "project-description";
 
 /// Where the form adds a project.
 pub const ADD_PATH: &str = "/add/project";
@@ -140,6 +143,8 @@ pub struct FormShell {
     region: RegionEditor,
     /// Whether the last submission saved the edit, until the next change.
     just_saved: bool,
+    /// The offer to rewrite the description.
+    rewrite: RewriteOffer,
     /// Where the form posts.
     action: String,
 }
@@ -215,7 +220,8 @@ impl FormShell {
             value: values.tags.clone(),
             help: TagInput::PROJECT_HELP,
         };
-        let region = RegionEditor::new("regions", "project-regions", values.regions.clone());
+        let region =
+            RegionEditor::new("regions", "project-regions", values.regions.clone()).errors(&errors);
 
         // An exchange is a new project's alone.
         let (exchange, publishes) = match original {
@@ -257,6 +263,7 @@ impl FormShell {
             image,
             region,
             just_saved: false,
+            rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
             action,
         })
     }
@@ -697,31 +704,12 @@ pub async fn save(saved: &Saved, built: &Built, editor: &BasicInfo) -> Result<()
     Ok(())
 }
 
-/// The fields the person has left, whose problems the form's script shows as
-/// they go, sent as `left[]` in the query.
-#[derive(Debug, Default, serde::Deserialize)]
-pub struct CheckQuery {
-    #[serde(default)]
-    left: Vec<String>,
-}
-
-/// What's wrong with `values` as it stands, about the fields the person has
-/// left: each problem, for the page's script to tell under its field (see
-/// [`FieldProblems`]); none, when nothing is.
-async fn check_reply(
-    values: &FormValues,
-    original: &Original,
-    left: &[String],
-) -> Result<Response, anyhow::Error> {
+/// What's wrong with `values` as it stands, for the page's script
+/// ([`CheckAnswer`]).
+async fn check_reply(values: &FormValues, original: &Original) -> Result<Response, anyhow::Error> {
     let managers = Managers::resolve(values, original).await?;
-    let mut errors = check::check(values, original, &managers);
-    errors.retain(|error| {
-        error
-            .controls()
-            .any(|control| left.iter().any(|l| l == control))
-    });
-    let problems = FieldProblems::every(&errors).render_once()?;
-    Ok(Html(problems).into_response())
+    let errors = check::check(values, original, &managers);
+    Ok(Html(CheckAnswer::new(&errors).render_once()?).into_response())
 }
 
 /// POST `/add/project/check` -- what's wrong with a new project's form as it
@@ -731,14 +719,13 @@ async fn check_reply(
 #[tracing::instrument(skip(body))]
 pub async fn add_check(
     Authenticated(user_info): Authenticated,
-    QsQuery(query): QsQuery<CheckQuery>,
     body: String,
 ) -> poem::Result<Response> {
     if user_info.is_none() {
         return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
     }
     let values = FormValues::submitted(&body)?;
-    Ok(check_reply(&values, &Original::New, &query.left).await?)
+    Ok(check_reply(&values, &Original::New).await?)
 }
 
 /// POST `/projects/:slug/edit/check` -- what's wrong with an edit's form as
@@ -748,7 +735,6 @@ pub async fn add_check(
 pub async fn edit_check(
     Authenticated(user_info): Authenticated,
     Path(slug): Path<String>,
-    QsQuery(query): QsQuery<CheckQuery>,
     body: String,
 ) -> poem::Result<Response> {
     let (_, saved) = match editable(&slug, user_info).await? {
@@ -757,7 +743,7 @@ pub async fn edit_check(
     };
     let original = Original::Saved(Box::new(saved));
     let values = FormValues::submitted(&body)?;
-    Ok(check_reply(&values, &original, &query.left).await?)
+    Ok(check_reply(&values, &original).await?)
 }
 
 /// What the related-project search is asked.

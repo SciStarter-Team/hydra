@@ -1,17 +1,24 @@
 //! The Event Finder, at `/events`, as orrery's (`src/finder/events.rs`
-//! there): the upcoming events, searched by where they're held (anywhere,
-//! online, near the visitor, or at a place), when, and what type, with the
-//! results as cards or on a map.
+//! there): the upcoming events, searched by where they're held (near the
+//! visitor, near a place, or anywhere), whether online ones are wanted too,
+//! when, and what type, with the results as cards or on a map.
+//!
+//! It opens with what's near the visitor, as far as their network address
+//! tells, and offers what's further away or online from there. A search
+//! near somewhere that finds nothing shows what's anywhere instead, and
+//! says so.
 //!
 //! The types an address asks for are given by list (`format`, `venue`,
 //! `program`, by slug), since a slug names a value only within its list;
 //! orrery's `type`, an orrery id or a name, is read too, so that its links
-//! ask for the same here.
+//! ask for the same here. The topics and ages an address asks for, which the
+//! links on events' pages do and the form doesn't, are given as the Project
+//! Finder's are.
 
 use std::net::IpAddr;
 
 use anyhow::Error;
-use common::{message::user::UserInfo, shared::db, timestring::TimeString};
+use common::{request_kind::RequestKind, shared::db, timestring::TimeString};
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use poem::{Request, Response, handler, http::StatusCode, web::RealIp};
 use sailfish::TemplateOnce;
@@ -20,17 +27,19 @@ use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 
 use super::{
     card::{Card, FinderCard, cards},
+    link::choice_param,
     location::{self, Location},
     pager::Pager,
     params::FinderParams,
     query::{
-        Hit, HitKind, Located, coordinate, push_in_state, push_online_event_condition,
-        push_search_point, push_tag_condition,
+        Hit, HitKind, Located, OnlineEvents, coordinate, push_in_state,
+        push_online_event_condition, push_search_point, push_tag_condition,
     },
     view::{Chip, SearchLog, address},
+    when::{Month, When},
 };
 use crate::{
-    choice::{ChoiceList, ChoiceLists, ChoiceValue},
+    choice::{ChoiceList, ChoiceLists, ChoiceValue, ValueKey, push_picks_any},
     component::{
         Head,
         detail_page::{PageHead, page_response},
@@ -57,34 +66,35 @@ const NEAR_METRES: f64 = 80_467.2;
 /// The zone a date is read in when the visitor's browser didn't say theirs.
 const DEFAULT_ZONE: &str = "UTC";
 
-/// The lists of event types, in the order the form offers them, and the
-/// parameter each list's values are given as.
-const TYPE_LISTS: [(ChoiceList, &str); 3] = [
-    (ChoiceList::EventFormat, "format"),
-    (ChoiceList::EventVenue, "venue"),
-    (ChoiceList::EventProgram, "program"),
+/// The lists of event types, in the order the form offers them.
+const TYPE_LISTS: [ChoiceList; 3] = [
+    ChoiceList::EventFormat,
+    ChoiceList::EventVenue,
+    ChoiceList::EventProgram,
 ];
 
 /// Where the visitor wants events held.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Whereabouts {
-    #[default]
-    Anywhere,
-    Online,
-
     /// Near the visitor, by their network address, which never asks them.
+    #[default]
     NearMe,
 
     /// At a place they name.
     AtPlace,
+
+    Anywhere,
+
+    /// Online, and nothing else.
+    Online,
 }
 
 impl Whereabouts {
     pub const ALL: [Whereabouts; 4] = [
-        Whereabouts::Anywhere,
-        Whereabouts::Online,
         Whereabouts::NearMe,
         Whereabouts::AtPlace,
+        Whereabouts::Anywhere,
+        Whereabouts::Online,
     ];
 
     fn from_param(param: &str) -> Option<Whereabouts> {
@@ -104,10 +114,18 @@ impl Whereabouts {
 
     pub fn label(self) -> &'static str {
         match self {
-            Whereabouts::Anywhere => "Events anywhere",
-            Whereabouts::Online => "Only online events",
-            Whereabouts::NearMe => "Near my current location",
-            Whereabouts::AtPlace => "At a location",
+            Whereabouts::Anywhere => "Anywhere",
+            Whereabouts::Online => "Online only",
+            Whereabouts::NearMe => "Near me",
+            Whereabouts::AtPlace => "Other location…",
+        }
+    }
+
+    /// Whether it's near somewhere in particular.
+    pub fn is_near_somewhere(self) -> bool {
+        match self {
+            Whereabouts::NearMe | Whereabouts::AtPlace => true,
+            Whereabouts::Anywhere | Whereabouts::Online => false,
         }
     }
 }
@@ -135,16 +153,28 @@ pub struct EventSearch {
     /// The place searched near or at.
     pub location: Location,
 
-    /// The first and last days searched, both included.
-    pub from: Option<Date>,
-    pub until: Option<Date>,
+    /// Whether online events are wanted as well as the ones held there.
+    pub with_online: bool,
+
+    pub when: When,
 
     /// The time zone the days are days in.
     pub zone: String,
 
     pub types: Vec<EventType>,
+
+    /// The slugs of the topics and ages asked for.
+    pub topics: Vec<String>,
+    pub ages: Vec<String>,
     pub tag: String,
     pub display: Display,
+}
+
+/// The time a search covers: up to `until`, or on without end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub from: Timestamp,
+    pub until: Option<Timestamp>,
 }
 
 /// Where a search is narrowed to.
@@ -165,14 +195,17 @@ pub struct MapEvent {
 
 impl EventSearch {
     /// The search an address asks for, the place in it not yet looked up.
-    /// `online` and `place` are how orrery's Vue finder's addresses asked,
-    /// which links still use.
+    /// `online`, present with any value or none, asks for online events:
+    /// beside `where`, as well as the events there; without it, for nothing
+    /// else, as orrery's Vue finder's addresses asked, which links still
+    /// use, as they do `place`.
     pub fn of(params: &FinderParams, lists: &ChoiceLists) -> EventSearch {
         let given = params.last("where").unwrap_or_default();
         let mut whereabouts = Whereabouts::from_param(given).unwrap_or_default();
         let mut location = params.last("location").unwrap_or_default().to_owned();
+        let online = params.all("online").next().is_some();
         if given.is_empty() {
-            if params.all("online").next().is_some() {
+            if online {
                 whereabouts = Whereabouts::Online;
             }
             if let Some(place) = params.last("place").filter(|place| !place.is_empty()) {
@@ -187,17 +220,8 @@ impl EventSearch {
                 types.push(kind);
             }
         };
-        for (list, name) in TYPE_LISTS {
-            for given in params
-                .all(name)
-                .map(str::trim)
-                .filter(|given| !given.is_empty())
-            {
-                let slug = lists
-                    .get(list)
-                    .iter()
-                    .find(|value| value.slug == given)
-                    .map_or_else(|| given.to_owned(), |value| value.slug.clone());
+        for list in TYPE_LISTS {
+            for slug in params.choices(list, lists) {
                 add(EventType { list, slug });
             }
         }
@@ -206,7 +230,7 @@ impl EventSearch {
             .map(str::trim)
             .filter(|given| !given.is_empty())
         {
-            let named = TYPE_LISTS.into_iter().find_map(|(list, _)| {
+            let named = TYPE_LISTS.into_iter().find_map(|list| {
                 ChoiceValue::addressed(lists.get(list), given).map(|value| EventType {
                     list,
                     slug: value.slug.clone(),
@@ -223,14 +247,10 @@ impl EventSearch {
         } else {
             DEFAULT_ZONE.to_owned()
         };
-        let date = |name: &str| {
-            params
-                .last(name)
-                .and_then(|given| given.parse::<Date>().ok())
-        };
 
         EventSearch {
             whereabouts,
+            with_online: online && whereabouts != Whereabouts::Online,
             location: Location {
                 name: location,
                 point: coordinate(params.last("longitude"))
@@ -240,10 +260,14 @@ impl EventSearch {
                         longitude,
                     }),
             },
-            from: date("from"),
-            until: date("until"),
+            when: When::from_params(
+                params.last("when").unwrap_or_default(),
+                params.last("month").unwrap_or_default(),
+            ),
             zone,
             types,
+            topics: params.choices(ChoiceList::Topic, lists),
+            ages: params.choices(ChoiceList::Audience, lists),
             tag: params.last("tag").unwrap_or_default().to_owned(),
             display: if params.all("map").next().is_some() {
                 Display::Map
@@ -257,7 +281,7 @@ impl EventSearch {
     /// the same search: what differs from the search the page opens with.
     pub fn params(&self) -> Vec<(&'static str, String)> {
         let mut params = Vec::new();
-        if self.whereabouts != Whereabouts::Anywhere {
+        if self.whereabouts != Whereabouts::default() || self.with_online {
             params.push(("where", self.whereabouts.param().to_owned()));
         }
         if self.whereabouts == Whereabouts::AtPlace {
@@ -269,21 +293,28 @@ impl EventSearch {
                 params.push(("latitude", point.latitude.to_string()));
             }
         }
-        for (name, date) in [("from", self.from), ("until", self.until)] {
-            if let Some(date) = date {
-                params.push((name, date.to_string()));
+        if self.with_online {
+            params.push(("online", "1".to_owned()));
+        }
+        if self.when != When::Any {
+            params.push(("when", self.when.param().to_owned()));
+            if let Some(month) = self.when.month() {
+                params.push(("month", month.param()));
+            }
+            if self.zone != DEFAULT_ZONE {
+                params.push(("tz", self.zone.clone()));
             }
         }
-        if (self.from.is_some() || self.until.is_some()) && self.zone != DEFAULT_ZONE {
-            params.push(("tz", self.zone.clone()));
-        }
-        for (list, name) in TYPE_LISTS {
+        for list in TYPE_LISTS {
             params.extend(
                 self.types
                     .iter()
                     .filter(|kind| kind.list == list)
-                    .map(|kind| (name, kind.slug.clone())),
+                    .map(|kind| (choice_param(list), kind.slug.clone())),
             );
+        }
+        for (list, chosen) in self.picks() {
+            params.extend(chosen.iter().map(|slug| (choice_param(list), slug.clone())));
         }
         if !self.tag.is_empty() {
             params.push(("tag", self.tag.clone()));
@@ -292,6 +323,29 @@ impl EventSearch {
             params.push(("map", String::new()));
         }
         params
+    }
+
+    /// The lists besides the types an address may ask for values of, and
+    /// the slugs of those it did.
+    fn picks(&self) -> [(ChoiceList, &Vec<String>); 2] {
+        [
+            (ChoiceList::Topic, &self.topics),
+            (ChoiceList::Audience, &self.ages),
+        ]
+    }
+
+    /// The search without the pick `slug` of the list `list`.
+    fn without_pick(&self, list: ChoiceList, slug: &str) -> EventSearch {
+        let mut without = self.clone();
+        for (of, picks) in [
+            (ChoiceList::Topic, &mut without.topics),
+            (ChoiceList::Audience, &mut without.ages),
+        ] {
+            if of == list {
+                picks.retain(|pick| pick != slug);
+            }
+        }
+        without
     }
 
     /// Where the search is, its results shown as `display` shows them.
@@ -324,56 +378,117 @@ impl EventSearch {
         Some(date.to_zoned(zone).ok()?.timestamp())
     }
 
-    /// When the search starts: the first day's start, else now.
-    pub fn start(&self, now: Timestamp) -> Timestamp {
-        self.from
-            .and_then(|date| self.start_of(date))
-            .unwrap_or(now)
+    /// Today, on the visitor's clocks.
+    fn today(&self, now: Timestamp) -> Date {
+        let zone = TimeZone::get(&self.zone).unwrap_or(TimeZone::UTC);
+        now.to_zoned(zone).date()
     }
 
-    /// When the search ends, if the visitor said: the last day's end.
-    fn end(&self) -> Option<Timestamp> {
-        let next = self.until?.checked_add(1.day()).ok()?;
-        self.start_of(next)
+    /// The time searched: from the first day wanted to the end of the last,
+    /// but from no earlier than now, since what's over isn't listed.
+    pub fn span(&self, now: Timestamp) -> Span {
+        let Some((first, last)) = self.when.days(self.today(now)) else {
+            return Span {
+                from: now,
+                until: None,
+            };
+        };
+        Span {
+            from: self.start_of(first).map_or(now, |start| start.max(now)),
+            until: self.start_of(last + 1.day()),
+        }
     }
 
     /// Where the search is narrowed to, if anywhere: near the visitor or
     /// the place they named, or within the state they named. Nowhere when
     /// that place couldn't be found.
     fn area(&self) -> Option<Area> {
-        match self.whereabouts {
-            Whereabouts::Anywhere | Whereabouts::Online => None,
-            Whereabouts::NearMe | Whereabouts::AtPlace => {
-                if self.whereabouts == Whereabouts::AtPlace
-                    && let Some(state) = us_states::named_state(&self.location.name)
-                {
-                    return Some(Area::State(state));
-                }
-                self.location.point.map(|point| Area::Near {
-                    longitude: point.longitude,
-                    latitude: point.latitude,
-                })
-            }
+        if !self.whereabouts.is_near_somewhere() {
+            return None;
+        }
+        if self.whereabouts == Whereabouts::AtPlace
+            && let Some(state) = us_states::named_state(&self.location.name)
+        {
+            return Some(Area::State(state));
+        }
+        self.location.point.map(|point| Area::Near {
+            longitude: point.longitude,
+            latitude: point.latitude,
+        })
+    }
+
+    /// Whether the search is near somewhere that couldn't be found.
+    pub fn place_unknown(&self) -> bool {
+        self.whereabouts.is_near_somewhere() && self.area().is_none()
+    }
+
+    /// The same search of everything: held anywhere, or online. It's what's
+    /// shown when there's nothing near.
+    fn everywhere(&self) -> EventSearch {
+        EventSearch {
+            whereabouts: Whereabouts::Anywhere,
+            location: Location::default(),
+            with_online: true,
+            ..self.clone()
         }
     }
 
-    /// Whether the visitor asked for somewhere that couldn't be found, so
-    /// that the events listed are from anywhere.
-    pub fn place_unknown(&self) -> bool {
-        matches!(self.whereabouts, Whereabouts::NearMe | Whereabouts::AtPlace)
-            && self.area().is_none()
+    /// The same search near a place the visitor has yet to name.
+    fn elsewhere(&self) -> EventSearch {
+        EventSearch {
+            whereabouts: Whereabouts::AtPlace,
+            location: Location::default(),
+            ..self.clone()
+        }
     }
 
-    /// Everything after `SELECT …`: the published events with a session
-    /// from `from` (and until the search's end) that match.
-    fn push_from_where(&self, qb: &mut QueryBuilder<Sqlite>, from: &TimeString) {
+    /// The same search of only what's online.
+    fn only_online(&self) -> EventSearch {
+        EventSearch {
+            whereabouts: Whereabouts::Online,
+            location: Location::default(),
+            with_online: false,
+            ..self.clone()
+        }
+    }
+
+    /// The ways to have the search find more, each with what it adds.
+    fn wider(&self) -> Vec<(&'static str, EventSearch)> {
+        let mut wider = Vec::new();
+        if self.whereabouts != Whereabouts::Online && !self.with_online {
+            wider.push((
+                "Online events",
+                EventSearch {
+                    with_online: true,
+                    ..self.clone()
+                },
+            ));
+        }
+        match self.whereabouts {
+            Whereabouts::NearMe | Whereabouts::AtPlace => wider.push((
+                "Events anywhere in the world",
+                EventSearch {
+                    whereabouts: Whereabouts::Anywhere,
+                    location: Location::default(),
+                    ..self.clone()
+                },
+            )),
+            Whereabouts::Online => wider.push(("Events held in person", self.everywhere())),
+            Whereabouts::Anywhere => {}
+        }
+        wider
+    }
+
+    /// Everything after `SELECT …`: the published events with a session in
+    /// `span` that match.
+    fn push_from_where(&self, qb: &mut QueryBuilder<Sqlite>, span: Span) {
         qb.push(
             " FROM entities e JOIN events ev ON ev.event_id = e.target \
              WHERE e.kind = 'Event' AND e.publish = 1 \
              AND ev.event_id IN (SELECT event_id FROM event_instances WHERE \"end\" >= ",
         );
-        qb.push_bind(from.clone());
-        if let Some(until) = self.end() {
+        qb.push_bind(TimeString::from(span.from));
+        if let Some(until) = span.until {
             qb.push(" AND \"begin\" < ");
             qb.push_bind(TimeString::from(until));
         }
@@ -383,33 +498,14 @@ impl EventSearch {
             push_tag_condition(qb, "event_tags", "event_id", "ev.event_id", &self.tag);
         }
 
-        if self.whereabouts == Whereabouts::Online {
-            push_online_event_condition(qb);
-        }
-
-        match self.area() {
-            Some(Area::Near {
-                longitude,
-                latitude,
-            }) => {
-                qb.push(
-                    " AND ((ev.point IS NOT NULL AND NOT (ST_X(ev.point) = 0 AND ST_Y(ev.point) = 0) \
-                     AND ST_Distance(ev.point, ",
-                );
-                push_search_point(qb, latitude, longitude);
-                qb.push(", 1) <= ");
-                qb.push_bind(NEAR_METRES);
-                qb.push(
-                    ") OR (ev.regions IS NOT NULL AND ST_Intersects(ST_MakeValid(ev.regions), ",
-                );
-                push_search_point(qb, latitude, longitude);
-                qb.push(") = 1))");
+        match self.whereabouts {
+            Whereabouts::Online => push_online_event_condition(qb),
+            Whereabouts::Anywhere if self.with_online => {}
+            Whereabouts::Anywhere => {
+                qb.push(" AND NOT ");
+                qb.push(OnlineEvents::Only.test());
             }
-            Some(Area::State(state)) => {
-                qb.push(" AND ");
-                push_in_state(qb, Located::Event, state);
-            }
-            None => {}
+            Whereabouts::NearMe | Whereabouts::AtPlace => self.push_near(qb),
         }
 
         if !self.types.is_empty() {
@@ -426,17 +522,61 @@ impl EventSearch {
             }
             qb.push(")");
         }
+
+        for (list, chosen) in self.picks() {
+            push_picks_any(qb, "ev.event_id", list, ValueKey::Slug, chosen);
+        }
     }
 
-    /// Soonest first: by the first session to begin from `from`, then, for
-    /// an event only under way by then, by when it ends.
-    fn push_order(&self, qb: &mut QueryBuilder<Sqlite>, from: &TimeString) {
+    /// Narrows to what's held in the search's area, and what's online when
+    /// that's wanted too. An event held only online isn't held in an area,
+    /// whatever point or regions it has. A search with no area isn't
+    /// narrowed: nobody knows what would be in it.
+    fn push_near(&self, qb: &mut QueryBuilder<Sqlite>) {
+        let Some(area) = self.area() else {
+            return;
+        };
+
+        qb.push(" AND (");
+        match area {
+            Area::Near {
+                longitude,
+                latitude,
+            } => {
+                qb.push(
+                    "((ev.point IS NOT NULL AND NOT (ST_X(ev.point) = 0 AND ST_Y(ev.point) = 0) \
+                     AND ST_Distance(ev.point, ",
+                );
+                push_search_point(qb, latitude, longitude);
+                qb.push(", 1) <= ");
+                qb.push_bind(NEAR_METRES);
+                qb.push(
+                    ") OR (ev.regions IS NOT NULL AND ST_Intersects(ST_MakeValid(ev.regions), ",
+                );
+                push_search_point(qb, latitude, longitude);
+                qb.push(") = 1))");
+            }
+            Area::State(state) => push_in_state(qb, Located::Event, state),
+        }
+        if self.with_online {
+            qb.push(" OR ");
+            qb.push(OnlineEvents::Joinable.test());
+        } else {
+            qb.push(" AND NOT ");
+            qb.push(OnlineEvents::Only.test());
+        }
+        qb.push(")");
+    }
+
+    /// Soonest first: by the first session to begin in `span`, then, for an
+    /// event only under way by then, by when it ends.
+    fn push_order(&self, qb: &mut QueryBuilder<Sqlite>, span: Span) {
         qb.push(
             " ORDER BY (SELECT MIN(i.\"begin\") FROM event_instances i \
              WHERE i.event_id = ev.event_id AND i.\"begin\" >= ",
         );
-        qb.push_bind(from.clone());
-        if let Some(until) = self.end() {
+        qb.push_bind(TimeString::from(span.from));
+        if let Some(until) = span.until {
             qb.push(" AND i.\"begin\" < ");
             qb.push_bind(TimeString::from(until));
         }
@@ -444,8 +584,8 @@ impl EventSearch {
             ") IS NULL, (SELECT MIN(i.\"begin\") FROM event_instances i \
              WHERE i.event_id = ev.event_id AND i.\"begin\" >= ",
         );
-        qb.push_bind(from.clone());
-        if let Some(until) = self.end() {
+        qb.push_bind(TimeString::from(span.from));
+        if let Some(until) = span.until {
             qb.push(" AND i.\"begin\" < ");
             qb.push_bind(TimeString::from(until));
         }
@@ -453,30 +593,34 @@ impl EventSearch {
             "), (SELECT MIN(i.\"end\") FROM event_instances i \
              WHERE i.event_id = ev.event_id AND i.\"end\" >= ",
         );
-        qb.push_bind(from.clone());
+        qb.push_bind(TimeString::from(span.from));
         qb.push("), e.target");
     }
 
-    /// Page `page` of the events found from `from`, and how many there are.
-    pub async fn page(&self, page: u32, from: Timestamp) -> Result<(Vec<Hit>, u32), Error> {
-        self.page_in(db(), page, from).await
+    /// How many events are found in `span`, or, on the map, how many of
+    /// them it shows.
+    async fn count_in(&self, pool: &SqlitePool, span: Span) -> Result<u32, Error> {
+        let mut qb = QueryBuilder::new("SELECT COUNT(*)");
+        self.push_from_where(&mut qb, span);
+        if self.display == Display::Map {
+            push_on_the_map(&mut qb);
+        }
+        let count: i64 = qb.build_query_scalar().fetch_one(pool).await?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
+    /// Page `page` of the events found in `span`, and how many there are.
     async fn page_in(
         &self,
         pool: &SqlitePool,
         page: u32,
-        from: Timestamp,
+        span: Span,
     ) -> Result<(Vec<Hit>, u32), Error> {
-        let from = TimeString::from(from);
-
-        let mut count = QueryBuilder::new("SELECT COUNT(*)");
-        self.push_from_where(&mut count, &from);
-        let total: i64 = count.build().fetch_one(pool).await?.get(0);
+        let total = self.count_in(pool, span).await?;
 
         let mut qb = QueryBuilder::new("SELECT e.target, e.slug, ev.name");
-        self.push_from_where(&mut qb, &from);
-        self.push_order(&mut qb, &from);
+        self.push_from_where(&mut qb, span);
+        self.push_order(&mut qb, span);
         qb.push(" LIMIT ");
         qb.push_bind(i64::from(PAGE_SIZE));
         qb.push(" OFFSET ");
@@ -495,23 +639,17 @@ impl EventSearch {
             })
             .collect();
 
-        Ok((hits, u32::try_from(total).unwrap_or(u32::MAX)))
+        Ok((hits, total))
     }
 
-    /// Every event found from `from` that's on the map, for the map to show.
-    pub async fn mapped(&self, from: Timestamp) -> Result<Vec<MapEvent>, Error> {
-        self.mapped_in(db(), from).await
-    }
-
-    async fn mapped_in(&self, pool: &SqlitePool, from: Timestamp) -> Result<Vec<MapEvent>, Error> {
-        let from = TimeString::from(from);
-
+    /// Every event found in `span` that's on the map, for the map to show.
+    async fn mapped_in(&self, pool: &SqlitePool, span: Span) -> Result<Vec<MapEvent>, Error> {
         let mut qb = QueryBuilder::new(
             "SELECT e.slug, ev.name, ST_X(ev.point) AS longitude, ST_Y(ev.point) AS latitude",
         );
-        self.push_from_where(&mut qb, &from);
-        qb.push(" AND ev.point IS NOT NULL AND NOT (ST_X(ev.point) = 0 AND ST_Y(ev.point) = 0)");
-        self.push_order(&mut qb, &from);
+        self.push_from_where(&mut qb, span);
+        push_on_the_map(&mut qb);
+        self.push_order(&mut qb, span);
 
         Ok(qb
             .build()
@@ -528,6 +666,117 @@ impl EventSearch {
     }
 }
 
+/// Narrow to the events the map can show: those held at a point. One held
+/// only online isn't, whatever point it has.
+fn push_on_the_map(qb: &mut QueryBuilder<Sqlite>) {
+    qb.push(
+        " AND ev.point IS NOT NULL AND NOT (ST_X(ev.point) = 0 AND ST_Y(ev.point) = 0) AND NOT ",
+    );
+    qb.push(OnlineEvents::Only.test());
+}
+
+/// What a search shows, and what else is offered beside it.
+#[derive(Debug)]
+struct Found {
+    /// Whether the search is near somewhere with nothing to show, or
+    /// somewhere that couldn't be found, so that what's shown is
+    /// [`EventSearch::everywhere`]'s.
+    nothing_near: bool,
+
+    /// How many events there are to show.
+    total: u32,
+    page: u32,
+
+    /// The events listed, as cards, or on the map.
+    hits: Vec<Hit>,
+    mapped: Vec<MapEvent>,
+
+    offers: Vec<Offer>,
+}
+
+/// Another search, offered beside the one that was made, and how many events
+/// it would add to what's shown, or narrow it to.
+#[derive(Debug, PartialEq, Eq)]
+struct Offer {
+    label: &'static str,
+    address: String,
+    count: u32,
+}
+
+impl Found {
+    /// What `search` shows on page `page`.
+    async fn of(
+        pool: &SqlitePool,
+        search: &EventSearch,
+        page: u32,
+        span: Span,
+    ) -> Result<Found, Error> {
+        let nothing_near = search.whereabouts.is_near_somewhere()
+            && (search.place_unknown() || search.count_in(pool, span).await? == 0);
+        let shown = if nothing_near {
+            search.everywhere()
+        } else {
+            search.clone()
+        };
+
+        let (hits, mapped, total, page) = match shown.display {
+            Display::Cards => {
+                let (hits, total) = shown.page_in(pool, page, span).await?;
+                (hits, Vec::new(), total, page)
+            }
+            Display::Map => {
+                let mapped = shown.mapped_in(pool, span).await?;
+                let total = u32::try_from(mapped.len()).unwrap_or(u32::MAX);
+                (Vec::new(), mapped, total, 1)
+            }
+        };
+
+        let mut offers = Vec::new();
+        if nothing_near {
+            let online = search.only_online();
+            let count = online.count_in(pool, span).await?;
+            if (1..total).contains(&count) {
+                offers.push(Offer {
+                    label: "Only online events",
+                    address: search_address(&online, 1),
+                    count,
+                });
+            }
+        } else {
+            for (label, wider) in search.wider() {
+                let more = wider.count_in(pool, span).await?.saturating_sub(total);
+                if more > 0 {
+                    offers.push(Offer {
+                        label,
+                        address: search_address(&wider, 1),
+                        count: more,
+                    });
+                }
+            }
+        }
+
+        Ok(Found {
+            nothing_near,
+            total,
+            page,
+            hits,
+            mapped,
+            offers,
+        })
+    }
+}
+
+/// The link that has the visitor name a place: to the form's own location
+/// box (js/finder.js), or without scripts to a search that asks for one.
+#[derive(TemplateOnce, Clone)]
+#[template(path = "finder/change_location.stpl.html")]
+struct ChangeLocation {
+    address: String,
+
+    /// Whether the place searched is our guess at where the visitor is.
+    guessed: bool,
+}
+
 /// The Event Finder page.
 #[handler]
 pub async fn event_finder(
@@ -536,27 +785,20 @@ pub async fn event_finder(
     Authenticated(user_info): Authenticated,
     device: Device,
     interaction: Interaction,
+    hit: crate::request_kind::Hit,
 ) -> poem::Result<Response> {
     let params = FinderParams::parse(req.uri().query().unwrap_or_default());
     let lists = ChoiceLists::load().await.map_err(internal)?;
     let mut search = EventSearch::of(&params, &lists);
-    search.location = whereabouts_located(&search, client_ip).await;
+    search.location = whereabouts_located(&search, client_ip, somebody_asked(hit.kind())).await;
 
     let now = Timestamp::now();
-    let from = search.start(now);
-    let (cards, total, page, mapped) = match search.display {
-        Display::Cards => {
-            let page = params.page();
-            let (hits, total) = search.page(page, from).await.map_err(internal)?;
-            let cards = cards(&hits).await.map_err(internal)?;
-            (cards, total, page, Vec::new())
-        }
-        Display::Map => {
-            let mapped = search.mapped(from).await.map_err(internal)?;
-            let total = u32::try_from(mapped.len()).unwrap_or(u32::MAX);
-            (Vec::new(), total, 1, mapped)
-        }
-    };
+    let today = search.today(now);
+    let span = search.span(now);
+    let found = Found::of(db(), &search, params.page(), span)
+        .await
+        .map_err(internal)?;
+    let cards = cards(&found.hits).await.map_err(internal)?;
 
     if !req.headers().contains_key("HX-Request") {
         let logged = FinderQuery {
@@ -564,48 +806,31 @@ pub async fn event_finder(
             longitude: search.location.longitude(),
             latitude: search.location.latitude(),
             tag: search.tag.clone(),
+            topic: search.topics.clone(),
+            audience: search.ages.clone(),
             projects: false,
             ..FinderQuery::default()
         };
-        let day = |date: Option<Date>| date.map(|date| date.to_string());
+        let days = search.when.days(today);
         SearchLog {
             query: &logged,
             lists: &lists,
             user_id: user_info.as_ref().map(|user| user.user_id),
             device: &device,
             interaction: &interaction,
-            page,
-            total,
+            page: found.page,
+            // What the search itself found, which nothing shown in its
+            // place is.
+            total: if found.nothing_near { 0 } else { found.total },
             location_type: Some(search.whereabouts.param().to_owned()),
-            event_start: day(search.from),
-            event_end: day(search.until),
+            event_start: days.map(|(first, _)| first.to_string()),
+            event_end: days.map(|(_, last)| last.to_string()),
             show_past: false,
         }
         .send();
     }
 
-    let content = EventFinder {
-        chips: chips(&search, &lists),
-        pager: (search.display == Display::Cards)
-            .then(|| {
-                Pager::new(page, total, PAGE_SIZE, |number| {
-                    search_address(&search, number)
-                })
-            })
-            .flatten(),
-        type_groups: type_groups(&lists, &search),
-        // As the `/staff` routes the link leads to are gated.
-        staff: user_info.as_ref().is_some_and(|user| user.is_staff()),
-        mapped: serde_json::to_string(&mapped)
-            .map_err(internal)?
-            .replace("</", "<\\/"),
-        search,
-        page,
-        total,
-        cards,
-        from,
-        geosearch_key: env!("GEOSEARCH_KEY"),
-    };
+    let content = page_content(search, &lists, found, cards, now).map_err(internal)?;
     let head = PageHead {
         title: "Event Finder".to_owned(),
         description: "Find upcoming citizen science events, online and near you.".to_owned(),
@@ -630,11 +855,62 @@ fn internal(e: impl std::fmt::Display) -> poem::Error {
     poem::Error::from_string(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+/// The page for `search`, showing what was found, its `cards` made.
+fn page_content(
+    search: EventSearch,
+    lists: &ChoiceLists,
+    found: Found,
+    cards: Vec<Card>,
+    now: Timestamp,
+) -> Result<EventFinder, Error> {
+    let today = search.today(now);
+    let span = search.span(now);
+    Ok(EventFinder {
+        chips: chips(&search, lists),
+        pager: (search.display == Display::Cards)
+            .then(|| {
+                Pager::new(found.page, found.total, PAGE_SIZE, |number| {
+                    search_address(&search, number)
+                })
+            })
+            .flatten(),
+        type_groups: type_groups(lists, &search),
+        months: Month::offered(today, search.when.month()),
+        mapped: serde_json::to_string(&found.mapped)?.replace("</", "<\\/"),
+        change_location: ChangeLocation {
+            address: search_address(&search.elsewhere(), 1),
+            guessed: search.whereabouts == Whereabouts::NearMe && !search.place_unknown(),
+        },
+        search,
+        nothing_near: found.nothing_near,
+        offers: found.offers,
+        page: found.page,
+        total: found.total,
+        cards,
+        from: span.from,
+        geosearch_key: env!("GEOSEARCH_KEY"),
+    })
+}
+
+/// Whether somebody may see the answer to a request, so that where they are
+/// matters. A crawler is shown events from anywhere.
+fn somebody_asked(kind: RequestKind) -> bool {
+    match kind {
+        RequestKind::Click | RequestKind::Prefetch => true,
+        RequestKind::Probe | RequestKind::Embed | RequestKind::Automated => false,
+    }
+}
+
 /// Where the search's whereabouts are: the visitor's surroundings, by
-/// their network address, or the place they named, looked up.
-async fn whereabouts_located(search: &EventSearch, client_ip: Option<IpAddr>) -> Location {
+/// their network address, when `locate` says to look, or the place they
+/// named, looked up.
+async fn whereabouts_located(
+    search: &EventSearch,
+    client_ip: Option<IpAddr>,
+    locate: bool,
+) -> Location {
     match search.whereabouts {
-        Whereabouts::NearMe => location::visitor(client_ip).await,
+        Whereabouts::NearMe if locate => location::visitor(client_ip).await,
         Whereabouts::AtPlace => {
             location::resolve(
                 &search.location.name,
@@ -643,7 +919,7 @@ async fn whereabouts_located(search: &EventSearch, client_ip: Option<IpAddr>) ->
             )
             .await
         }
-        Whereabouts::Anywhere | Whereabouts::Online => Location::default(),
+        Whereabouts::NearMe | Whereabouts::Anywhere | Whereabouts::Online => Location::default(),
     }
 }
 
@@ -653,9 +929,9 @@ async fn whereabouts_located(search: &EventSearch, client_ip: Option<IpAddr>) ->
 fn type_groups(lists: &ChoiceLists, search: &EventSearch) -> Vec<TypeGroup> {
     TYPE_LISTS
         .into_iter()
-        .map(|(list, name)| TypeGroup {
+        .map(|list| TypeGroup {
             legend: list.heading(),
-            name,
+            name: choice_param(list),
             offered: lists
                 .get(list)
                 .iter()
@@ -698,11 +974,6 @@ fn search_address(search: &EventSearch, page: u32) -> String {
     address(PATH, &params)
 }
 
-/// A day as a chip names it: "Dec 1, 2026".
-fn chip_day(date: Date) -> String {
-    date.strftime("%b %-d, %Y").to_string()
-}
-
 /// A chip for each filter `search` found the events with.
 fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
     let mut chips = Vec::new();
@@ -714,39 +985,38 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
     };
 
     let whereabouts = match search.whereabouts {
-        Whereabouts::Anywhere => None,
-        Whereabouts::Online => Some("Online".to_owned()),
-        Whereabouts::NearMe => Some("Near me".to_owned()),
+        Whereabouts::NearMe => None,
+        Whereabouts::Anywhere => Some("Anywhere".to_owned()),
+        Whereabouts::Online => Some("Online only".to_owned()),
         Whereabouts::AtPlace if search.location.name.is_empty() => None,
-        Whereabouts::AtPlace => Some(match us_states::named_state(&search.location.name) {
-            Some(_) => format!("In {}", search.location.name),
-            None => format!("Near {}", search.location.name),
-        }),
+        Whereabouts::AtPlace => Some(capitalized(&search.location.nearness())),
     };
     if let Some(label) = whereabouts {
         add(
             label,
             EventSearch {
-                whereabouts: Whereabouts::Anywhere,
+                whereabouts: Whereabouts::default(),
                 location: Location::default(),
                 ..search.clone()
             },
         );
     }
 
-    let days = match (search.from, search.until) {
-        (Some(from), Some(until)) if from == until => Some(format!("On {}", chip_day(from))),
-        (Some(from), Some(until)) => Some(format!("{} – {}", chip_day(from), chip_day(until))),
-        (Some(from), None) => Some(format!("From {}", chip_day(from))),
-        (None, Some(until)) => Some(format!("Until {}", chip_day(until))),
-        (None, None) => None,
-    };
-    if let Some(label) = days {
+    if search.with_online {
         add(
-            label,
+            "Online events too".to_owned(),
             EventSearch {
-                from: None,
-                until: None,
+                with_online: false,
+                ..search.clone()
+            },
+        );
+    }
+
+    if search.when != When::Any {
+        add(
+            search.when.label(),
+            EventSearch {
+                when: When::Any,
                 ..search.clone()
             },
         );
@@ -763,6 +1033,15 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
         add(value.name.clone(), without);
     }
 
+    for (list, chosen) in search.picks() {
+        for slug in chosen {
+            let named = lists.get(list).iter().find(|value| value.slug == *slug);
+            if let Some(value) = named {
+                add(value.name.clone(), search.without_pick(list, slug));
+            }
+        }
+    }
+
     if !search.tag.is_empty() {
         add(
             format!("Tag: {}", search.tag),
@@ -776,10 +1055,27 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
     chips
 }
 
+/// `phrase`, to begin with.
+fn capitalized(phrase: &str) -> String {
+    let mut letters = phrase.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
 #[derive(TemplateOnce)]
 #[template(path = "finder/events.stpl.html")]
 struct EventFinder {
+    /// The search made. When there's nothing near, the events are what
+    /// [`EventSearch::everywhere`] finds instead.
     search: EventSearch,
+    nothing_near: bool,
+
+    /// What else could be searched.
+    offers: Vec<Offer>,
+    change_location: ChangeLocation,
+
     page: u32,
     total: u32,
     cards: Vec<Card>,
@@ -789,8 +1085,8 @@ struct EventFinder {
     /// The event types offered, under the question each list answers.
     type_groups: Vec<TypeGroup>,
 
-    /// Whether the visitor is staff, who may download the events.
-    staff: bool,
+    /// The months offered by name.
+    months: Vec<Month>,
 
     /// The events on the map, as JSON for its script.
     mapped: String,
@@ -802,6 +1098,14 @@ struct EventFinder {
 }
 
 impl EventFinder {
+    /// The picks the form doesn't offer, each as its parameter and value.
+    fn kept_picks(&self) -> impl Iterator<Item = (&'static str, &String)> {
+        self.search
+            .picks()
+            .into_iter()
+            .flat_map(|(list, chosen)| chosen.iter().map(move |slug| (choice_param(list), slug)))
+    }
+
     /// The results' cards, each told apart by its place on the page.
     fn finder_cards(&self) -> impl Iterator<Item = FinderCard<'_>> {
         self.cards

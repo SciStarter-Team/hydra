@@ -101,7 +101,7 @@ pub async fn email_report(Query(query): Query<ReportQuery>) -> Result<Response, 
 
 fn form(error: Option<&str>) -> Response {
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Email Report</title>\
          <style>body{font-family:sans-serif;margin:2rem;max-width:640px;}\
          label{display:block;margin:.5rem 0;}</style></head>\

@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     choice::ChoiceList,
-    component::detail_page::markdown::{SUFFIX, autolink, destination, inline, site},
+    component::detail_page::markdown::{SUFFIX, autolink, destination, finder_links, inline, site},
 };
 
 /// Where the page of the event `slug` is as Markdown.
@@ -118,7 +118,7 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
         writeln!(
             page,
             "- **Recommended ages:** {}",
-            inline(&event.ages.join(", "))
+            finder_links(&event.ages)
         )?;
     }
 
@@ -180,17 +180,13 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
     }
 
     let mut rows: Vec<String> = Vec::new();
-    for (list, names) in [
+    for (list, links) in [
         (ChoiceList::EventFormat, &event.formats),
         (ChoiceList::EventVenue, &event.venues),
         (ChoiceList::EventProgram, &event.programs),
     ] {
-        if !names.is_empty() {
-            rows.push(format!(
-                "**{}:** {}",
-                list.heading(),
-                inline(&names.join(", "))
-            ));
+        if !links.is_empty() {
+            rows.push(format!("**{}:** {}", list.heading(), finder_links(links)));
         }
     }
     if let Some(larger) = &event.part_of {
@@ -201,7 +197,7 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
         ));
     }
     if !event.topics.is_empty() {
-        rows.push(format!("**Topics:** {}", inline(&event.topics.join(", "))));
+        rows.push(format!("**Topics:** {}", finder_links(&event.topics)));
     }
     if !event.tags.is_empty() {
         rows.push(format!("**Tags:** {}", inline(&event.tags.join(", "))));
@@ -254,6 +250,7 @@ pub(crate) mod tests {
         registration::Registration,
         session::tests::{at, session},
     };
+    use crate::search::link::tests::event_link;
 
     /// The beach hike as Darlene's mockup has it, in Calverton's zone.
     pub(crate) fn beach_hike() -> EventDetail {
@@ -279,11 +276,14 @@ pub(crate) mod tests {
             also_online: false,
         };
         event.location_note = "Be prepared to walk two miles on sand.".into();
-        event.ages = vec!["Adults".into()];
+        event.ages = vec![event_link(ChoiceList::Audience, "adults", "Adults")];
         event.admission.admission = Some(Admission::Free);
         event.registration.registration = Some(Registration::Required);
         event.registration.ticket_url = "https://example.org/tickets".into();
-        event.topics = vec!["Ocean".into(), "Animals".into()];
+        event.topics = vec![
+            event_link(ChoiceList::Topic, "ocean", "Ocean"),
+            event_link(ChoiceList::Topic, "animals", "Animals"),
+        ];
         event.tags = vec!["beach survey".into(), "marine_debris".into()];
         event
     }
@@ -307,7 +307,7 @@ Presented by NYS Parks Long Island Environmental Education
 - **Where:** Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States
 - **Location notes:** Be prepared to walk two miles on sand.
 - **Who:** Open to everyone
-- **Recommended ages:** Adults
+- **Recommended ages:** [Adults](<{site}/events?audience=adults>)
 - **Admission:** Free
 - **Registration:** Registration required
 - **Register:** [https://example.org/tickets](<https://example.org/tickets>)
@@ -326,7 +326,7 @@ The program is *free*.
 
 ## More about the event
 
-- **Topics:** Ocean, Animals
+- **Topics:** [Ocean](<{site}/events?topic=ocean>), [Animals](<{site}/events?topic=animals>)
 - **Tags:** beach survey, marine\\_debris
 
 ---
@@ -385,9 +385,17 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
     #[test]
     fn programs_have_their_own_row_apart_from_the_larger_event() {
         let mut event = beach_hike();
-        event.programs = vec!["Citizen Science Month".into()];
+        event.programs = vec![event_link(
+            ChoiceList::EventProgram,
+            "citizen-science-month",
+            "Citizen Science Month",
+        )];
+        let row = format!(
+            "- **Featured events & programs:** [Citizen Science Month](<{}/events?program=citizen-science-month>)\n",
+            site()
+        );
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
-        check!(markdown.contains("- **Featured events & programs:** Citizen Science Month\n"));
+        check!(markdown.contains(&row));
         check!(!markdown.contains("**Part of:**"));
 
         event.part_of = Some(crate::event::part_of::LargerEvent {
@@ -396,7 +404,7 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
             path: "/events/ocean-week".into(),
         });
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
-        check!(markdown.contains("- **Featured events & programs:** Citizen Science Month\n"));
+        check!(markdown.contains(&row));
         check!(markdown.contains("- **Part of:** [Ocean Week]("));
     }
 }

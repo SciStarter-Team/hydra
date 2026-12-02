@@ -204,8 +204,10 @@ fn logged_filter(filter: Filter) -> &'static str {
         Filter::WithinUsa => "usa_only",
         Filter::OutsideUsa => "outside_usa",
         Filter::NationalScienceFoundation => "national_science_foundation",
-        Filter::Outdoors => "exclusively_outdoors",
+        Filter::OnlyOutdoors => "exclusively_outdoors",
         Filter::Zooniverse => "zooniverse_affiliate",
+        Filter::Indoors => "indoors",
+        Filter::Outdoors => "outdoors",
         Filter::AllStatuses => "all_statuses",
     }
 }

@@ -928,7 +928,7 @@ mod tests {
 
         // The kind of venue follows the note, as the event page lists them.
         let at = |text: &str| html.find(text).unwrap();
-        let kind = at("<legend>Kind of venue (optional)</legend>");
+        let kind = at("<legend>Kind of venue</legend>");
         check!(at("Venue &amp; address details") < at(r#"data-mode="region""#));
         check!(at(r#"data-mode="region""#) < at("Location note"));
         check!(at("Location note") < kind);
@@ -976,6 +976,34 @@ mod tests {
         let online_project = picker("online").render_once().unwrap();
         check!(!note(&online_project).contains("data-no-online-note"));
         check!(!note(&online_project).ends_with(" hidden"));
+    }
+
+    #[test]
+    fn an_area_may_be_said_in_a_location_note() {
+        let note_open = |html: &str| {
+            let at = html
+                .find(r#"<details class="quiet-disclosure location-note""#)
+                .unwrap();
+            html[at..at + html[at..].find('>').unwrap()].contains(" open")
+        };
+        let html = picker("region").for_events().render_once().unwrap();
+        check!(html.contains("Mark the area on the map, describe it in a location note, or both."));
+        check!(html.contains("<summary>+ Add a location note</summary>"));
+        check!(!note_open(&html));
+        check!(html.contains(r#"data-problem-for="regions" aria-describedby="regions-help""#));
+
+        // Refused without either, both are marked, and the note is open.
+        let error = FormError::missing("regions", "Mark the area.").also("location_description");
+        let html = picker("region")
+            .for_events()
+            .errors(&error.into())
+            .render_once()
+            .unwrap();
+        check!(note_open(&html));
+        check!(html.contains(
+            r#"data-problem-for="regions" aria-invalid="true" aria-describedby="regions-problem regions-help""#
+        ));
+        check!(html.contains(r#"<p id="regions-problem" class="field-problem" data-for="regions location_description">"#));
     }
 
     #[test]

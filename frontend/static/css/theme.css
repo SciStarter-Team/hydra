@@ -4,7 +4,7 @@
   --color-orange-hover: #c45306;
   --color-action-blue: #0071c2;
   --color-action-blue-hover: #0a619f;
-  --color-purple: #25284f;
+  --color-purple: #23284e;
   --color-line-blue: #c8e9f8;
   --color-bg-blue: #e8f8ff;
   --color-line-purple: #f4f1fd;
@@ -20,10 +20,10 @@
   --color-bg-cool: #f3f7fd;
 
   /** NEW COLOR SCHEME ***/
-  /* --color-primary: #04B2D9; */
+  /* --color-primary: #00B1D8; */
   --color-primary: #04A0C3;
   /* --color-primary-dark: #050067; */
-  --color-primary-dark: #24284E;
+  --color-primary-dark: #23284E;
   /* --color-primary-dark: #14115b; */
   /* --color-primary-action: #0071B8; */
   --color-primary-action: #037F9B;
@@ -31,10 +31,10 @@
   /* --color-primary-action-dark:#004f81; */
   /* 0579CC */
   --color-primary-light: #E8F7FF;
-  --color-accent1: #F54017;
+  --color-accent1: #EE4323;
   --color-accent1-dark: #B92D0E;
   /* Accent1 deepened just enough for white text to pass WCAG AA (4.8:1);
-     accent1 itself only reaches 3.7:1, so it is for large text only. */
+     accent1 itself only reaches 3.8:1, so it is for large text only. */
   --color-accent1-action: #D63511;
   --color-accent2: #ADBD49;
   --color-accent2-dark: #76801a;

@@ -63,7 +63,7 @@ const STATE_KEY: &str = "google_authorize_state";
 /// GET `/staff/google-authorize` — the button that starts the handshake.
 #[handler]
 pub async fn authorize_form() -> Response {
-    let html = "<!doctype html><html><head><meta charset=\"utf-8\">\
+    let html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Authorize Google Integrations</title>\
          <style>body{font-family:sans-serif;margin:2rem;max-width:560px;}</style>\
          </head><body><h1>Authorize Google integrations</h1>\
@@ -183,7 +183,7 @@ pub async fn authorized(
             if index == 0 {
                 return Some((
                     Ok::<_, std::io::Error>(String::from(
-                        "<!doctype html><html><head><meta charset=\"utf-8\">\
+                        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
                      <title>Google Integrations</title>\
                      <style>body{font-family:sans-serif;margin:2rem;max-width:720px;}\
                      .miss{color:#b00;}.skip{color:#888;}</style></head><body>\
@@ -304,7 +304,7 @@ fn message(body: &str) -> Response {
     Response::builder()
         .content_type("text/html; charset=utf-8")
         .body(format!(
-            "<!doctype html><html><head><meta charset=\"utf-8\">\
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
              <title>Google Integrations</title>\
              <style>body{{font-family:sans-serif;margin:2rem;max-width:560px;}}</style>\
              </head><body><p>{body}</p>\

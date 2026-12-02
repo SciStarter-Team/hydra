@@ -137,7 +137,7 @@ fn part_count(count: usize) -> usize {
 }
 
 /// The public pages served by routes of their own rather than by entities.
-fn fixed_pages() -> [&'static str; 17] {
+fn fixed_pages() -> [&'static str; 18] {
     [
         "/",
         "/finder",
@@ -146,6 +146,7 @@ fn fixed_pages() -> [&'static str; 17] {
         "/citizensciencemonth",
         "/citizensciencemonth/participate",
         "/api",
+        crate::brand::PATH,
         crate::ambassador::DIRECTORY_PATH,
         training::foundations::BASE_PATH,
         DataEthicsLanguage::English.base_path(),

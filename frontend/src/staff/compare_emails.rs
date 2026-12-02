@@ -191,7 +191,7 @@ const PAGE_STYLE: &str = "<style>body{font-family:sans-serif;margin:2rem;max-wid
 
 fn form_html(error: Option<&str>) -> String {
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Compare Emails</title>",
     );
     html.push_str(PAGE_STYLE);
@@ -316,7 +316,7 @@ pub async fn compare_emails(multipart: Multipart) -> Result<Response, anyhow::Er
         .count();
 
     let mut html = String::from(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Compare Emails</title>",
     );
     html.push_str(PAGE_STYLE);

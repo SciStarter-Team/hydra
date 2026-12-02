@@ -3,7 +3,7 @@
 <% let limited = self.attendance == Attendance::Limited; %>
 <%# The audience and its ages are asked only of an event for a specific
     audience; the server reads them only then. %>
-<div data-attendance>
+<div class="add-stack" data-attendance>
   <fieldset class="choice-group">
     <legend<% if !self.legend_shown { %> class="sr-only"<% } %>>Who can participate?<% if self.legend_shown { %><span class="pill-required" aria-hidden="true"> *</span><% } %></legend>
     <div class="radio-options">
@@ -19,7 +19,7 @@
       </div>
     </div>
   </fieldset>
-  <div class="attendance-ages" data-limited-only <% if !limited { %>hidden<% } %>>
+  <div data-limited-only <% if !limited { %>hidden<% } %>>
     <%+ self.ages %>
   </div>
 </div>

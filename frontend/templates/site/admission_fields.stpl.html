@@ -4,7 +4,7 @@
 <fieldset class="choice-group" data-admission data-problem-holder>
   <legend<% if !self.legend_shown { %> class="sr-only"<% } %>>Admission<% if self.legend_shown { %><span class="pill-required" aria-hidden="true"> *</span><% } %></legend>
   <div class="radio-options">
-    <% for answer in Admission::ALL { %>
+    <% for answer in Admission::offered(self.kept) { %>
     <label class="radio-option">
       <input type="radio" name="admission" value="<%= answer.as_str() %>" required<% if self.admission == Some(answer) { %> checked<% } %><% if let Some(problem) = &problem { %> aria-invalid="true" aria-describedby="<%= problem %>"<% } %>>
       <span><%= answer.label() %></span>
@@ -19,7 +19,7 @@
     </fieldset>
     <% } Admission::Donation => { %>
     <fieldset class="radio-option-field border-0 m-0" data-cost-for="donation" <% if !asked { %>hidden disabled<% } %>>
-      <% let field = FloatingField::new(FieldKind::Text, "cost", "Suggested donation amount (optional)", self.cost).id("donation-amount").hint("e.g., $10"); %>
+      <% let field = FloatingField::new(FieldKind::Text, "cost", "Suggested donation amount", self.cost).id("donation-amount").hint("e.g., $10"); %>
       <% if asked { %><%+ field.errors(self.errors) %><% } else { %><%+ field.marked_by(self.errors) %><% } %>
     </fieldset>
     <% } Admission::Free => {} } %>

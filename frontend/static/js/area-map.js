@@ -6,6 +6,8 @@
 // - `scistarter_maps.area_map(container, geometry)` makes a map of an area,
 //   a GeoJSON geometry, fitted; `scistarter_maps.show_area(map, geometry)`
 //   shows another on it.
+// - `scistarter_maps.dot()` makes the dot that marks a place on a map, as an
+//   element for a MapLibre marker.
 //
 // A part of an area too small to see at the map's zoom, such as one city of
 // several across a country, is marked with a dot as well, which zooms to it
@@ -16,8 +18,14 @@
 
   var STYLE = 'https://tiles.openfreemap.org/styles/liberty';
   var COLOUR = '#037F9B';
-  // Coral Action, the dots marking parts too small to see.
-  var DOT = '#D63511';
+
+  // The dot marking a place, or a part of an area too small to see: Coral
+  // Action ringed in white. Against the area's blue, the pair colour-blind
+  // readers still tell apart, and darker than the map beneath, the ring
+  // parting it from water, land and its neighbours. MapLibre strokes a
+  // circle outside its radius, where Leaflet strokes across it: 5.75 and 2.5
+  // here is orrery's 7 and 2.5, the same disc and ring.
+  var DOT = { radius: 5.75, colour: '#D63511', ring: '#fff', ring_width: 2.5 };
 
   // A part narrower and shorter than this many pixels is marked with a dot.
   var SMALL = 20;
@@ -115,23 +123,17 @@
     map.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': COLOUR, 'fill-opacity': 0.25 } });
     map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': COLOUR, 'line-width': 2 } });
 
-    // A dot is Coral Action ringed in white: against the area's blue, the
-    // pair colour-blind readers still tell apart, and darker than the map
-    // beneath, the ring parting it from water, land and its neighbours.
-    // MapLibre strokes a circle outside its radius, where Leaflet strokes
-    // across it: 5.75 and 2.5 here is orrery's 7 and 2.5, the same disc
-    // and ring.
     map.addSource('area-dots', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({
       id: 'area-dots',
       type: 'circle',
       source: 'area-dots',
       paint: {
-        'circle-radius': 5.75,
-        'circle-color': DOT,
+        'circle-radius': DOT.radius,
+        'circle-color': DOT.colour,
         'circle-opacity': 1,
-        'circle-stroke-color': '#fff',
-        'circle-stroke-width': 2.5
+        'circle-stroke-color': DOT.ring,
+        'circle-stroke-width': DOT.ring_width
       }
     });
     map.on('zoomend', function () { mark_small(map); });
@@ -166,5 +168,22 @@
     return map;
   }
 
-  window.scistarter_maps = { load: load, area_map: area_map, show_area: show_area };
+  // The dot, as an element for a MapLibre marker.
+  function dot() {
+    var element = document.createElement('span');
+    var size = 2 * (DOT.radius + DOT.ring_width) + 'px';
+    Object.assign(element.style, {
+      display: 'block',
+      boxSizing: 'border-box',
+      width: size,
+      height: size,
+      border: DOT.ring_width + 'px solid ' + DOT.ring,
+      borderRadius: '50%',
+      background: DOT.colour,
+      cursor: 'pointer'
+    });
+    return element;
+  }
+
+  window.scistarter_maps = { load: load, area_map: area_map, show_area: show_area, dot: dot };
 })();

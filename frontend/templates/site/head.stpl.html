@@ -11,7 +11,8 @@
   <%# Leaving out WebAwesome's native.css on purpose, it's optional and would conflict with Tailwind %>
   <link rel="stylesheet" href="/-static/webawesome/styles/themes/default.css" />
   <script type="module" src="/-static/js/webawesome.js"></script>
-  <style>body:not([data-loading-phase-over]):has(:not(:defined)),:not(:defined){opacity:0;}</style>
+  <%# Where scripts are off nothing ever becomes defined, so nothing is hidden. %>
+  <style>@media (scripting: enabled){body:not([data-loading-phase-over]):has(:not(:defined)),:not(:defined){opacity:0;}}</style>
   <script>setTimeout(() => {document.body.dataset.loadingPhaseOver=true;}, 2000);</script>
 <% } %>
 <% if self.enable_maplibre { %>
@@ -86,6 +87,7 @@
   <script src="/-static/js/project-form.js" defer></script>
 <% } %>
 <script src="/-static/js/scripts.js" defer></script>
+<script src="/-static/js/site-menu.js" defer></script>
 <script src="/-static/js/social_share.js" defer></script>
 <script src="/-static/js/pagelife.js" defer></script>
 <script src="/-static/js/tabs.js" defer></script>

@@ -8,7 +8,10 @@ use url::form_urlencoded;
 
 use crate::choice::{ChoiceList, ChoiceLists, ChoiceValue};
 
-use super::query::{Filter, FinderQuery, Sort, coordinate};
+use super::{
+    link::choice_param,
+    query::{Filter, FinderQuery, Sort, coordinate},
+};
 
 /// What a Project Finder address asks for.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -70,14 +73,13 @@ impl FinderParams {
         self.text("back")
     }
 
-    /// The slugs of the values of `list` given for `name`. A value that
-    /// names nothing is kept as given, and so matches nothing, as orrery's
+    /// The slugs of the values given of `list`. A value that names nothing is kept as given, and so matches nothing, as orrery's
     /// search finds nothing for a value it doesn't know.
-    fn choices(&self, name: &str, list: ChoiceList, lists: &ChoiceLists) -> Vec<String> {
+    pub fn choices(&self, list: ChoiceList, lists: &ChoiceLists) -> Vec<String> {
         let values = lists.get(list);
         let mut slugs: Vec<String> = Vec::new();
         for given in self
-            .all(name)
+            .all(choice_param(list))
             .map(str::trim)
             .filter(|given| !given.is_empty())
         {
@@ -110,9 +112,9 @@ impl FinderParams {
             location: self.text("location"),
             longitude: coordinate(self.last("longitude")),
             latitude: coordinate(self.last("latitude")),
-            activity: self.choices("activity", ChoiceList::Activity, lists),
-            topic: self.choices("topic", ChoiceList::Topic, lists),
-            audience: self.choices("audience", ChoiceList::Audience, lists),
+            activity: self.choices(ChoiceList::Activity, lists),
+            topic: self.choices(ChoiceList::Topic, lists),
+            audience: self.choices(ChoiceList::Audience, lists),
             filters,
             sort: Sort::from_param(self.last("ordering").unwrap_or_default()),
             tag: self.text("tag"),

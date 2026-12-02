@@ -44,7 +44,7 @@ const NAME_MAX_LINES: usize = 3;
 const NAME_MIN_SIZE: f32 = 40.0;
 
 const CORAL: &str = "#D63511";
-const NAVY: &str = "#24284E";
+const NAVY: &str = "#23284E";
 const ACTION_BLUE: &str = "#037F9B";
 const LIGHT_BLUE: &str = "#E8F7FF";
 

@@ -96,7 +96,7 @@
     display: none;
 }
 
-#logged-in-nav-mobile-more {
+#site-nav-more {
     position: relative;
 }
 
@@ -118,6 +118,15 @@
     opacity: 1;
 }
 
+/* Without scripts nothing can open the rest of the menu but the focus. */
+@media (scripting: none) {
+    #logged-in-nav-mobile:focus-within #logged-in-nav-mobile-hidden {
+        bottom: calc(100% + 20px);
+        visibility: visible;
+        opacity: 1;
+    }
+}
+
 
 #logged-in-nav-mobile-hidden::after {
     content:'';
@@ -128,7 +137,7 @@
    height: 0px;
    border-style: solid;
    border-width: 16px 13.5px 0 13.5px;
-   border-color: #24284E transparent transparent transparent;
+   border-color: #23284E transparent transparent transparent;
    transform: rotate(0deg);
 }
 

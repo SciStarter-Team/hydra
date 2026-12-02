@@ -20,10 +20,10 @@ fn a_zero_or_unreadable_coordinate_is_no_coordinate() {
 
 #[test]
 fn every_filter_is_read_back_from_its_number() {
-    for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99] {
+    for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 99] {
         check!(Filter::from_code(code).map(Filter::code) == Some(code));
     }
-    check!(Filter::from_code(11) == None);
+    check!(Filter::from_code(13) == None);
 }
 
 #[test]
@@ -611,13 +611,37 @@ async fn a_search_only_a_project_can_answer_lists_no_events() {
     add_event(&pool, "event", "Event", 1, "").await;
 
     let query = FinderQuery {
-        filters: vec![Filter::Outdoors],
+        filters: vec![Filter::OnlyOutdoors],
         ..FinderQuery::default()
     };
     check!(found(&pool, &query).await == ["outdoors"]);
 
     let topic_only = FinderQuery::default();
     check!(found(&pool, &topic_only).await.len() == 2);
+}
+
+#[tokio::test]
+async fn what_can_be_done_indoors_may_also_be_done_outdoors() {
+    let pool = database(None).await;
+
+    add_project(&pool, "in", "In", "outdoors = 0, indoors = 1").await;
+    add_project(&pool, "out", "Out", "outdoors = 1, indoors = 0").await;
+    add_project(&pool, "both", "Both", "outdoors = 1, indoors = 1").await;
+    add_project(&pool, "neither", "Neither", "outdoors = 0, indoors = 0").await;
+
+    for (filter, expected) in [
+        (Filter::Indoors, ["both", "in"].as_slice()),
+        (Filter::Outdoors, &["both", "out"]),
+        (Filter::OnlyOutdoors, &["out"]),
+    ] {
+        let query = FinderQuery {
+            filters: vec![filter],
+            ..FinderQuery::default()
+        };
+        let mut slugs = found(&pool, &query).await;
+        slugs.sort();
+        check!(slugs == expected, "{filter:?}");
+    }
 }
 
 #[tokio::test]

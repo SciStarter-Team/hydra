@@ -1,0 +1,24 @@
+<%# One of the dates the event's page lists: `session`. %>
+<li class="event__session">
+  <% if session.spans_days() { %>
+  <div class="detail__fact">
+    <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %>
+    <span><%- self.span(session.begin, session.end, crate::local_time::TimeFormat::LongDate) %><% if session.is_over(now) { %> <span class="event__over">(ended)</span><% } %></span>
+  </div>
+  <% } else { %>
+  <div class="detail__fact">
+    <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %>
+    <span><%- self.time(session.begin, crate::local_time::TimeFormat::LongDate) %><% if session.is_over(now) { %> <span class="event__over">(ended)</span><% } %></span>
+  </div>
+  <div class="detail__fact">
+    <%+ crate::component::line_icon::LineIcon::Clock.with_class("detail__icon") %>
+    <span>
+      <% if let Some(end) = session.given_end() { %>
+      <%- self.span(session.begin, end, crate::local_time::TimeFormat::Time) %>
+      <% } else { %>
+      <%- self.time(session.begin, crate::local_time::TimeFormat::Time) %>
+      <% } %>
+    </span>
+  </div>
+  <% } %>
+</li>

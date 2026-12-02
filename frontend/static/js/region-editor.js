@@ -19,7 +19,7 @@
 
   var MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
   var PRIMARY = "#037F9B";
-  var ACCENT = "#F54017";
+  var ACCENT = "#EE4323";
   var registry = [];
 
   function init(root) {
@@ -123,6 +123,9 @@
       if (map.getSource("region-line")) map.getSource("region-line").setData(lineData());
       if (map.getSource("region-verts")) map.getSource("region-verts").setData(vertexData());
       status();
+      // The form's field has been filled in by drawing rather than by typing
+      // (js/detail-form.js listens).
+      root.dispatchEvent(new CustomEvent("ss:changed", { bubbles: true }));
     }
 
     function fitToRings() {
