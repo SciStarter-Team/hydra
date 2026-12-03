@@ -305,6 +305,17 @@ impl ChoiceValue {
 }
 
 impl ChoiceValue {
+    /// What visitors read the value as: its name, but that an event held
+    /// online is called what its place is, whose own name orrery's Vue pages
+    /// look for.
+    pub fn shown_name(&self) -> &str {
+        if OrreryValue::EVENT_ONLINE.is(self) {
+            crate::event::detail::Place::VIRTUAL
+        } else {
+            &self.name
+        }
+    }
+
     /// Whether forms offer the value to a project or event saved with
     /// `kept`, slugs of its list: unless it is deprecated, or `kept` holds
     /// it, so that an edit never drops a saved answer.

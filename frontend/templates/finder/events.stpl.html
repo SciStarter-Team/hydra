@@ -47,7 +47,8 @@
             </button>
             <p class="finder__message" role="status" data-location-message></p>
           </div>
-          <label class="finder__choice finder__choice--with-online"><input type="checkbox" name="online" value="1"<% if search.with_online { %> checked<% } %>> <span>Include online events</span></label>
+          <label class="finder__choice finder__choice--with-online"><input type="checkbox" name="online" value="1"<% if search.with_online { %> checked<% } %>> <span>Include virtual events</span></label>
+          <label class="finder__choice finder__choice--with-anywhere"><input type="checkbox" name="anywhere" value="1"<% if search.with_anywhere { %> checked<% } %>> <span>Include events you can do anywhere</span></label>
         </div>
 
         <fieldset class="finder__choices finder__choices--dates">
@@ -112,11 +113,11 @@
 
         <% if self.nothing_near && self.total > 0 { %>
         <p class="finder__notice" role="status">
-          <% if !search.place_unknown() { %>We found no upcoming events <%= search.location.nearness() %><% if search.display == Display::Map { %> to put on the map<% } else if !self.chips.is_empty() { %> for this search<% } %>, so these are from anywhere, online events included.<% } else if search.whereabouts == Whereabouts::NearMe { %>We couldn&rsquo;t tell where you are, so these are events from anywhere, online events included.<% } else if search.location.name.is_empty() { %>Enter a location to find events near it. Until then, these are events from anywhere, online events included.<% } else { %>We couldn&rsquo;t find &ldquo;<%= &search.location.name %>&rdquo;, so these are events from anywhere, online events included.<% } %>
+          <% if !search.place_unknown() { %>We found no upcoming events <%= search.location.nearness() %><% if search.display == Display::Map { %> to put on the map<% } else if !self.chips.is_empty() { %> for this search<% } %>, so these are from all locations, virtual events included.<% } else if search.whereabouts == Whereabouts::NearMe { %>We couldn&rsquo;t tell where you are, so these are events from all locations, virtual events included.<% } else if search.location.name.is_empty() { %>Enter a location to find events near it. Until then, these are events from all locations, virtual events included.<% } else { %>We couldn&rsquo;t find &ldquo;<%= &search.location.name %>&rdquo;, so these are events from all locations, virtual events included.<% } %>
           <%+ self.change_location.clone() %>
         </p>
         <% } else if search.whereabouts.is_near_somewhere() && !self.nothing_near { %>
-        <p class="finder__near">Events <strong><%= search.location.nearness() %></strong><% if search.with_online { %>, and online events<% } %>. <%+ self.change_location.clone() %></p>
+        <p class="finder__near">Events <strong><%= search.location.nearness() %></strong><%= search.besides_near() %>. <%+ self.change_location.clone() %></p>
         <% } %>
         <% if !self.offers.is_empty() { %>
         <p class="finder__offers" hx-boost:inherited="true"><span><% if self.nothing_near { %>Show instead:<% } else { %>Also show:<% } %></span>
@@ -142,7 +143,7 @@
         <% if self.total > 0 { %>
         <div class="finder__map" data-events-map="finder-map-events"><div class="finder__map-display"></div></div>
         <script type="application/json" id="finder-map-events"><%- &self.mapped %></script>
-        <p class="finder__help">Events held online, or across an area rather than at a place, aren&rsquo;t on the map; the list shows them.</p>
+        <p class="finder__help">Virtual events and events you can do anywhere aren&rsquo;t on the map. The list shows them.</p>
         <% } %>
         <% } else { %>
         <div class="finder__grid finder__grid--events">

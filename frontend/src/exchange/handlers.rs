@@ -937,7 +937,12 @@ async fn load_exchange_event_detail(id: Ulid, slug: &str) -> Result<ExchangeEven
         .into_iter()
         .filter(|list| *list != ChoiceList::EventProgram)
     {
-        event_types.extend(ChoiceValue::names_of_target(list, &id_str).await?);
+        event_types.extend(
+            ChoiceValue::picked_by(list, &id_str)
+                .await?
+                .iter()
+                .map(|value| value.shown_name().to_owned()),
+        );
     }
 
     Ok(ExchangeEventDetail {

@@ -608,10 +608,10 @@ pub const PROJECT: Schema = Schema {
                 },
                 Field {
                     key: "entirely_online",
-                    label: Some("Online"),
+                    label: Some("Virtual"),
                     holds: YES_OR_NO,
                     required: Required::No,
-                    about: "Whether the project takes place online.",
+                    about: "Whether the project is virtual: done entirely on the internet.",
                     api: Api::Same,
                     kind: Kind::Flag,
                 },

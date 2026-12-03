@@ -772,7 +772,7 @@ struct CsmEvent {
 impl CsmEvent {
     fn location_display(&self) -> String {
         if self.entirely_online {
-            return "Online".to_string();
+            return crate::event::detail::Place::VIRTUAL.to_string();
         }
         if self.anywhere {
             return "Anywhere".to_string();
@@ -1327,7 +1327,7 @@ mod tests {
         };
 
         check!(event(false, true).location_display() == "Anywhere");
-        check!(event(true, true).location_display() == "Online");
+        check!(event(true, true).location_display() == "Virtual");
         check!(event(false, false).location_display() == "1 Main St");
     }
 }

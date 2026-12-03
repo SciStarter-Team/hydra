@@ -93,7 +93,7 @@
               <% if !locality.is_empty() { %><%= &locality %><br><% } %>
               <% if !country.is_empty() { %><%= country %><% } %>
             </p>
-            <% if *also_online { %><p>Also online</p><% } %>
+            <% if *also_online { %><p>Also virtual</p><% } %>
             <% } Place::Unstated => {} } %>
             <% if !event.location_note.is_empty() { %>
             <p class="detail__note"><%= &event.location_note %></p>

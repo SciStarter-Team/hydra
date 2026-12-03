@@ -66,8 +66,8 @@ struct FilterChoice {
 const FILTER_CHOICES: &[FilterChoice] = &[
     FilterChoice {
         filter: Filter::Online,
-        label: "can be done online",
-        chip: "Online",
+        label: "can be done virtually",
+        chip: "Virtual",
         group: FilterGroup::Only,
     },
     FilterChoice {
@@ -590,7 +590,7 @@ mod tests {
         let chips = chips(&query, &ChoiceLists::default());
 
         let labels: Vec<&str> = chips.iter().map(|chip| chip.label.as_str()).collect();
-        check!(labels == vec!["SciStarter Affiliates", "Online", "Projects only"]);
+        check!(labels == vec!["SciStarter Affiliates", "Virtual", "Projects only"]);
         check!(chips[0].address == "/finder?phrase=bird&filters=1&events=false");
         check!(chips[2].address == "/finder?phrase=bird&filters=1&filters=4");
     }

@@ -87,13 +87,13 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
 
     let place = match &event.place {
         Place::Unstated => String::new(),
-        Place::Virtual => "Virtual".into(),
+        Place::Virtual => Place::VIRTUAL.into(),
         Place::Anywhere => "Anywhere on the planet".into(),
         Place::Area { label, .. } => inline(label),
         Place::Venue { also_online, .. } => {
             let mut venue = inline(&event.location_line());
             if *also_online {
-                venue.push_str(". Also online");
+                venue.push_str(". Also virtual");
             }
             venue
         }

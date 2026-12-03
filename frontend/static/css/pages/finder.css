@@ -222,14 +222,15 @@
     display: none;
 }
 
-#finder-page .finder__field > .finder__choice--with-online {
+#finder-page .finder__field > :is(.finder__choice--with-online, .finder__choice--with-anywhere) {
     display: flex;
     margin: 8px 0 0;
     font-weight: 400;
     color: var(--detail-text);
 }
 
-#finder-page .is-only-online[data-whereabouts] > .finder__choice--with-online {
+#finder-page .is-only-online[data-whereabouts] > .finder__choice--with-online,
+#finder-page .is-enhanced[data-whereabouts]:not(.is-near-somewhere) > .finder__choice--with-anywhere {
     display: none;
 }
 

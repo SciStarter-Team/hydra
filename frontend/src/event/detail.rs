@@ -101,6 +101,9 @@ pub struct StoredPlace<'a> {
 }
 
 impl Place {
+    /// What an event held online is said to be.
+    pub const VIRTUAL: &str = "Virtual";
+
     /// Where the event `stored` describes is held. Every part is trimmed.
     pub fn stored(stored: StoredPlace) -> Place {
         let trimmed = |text: &str| text.trim().to_string();
@@ -153,7 +156,7 @@ impl Place {
     pub fn lines(&self) -> Vec<String> {
         match self {
             Place::Unstated => Vec::new(),
-            Place::Virtual => vec!["Virtual".to_owned()],
+            Place::Virtual => vec![Place::VIRTUAL.to_owned()],
             Place::Anywhere => vec!["Anywhere on the planet".to_owned()],
             Place::Area { label, .. } => vec![label.clone()],
             Place::Venue {
@@ -554,7 +557,7 @@ impl EventDetail {
     pub fn location_line(&self) -> String {
         match &self.place {
             Place::Unstated | Place::Anywhere => String::new(),
-            Place::Virtual => "Online".into(),
+            Place::Virtual => Place::VIRTUAL.into(),
             Place::Area { label, .. } => label.clone(),
             Place::Venue {
                 name,
@@ -709,7 +712,7 @@ pub(crate) mod tests {
         );
 
         event.place = Place::Virtual;
-        check!(event.location_line() == "Online");
+        check!(event.location_line() == "Virtual");
     }
 
     #[test]

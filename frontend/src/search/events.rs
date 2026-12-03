@@ -1,12 +1,13 @@
 //! The Event Finder, at `/events`, as orrery's (`src/finder/events.rs`
 //! there): the upcoming events, searched by where they're held (near the
-//! visitor, near a place, or anywhere), whether online ones are wanted too,
-//! when, and what type, with the results as cards or on a map.
+//! visitor, near a place, or in all locations), whether ones online or that
+//! can be done anywhere are wanted too, when, and what type, with the results
+//! as cards or on a map.
 //!
 //! It opens with what's near the visitor, as far as their network address
-//! tells, and offers what's further away or online from there. A search
-//! near somewhere that finds nothing shows what's anywhere instead, and
-//! says so.
+//! tells, and offers what's online or can be done anywhere from there. A
+//! search near somewhere that finds nothing shows what's in all locations
+//! instead, and says so.
 //!
 //! The types an address asks for are given by list (`format`, `venue`,
 //! `program`, by slug), since a slug names a value only within its list;
@@ -32,8 +33,8 @@ use super::{
     pager::Pager,
     params::FinderParams,
     query::{
-        Hit, HitKind, Located, OnlineEvents, coordinate, push_in_state,
-        push_online_event_condition, push_search_point, push_tag_condition,
+        Hit, HitKind, Located, OnlineEvents, coordinate, done_anywhere, held_somewhere,
+        push_in_state, push_online_event_condition, push_search_point, push_tag_condition,
     },
     view::{Chip, SearchLog, address},
     when::{Month, When},
@@ -44,6 +45,7 @@ use crate::{
         Head,
         detail_page::{PageHead, page_response},
     },
+    event::type_is_chosen,
     geocode::us_states::{self, UsState},
     middleware::{
         analytics::{Device, Interaction},
@@ -83,7 +85,7 @@ pub enum Whereabouts {
     /// At a place they name.
     AtPlace,
 
-    Anywhere,
+    AllLocations,
 
     /// Online, and nothing else.
     Online,
@@ -93,7 +95,7 @@ impl Whereabouts {
     pub const ALL: [Whereabouts; 4] = [
         Whereabouts::NearMe,
         Whereabouts::AtPlace,
-        Whereabouts::Anywhere,
+        Whereabouts::AllLocations,
         Whereabouts::Online,
     ];
 
@@ -105,7 +107,7 @@ impl Whereabouts {
 
     pub fn param(self) -> &'static str {
         match self {
-            Whereabouts::Anywhere => "any",
+            Whereabouts::AllLocations => "any",
             Whereabouts::Online => "online",
             Whereabouts::NearMe => "near",
             Whereabouts::AtPlace => "place",
@@ -114,8 +116,8 @@ impl Whereabouts {
 
     pub fn label(self) -> &'static str {
         match self {
-            Whereabouts::Anywhere => "Anywhere",
-            Whereabouts::Online => "Online only",
+            Whereabouts::AllLocations => "All locations",
+            Whereabouts::Online => "Virtual only",
             Whereabouts::NearMe => "Near me",
             Whereabouts::AtPlace => "Other location…",
         }
@@ -125,7 +127,7 @@ impl Whereabouts {
     pub fn is_near_somewhere(self) -> bool {
         match self {
             Whereabouts::NearMe | Whereabouts::AtPlace => true,
-            Whereabouts::Anywhere | Whereabouts::Online => false,
+            Whereabouts::AllLocations | Whereabouts::Online => false,
         }
     }
 }
@@ -155,6 +157,10 @@ pub struct EventSearch {
 
     /// Whether online events are wanted as well as the ones held there.
     pub with_online: bool,
+
+    /// Whether events that can be done anywhere are wanted as well as the
+    /// ones near somewhere.
+    pub with_anywhere: bool,
 
     pub when: When,
 
@@ -198,7 +204,8 @@ impl EventSearch {
     /// `online`, present with any value or none, asks for online events:
     /// beside `where`, as well as the events there; without it, for nothing
     /// else, as orrery's Vue finder's addresses asked, which links still
-    /// use, as they do `place`.
+    /// use, as they do `place`. `anywhere`, the same way, asks for events
+    /// that can be done anywhere beside the ones near somewhere.
     pub fn of(params: &FinderParams, lists: &ChoiceLists) -> EventSearch {
         let given = params.last("where").unwrap_or_default();
         let mut whereabouts = Whereabouts::from_param(given).unwrap_or_default();
@@ -251,6 +258,8 @@ impl EventSearch {
         EventSearch {
             whereabouts,
             with_online: online && whereabouts != Whereabouts::Online,
+            with_anywhere: params.all("anywhere").next().is_some()
+                && whereabouts.is_near_somewhere(),
             location: Location {
                 name: location,
                 point: coordinate(params.last("longitude"))
@@ -281,7 +290,7 @@ impl EventSearch {
     /// the same search: what differs from the search the page opens with.
     pub fn params(&self) -> Vec<(&'static str, String)> {
         let mut params = Vec::new();
-        if self.whereabouts != Whereabouts::default() || self.with_online {
+        if self.whereabouts != Whereabouts::default() || self.with_online || self.with_anywhere {
             params.push(("where", self.whereabouts.param().to_owned()));
         }
         if self.whereabouts == Whereabouts::AtPlace {
@@ -295,6 +304,9 @@ impl EventSearch {
         }
         if self.with_online {
             params.push(("online", "1".to_owned()));
+        }
+        if self.with_anywhere {
+            params.push(("anywhere", "1".to_owned()));
         }
         if self.when != When::Any {
             params.push(("when", self.when.param().to_owned()));
@@ -422,13 +434,14 @@ impl EventSearch {
         self.whereabouts.is_near_somewhere() && self.area().is_none()
     }
 
-    /// The same search of everything: held anywhere, or online. It's what's
-    /// shown when there's nothing near.
+    /// The same search of everything: in all locations, and online. It's
+    /// what's shown when there's nothing near.
     fn everywhere(&self) -> EventSearch {
         EventSearch {
-            whereabouts: Whereabouts::Anywhere,
+            whereabouts: Whereabouts::AllLocations,
             location: Location::default(),
             with_online: true,
+            with_anywhere: false,
             ..self.clone()
         }
     }
@@ -448,6 +461,7 @@ impl EventSearch {
             whereabouts: Whereabouts::Online,
             location: Location::default(),
             with_online: false,
+            with_anywhere: false,
             ..self.clone()
         }
     }
@@ -457,26 +471,36 @@ impl EventSearch {
         let mut wider = Vec::new();
         if self.whereabouts != Whereabouts::Online && !self.with_online {
             wider.push((
-                "Online events",
+                "Virtual events",
                 EventSearch {
                     with_online: true,
                     ..self.clone()
                 },
             ));
         }
-        match self.whereabouts {
-            Whereabouts::NearMe | Whereabouts::AtPlace => wider.push((
-                "Events anywhere in the world",
+        if self.whereabouts.is_near_somewhere() && !self.with_anywhere {
+            wider.push((
+                "Events you can do anywhere",
                 EventSearch {
-                    whereabouts: Whereabouts::Anywhere,
-                    location: Location::default(),
+                    with_anywhere: true,
                     ..self.clone()
                 },
-            )),
-            Whereabouts::Online => wider.push(("Events held in person", self.everywhere())),
-            Whereabouts::Anywhere => {}
+            ));
+        }
+        if self.whereabouts == Whereabouts::Online {
+            wider.push(("Events that aren’t virtual", self.everywhere()));
         }
         wider
+    }
+
+    /// What's searched besides what's near, as a phrase to follow it.
+    pub fn besides_near(&self) -> &'static str {
+        match (self.with_online, self.with_anywhere) {
+            (false, false) => "",
+            (true, false) => ", and virtual events",
+            (false, true) => ", and events you can do anywhere",
+            (true, true) => ", virtual events, and events you can do anywhere",
+        }
     }
 
     /// Everything after `SELECT …`: the published events with a session in
@@ -500,8 +524,8 @@ impl EventSearch {
 
         match self.whereabouts {
             Whereabouts::Online => push_online_event_condition(qb),
-            Whereabouts::Anywhere if self.with_online => {}
-            Whereabouts::Anywhere => {
+            Whereabouts::AllLocations if self.with_online => {}
+            Whereabouts::AllLocations => {
                 qb.push(" AND NOT ");
                 qb.push(OnlineEvents::Only.test());
             }
@@ -528,16 +552,15 @@ impl EventSearch {
         }
     }
 
-    /// Narrows to what's held in the search's area, and what's online when
-    /// that's wanted too. An event held only online isn't held in an area,
-    /// whatever point or regions it has. A search with no area isn't
+    /// Narrows to what's held in the search's area, and what's online or can
+    /// be done anywhere when that's wanted too. A search with no area isn't
     /// narrowed: nobody knows what would be in it.
     fn push_near(&self, qb: &mut QueryBuilder<Sqlite>) {
         let Some(area) = self.area() else {
             return;
         };
 
-        qb.push(" AND (");
+        qb.push(" AND ((");
         match area {
             Area::Near {
                 longitude,
@@ -558,12 +581,16 @@ impl EventSearch {
             }
             Area::State(state) => push_in_state(qb, Located::Event, state),
         }
+        qb.push(" AND ");
+        qb.push(held_somewhere());
+        qb.push(")");
         if self.with_online {
             qb.push(" OR ");
             qb.push(OnlineEvents::Joinable.test());
-        } else {
-            qb.push(" AND NOT ");
-            qb.push(OnlineEvents::Only.test());
+        }
+        if self.with_anywhere {
+            qb.push(" OR ");
+            qb.push(done_anywhere());
         }
         qb.push(")");
     }
@@ -666,13 +693,10 @@ impl EventSearch {
     }
 }
 
-/// Narrow to the events the map can show: those held at a point. One held
-/// only online isn't, whatever point it has.
+/// Narrow to the events the map can show: those held at a point.
 fn push_on_the_map(qb: &mut QueryBuilder<Sqlite>) {
-    qb.push(
-        " AND ev.point IS NOT NULL AND NOT (ST_X(ev.point) = 0 AND ST_Y(ev.point) = 0) AND NOT ",
-    );
-    qb.push(OnlineEvents::Only.test());
+    qb.push(" AND ev.point IS NOT NULL AND NOT (ST_X(ev.point) = 0 AND ST_Y(ev.point) = 0) AND ");
+    qb.push(held_somewhere());
 }
 
 /// What a search shows, and what else is offered beside it.
@@ -737,7 +761,7 @@ impl Found {
             let count = online.count_in(pool, span).await?;
             if (1..total).contains(&count) {
                 offers.push(Offer {
-                    label: "Only online events",
+                    label: "Only virtual events",
                     address: search_address(&online, 1),
                     count,
                 });
@@ -893,7 +917,7 @@ fn page_content(
 }
 
 /// Whether somebody may see the answer to a request, so that where they are
-/// matters. A crawler is shown events from anywhere.
+/// matters. A crawler is shown events in all locations.
 fn somebody_asked(kind: RequestKind) -> bool {
     match kind {
         RequestKind::Click | RequestKind::Prefetch => true,
@@ -919,13 +943,16 @@ async fn whereabouts_located(
             )
             .await
         }
-        Whereabouts::NearMe | Whereabouts::Anywhere | Whereabouts::Online => Location::default(),
+        Whereabouts::NearMe | Whereabouts::AllLocations | Whereabouts::Online => {
+            Location::default()
+        }
     }
 }
 
 /// The event types the form offers, under the question each list answers:
-/// every value not retired, and any retired one the search asked for. Only
-/// the lists that offer any.
+/// every value an organizer may choose ([`type_is_chosen`]) that isn't
+/// retired, and any other the search asked for. Only the lists that offer
+/// any.
 fn type_groups(lists: &ChoiceLists, search: &EventSearch) -> Vec<TypeGroup> {
     TYPE_LISTS
         .into_iter()
@@ -936,13 +963,13 @@ fn type_groups(lists: &ChoiceLists, search: &EventSearch) -> Vec<TypeGroup> {
                 .get(list)
                 .iter()
                 .filter(|value| {
-                    value.deprecated.is_none()
+                    (value.deprecated.is_none() && type_is_chosen(value))
                         || search
                             .types
                             .iter()
                             .any(|kind| kind.list == list && kind.slug == value.slug)
                 })
-                .map(|value| (value.slug.clone(), value.name.clone()))
+                .map(|value| (value.slug.clone(), value.shown_name().to_owned()))
                 .collect(),
             chosen: search
                 .types
@@ -986,8 +1013,8 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
 
     let whereabouts = match search.whereabouts {
         Whereabouts::NearMe => None,
-        Whereabouts::Anywhere => Some("Anywhere".to_owned()),
-        Whereabouts::Online => Some("Online only".to_owned()),
+        Whereabouts::AllLocations => Some("All locations".to_owned()),
+        Whereabouts::Online => Some("Virtual only".to_owned()),
         Whereabouts::AtPlace if search.location.name.is_empty() => None,
         Whereabouts::AtPlace => Some(capitalized(&search.location.nearness())),
     };
@@ -1004,9 +1031,19 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
 
     if search.with_online {
         add(
-            "Online events too".to_owned(),
+            "Virtual events too".to_owned(),
             EventSearch {
                 with_online: false,
+                ..search.clone()
+            },
+        );
+    }
+
+    if search.with_anywhere {
+        add(
+            "Events you can do anywhere too".to_owned(),
+            EventSearch {
+                with_anywhere: false,
                 ..search.clone()
             },
         );
@@ -1030,7 +1067,7 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
         let Some(value) = named else { continue };
         let mut without = search.clone();
         without.types.retain(|other| other != kind);
-        add(value.name.clone(), without);
+        add(value.shown_name().to_owned(), without);
     }
 
     for (list, chosen) in search.picks() {

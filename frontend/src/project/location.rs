@@ -293,7 +293,7 @@ impl Where {
     pub fn label(&self) -> &str {
         match self {
             Where::Unstated => "",
-            Where::Online => "Online",
+            Where::Online => crate::event::detail::Place::VIRTUAL,
             Where::Anywhere { landuse } if !landuse.is_empty() => landuse,
             Where::Anywhere { .. } => "Global, anywhere on the planet",
             Where::Area { description, .. } if !description.is_empty() => description,
@@ -329,8 +329,8 @@ mod tests {
     }
 
     #[test]
-    fn online_projects_say_online() {
-        assert_eq!(location("Online").label(), "Online");
+    fn online_projects_say_virtual() {
+        assert_eq!(location("Online").label(), "Virtual");
     }
 
     #[test]

@@ -375,7 +375,7 @@ mod tests {
 
         check!(html.contains("<strong>Wildwood State Park</strong>"));
         check!(html.contains("Calverton, New York 11933"));
-        check!(html.contains("Also online"));
+        check!(html.contains("Also virtual"));
     }
 
     #[test]

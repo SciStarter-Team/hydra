@@ -128,6 +128,7 @@
         const choice = where.querySelector('select[name="where"]');
         where.classList.toggle('is-at-place', choice.value === 'place');
         where.classList.toggle('is-only-online', choice.value === 'online');
+        where.classList.toggle('is-near-somewhere', choice.value === 'near' || choice.value === 'place');
     }
 
     /* "Change location": the form's own box, brought into view and focused.

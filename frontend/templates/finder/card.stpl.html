@@ -65,7 +65,7 @@
     <% if !lines.is_empty() { %>
     <li>
       <%+ LineIcon::Pin.with_class("finder-card__icon") %>
-      <div><p class="finder-card__place" title="<%= lines.join(", ") %>"><% for (number, line) in lines.iter().enumerate() { %><% if number > 0 { %><br><% } %><%= line %><% } %><% if let Place::Venue { also_online: true, .. } = &event.place { %><br>Also online<% } %></p><%- coverage_opener(card, self.index) %></div>
+      <div><p class="finder-card__place" title="<%= lines.join(", ") %>"><% for (number, line) in lines.iter().enumerate() { %><% if number > 0 { %><br><% } %><%= line %><% } %><% if let Place::Venue { also_online: true, .. } = &event.place { %><br>Also virtual<% } %></p><%- coverage_opener(card, self.index) %></div>
     </li>
     <% } %>
   </ul>

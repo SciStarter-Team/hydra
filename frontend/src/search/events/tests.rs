@@ -18,6 +18,14 @@ fn lists() -> ChoiceLists {
             deprecated: None,
         },
         ChoiceValue {
+            list: ChoiceList::EventFormat,
+            slug: "online".into(),
+            name: "Online".into(),
+            position: 2,
+            orrery_id: Some(405),
+            deprecated: None,
+        },
+        ChoiceValue {
             list: ChoiceList::EventVenue,
             slug: "park".into(),
             name: "Park".into(),
@@ -56,12 +64,12 @@ fn the_opening_search_needs_no_parameters() {
 }
 
 #[test]
-fn online_events_are_wanted_as_well_or_alone() {
+fn online_events_and_ones_done_anywhere_are_wanted_as_well() {
     // The form's checkbox, and the Vue finder's addresses.
     for (query, whereabouts, with_online) in [
         ("where=near&online=1", Whereabouts::NearMe, true),
-        ("where=any&online=1", Whereabouts::Anywhere, true),
-        ("where=any", Whereabouts::Anywhere, false),
+        ("where=any&online=1", Whereabouts::AllLocations, true),
+        ("where=any", Whereabouts::AllLocations, false),
         ("where=online&online=1", Whereabouts::Online, false),
         ("online=true", Whereabouts::Online, false),
         ("online", Whereabouts::Online, false),
@@ -71,7 +79,19 @@ fn online_events_are_wanted_as_well_or_alone() {
         check!(given.with_online == with_online, "{query}");
     }
 
-    for query in ["where=near&online=1", "where=any&online=1", "where=online"] {
+    // What can be done anywhere is in all locations already.
+    check!(search("where=near&anywhere=1").with_anywhere);
+    check!(search("anywhere").with_anywhere);
+    check!(!search("where=any&anywhere=1").with_anywhere);
+    check!(!search("where=online&anywhere=1").with_anywhere);
+
+    for query in [
+        "where=near&online=1",
+        "where=near&anywhere=1",
+        "where=near&online=1&anywhere=1",
+        "where=any&online=1",
+        "where=online",
+    ] {
         check!(search_address(&search(query), 1) == format!("{PATH}?{query}"));
     }
 }
@@ -94,33 +114,51 @@ fn a_search_can_be_widened_step_by_step() {
     check!(
         wider("format=bioblitz")
             == expected(&[
-                ("Online events", "where=near&online=1&format=bioblitz"),
-                ("Events anywhere in the world", "where=any&format=bioblitz"),
+                ("Virtual events", "where=near&online=1&format=bioblitz"),
+                (
+                    "Events you can do anywhere",
+                    "where=near&anywhere=1&format=bioblitz"
+                ),
             ])
     );
     check!(
         wider("where=near&online=1")
-            == expected(&[("Events anywhere in the world", "where=any&online=1")])
+            == expected(&[(
+                "Events you can do anywhere",
+                "where=near&online=1&anywhere=1"
+            )])
     );
-    check!(wider("where=any") == expected(&[("Online events", "where=any&online=1")]));
-    check!(wider("where=online") == expected(&[("Events held in person", "where=any&online=1")]));
+    check!(wider("where=any") == expected(&[("Virtual events", "where=any&online=1")]));
+    check!(
+        wider("where=online") == expected(&[("Events that aren’t virtual", "where=any&online=1")])
+    );
     check!(wider("where=any&online=1").is_empty());
+    check!(wider("where=near&online=1&anywhere=1").is_empty());
 }
 
 #[test]
 fn a_filter_taken_away_goes_back_to_what_the_page_opens_with() {
-    let chips: Vec<(String, String)> =
-        chips(&search("where=place&location=Ohio&online=1"), &lists())
-            .into_iter()
-            .map(|chip| (chip.label, chip.address))
-            .collect();
+    let chips: Vec<(String, String)> = chips(
+        &search("where=place&location=Ohio&online=1&anywhere=1"),
+        &lists(),
+    )
+    .into_iter()
+    .map(|chip| (chip.label, chip.address))
+    .collect();
     check!(
         chips
             == [
-                ("In Ohio".to_owned(), format!("{PATH}?where=near&online=1")),
                 (
-                    "Online events too".to_owned(),
-                    format!("{PATH}?where=place&location=Ohio")
+                    "In Ohio".to_owned(),
+                    format!("{PATH}?where=near&online=1&anywhere=1")
+                ),
+                (
+                    "Virtual events too".to_owned(),
+                    format!("{PATH}?where=place&location=Ohio&anywhere=1")
+                ),
+                (
+                    "Events you can do anywhere too".to_owned(),
+                    format!("{PATH}?where=place&location=Ohio&online=1")
                 ),
             ]
     );
@@ -137,11 +175,12 @@ fn only_somebody_who_may_see_the_answer_is_looked_for() {
 #[test]
 fn a_search_reads_back_from_its_parameters() {
     let given = search(
-        "where=place&location=Raleigh&longitude=-78.6&latitude=35.8&online=1&when=in-month\
+        "where=place&location=Raleigh&longitude=-78.6&latitude=35.8&online=1&anywhere=1&when=in-month\
          &month=2027-04&tz=America/New_York&format=bioblitz&venue=park&tag=csm&map=",
     );
     check!(given.whereabouts == Whereabouts::AtPlace);
     check!(given.with_online);
+    check!(given.with_anywhere);
     check!(given.display == Display::Map);
     check!(given.types.len() == 2);
 
@@ -240,13 +279,28 @@ fn a_chip_says_the_choice_and_takes_it_away() {
         .into_iter()
         .map(|chip| chip.label)
         .collect();
-    check!(labels == ["Anywhere", "This weekend"]);
+    check!(labels == ["All locations", "This weekend"]);
 
     let given = search("when=in-month&month=2027-04&tz=America/New_York&format=bioblitz");
     let chips = chips(&given, &lists());
     let labels: Vec<&str> = chips.iter().map(|chip| chip.label.as_str()).collect();
     check!(labels == ["April 2027", "Bioblitz"]);
     check!(chips[0].address == "/events?format=bioblitz");
+
+    // The type saying an event is online is offered only to a search that
+    // asked for it, and is read as its place is.
+    let offered = |search: &EventSearch| -> Vec<String> {
+        type_groups(&lists(), search)
+            .into_iter()
+            .flat_map(|group| group.offered)
+            .map(|(_, name)| name)
+            .collect()
+    };
+    check!(offered(&search("")) == ["Bioblitz", "Park"]);
+    let online = search("format=online");
+    check!(offered(&online) == ["Bioblitz", "Virtual", "Park"]);
+    let chips = super::chips(&online, &lists());
+    check!(chips[0].label == "Virtual");
 }
 
 /// The slugs of the events a search lists from now, in its order.
@@ -405,10 +459,27 @@ async fn near_and_online(pool: &SqlitePool) {
     add_event(pool, "online", "Online", 5, &only_online).await;
 }
 
+/// Add an event that can be done anywhere, whose point is only where its
+/// organizers are.
+async fn done_anywhere_near_raleigh(pool: &SqlitePool) {
+    add_event(
+        pool,
+        "done-anywhere",
+        "Done anywhere",
+        6,
+        &format!(
+            "{}, location_type = '{}'",
+            point(35.78, -78.64),
+            crate::project::location::ANYWHERE
+        ),
+    )
+    .await;
+}
+
 const NEAR_RALEIGH: &str = "where=place&location=Raleigh&longitude=-78.64&latitude=35.78";
 
 #[tokio::test]
-async fn online_events_and_ones_anywhere_are_added_to_those_near() {
+async fn online_events_and_ones_done_anywhere_are_added_to_those_near() {
     let pool = database(None).await;
     near_and_online(&pool).await;
 
@@ -418,11 +489,34 @@ async fn online_events_and_ones_anywhere_are_added_to_those_near() {
     let and_online = search(&format!("{NEAR_RALEIGH}&online=1"));
     check!(listed(&pool, &and_online).await == ["near", "near-online", "far-online", "online"]);
 
-    let anywhere = search("where=any");
-    check!(listed(&pool, &anywhere).await == ["near", "near-online", "far", "far-online"]);
+    // It isn't near its organizers: it's done wherever people are.
+    done_anywhere_near_raleigh(&pool).await;
+    check!(listed(&pool, &near).await == ["near", "near-online"]);
+    check!(listed(&pool, &and_online).await == ["near", "near-online", "far-online", "online"]);
+
+    let and_anywhere = search(&format!("{NEAR_RALEIGH}&anywhere=1"));
+    check!(listed(&pool, &and_anywhere).await == ["near", "near-online", "done-anywhere"]);
+
+    let and_both = search(&format!("{NEAR_RALEIGH}&online=1&anywhere=1"));
+    check!(
+        listed(&pool, &and_both).await
+            == [
+                "near",
+                "near-online",
+                "far-online",
+                "online",
+                "done-anywhere"
+            ]
+    );
+
+    let all_locations = search("where=any");
+    check!(
+        listed(&pool, &all_locations).await
+            == ["near", "near-online", "far", "far-online", "done-anywhere"]
+    );
 
     let everything = search("where=any&online=1");
-    check!(listed(&pool, &everything).await.len() == 5);
+    check!(listed(&pool, &everything).await.len() == 6);
 
     let only_online = search("where=online");
     check!(listed(&pool, &only_online).await == ["near-online", "far-online", "online"]);
@@ -432,9 +526,17 @@ async fn online_events_and_ones_anywhere_are_added_to_those_near() {
     check!(listed(&pool, &state).await == ["near", "near-online"]);
     let state_and_online = search("where=place&location=North Carolina&online=1");
     check!(listed(&pool, &state_and_online).await.len() == 4);
+    let state_and_anywhere = search("where=place&location=North Carolina&anywhere=1");
+    check!(listed(&pool, &state_and_anywhere).await == ["near", "near-online", "done-anywhere"]);
 
-    // The map counts what it shows, and what's only online isn't on it.
-    for (shown, count) in [(near, 2), (and_online, 3), (everything, 4)] {
+    // The map counts what it shows, and neither what's only online nor what
+    // can be done anywhere is on it.
+    for (shown, count) in [
+        (near, 2),
+        (and_anywhere, 2),
+        (and_online, 3),
+        (everything, 4),
+    ] {
         let map = EventSearch {
             display: Display::Map,
             ..shown
@@ -463,14 +565,15 @@ fn offered(found: &Found) -> Vec<(&'static str, u32)> {
 async fn what_else_there_is_is_offered_with_how_many_it_adds() {
     let pool = database(None).await;
     near_and_online(&pool).await;
+    done_anywhere_near_raleigh(&pool).await;
 
     let near = found(&pool, &search(NEAR_RALEIGH)).await;
     check!(!near.nothing_near);
     check!(near.total == 2);
-    check!(offered(&near) == [("Online events", 2), ("Events anywhere in the world", 2)]);
+    check!(offered(&near) == [("Virtual events", 2), ("Events you can do anywhere", 1)]);
 
     let online = found(&pool, &search("where=online")).await;
-    check!(offered(&online) == [("Events held in person", 2)]);
+    check!(offered(&online) == [("Events that aren’t virtual", 3)]);
 
     let everything = found(&pool, &search("where=any&online=1")).await;
     check!(offered(&everything).is_empty());
@@ -492,7 +595,7 @@ async fn a_search_that_finds_nothing_near_shows_everything() {
         let found = found(&pool, &asked).await;
         check!(found.nothing_near, "{query}");
         check!(found.total == 5, "{query}");
-        check!(offered(&found) == [("Only online events", 3)], "{query}");
+        check!(offered(&found) == [("Only virtual events", 3)], "{query}");
     }
 
     let elsewhere = found(&pool, &search("where=any&tag=nothing")).await;
@@ -518,7 +621,7 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
     let near = html(NEAR_RALEIGH).await;
     check!(near.contains("Events <strong>near Raleigh</strong>."));
     check!(near.contains("data-change-location>Change location</a>"));
-    check!(near.contains("Online events (2)"));
+    check!(near.contains("Virtual events (2)"));
     check!(near.contains(r#"name="online" value="1">"#));
 
     let unknown = html("").await;
@@ -526,7 +629,13 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
     check!(unknown.contains("Show instead:"));
 
     let nome = html("where=place&location=Nome&longitude=-165.4&latitude=64.5&online=").await;
-    check!(nome.contains("Events <strong>near Nome</strong>, and online events."));
+    check!(nome.contains("Events <strong>near Nome</strong>, and virtual events."));
+
+    check!(near.contains(r#"name="anywhere" value="1">"#));
+    let anywhere = html(&format!("{NEAR_RALEIGH}&anywhere=1")).await;
+    check!(anywhere.contains("near Raleigh</strong>, and events you can do anywhere."));
+    let both = html(&format!("{NEAR_RALEIGH}&online=1&anywhere=1")).await;
+    check!(both.contains("near Raleigh</strong>, virtual events, and events you can do anywhere."));
 }
 
 #[tokio::test]

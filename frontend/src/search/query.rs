@@ -554,7 +554,7 @@ impl FinderQuery {
     /// Upcoming means a session begins from now on, as orrery's
     /// `event_next_session`. A search asking for what only a project can be
     /// ([`FinderQuery::only_projects`]) finds no events. Of the other
-    /// filters, "can be done online" and the two of where narrow events, and
+    /// filters, "can be done virtually" and the two of where narrow events, and
     /// of the lists topics and ages, which events pick from the projects'
     /// lists; "any status" asks nothing of an event.
     fn push_event_conditions(
@@ -950,6 +950,24 @@ impl OnlineEvents {
             OnlineEvents::Only => "(ev.entirely_online = 1)",
         }
     }
+}
+
+/// SQL true when an event (`events ev`) is held somewhere: neither only
+/// online nor wherever people are, whatever point or regions it has.
+pub(super) fn held_somewhere() -> String {
+    format!(
+        "(ev.location_type != '{ANYWHERE}' AND NOT {})",
+        OnlineEvents::Only.test()
+    )
+}
+
+/// SQL true when an event (`events ev`) can be done anywhere, and not only
+/// online.
+pub(super) fn done_anywhere() -> String {
+    format!(
+        "(ev.location_type = '{ANYWHERE}' AND NOT {})",
+        OnlineEvents::Only.test()
+    )
 }
 
 /// Push SQL true when the footprint of `table` lies in the box around
