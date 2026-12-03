@@ -176,10 +176,10 @@ impl Listing {
                 .map(|(id, name)| Picked::Entry(id, name)),
             _ => self
                 .offered(lists)
-                .find(|value| value.name == name)
+                .find(|value| value.goes_by().any(|own| own == name))
                 .or_else(|| {
                     self.offered(lists)
-                        .find(|value| value.name.eq_ignore_ascii_case(name))
+                        .find(|value| value.goes_by().any(|own| own.eq_ignore_ascii_case(name)))
                 })
                 .or_else(|| self.offered(lists).find(|value| value.slug == name))
                 .cloned()
@@ -1111,6 +1111,33 @@ mod tests {
             .collect();
         check!(slugs == ["birds", "insects"]);
         check!(notes.left_out["topics"] == [json!(3), json!("Old")]);
+    }
+
+    #[test]
+    fn a_renamed_value_is_picked_by_its_former_name() {
+        let lists = ChoiceLists::of([value(
+            ChoiceList::Activity,
+            "exclusively-online",
+            "Exclusively virtual",
+            Some(34),
+        )]);
+        let activities = Listing::Choice(ChoiceList::Activity);
+        for given in [
+            "Exclusively virtual",
+            "Exclusively online",
+            "exclusively Online",
+        ] {
+            let mut notes = Notes::default();
+            let picked = listed(
+                "activities",
+                &json!([given]),
+                activities,
+                &lists,
+                &mut notes,
+            );
+            check!(picked.len() == 1, "{given}");
+            check!(notes.left_out.is_empty(), "{given}");
+        }
     }
 
     #[test]

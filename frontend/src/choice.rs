@@ -246,6 +246,21 @@ impl OrreryValue {
         },
     ];
 
+    /// The activity saying a project is done only online, which orrery
+    /// renamed.
+    const EXCLUSIVELY_VIRTUAL: OrreryValue = OrreryValue {
+        from: OrreryList::Activities,
+        id: 34,
+    };
+
+    /// Values orrery renamed, each with the names it goes by: partners send
+    /// the former name, and the latter may be sent before the copy here has
+    /// it. Orrery's `RENAMED_CHOICE_VALUES` has the same.
+    const RENAMED: [(OrreryValue, [&'static str; 2]); 1] = [(
+        OrreryValue::EXCLUSIVELY_VIRTUAL,
+        ["Exclusively online", "Exclusively virtual"],
+    )];
+
     /// Whether `value` is this one.
     pub fn is(self, value: &ChoiceValue) -> bool {
         value.orrery_id == Some(self.id) && self.from.lists().contains(&value.list)
@@ -314,6 +329,17 @@ impl ChoiceValue {
         } else {
             &self.name
         }
+    }
+
+    /// The names the value may be given by: its own, and for one orrery
+    /// renamed, the others it has gone by ([`OrreryValue::RENAMED`]).
+    pub fn goes_by(&self) -> impl Iterator<Item = &str> {
+        let others = OrreryValue::RENAMED
+            .iter()
+            .filter(|(value, _)| value.is(self))
+            .flat_map(|(_, names)| names.iter().copied())
+            .filter(|name| *name != self.name);
+        std::iter::once(self.name.as_str()).chain(others)
     }
 
     /// Whether forms offer the value to a project or event saved with
@@ -597,7 +623,8 @@ impl ChoiceValue {
     }
 
     /// The value among `values` that a partner names, as orrery's APIs accept
-    /// one: by its orrery id, as a JSON integer, or by its exact name.
+    /// one: by its orrery id, as a JSON integer, or by one of its exact names
+    /// ([`ChoiceValue::goes_by`]).
     pub fn partner_named<'v>(
         values: &'v [ChoiceValue],
         given: &serde_json::Value,
@@ -606,7 +633,7 @@ impl ChoiceValue {
             serde_json::Value::Number(number) => {
                 number.as_i64().is_some() && number.as_i64() == value.orrery_id
             }
-            serde_json::Value::String(text) => *text == value.name,
+            serde_json::Value::String(text) => value.goes_by().any(|name| name == text),
             _ => false,
         })
     }
@@ -1959,6 +1986,30 @@ mod tests {
             ],
         );
         check!(copy == audience_copy(&[(116, "Adults")]));
+    }
+
+    #[test]
+    fn a_renamed_value_goes_by_either_name_whichever_it_has() {
+        for name in ["Exclusively online", "Exclusively virtual"] {
+            let values = [
+                ChoiceValue::sample(ChoiceList::Activity, "exclusively-online", name, Some(34)),
+                ChoiceValue::sample(ChoiceList::Activity, "at-night", "At night", Some(30)),
+            ];
+            for given in [
+                "Exclusively online",
+                "Exclusively virtual",
+                "exclusively-online",
+                "34",
+            ] {
+                let named = ChoiceValue::addressed(&values, given).unwrap();
+                check!(named.orrery_id == Some(34), "{given}, named {name}");
+            }
+            check!(values[1].goes_by().eq(["At night"]));
+        }
+
+        // The id is only orrery's activity's.
+        let topic = ChoiceValue::sample(ChoiceList::Topic, "birds", "Birds", Some(34));
+        check!(topic.goes_by().eq(["Birds"]));
     }
 
     #[test]
