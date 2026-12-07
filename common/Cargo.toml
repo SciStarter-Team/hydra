@@ -27,6 +27,7 @@ jiff = { version = "0.2.15", features = ["serde"] }
 ulid = { version = "1.2.1", features = ["serde"] }
 tracing = "0.1"
 uuid = "1.18"
+url = "2.5.8"
 strum = { version = "0.27", features = ["derive"] }
 scraper = "0.24.0"
 pulldown-cmark = "0.13.0"

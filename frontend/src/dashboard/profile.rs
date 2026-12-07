@@ -3,7 +3,8 @@ use std::sync::Arc;
 use anyhow::Error;
 use common::message::dashboard::{EntitySummary, UserPlace, UserProfile};
 use common::message::user::{
-    BasicInfo, CertificateInfo, UserBadge, UserCertificatesRequest, UserCertificatesResponse,
+    BasicInfo, CertificateInfo, ProgramStatusRequest, ProgramStatusResponse, UserBadge,
+    UserCertificatesRequest, UserCertificatesResponse,
 };
 use poem::web::{Html, Path, Query};
 use poem::{IntoResponse, Response, handler, session::Session, web::RealIp};
@@ -206,7 +207,17 @@ async fn render_profile(
     joined: Vec<EntitySummary>,
     bookmarked_projects: Vec<EntitySummary>,
 ) -> Result<Response, Error> {
-    let card = ProfileCard::from_user_profile(&profile);
+    // Asked of the directory's own definition of an Ambassador, so the card
+    // links to the Ambassador profile of exactly those who have one. A member
+    // whose listing staff hid still sees their own.
+    let status: ProgramStatusResponse = common::service::request(
+        "user.certificates.program_status",
+        ProgramStatusRequest {
+            user_id: user_info.user_id,
+        },
+    )
+    .await?;
+    let card = ProfileCard::from_user_profile(&profile, status.is_ambassador);
 
     let badges: Vec<BadgeView> = badges
         .iter()

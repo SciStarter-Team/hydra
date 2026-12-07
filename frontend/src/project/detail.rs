@@ -6,6 +6,7 @@
 use anyhow::Error;
 use common::{
     linked_platform::LinkedPlatform, message::form::FormSummary, service::request, shared::db,
+    social::Network,
 };
 use jiff::Timestamp;
 use ulid::Ulid;
@@ -520,18 +521,23 @@ impl ProjectDetail {
             _ => None,
         };
 
+        // Read through the network, which takes a handle or an address for
+        // either kind: `instagram_page` is an address, and `twitter_name` is
+        // usually "@name" but sometimes a bare name or an address.
         let social = [
-            ("Instagram", present(&row.instagram_page)),
-            (
-                "X",
-                present(&row.twitter_name)
-                    .map(|name| format!("https://twitter.com/{}", name.trim_start_matches('@'))),
-            ),
-            ("Facebook", present(&row.facebook_page)),
-            ("Blog", present(&row.blog_url)),
+            ("Instagram", Network::Instagram, &row.instagram_page),
+            ("X", Network::X, &row.twitter_name),
+            ("Facebook", Network::Facebook, &row.facebook_page),
+            ("Blog", Network::Web, &row.blog_url),
         ]
         .into_iter()
-        .filter_map(|(network, url)| url.map(|url| Social { network, url }))
+        .filter_map(|(label, network, value)| {
+            let account = network.link(value)?;
+            Some(Social {
+                network: label,
+                url: account.href,
+            })
+        })
         .collect();
 
         let (description_html, description_delta) = crate::rich_text::rendered(&row.description);

@@ -5,6 +5,7 @@ use common::{
     message::user::PRIVATE_DISPLAY_NAME,
     service::decode_structured_message,
     shared::db,
+    social::Network,
     timestring::TimeString,
     ulid::AsUlid,
 };
@@ -29,6 +30,7 @@ pub async fn get(req: &Request) -> Result<UserProfile, Error> {
             "mailing_address",
             "facebook_url",
             "twitter_profile",
+            "instagram_profile",
             "home_page",
             "inat_username",
             "zooniverse_username",
@@ -74,6 +76,7 @@ pub async fn get(req: &Request) -> Result<UserProfile, Error> {
         mailing_address: row.mailing_address,
         facebook_url: row.facebook_url,
         twitter_profile: row.twitter_profile,
+        instagram_profile: row.instagram_profile,
         home_page: row.home_page,
         inat_username: row.inat_username,
         zooniverse_username: row.zooniverse_username,
@@ -163,6 +166,16 @@ pub async fn save(req: &Request) -> Result<(), Error> {
     )
     .await?;
 
+    // Kept as "@name" however they were typed, as orrery keeps them.
+    let twitter_profile = update
+        .twitter_profile
+        .as_deref()
+        .map(|typed| Network::X.stored(typed));
+    let instagram_profile = update
+        .instagram_profile
+        .as_deref()
+        .map(|typed| Network::Instagram.stored(typed));
+
     sqlx::query!(
         r#"UPDATE "users" SET
             "handle" = COALESCE(?, "handle"),
@@ -178,6 +191,7 @@ pub async fn save(req: &Request) -> Result<(), Error> {
             "mailing_address" = COALESCE(?, "mailing_address"),
             "facebook_url" = COALESCE(?, "facebook_url"),
             "twitter_profile" = COALESCE(?, "twitter_profile"),
+            "instagram_profile" = COALESCE(?, "instagram_profile"),
             "home_page" = COALESCE(?, "home_page"),
             "inat_username" = COALESCE(?, "inat_username"),
             "zooniverse_username" = COALESCE(?, "zooniverse_username"),
@@ -217,7 +231,8 @@ pub async fn save(req: &Request) -> Result<(), Error> {
         update.country_code,
         update.mailing_address,
         update.facebook_url,
-        update.twitter_profile,
+        twitter_profile,
+        instagram_profile,
         update.home_page,
         update.inat_username,
         update.zooniverse_username,
@@ -300,6 +315,7 @@ pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
             "bio",
             "facebook_url",
             "twitter_profile",
+            "instagram_profile",
             "home_page",
             "inat_username",
             "zooniverse_username",
@@ -342,6 +358,7 @@ pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
             home_page: row.home_page,
             facebook_url: row.facebook_url,
             twitter_profile: row.twitter_profile,
+            instagram_profile: row.instagram_profile,
             inat_username: row.inat_username,
             zooniverse_username,
             orcid: row.orcid,
@@ -365,6 +382,7 @@ pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
             home_page: None,
             facebook_url: None,
             twitter_profile: None,
+            instagram_profile: None,
             inat_username: None,
             zooniverse_username: None,
             orcid: None,

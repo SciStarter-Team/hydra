@@ -259,6 +259,10 @@ async fn users_synchronize() {
         bio: String,
         facebook_url: String,
         twitter_profile: String,
+        // Absent from a payload orrery sent before core migration 0315, which
+        // reads as no Instagram account, so either site can deploy first.
+        #[serde(default)]
+        instagram_profile: String,
         inat_username: String,
         // Absent from a payload orrery sent before it learned to report the
         // connection time. Read as "connected, when unknown", which is the
@@ -684,7 +688,8 @@ async fn users_synchronize() {
                      "constant_contact_dirty",
                      "api_projects_notify_reviewers",
                      "zooniverse_id",
-                     "zooniverse_id_received_at"
+                     "zooniverse_id_received_at",
+                     "instagram_profile"
                    )
                    values (
                      ?1,
@@ -768,7 +773,8 @@ async fn users_synchronize() {
                      0,
                      ?76,
                      ?77,
-                     ?78
+                     ?78,
+                     ?79
                    )
                    on conflict ("user_id") do update set
                      "legacy_v2_id" = excluded."legacy_v2_id",
@@ -801,6 +807,7 @@ async fn users_synchronize() {
                      "bio" = excluded."bio",
                      "facebook_url" = excluded."facebook_url",
                      "twitter_profile" = excluded."twitter_profile",
+                     "instagram_profile" = excluded."instagram_profile",
                      "inat_username" = excluded."inat_username",
                      "inat_linked_at" = excluded."inat_linked_at",
                      "zipcode" = excluded."zipcode",
@@ -926,6 +933,7 @@ async fn users_synchronize() {
                 user_api_projects_notify_reviewers,
                 user.zooniverse_id,
                 zooniverse_id_received_at,
+                user.instagram_profile,
             )
             .execute(db)
             .await

@@ -3,6 +3,7 @@ use common::{
     message::log::{ProjectLikesResponse, RatingSetRequest},
     service::request,
     shared::db,
+    social::{Account, Network},
     timestring::TimeString,
 };
 use poem::{
@@ -645,8 +646,10 @@ pub struct ExchangeProjectDetail {
     pub how_to_join: String,
     pub presenter: String,
     pub url: Option<String>,
-    pub twitter_name: Option<String>,
-    pub facebook_page: Option<String>,
+    /// The project's X and Facebook accounts, as far as they can be linked
+    /// (see `common::social`).
+    pub x: Option<Account>,
+    pub facebook: Option<Account>,
     pub total_expense: Option<f64>,
     pub indoors: bool,
     pub outdoors: bool,
@@ -1303,16 +1306,8 @@ async fn load_exchange_project_detail(
     } else {
         Some(row.url)
     };
-    let twitter_name = if row.twitter_name.is_empty() {
-        None
-    } else {
-        Some(row.twitter_name)
-    };
-    let facebook_page = if row.facebook_page.is_empty() {
-        None
-    } else {
-        Some(row.facebook_page)
-    };
+    let x = Network::X.link(&row.twitter_name);
+    let facebook = Network::Facebook.link(&row.facebook_page);
 
     let coverage = row.coverage.flatten();
 
@@ -1347,8 +1342,8 @@ async fn load_exchange_project_detail(
         how_to_join: crate::rich_text::html(&row.how_to_join),
         presenter: row.presenter,
         url,
-        twitter_name,
-        facebook_page,
+        x,
+        facebook,
         total_expense: row.total_expense,
         indoors: row.indoors,
         outdoors: row.outdoors,

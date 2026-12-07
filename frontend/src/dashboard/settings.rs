@@ -66,6 +66,7 @@ pub struct GeneralForm {
     pub income: String,
     pub facebook_url: String,
     pub twitter_profile: String,
+    pub instagram_profile: String,
     pub home_page: String,
     pub inat_username: String,
     pub zooniverse_username: String,
@@ -104,6 +105,7 @@ impl GeneralForm {
             income: Some(self.income.clone()),
             facebook_url: Some(self.facebook_url.clone()),
             twitter_profile: Some(self.twitter_profile.clone()),
+            instagram_profile: Some(self.instagram_profile.clone()),
             home_page: Some(self.home_page.clone()),
             orcid: Some(self.orcid.clone()),
             // Rendered disabled for a protected account, so it is not
@@ -148,6 +150,7 @@ impl GeneralForm {
             income: Some(self.income.clone()),
             facebook_url: Some(self.facebook_url.clone()),
             twitter_profile: Some(self.twitter_profile.clone()),
+            instagram_profile: Some(self.instagram_profile.clone()),
             home_page: Some(self.home_page.clone()),
             inat_username: Some(self.inat_username.clone()),
             zooniverse_username: self.zooniverse_username.clone(),
@@ -218,6 +221,8 @@ pub async fn save_general(
 
 #[derive(Debug, Deserialize)]
 pub struct AmbassadorForm {
+    pub first_name: String,
+    pub last_name: String,
     pub bio: String,
     pub city: String,
     pub state: String,
@@ -243,6 +248,16 @@ pub async fn save_ambassador(
     };
 
     let _: () = common::service::request("user.ambassador.update", update).await?;
+
+    // The directory lists an Ambassador under the account's own name, so the
+    // tab edits that rather than a copy of it.
+    let names = UserProfileUpdate {
+        first_name: Some(form.first_name),
+        last_name: Some(form.last_name),
+        ..UserProfileUpdate::unchanged(user_info.user_id)
+    };
+
+    let _: () = common::service::request("user.profile.save", names).await?;
 
     Ok(Redirect::see_other("/dashboard/settings?tab=ambassador&saved=1").into_response())
 }

@@ -28,6 +28,7 @@ pub mod sequence;
 pub mod serde_utils;
 pub mod service;
 pub mod shared;
+pub mod social;
 pub mod ssa_progress;
 pub mod tag;
 #[cfg(test)]

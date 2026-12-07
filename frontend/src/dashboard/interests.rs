@@ -129,38 +129,9 @@ pub async fn save(
     common::service::send("user.tags.set", (user_id.to_string(), merged)).await?;
 
     let update = UserProfileUpdate {
-        user_id,
-        handle: None,
-        first_name: None,
-        last_name: None,
-        image: None,
-        bio: None,
-        birthday: None,
-        gender: None,
-        zipcode: None,
-        country: None,
-        country_code: None,
-        mailing_address: None,
-        facebook_url: None,
-        twitter_profile: None,
-        home_page: None,
-        inat_username: None,
-        zooniverse_username: None,
-        orcid: None,
-        degree: None,
-        ethnicity: None,
-        income: None,
-        scientist: None,
-        educator: None,
-        public: None,
-        protected: None,
-        accept_emails: None,
-        newsletter: None,
-        accept_messages: None,
-        track_contributions: None,
-        ai_opt_out: None,
         extra_skills: Some(form.extra_skills),
         extra_tools: Some(form.extra_tools),
+        ..UserProfileUpdate::unchanged(user_id)
     };
 
     let _: () = common::service::request("user.profile.save", update).await?;

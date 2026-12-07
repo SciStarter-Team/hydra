@@ -165,24 +165,24 @@
                   </td>
                 </tr>
                 <% } %>
-                <% if self.project.twitter_name.is_some() || self.project.facebook_page.is_some() { %>
+                <% if self.project.x.is_some() || self.project.facebook.is_some() { %>
                 <tr>
                   <th scope="row">Social Media</th>
                   <td>
                     <ul class="b-list-inline">
-                      <% if let Some(ref twitter_name) = self.project.twitter_name { %>
+                      <% if let Some(ref x) = self.project.x { %>
                       <li class="u-mr">
-                        <a itemprop="sameAs" href="https://twitter.com/<%= twitter_name %>" target="_blank">
+                        <a itemprop="sameAs" href="<%= x.href %>" target="_blank">
                           <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1em" height="1em" aria-hidden="true" class="icon icon--twitter icon--color-twitter" style="fill: currentcolor;">
                             <use xlink:href="/img/icons.svg#icon--twitter"></use>
                           </svg>
-                          <span class="u-visuallyhidden">Follow <%= self.project.name %> on Twitter</span>
+                          <span class="u-visuallyhidden">Follow <%= self.project.name %> on X</span>
                         </a>
                       </li>
                       <% } %>
-                      <% if let Some(ref facebook_page) = self.project.facebook_page { %>
+                      <% if let Some(ref facebook) = self.project.facebook { %>
                       <li class="u-mr">
-                        <a itemprop="sameAs" href="<%= facebook_page %>" target="_blank">
+                        <a itemprop="sameAs" href="<%= facebook.href %>" target="_blank">
                           <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1em" height="1em" aria-hidden="true" class="icon icon--facebook icon--color-facebook" style="fill: currentcolor;">
                             <use xlink:href="/img/icons.svg#icon--facebook"></use>
                           </svg>

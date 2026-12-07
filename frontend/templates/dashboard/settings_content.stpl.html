@@ -18,12 +18,14 @@
         <% for tab in &self.available_tabs { %>
             <% match tab { SettingsTab::General => { %>
                 <a href="/dashboard/settings?tab=general"
-                   class="px-4 py-2 -mb-px<% if self.active_tab == SettingsTab::General { %> border-b-2 border-primary text-primary font-semibold<% } else { %> text-gray-600 hover:text-primary<% } %>">
+                   class="inline-flex items-center min-h-[44px] px-4 -mb-px<% if self.active_tab == SettingsTab::General { %> border-b-2 border-primary text-primary font-semibold<% } else { %> text-gray-600 hover:text-primary<% } %>"<% if self.active_tab == SettingsTab::General { %> aria-current="page"<% } %>>
                     General
                 </a>
             <% } SettingsTab::Ambassador => { %>
+                <%# Stands out from the other tabs in Link Teal, which carries
+                    white text at AA. %>
                 <a href="/dashboard/settings?tab=ambassador"
-                   class="px-4 py-2 -mb-px<% if self.active_tab == SettingsTab::Ambassador { %> border-b-2 border-primary text-primary font-semibold<% } else { %> text-gray-600 hover:text-primary<% } %>">
+                   class="inline-flex items-center min-h-[44px] px-4 font-bold<% if self.active_tab == SettingsTab::Ambassador { %> bg-white text-primary-action shadow-[inset_0_3px_0_var(--color-primary-action)]<% } else { %> bg-primary-action text-white hover:bg-primary-action-dark hover:text-white<% } %>"<% if self.active_tab == SettingsTab::Ambassador { %> aria-current="page"<% } %>>
                     Ambassador
                 </a>
             <% } } %>
@@ -156,8 +158,13 @@
                 </label>
 
                 <label class="block mb-3">
-                    <span class="block text-sm mb-1">Twitter handle</span>
+                    <span class="block text-sm mb-1">X handle</span>
                     <input type="text" name="twitter_profile" value="<%= self.profile.twitter_profile.as_deref().unwrap_or("") %>" placeholder="@username" class="w-full border rounded px-3 py-2" />
+                </label>
+
+                <label class="block mb-3">
+                    <span class="block text-sm mb-1">Instagram handle</span>
+                    <input type="text" name="instagram_profile" value="<%= self.profile.instagram_profile.as_deref().unwrap_or("") %>" placeholder="@username" class="w-full border rounded px-3 py-2" />
                 </label>
             </fieldset>
 
@@ -190,58 +197,69 @@
         <%+ self.emails %>
     <% } SettingsTab::Ambassador => { %>
         <% if let Some(ambassador) = &self.ambassador { %>
-        <form method="post" action="/dashboard/settings/ambassador" class="grid grid-cols-1 gap-6">
-            <div class="ss-card !p-6">
-                <h2 class="font-semibold mb-2">Ambassador Application</h2>
-                <p class="text-sm mb-4">
-                    Apply to become a SciStarter Ambassador. Tell us about yourself and what
-                    you'd like to do as an ambassador.
-                </p>
+        <p class="text-sm mb-4">
+            Application status:
+            <strong><%= ambassador.app_status.label() %></strong>
+        </p>
 
-                <p class="text-sm mb-4">
-                    Application status:
-                    <strong><%= ambassador.app_status.label() %></strong>
-                </p>
+        <form method="post" action="/dashboard/settings/ambassador" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="flex flex-col gap-6">
+                <fieldset class="ss-card !p-6">
+                    <legend class="font-semibold mb-2">General Information</legend>
+                    <p class="text-sm mb-4">This information is visible to the public.</p>
+
+                    <label class="block mb-3">
+                        <span class="block text-sm mb-1">First Name</span>
+                        <input type="text" name="first_name" value="<%= self.profile.first_name %>" class="w-full border rounded px-3 py-2" />
+                    </label>
+
+                    <label class="block mb-3">
+                        <span class="block text-sm mb-1">Last Name</span>
+                        <input type="text" name="last_name" value="<%= self.profile.last_name %>" class="w-full border rounded px-3 py-2" />
+                    </label>
+
+                    <label class="block mb-3">
+                        <span class="block text-sm mb-1">City</span>
+                        <input type="text" name="city" value="<%= ambassador.city %>" class="w-full border rounded px-3 py-2" />
+                    </label>
+
+                    <label class="block mb-3">
+                        <span class="block text-sm mb-1">State</span>
+                        <input type="text" name="state" value="<%= ambassador.state %>" class="w-full border rounded px-3 py-2" />
+                    </label>
+                </fieldset>
+
+                <fieldset class="ss-card !p-6">
+                    <legend class="font-semibold mb-2">Contact Information</legend>
+                    <p class="text-sm mb-4">Not directly available to the public but will be used in inquiries.</p>
+
+                    <label class="block mb-3">
+                        <span class="block text-sm mb-1">Contact Email</span>
+                        <input type="email" name="contact_email" value="<%= ambassador.contact_email %>" class="w-full border rounded px-3 py-2" />
+                    </label>
+                </fieldset>
             </div>
 
-            <fieldset class="ss-card !p-6">
-                <legend class="font-semibold mb-2">About You</legend>
+            <div class="flex flex-col gap-6">
+                <fieldset class="ss-card !p-6">
+                    <legend id="ambassador-bio-legend" class="font-semibold mb-2">Ambassador Bio</legend>
+                    <p id="ambassador-bio-note" class="text-sm mb-4">This information is visible to the public.</p>
+                    <%# Grows with what is written, from eight lines. %>
+                    <textarea name="bio" rows="8" aria-labelledby="ambassador-bio-legend" aria-describedby="ambassador-bio-note" class="w-full border rounded px-3 py-2 field-sizing-content min-h-[calc(8lh+1rem+2px)]"><%= ambassador.bio %></textarea>
+                </fieldset>
 
-                <label class="block mb-3">
-                    <span class="block text-sm mb-1">Tell us about yourself</span>
-                    <textarea name="bio" rows="6" class="w-full border rounded px-3 py-2"><%= ambassador.bio %></textarea>
-                </label>
-            </fieldset>
+                <fieldset class="ss-card !p-6">
+                    <legend class="font-semibold mb-2">YouTube Video</legend>
 
-            <fieldset class="ss-card !p-6">
-                <legend class="font-semibold mb-2">Where You're Based</legend>
+                    <label class="block mb-3">
+                        <span class="block text-sm mb-1">Video share URL</span>
+                        <input type="url" name="youtube_video_url" value="<%= ambassador.youtube_video_url %>" aria-describedby="youtube-video-help" class="w-full border rounded px-3 py-2" />
+                    </label>
+                    <p id="youtube-video-help" class="text-sm mb-0">For example, <strong>https://youtu.be/LhL-DuSp2CU?si=UQGhx69pmJxyIRYq</strong></p>
+                </fieldset>
+            </div>
 
-                <label class="block mb-3">
-                    <span class="block text-sm mb-1">City</span>
-                    <input type="text" name="city" value="<%= ambassador.city %>" class="w-full border rounded px-3 py-2" />
-                </label>
-
-                <label class="block mb-3">
-                    <span class="block text-sm mb-1">State / Region</span>
-                    <input type="text" name="state" value="<%= ambassador.state %>" class="w-full border rounded px-3 py-2" />
-                </label>
-            </fieldset>
-
-            <fieldset class="ss-card !p-6">
-                <legend class="font-semibold mb-2">Contact &amp; Video</legend>
-
-                <label class="block mb-3">
-                    <span class="block text-sm mb-1">Contact email</span>
-                    <input type="email" name="contact_email" value="<%= ambassador.contact_email %>" class="w-full border rounded px-3 py-2" />
-                </label>
-
-                <label class="block mb-3">
-                    <span class="block text-sm mb-1">YouTube video URL (optional)</span>
-                    <input type="url" name="youtube_video_url" value="<%= ambassador.youtube_video_url %>" placeholder="https://www.youtube.com/watch?v=..." class="w-full border rounded px-3 py-2" />
-                </label>
-            </fieldset>
-
-            <div class="flex justify-end">
+            <div class="md:col-span-2 flex justify-end">
                 <button type="submit" class="btn btn-primary">Save</button>
             </div>
         </form>
