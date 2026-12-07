@@ -216,9 +216,9 @@ pub struct OrreryValue {
 }
 
 impl OrreryValue {
-    /// The event type saying an event is held online. The add-event form
-    /// picks it from its "in person or online?" question instead of
-    /// offering it, so the two can't disagree.
+    /// The event type "Online", retired (deprecated) for the event's own
+    /// `entirely_online` and `also_online`, which say where it's held: a
+    /// link that still asks the Event Finder for it asks for virtual events.
     pub const EVENT_ONLINE: OrreryValue = OrreryValue {
         from: OrreryList::EventType,
         id: 405,
@@ -246,20 +246,19 @@ impl OrreryValue {
         },
     ];
 
-    /// The activity saying a project is done only online, which orrery
-    /// renamed.
-    const EXCLUSIVELY_VIRTUAL: OrreryValue = OrreryValue {
+    /// The activity "Exclusively virtual", retired (deprecated) for the
+    /// project's own `entirely_online`: a link that still asks the Project
+    /// Finder for it asks for its Virtual filter.
+    pub const EXCLUSIVELY_VIRTUAL: OrreryValue = OrreryValue {
         from: OrreryList::Activities,
         id: 34,
     };
 
     /// Values orrery renamed, each with the names it goes by: partners send
     /// the former name, and the latter may be sent before the copy here has
-    /// it. Orrery's `RENAMED_CHOICE_VALUES` has the same.
-    const RENAMED: [(OrreryValue, [&'static str; 2]); 1] = [(
-        OrreryValue::EXCLUSIVELY_VIRTUAL,
-        ["Exclusively online", "Exclusively virtual"],
-    )];
+    /// it. Orrery's `RENAMED_CHOICE_VALUES` has the same, and is empty too
+    /// while no rename is under way.
+    const RENAMED: &'static [(OrreryValue, [&'static str; 2])] = &[];
 
     /// Whether `value` is this one.
     pub fn is(self, value: &ChoiceValue) -> bool {
@@ -320,21 +319,19 @@ impl ChoiceValue {
 }
 
 impl ChoiceValue {
-    /// What visitors read the value as: its name, but that an event held
-    /// online is called what its place is, whose own name orrery's Vue pages
-    /// look for.
-    pub fn shown_name(&self) -> &str {
-        if OrreryValue::EVENT_ONLINE.is(self) {
-            crate::event::detail::Place::VIRTUAL
-        } else {
-            &self.name
-        }
-    }
-
     /// The names the value may be given by: its own, and for one orrery
     /// renamed, the others it has gone by ([`OrreryValue::RENAMED`]).
     pub fn goes_by(&self) -> impl Iterator<Item = &str> {
-        let others = OrreryValue::RENAMED
+        self.goes_by_in(OrreryValue::RENAMED)
+    }
+
+    /// The names the value may be given by, with `renamed` as the values
+    /// orrery renamed.
+    fn goes_by_in<'a>(
+        &'a self,
+        renamed: &'static [(OrreryValue, [&'static str; 2])],
+    ) -> impl Iterator<Item = &'a str> {
+        let others = renamed
             .iter()
             .filter(|(value, _)| value.is(self))
             .flat_map(|(_, names)| names.iter().copied())
@@ -1955,6 +1952,34 @@ mod tests {
         );
     }
 
+    /// A renamed value goes by its former name and its new one, whichever
+    /// the copy here has; no other value does.
+    #[test]
+    fn a_renamed_value_goes_by_either_name_whichever_it_has() {
+        const RENAMED: &[(OrreryValue, [&str; 2])] = &[(
+            OrreryValue {
+                from: OrreryList::Activities,
+                id: 30,
+            },
+            ["At night", "After dark"],
+        )];
+        for name in ["At night", "After dark"] {
+            let value = ChoiceValue::sample(ChoiceList::Activity, "at-night", name, Some(30));
+            let other = if name == "At night" {
+                "After dark"
+            } else {
+                "At night"
+            };
+            check!(value.goes_by_in(RENAMED).eq([name, other]), "named {name}");
+        }
+
+        let hike = ChoiceValue::sample(ChoiceList::Activity, "on-a-hike", "On a hike", Some(40));
+        check!(hike.goes_by_in(RENAMED).eq(["On a hike"]));
+        // The id is only orrery's activity's.
+        let topic = ChoiceValue::sample(ChoiceList::Topic, "birds", "Birds", Some(30));
+        check!(topic.goes_by_in(RENAMED).eq(["Birds"]));
+    }
+
     /// A deprecated value is offered only to what is saved with it, so an
     /// edit never drops a saved answer.
     #[test]
@@ -1986,30 +2011,6 @@ mod tests {
             ],
         );
         check!(copy == audience_copy(&[(116, "Adults")]));
-    }
-
-    #[test]
-    fn a_renamed_value_goes_by_either_name_whichever_it_has() {
-        for name in ["Exclusively online", "Exclusively virtual"] {
-            let values = [
-                ChoiceValue::sample(ChoiceList::Activity, "exclusively-online", name, Some(34)),
-                ChoiceValue::sample(ChoiceList::Activity, "at-night", "At night", Some(30)),
-            ];
-            for given in [
-                "Exclusively online",
-                "Exclusively virtual",
-                "exclusively-online",
-                "34",
-            ] {
-                let named = ChoiceValue::addressed(&values, given).unwrap();
-                check!(named.orrery_id == Some(34), "{given}, named {name}");
-            }
-            check!(values[1].goes_by().eq(["At night"]));
-        }
-
-        // The id is only orrery's activity's.
-        let topic = ChoiceValue::sample(ChoiceList::Topic, "birds", "Birds", Some(34));
-        check!(topic.goes_by().eq(["Birds"]));
     }
 
     #[test]

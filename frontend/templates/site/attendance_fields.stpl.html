@@ -15,7 +15,8 @@
       <% } %>
       <%# Which audience, asked under the answer that asks it. %>
       <div class="radio-option-field" data-limited-only <% if !limited { %>hidden<% } %>>
-        <%+ FloatingField::new(FieldKind::Text, "limited_to", "Who is this event for?", self.limited_to).id("limited-to").required().hint("e.g., Educators, library cardholders, Girl Scouts, registered volunteers").limit(crate::event::rules::LIMITED_TO_LIMIT).errors(self.errors) %>
+        <%+ FloatingField::new(FieldKind::Text, "limited_to", "Who is this event for?", self.limited_to).id("limited-to").required().described_by("limited-to-help").limit(crate::event::rules::LIMITED_TO_LIMIT).errors(self.errors) %>
+        <p id="limited-to-help" class="field-help">Such as educators, library cardholders, Girl Scouts, or registered volunteers.</p>
       </div>
     </div>
   </fieldset>

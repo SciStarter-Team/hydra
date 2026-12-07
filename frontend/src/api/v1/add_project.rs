@@ -30,8 +30,8 @@ use super::{
     answered, api_field_refusal, api_refusal, api_scistarter_id, api_text, api_truthy, is_iso_time,
 };
 use crate::{
-    api::fields::{Fixed, Kind, Notes, Read, Refused},
-    choice::ChoiceLists,
+    api::fields::{Fixed, Kind, Notes, Read, Refused, unwrap},
+    choice::{ChoiceLists, OrreryValue},
     contact::FlatContacts,
     page_change::Stored,
     peering::LoadStorePeered,
@@ -150,6 +150,56 @@ const OLDER_NAMES: &[(&str, &str)] = &[
     ("presenting_org", "presenter"),
     ("new_member_url", "signup_url"),
 ];
+
+/// The names the retired activity "Exclusively virtual"
+/// ([`OrreryValue::EXCLUSIVELY_VIRTUAL`]) has had, in lower case.
+const ACTIVITY_VIRTUAL_NAMES: [&str; 2] = ["exclusively virtual", "exclusively online"];
+
+/// Whether an activity sent as `item` names the retired "Exclusively
+/// virtual": by orrery's id for it, or by its name or former name, in any
+/// case.
+fn is_activity_virtual(item: &Value) -> bool {
+    let id = OrreryValue::EXCLUSIVELY_VIRTUAL.id;
+    match unwrap(item) {
+        Value::Number(number) => number.as_i64() == Some(id),
+        Value::String(text) => {
+            let text = text.trim();
+            text == id.to_string()
+                || ACTIVITY_VIRTUAL_NAMES
+                    .iter()
+                    .any(|name| text.eq_ignore_ascii_case(name))
+        }
+        _ => false,
+    }
+}
+
+/// Read the retired activity "Exclusively virtual" in `obj` as what it now
+/// is, the project's own Virtual, as orrery's `translate_activity_virtual`
+/// reads it: it's taken out of `activities`, which is left unsent if
+/// nothing else is in it, and makes `entirely_online` true unless the
+/// request sends that itself.
+fn translate_activity_virtual(obj: &mut Map<String, Value>) {
+    let Some(sent) = obj.get("activities").map(unwrap) else {
+        return;
+    };
+    let items = match sent {
+        Value::Array(items) => items.clone(),
+        single => vec![single.clone()],
+    };
+    if !items.iter().any(is_activity_virtual) {
+        return;
+    }
+    let kept: Vec<Value> = items
+        .into_iter()
+        .filter(|item| !is_activity_virtual(item))
+        .collect();
+    if kept.is_empty() {
+        obj.remove("activities");
+    } else {
+        obj.insert("activities".to_owned(), Value::Array(kept));
+    }
+    obj.entry("entirely_online").or_insert(Value::Bool(true));
+}
 
 /// The keys of `obj` project_add doesn't read, in order.
 fn ignored(obj: &Map<String, Value>) -> Vec<String> {
@@ -358,6 +408,7 @@ pub async fn project_add(body: String) -> Result<Response, Error> {
             obj.insert(field.to_string(), value);
         }
     }
+    translate_activity_virtual(&mut obj);
     let obj = obj;
 
     // Checked before any record is looked up or created, so a refused
@@ -835,6 +886,43 @@ mod tests {
                 field.key
             );
         }
+    }
+
+    /// The retired activity "Exclusively virtual", however it's named, is
+    /// the project's Virtual, unless the request says otherwise.
+    #[test]
+    fn the_retired_virtual_activity_makes_a_project_virtual() {
+        let translated = |sent: Value| {
+            let Value::Object(mut obj) = sent else {
+                unreachable!()
+            };
+            translate_activity_virtual(&mut obj);
+            obj
+        };
+
+        for named in [
+            json!(34),
+            json!("34"),
+            json!(" Exclusively Virtual "),
+            json!("exclusively online"),
+            json!({"value": 34}),
+        ] {
+            let obj = translated(json!({"activities": [named.clone(), 40]}));
+            check!(obj["activities"] == json!([40]), "{named}");
+            check!(obj["entirely_online"] == json!(true), "{named}");
+        }
+
+        let obj = translated(json!({"activities": {"value": ["34"]}}));
+        check!(!obj.contains_key("activities"));
+        check!(obj["entirely_online"] == json!(true));
+
+        let obj = translated(json!({"activities": 34, "entirely_online": false}));
+        check!(!obj.contains_key("activities"));
+        check!(obj["entirely_online"] == json!(false));
+
+        let obj = translated(json!({"activities": [40, 34.0, true]}));
+        check!(obj["activities"] == json!([40, 34.0, true]));
+        check!(!obj.contains_key("entirely_online"));
     }
 
     #[test]

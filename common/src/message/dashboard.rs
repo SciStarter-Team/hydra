@@ -581,50 +581,129 @@ pub struct ReferralsResponse {
     pub months: Vec<crate::referrals::report::MonthReport>,
 }
 
-/// The Solar System Ambassadors roster's size and every account on it, with
-/// what each has reached (`user.ssa.progress`).
+/// Every Solar System Ambassadors roster, in the order they were loaded,
+/// and every account on any of them, with when it reached each milestone
+/// (`user.ssa.history`).
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub struct SsaProgressResponse {
-    /// How many distinct addresses are on the roster.
-    pub roster_size: u64,
+pub struct SsaHistoryResponse {
+    pub rosters: Vec<SsaRoster>,
 
     /// One per account and roster address it matched; an account matching
     /// two roster addresses appears once for each.
     pub accounts: Vec<SsaAccount>,
 }
 
-impl SsaProgressResponse {
-    /// The report: one entry per person, folded from the accounts.
-    pub fn progress(self) -> crate::ssa_progress::report::Progress {
-        use crate::ssa_progress::report::{Milestone, Milestones, Progress};
+impl SsaHistoryResponse {
+    /// The report's history: the rosters in load order, and the accounts,
+    /// each dated by the day (UTC) of each timestamp.
+    pub fn history(&self) -> Result<crate::ssa_progress::report::History, anyhow::Error> {
+        use crate::ssa_progress::report::{History, Milestone, Reached, Roster};
 
-        Progress::collect(
-            usize::try_from(self.roster_size).unwrap_or(usize::MAX),
-            self.accounts.into_iter().map(|account| {
-                (
-                    account.address,
-                    Milestones::of_account(&[
-                        (Milestone::FoundationsTraining, account.foundations_training),
-                        (Milestone::FoundationsBadge, account.foundations_badge),
-                        (Milestone::ChampionCertificate, account.champion_certificate),
-                        (Milestone::Ambassador, account.ambassador),
-                    ]),
-                )
-            }),
-        )
+        let rosters = self
+            .rosters
+            .iter()
+            .map(|roster| Ok(Roster::new(day(&roster.as_of)?, roster.addresses.clone())))
+            .collect::<Result<Vec<_>, anyhow::Error>>()?;
+
+        let accounts = self
+            .accounts
+            .iter()
+            .map(|account| {
+                let reached = Reached::of_account(
+                    day(&account.joined)?,
+                    &[
+                        (
+                            Milestone::FoundationsTraining,
+                            maybe_day(&account.foundations_training)?,
+                        ),
+                        (
+                            Milestone::FoundationsBadge,
+                            maybe_day(&account.foundations_badge)?,
+                        ),
+                        (
+                            Milestone::ChampionCertificate,
+                            maybe_day(&account.champion_certificate)?,
+                        ),
+                        (Milestone::Ambassador, maybe_day(&account.ambassador)?),
+                    ],
+                );
+                Ok((account.address.clone(), reached))
+            })
+            .collect::<Result<Vec<_>, anyhow::Error>>()?;
+
+        Ok(History::new(rosters, accounts))
+    }
+
+    /// The rosters as the upload page lists them, in load order.
+    pub fn loaded(&self) -> Result<Vec<crate::ssa_progress::upload::Loaded>, anyhow::Error> {
+        self.rosters
+            .iter()
+            .map(|roster| {
+                Ok(crate::ssa_progress::upload::Loaded {
+                    as_of: day(&roster.as_of)?,
+                    size: roster.addresses.len(),
+                    uploaded: day(&roster.uploaded)?,
+                    by: roster.uploaded_by.clone(),
+                    source: roster.source.clone(),
+                })
+            })
+            .collect()
     }
 }
 
-/// An account on the Solar System Ambassadors roster, and the milestones
-/// beyond having an account that it has reached.
+/// The day of `when`, a date or a timestamp in UTC, as the SSA report counts
+/// it.
+fn day(when: &str) -> Result<crate::report_kit::day::Day, anyhow::Error> {
+    crate::report_kit::day::Day::parse(when)
+        .ok_or_else(|| anyhow::anyhow!("{when:?} is not a date the SSA report can read"))
+}
+
+fn maybe_day(when: &Option<String>) -> Result<Option<crate::report_kit::day::Day>, anyhow::Error> {
+    when.as_deref().map(day).transpose()
+}
+
+/// One of NASA's Solar System Ambassadors rosters.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaRoster {
+    /// `YYYY-MM-DD`: the day NASA's list describes.
+    pub as_of: String,
+    /// When it was loaded, a timestamp in UTC.
+    pub uploaded: String,
+    /// Who loaded it, for a roster loaded in hydra; a roster copied from
+    /// orrery names nobody.
+    pub uploaded_by: Option<String>,
+    /// The name of the file it was read from.
+    pub source: String,
+    /// Trimmed and in lower case.
+    pub addresses: Vec<String>,
+}
+
+/// An account whose address is on a Solar System Ambassadors roster, and
+/// when it reached each milestone: timestamps in UTC, of which the report
+/// counts the day.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SsaAccount {
     /// The roster address the account matched, in lower case.
     pub address: String,
-    pub foundations_training: bool,
-    pub foundations_badge: bool,
-    pub champion_certificate: bool,
-    pub ambassador: bool,
+    /// When the account was made.
+    pub joined: String,
+    pub foundations_training: Option<String>,
+    pub foundations_badge: Option<String>,
+    pub champion_certificate: Option<String>,
+    pub ambassador: Option<String>,
+}
+
+/// A roster for hydra to keep, confirmed by the staff member who loaded it
+/// (`user.ssa.load_roster`). Answered with nothing once it is stored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SsaRosterLoad {
+    /// `YYYY-MM-DD`.
+    pub as_of: String,
+    /// The name of the file it was read from.
+    pub source: String,
+    /// Trimmed, in lower case, each once.
+    pub addresses: Vec<String>,
+    pub uploaded_by: Ulid,
 }
 
 /// Every Foundations completion, by month and whether the account came
@@ -1452,40 +1531,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_ssa_account_reports_each_milestone_it_reached() {
+    fn an_ssa_history_dates_each_milestone_by_its_day_in_utc() {
+        use crate::report_kit::day::Day;
         use crate::ssa_progress::report::Milestone;
 
-        let progress = SsaProgressResponse {
-            roster_size: 1234,
+        let response = SsaHistoryResponse {
+            rosters: vec![SsaRoster {
+                as_of: "2025-12-01".to_string(),
+                uploaded: "2025-12-01T17:30:14Z".to_string(),
+                addresses: vec!["A@Example.invalid ".to_string()],
+                ..SsaRoster::default()
+            }],
             accounts: vec![
                 SsaAccount {
                     address: "a@example.invalid".to_string(),
-                    foundations_training: true,
-                    foundations_badge: false,
-                    champion_certificate: true,
-                    ambassador: false,
+                    joined: "2025-11-02T23:59:59.5Z".to_string(),
+                    champion_certificate: Some("2026-03-04T10:00:00Z".to_string()),
+                    ..SsaAccount::default()
                 },
+                // A second account under the same address, and the
+                // timestamp form orrery's copied columns take.
                 SsaAccount {
                     address: "a@example.invalid".to_string(),
-                    ambassador: true,
+                    joined: "2025-10-01T00:00:00Z".to_string(),
+                    ambassador: Some("2024-10-14 15:05:44.542087+00".to_string()),
                     ..SsaAccount::default()
                 },
             ],
-        }
-        .progress();
+        };
 
-        assert2::check!(progress.roster_size == 1234);
-        assert2::check!(progress.members.len() == 1);
+        let day = |year, month, day| Day::new(year, month, day).unwrap();
+        let progress = response.history().unwrap().as_of(day(2026, 3, 4));
 
-        for (milestone, reached) in [
-            (Milestone::Account, true),
-            (Milestone::FoundationsTraining, true),
-            (Milestone::FoundationsBadge, false),
-            (Milestone::ChampionCertificate, true),
-            (Milestone::Ambassador, true),
-        ] {
-            assert2::check!(progress.members[0].reached.contains(milestone) == reached);
-        }
+        assert2::check!(progress.count(Milestone::Account) == 1);
+        assert2::check!(progress.count(Milestone::ChampionCertificate) == 1);
+        assert2::check!(progress.count(Milestone::Ambassador) == 1);
+        assert2::check!(progress.count(Milestone::FoundationsBadge) == 0);
+
+        let earlier = response.history().unwrap().as_of(day(2026, 3, 3));
+        assert2::check!(earlier.count(Milestone::ChampionCertificate) == 0);
+
+        let loaded = response.loaded().unwrap();
+        assert2::check!(loaded[0].as_of == day(2025, 12, 1));
+        assert2::check!(loaded[0].size == 1);
+    }
+
+    #[test]
+    fn an_ssa_history_refuses_a_timestamp_it_cannot_date() {
+        let response = SsaHistoryResponse {
+            accounts: vec![SsaAccount {
+                address: "a@example.invalid".to_string(),
+                joined: "yesterday".to_string(),
+                ..SsaAccount::default()
+            }],
+            ..SsaHistoryResponse::default()
+        };
+
+        assert2::check!(response.history().is_err());
     }
 
     /// Somebody who has reached nothing at all.

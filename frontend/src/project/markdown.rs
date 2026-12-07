@@ -12,10 +12,11 @@ use jiff::Timestamp;
 use super::{
     detail::{Opening, ProjectDetail},
     linked_platform::PlatformCopy,
+    rows::{Link, Shown, To},
 };
 use crate::component::detail_page::{
     ReviewForDisplay,
-    markdown::{SUFFIX, autolink, destination, finder_links, inline, site},
+    markdown::{SUFFIX, autolink, destination, inline, site},
 };
 
 /// Where the page of the project `slug` is as Markdown.
@@ -75,9 +76,13 @@ fn write_page(
     if !project.task.is_empty() {
         facts.push(format!("**Task:** {}", inline(&project.task)));
     }
-    let place = project.location.label();
+    let place = project.place_lines();
     if !place.is_empty() {
-        facts.push(format!("**Where:** {}", inline(place)));
+        facts.push(format!("**Where:** {}", inline(&place.join(", "))));
+    }
+    let note = project.separate_location_note();
+    if !note.is_empty() {
+        facts.push(format!("**Location notes:** {}", inline(note)));
     }
     let flavour = project.flavour();
     facts.push(format!(
@@ -195,13 +200,35 @@ fn write_page(
         }
     }
 
-    let rows = rows(project);
+    let rows = project.rows();
     if !rows.is_empty() {
         writeln!(page)?;
         writeln!(page, "## More about the project")?;
         writeln!(page)?;
         for row in rows {
-            writeln!(page, "- {row}")?;
+            let label = inline(row.label);
+            match &row.value {
+                Shown::Text(text) | Shown::LastChanged(text) => {
+                    writeln!(page, "- **{label}:** {}", inline(text))?
+                }
+                Shown::Prose { markdown, .. } => writeln!(
+                    page,
+                    "- **{label}:** {}",
+                    markdown.split_whitespace().collect::<Vec<_>>().join(" ")
+                )?,
+                Shown::Links(links) => writeln!(
+                    page,
+                    "- **{label}:** {}",
+                    links.iter().map(link).collect::<Vec<_>>().join(", ")
+                )?,
+                Shown::List(links) => {
+                    writeln!(page, "- **{label}:**")?;
+                    for each in links {
+                        writeln!(page, "  - {}", link(each))?;
+                    }
+                }
+                Shown::Address(url) => writeln!(page, "- **{label}:** {}", autolink(url))?,
+            }
         }
     }
 
@@ -223,137 +250,16 @@ fn write_page(
     Ok(())
 }
 
-/// The page's rows of details, each as a line of Markdown.
-fn rows(project: &ProjectDetail) -> Vec<String> {
-    let site = site();
-    let mut rows: Vec<String> = Vec::new();
-    let link = |label: &str, url: &str| format!("[{}]({})", inline(label), destination(url));
-
-    if let Some((label, url)) = &project.outcomes {
-        rows.push(format!("**Outcomes:** {}", link(label, url)));
+/// One of a row's links, as Markdown: its text alone when it goes nowhere.
+fn link(link: &Link) -> String {
+    let text = inline(&link.text);
+    match &link.to {
+        None => text,
+        Some(To::Site(href)) => format!("[{text}]({})", destination(&format!("{}{href}", site()))),
+        Some(To::Elsewhere(href) | To::Visit(href) | To::Download(href)) => {
+            format!("[{text}]({})", destination(href))
+        }
     }
-    if !project.resources.is_empty() {
-        let resources: Vec<String> = project
-            .resources
-            .iter()
-            .map(|file| link(&file.name, &file.url))
-            .collect();
-        rows.push(format!("**Resources:** {}", resources.join(", ")));
-    }
-    if let (Some((_, url)), Some(text)) = (&project.video, project.video_text()) {
-        rows.push(format!("**How-to video:** {}", link(&text, url)));
-    }
-    if !project.social.is_empty() {
-        let social: Vec<String> = project
-            .social
-            .iter()
-            .map(|social| link(social.network, &social.url))
-            .collect();
-        rows.push(format!("**Social media:** {}", social.join(", ")));
-    }
-    if let Some(parent) = &project.part_of {
-        rows.push(format!(
-            "**Part of:** {}",
-            link(&parent.name, &format!("{site}{}", parent.path))
-        ));
-    }
-    if let Some(expense) = project.total_expense {
-        rows.push(format!("**Total expense:** ${expense:.2}"));
-    }
-    if let Some(url) = &project.android_app {
-        rows.push(format!("**Android app:** {}", autolink(url)));
-    }
-    if let Some(url) = &project.ios_app {
-        rows.push(format!("**iOS app:** {}", autolink(url)));
-    }
-    if let Some(url) = &project.other_app {
-        rows.push(format!("**App:** {}", autolink(url)));
-    }
-    let materials = crate::rich_text::markdown(&project.materials);
-    if !materials.is_empty() {
-        rows.push(format!(
-            "**Materials:** {}",
-            materials.split_whitespace().collect::<Vec<_>>().join(" ")
-        ));
-    }
-    if !project.special_skills.is_empty() {
-        rows.push(format!(
-            "**Special skills:** {}",
-            inline(&project.special_skills)
-        ));
-    }
-    if !project.audience.is_empty() {
-        rows.push(format!(
-            "**Ideal age group:** {}",
-            finder_links(&project.audience)
-        ));
-    }
-    if !project.settings.is_empty() {
-        rows.push(format!(
-            "**Spend the time:** {}",
-            finder_links(&project.settings)
-        ));
-    }
-    if !project.frequency.is_empty() {
-        rows.push(format!(
-            "**Ideal frequency:** {}",
-            inline(&project.frequency)
-        ));
-    }
-    if let Some(time) = project.average_time {
-        rows.push(format!("**Average time:** {}", inline(time)));
-    }
-    if !project.activities.is_empty() {
-        rows.push(format!(
-            "**Type of activity:** {}",
-            finder_links(&project.activities)
-        ));
-    }
-    if !project.topics.is_empty() {
-        rows.push(format!("**Topics:** {}", finder_links(&project.topics)));
-    }
-    if let Some(url) = &project.training_materials {
-        rows.push(format!("**Training materials:** {}", autolink(url)));
-    }
-    if let Some(url) = &project.classroom_materials {
-        rows.push(format!("**Classroom materials:** {}", autolink(url)));
-    }
-    if !project.references.is_empty() {
-        let references: Vec<String> = project
-            .references
-            .iter()
-            .map(|reference| match &reference.url {
-                Some(url) => link(&reference.label, url),
-                None => inline(&reference.label),
-            })
-            .collect();
-        rows.push(format!(
-            "**Media mentions & publications:** {}",
-            references.join("; ")
-        ));
-    }
-    if !project.tags.is_empty() {
-        rows.push(format!("**Tags:** {}", inline(&project.tags.join(", "))));
-    }
-    if let Some(url) = &project.url {
-        rows.push(format!("**Website:** {}", link(&project.name, url)));
-    }
-    if let Some(updated) = project.updated {
-        rows.push(format!("**Last updated:** {}", iso_date(updated)));
-    }
-    if let Some(provider) = &project.provided_by {
-        rows.push(format!(
-            "**Provided to SciStarter by:** {}",
-            inline(provider)
-        ));
-    }
-    rows
-}
-
-/// The day `at` falls on, in UTC, as `YYYY-MM-DD`, as the page says when it
-/// last changed.
-pub fn iso_date(at: Timestamp) -> String {
-    at.strftime("%Y-%m-%d").to_string()
 }
 
 /// An address on the site, or elsewhere, as an absolute link.
@@ -423,14 +329,14 @@ Only classifications made after connecting can be credited.
 
 ## More about the project
 
-- **How-to video:** [How to do Artifact InSPECtor](<https://example.org/video>)
-- **Materials:** An internet-connected computer, tablet, or smartphone
-- **Ideal age group:** [Adults](<{site}/finder?audience=adults>)
-- **Average time:** Fifteen minutes
+- **Who should take part:** [Adults](<{site}/finder?audience=adults>)
+- **How long each time:** Fifteen minutes
 - **Topics:** [Physics](<{site}/finder?topic=physics>), [Astronomy & Space](<{site}/finder?topic=astronomy-space>)
 - **Tags:** nasa, universe
-- **Website:** [Artifact InSPECtor](<https://www.zooniverse.org/projects/inspector>)
-- **Last updated:** 2026-09-30
+- **Project website:** [Artifact InSPECtor](<https://www.zooniverse.org/projects/inspector>)
+- **How-to video:** [How to do Artifact InSPECtor](<https://example.org/video>)
+- **Materials and instruments:** An internet-connected computer, tablet, or smartphone
+- **Last updated:** September 30, 2026
 
 ## Reviews (1)
 
@@ -465,6 +371,29 @@ Project page: [{site}/projects/artifact-inspector](<{site}/projects/artifact-ins
         )));
         check!(markdown.contains("Click the **Participate** button on this page"));
         check!(markdown.contains("## Reviews (0)\n\n---"));
+    }
+
+    #[test]
+    fn a_place_at_an_address_is_written_whole_with_its_notes() {
+        let mut project = inspector();
+        project.location = crate::project::location::Where::At {
+            address: "Leiden".into(),
+        };
+        project.address = crate::component::detail_page::address::Address {
+            street: "Rapenburg 73".into(),
+            city: "Leiden".into(),
+            country: "The Netherlands".into(),
+            ..Default::default()
+        };
+        project.location_note = "Meet at the gate.".into();
+        project.publish_status = crate::component::detail_page::PublishStatus::NotYetPublished;
+
+        let markdown = page(&project, &[], at("2026-11-25T12:00:00Z"));
+
+        check!(markdown.contains("\n**Not yet published**\n"));
+        check!(markdown.contains(
+            "- **Where:** Rapenburg 73, Leiden, The Netherlands\n- **Location notes:** Meet at the gate.\n"
+        ));
     }
 
     #[test]

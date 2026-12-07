@@ -376,6 +376,22 @@ pub fn named_state(text: &str) -> Option<&'static UsState> {
     }
 }
 
+/// The location without its country, when that's the United States and what
+/// comes before it is a state: "Raleigh, NC" for "Raleigh, NC, United
+/// States". Any other location is itself, since its country may be all that
+/// says which place is meant. As orrery's `us_states::without_country`.
+pub fn without_country(text: &str) -> &str {
+    match text.rsplit_once(',') {
+        Some((place, country))
+            if names_united_states(country)
+                && place.rsplit(',').next().and_then(state).is_some() =>
+        {
+            place.trim()
+        }
+        _ => text,
+    }
+}
+
 /// Whether a typed country names the United States, however it's spelled or
 /// punctuated: "USA", "U.S. A.", "United States of America", and the
 /// misspellings people type ("Unites States", "United States of Amerca").
@@ -416,6 +432,27 @@ mod tests {
         check!(named_state("Columbus, Ohio, USA") == None);
         check!(named_state("Atlantis") == None);
         check!(named_state("") == None);
+    }
+
+    #[test]
+    fn a_country_is_left_out_only_where_the_state_names_the_place() {
+        check!(without_country("Raleigh, NC, United States") == "Raleigh, NC");
+        check!(
+            without_country("Raleigh, North Carolina, United States of America")
+                == "Raleigh, North Carolina"
+        );
+        check!(without_country("California, USA") == "California");
+        for whole in [
+            "Raleigh, NC",
+            "Paris, United States",
+            "Victoria, BC, Canada",
+            "Tbilisi, Georgia",
+            "United States",
+            "90210",
+            "",
+        ] {
+            check!(without_country(whole) == whole);
+        }
     }
 
     #[test]

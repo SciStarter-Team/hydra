@@ -19,7 +19,6 @@ use common::{
         UserLastViewRequest, UserLastViewResponse, UserParticipationBreakdownEntry,
         UserParticipationBreakdownRequest, UserParticipationBreakdownResponse,
         UserParticipationEntry, UserParticipationRequest, UserParticipationResponse,
-        UserRecentVisit, UserRecentVisitsRequest, UserRecentVisitsResponse,
     },
     query::{QUERY_TIMEOUT, QueryRequest, QueryResponse},
     service::{
@@ -1796,86 +1795,8 @@ pub async fn handle_user_participation_breakdown(
     Ok(UserParticipationBreakdownResponse { entries })
 }
 
-pub async fn handle_user_recent_visits(
-    req: &async_nats::service::Request,
-) -> Result<UserRecentVisitsResponse> {
-    use datafusion::arrow::array::{Array, StringArray};
-
-    let request: UserRecentVisitsRequest = decode_structured_message(req.message.clone())?;
-    let user_id_str = request.user_id.to_string();
-    let limit = request.limit.max(0) as usize;
-
-    if limit == 0 {
-        return Ok(UserRecentVisitsResponse { visits: vec![] });
-    }
-
-    let cutoff = jiff::Zoned::now()
-        .checked_sub(jiff::Span::new().days(request.days.max(0)))
-        .map(|z| z.timestamp().to_string())
-        .unwrap_or_else(|_| String::new());
-
-    let database = DATABASE
-        .read()
-        .as_ref()
-        .expect("Database not initialized")
-        .clone();
-
-    let ctx = database.context();
-
-    // Pull a generous window of candidate page-views, then dedupe by
-    // path keeping only the most recent visit. Caller is responsible
-    // for filtering paths down to entity slugs.
-    let candidate_window = (limit * 8).max(64);
-
-    let df = ctx
-        .table("page_views_realtime")
-        .await?
-        .filter(col("user_id").eq(lit(&user_id_str)))?
-        .filter(col("when").gt_eq(lit(&cutoff)))?
-        .select(vec![col("path"), col("when")])?
-        .sort(vec![col("when").sort(false, true)])?
-        .limit(0, Some(candidate_window))?;
-
-    let batches = df.collect().await?;
-
-    let mut visits = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-
-    for batch in &batches {
-        let path_col = batch
-            .column(0)
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .expect("path column should be StringArray");
-        let when_col = batch
-            .column(1)
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .expect("when column should be StringArray");
-
-        for i in 0..batch.num_rows() {
-            if path_col.is_null(i) || when_col.is_null(i) {
-                continue;
-            }
-            let path = path_col.value(i).to_string();
-            if !seen.insert(path.clone()) {
-                continue;
-            }
-            visits.push(UserRecentVisit {
-                path,
-                when: when_col.value(i).to_string(),
-            });
-            if visits.len() >= limit {
-                return Ok(UserRecentVisitsResponse { visits });
-            }
-        }
-    }
-
-    Ok(UserRecentVisitsResponse { visits })
-}
-
 /// The timestamp of the user's most recent page view, unbounded by any recency
-/// window (unlike `handle_user_recent_visits`). Returns `None` when the user
+/// window. Returns `None` when the user
 /// has no recorded page views.
 pub async fn handle_user_last_view(
     req: &async_nats::service::Request,

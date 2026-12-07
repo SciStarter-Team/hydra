@@ -29,6 +29,27 @@ const HOPS: usize = 8;
 pub async fn project_slugs(req: &Request) -> Result<Vec<ProjectSlugs>, Error> {
     let page: PageRequest<Ulid> = decode_structured_message(req.message.clone())?;
 
+    Ok(slug_map(entity_rows().await?)
+        .into_values()
+        .filter(|project| page.after.is_none_or(|after| project.project_id > after))
+        .take(page.limit.min(MOST) as usize)
+        .collect())
+}
+
+/// The project each slug any project has been known by leads to: what a
+/// site path names, by [`page_slug`].
+pub async fn projects_by_slug() -> Result<HashMap<String, Ulid>, Error> {
+    Ok(slug_map(entity_rows().await?)
+        .into_values()
+        .flat_map(|project| {
+            let id = project.project_id;
+            project.slugs.into_iter().map(move |slug| (slug, id))
+        })
+        .collect())
+}
+
+/// Every project and Redirect in the entity table.
+async fn entity_rows() -> Result<Vec<EntityRow>, Error> {
     let rows = sqlx::query!(
         r#"SELECT "slug", "kind", "target", "publish" AS "publish: bool"
            FROM "entities"
@@ -37,17 +58,14 @@ pub async fn project_slugs(req: &Request) -> Result<Vec<ProjectSlugs>, Error> {
     .fetch_all(db())
     .await?;
 
-    let entities = rows.into_iter().map(|row| EntityRow {
-        slug: row.slug,
-        redirect: row.kind == "Redirect",
-        target: row.target,
-        publish: row.publish,
-    });
-
-    Ok(slug_map(entities)
-        .into_values()
-        .filter(|project| page.after.is_none_or(|after| project.project_id > after))
-        .take(page.limit.min(MOST) as usize)
+    Ok(rows
+        .into_iter()
+        .map(|row| EntityRow {
+            slug: row.slug,
+            redirect: row.kind == "Redirect",
+            target: row.target,
+            publish: row.publish,
+        })
         .collect())
 }
 

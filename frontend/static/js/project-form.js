@@ -9,10 +9,6 @@
 
   var FORM = "form[data-project-form]";
 
-  // The largest resource orrery's form uploads, as its server takes it.
-  var RESOURCE_LIMIT = 1.5 * 1024 * 1024;
-  var RESOURCE_TOO_LARGE = "Upload a file of 1.5 MB or less, or enter its link instead.";
-
   // A new key for a row or a related project: one past any the form has
   // given, so that a row's fields keep their names as others come and go.
   function nextKey(form) {
@@ -62,7 +58,8 @@
 
   // ---------------------------------------------------------------------
   // A resource's upload, which fills in its link, and its name if it has
-  // none.
+  // none. The server alone limits its size, and a refusal's reason is
+  // shown as the row's status.
 
   function upload(input) {
     var file = input.files && input.files[0];
@@ -71,10 +68,6 @@
     var status = row.querySelector("[data-resource-status]");
     input.value = "";
     if (!file || !form) return;
-    if (file.size > RESOURCE_LIMIT) {
-      status.textContent = RESOURCE_TOO_LARGE;
-      return;
-    }
     status.textContent = "Uploading…";
     var body = new FormData();
     body.append("file", file);

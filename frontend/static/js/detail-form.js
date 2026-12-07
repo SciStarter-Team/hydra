@@ -352,16 +352,25 @@
     }, PAUSE);
   }
 
-  // The form the pointer is down in. Not on a list of answers, which opens
-  // over the page and may keep the pointer's release to itself.
+  // The form the pointer is pressed in, until the press's click. Not on a
+  // list of answers, which opens over the page and may keep the pointer's
+  // release to itself. A touch moves focus out of the field being typed in
+  // only once the finger lifts, just before the click: what that tells
+  // waits for the click too, or the button tapped would move from under it
+  // and the click go elsewhere. A press no click follows (a drag) lets go
+  // after a moment.
   var pressed = null;
+  var pressTimer = null;
+  var CLICK_WAIT = 500;
 
   document.addEventListener("pointerdown", function (e) {
+    if (pressed) released();
     var form = e.target.closest && e.target.closest(FORM);
     pressed = form && !e.target.closest("select") ? form : null;
   }, true);
 
   function released() {
+    clearTimeout(pressTimer);
     var form = pressed;
     pressed = null;
     if (!form) return;
@@ -370,8 +379,14 @@
       if (form.waiting && form.isConnected && form.checked === contents(form)) show(form);
     }, 0);
   }
-  document.addEventListener("pointerup", released, true);
+  document.addEventListener("pointerup", function () {
+    if (!pressed) return;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(released, CLICK_WAIT);
+  }, true);
   document.addEventListener("pointercancel", released, true);
+  // Before the click below, which may tell what's wrong itself.
+  document.addEventListener("click", released, true);
 
   // A press on the held submit button doesn't submit. Caught on its way
   // down, before anything else is done with it.

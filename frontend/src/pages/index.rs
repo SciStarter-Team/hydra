@@ -66,16 +66,6 @@ struct IndexPageContentLoggedOut {
     featured_communities: Vec<CommunityInfo>,
 }
 
-fn location_display_from_ip(location: &LocationInfo) -> String {
-    if !location.city_name.is_empty() && !location.region_name.is_empty() {
-        format!("{}, {}", location.city_name, location.region_name)
-    } else if !location.city_name.is_empty() {
-        location.city_name.clone()
-    } else {
-        location.region_name.clone()
-    }
-}
-
 /// Resolve the viewer's approximate location from their IP, defaulting to an
 /// empty `LocationInfo` when the IP is unknown or the lookup fails.
 async fn resolve_location(client_ip: Option<std::net::IpAddr>) -> LocationInfo {
@@ -86,13 +76,6 @@ async fn resolve_location(client_ip: Option<std::net::IpAddr>) -> LocationInfo {
     } else {
         LocationInfo::default()
     }
-}
-
-/// A usable viewer location, or `None` when unknown. `LocationInfo::default()`
-/// carries `(0.0, 0.0)` as its "no location" sentinel, so null island is
-/// treated as unknown rather than a real position.
-fn resolved_point(location: &LocationInfo) -> Option<common::message::location::Point> {
-    Location::of_visitor(location).point
 }
 
 /// Build the "near you" section for the home page, or `None` when it is
@@ -174,12 +157,19 @@ async fn render_index_page(
     let concierge = crate::concierge::section_for(&settings, session, user_info.as_deref()).await;
 
     if let Some(user) = user_info.clone() {
-        let location_display = location_display_from_ip(&location);
-        let location_lat = location.latitude.clone();
-        let location_lng = location.longitude.clone();
+        let visitor = Location::of_visitor(&location);
+        let location_lat = visitor
+            .latitude()
+            .map(|lat| lat.to_string())
+            .unwrap_or_default();
+        let location_lng = visitor
+            .longitude()
+            .map(|lng| lng.to_string())
+            .unwrap_or_default();
+        let location_known = visitor.point.is_some();
+        let location_display = visitor.name;
 
         // Resolve the personalized welcome message from the decision tree.
-        let location_known = resolved_point(&location).is_some();
         let state = UserState::gather(&user, location_known, &settings).await;
         let resolved = settings.resolve_welcome(&state).personalized(&user.handle);
         let welcome = (!resolved.is_empty()).then_some(resolved);

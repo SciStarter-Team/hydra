@@ -85,9 +85,6 @@ pub struct EventForm {
     pub image: String,
     #[serde(default)]
     pub image_credit: String,
-    /// Absent when the form didn't ask it, which keeps what was saved.
-    #[serde(default)]
-    pub how_to_join: Option<String>,
     #[serde(default)]
     pub tags: String,
     /// When registration opens, unless nobody registers.
@@ -200,7 +197,6 @@ pub struct FormValues {
     pub presenter: String,
     pub image: String,
     pub image_credit: String,
-    pub how_to_join: String,
     pub tags: String,
     pub ticketing_date: String,
     pub ticketing_time: String,
@@ -298,7 +294,6 @@ impl FormValues {
             presenter: form.presenter.clone(),
             image: form.image.clone(),
             image_credit: form.image_credit.clone(),
-            how_to_join: form.how_to_join.clone().unwrap_or_default(),
             tags: form.tags.clone(),
             ticketing_date: form.ticketing_date.clone(),
             ticketing_time: form.ticketing_time.clone(),
@@ -366,7 +361,7 @@ impl FormValues {
         Ok(FormValues {
             exchange: String::new(),
             name: event.name.clone(),
-            description: crate::rich_text::editable(&event.description),
+            description: crate::rich_text::editable(&saved.description()),
             location_mode: LocationMode::of_event(&event.location_type, event.entirely_online)
                 .map(LocationMode::as_str)
                 .unwrap_or_default()
@@ -393,7 +388,6 @@ impl FormValues {
             presenter: event.presenter.clone(),
             image: event.image.clone(),
             image_credit: event.image_credit.clone(),
-            how_to_join: crate::rich_text::editable(&event.how_to_join),
             tags: crate::tag::shown_list(event.tags.iter().map(|tag| tag.as_str()), is_staff),
             ticketing_date,
             ticketing_time,

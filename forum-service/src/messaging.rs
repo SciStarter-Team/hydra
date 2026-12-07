@@ -6,7 +6,7 @@ use common::{
         dashboard::EntitySummary,
         email::EmailRecipient,
         forum::*,
-        participants::{LastContacted, LastContactedRequest},
+        participants::{ContactedRequest, LastContacted, LastContactedRequest},
         user::{BasicInfo, PROTECTED_SENDER_REFUSAL},
     },
     primary::CopyKeeper,
@@ -298,7 +298,7 @@ pub async fn send_bulk(req: &Request) -> Result<SendBulkResponse> {
 
     check_sender_may_send(msg.from_id).await?;
 
-    let batch = Ulid::new();
+    let batch = msg.batch.unwrap_or_else(Ulid::new);
     let batch_str = batch.to_string();
 
     let mut sent: i64 = 0;
@@ -935,11 +935,9 @@ pub async fn last_contacted(req: &Request) -> Result<Vec<LastContacted>> {
         let to = to_id.to_string();
         let when = sqlx::query_scalar!(
             r#"SELECT MAX(p."created_at") AS "when: String"
-               FROM "posts" p
-               JOIN "topics" t ON t."topic_id" = p."topic_id"
-               WHERE p."author_id" = ?1 AND p."approved" = 1 AND NOT p."is_deleted"
-                 AND ((t."forum_id" = ?2 AND t."author_id" = ?1)
-                      OR (t."forum_id" = ?1 AND t."author_id" = ?2))"#,
+               FROM "direct_messages" m
+               JOIN "posts" p ON p."post_id" = m."post_id"
+               WHERE m."sender_id" = ?1 AND m."recipient_id" = ?2 AND m."delivered""#,
             from_id,
             to,
         )
@@ -957,6 +955,52 @@ pub async fn last_contacted(req: &Request) -> Result<Vec<LastContacted>> {
     Ok(contacted)
 }
 
+/// The most people a page of `forum.messaging.contacted` holds.
+const MOST_CONTACTED: u32 = 5000;
+
+/// `forum.messaging.contacted`: a page of everyone `from_id` has written
+/// to, with when it last did, as [`last_contacted`] says it: a message
+/// delivered to them.
+pub async fn contacted(req: &Request) -> Result<Vec<LastContacted>> {
+    let request: ContactedRequest = flexbuffers::from_slice(&req.message.payload)?;
+    contacted_page(db(), request).await
+}
+
+async fn contacted_page(
+    pool: &sqlx::SqlitePool,
+    request: ContactedRequest,
+) -> Result<Vec<LastContacted>> {
+    let from_id = request.from_id.to_string();
+    let after = request.after.map(|after| after.to_string());
+    let limit = request.limit.min(MOST_CONTACTED);
+
+    let rows = sqlx::query!(
+        r#"SELECT m."recipient_id" AS "user_id!: String", MAX(p."created_at") AS "when!: String"
+           FROM "direct_messages" m
+           JOIN "posts" p ON p."post_id" = m."post_id"
+           WHERE m."sender_id" = ?1 AND m."delivered"
+             AND (?2 IS NULL OR m."recipient_id" > ?2)
+           GROUP BY m."recipient_id"
+           ORDER BY m."recipient_id"
+           LIMIT ?3"#,
+        from_id,
+        after,
+        limit,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            Some(LastContacted {
+                user_id: row.user_id.parse().ok()?,
+                when: row.when,
+            })
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -964,9 +1008,9 @@ mod tests {
     use sqlx::SqlitePool;
 
     const MEMBER: &str = "01HZZZZZZZZZZZZZZZZZZZMEMB";
-    const OTHER: &str = "01HZZZZZZZZZZZZZZZZZZZOTHR";
-    const THIRD: &str = "01HZZZZZZZZZZZZZZZZZZTHIRD";
-    const TOPIC: &str = "01HZZZZZZZZZZZZZZZZZZZTOPC";
+    const OTHER: &str = "01HZZZZZZZZZZZZZZZZZZZ0THR";
+    const THIRD: &str = "01HZZZZZZZZZZZZZZZZZZTH1RD";
+    const TOPIC: &str = "01HZZZZZZZZZZZZZZZZZZZT0PC";
 
     async fn migrated() -> SqlitePool {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
@@ -1168,5 +1212,36 @@ mod tests {
 
         check!(open(&pool, OTHER, THIRD).await);
         check!(!open(&pool, MEMBER, THIRD).await);
+    }
+
+    #[tokio::test]
+    async fn whoever_was_written_to_is_contacted_once_with_the_last_delivery() {
+        // MEMBER opened a conversation in OTHER's inbox, delivered, and
+        // OTHER answered; MEMBER then wrote to THIRD, held for review.
+        let pool = conversation(true).await;
+        post(&pool, OTHER, MEMBER, true).await;
+        check!(!open(&pool, MEMBER, THIRD).await);
+
+        let page = |from: &str, after: Option<&str>| ContactedRequest {
+            from_id: from.parse().unwrap(),
+            after: after.map(|after| after.parse().unwrap()),
+            limit: 10,
+        };
+
+        let by_member = contacted_page(&pool, page(MEMBER, None)).await.unwrap();
+        check!(by_member.len() == 1);
+        check!(by_member[0].user_id.to_string() == OTHER);
+
+        let by_other = contacted_page(&pool, page(OTHER, None)).await.unwrap();
+        check!(by_other.len() == 1);
+        check!(by_other[0].user_id.to_string() == MEMBER);
+        check!(by_other[0].when == "2026-11-17T01:00:00Z");
+
+        check!(
+            contacted_page(&pool, page(OTHER, Some(MEMBER)))
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

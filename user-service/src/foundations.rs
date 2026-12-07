@@ -27,11 +27,19 @@ struct CompletionRow {
 }
 
 /// When a completion happened: the earlier of its first step and its badge.
-/// Both are ISO timestamps in UTC, so they compare as strings.
 fn completed_at(row: &CompletionRow) -> &str {
-    match row.first_badge.as_deref() {
-        Some(badge) if badge < row.hour1_completed_at.as_str() => badge,
-        _ => &row.hour1_completed_at,
+    completion(&row.hour1_completed_at, row.first_badge.as_deref())
+}
+
+/// When someone who stamped the module's first step at `hour1_completed_at`
+/// finished the Foundations training: then, or when they were first granted
+/// the Foundations badge, if that came earlier. Both are ISO timestamps in
+/// UTC, so they compare as strings. The one rule for every report that
+/// dates a completion.
+pub fn completion<'a>(hour1_completed_at: &'a str, first_badge: Option<&'a str>) -> &'a str {
+    match first_badge {
+        Some(badge) if badge < hour1_completed_at => badge,
+        _ => hour1_completed_at,
     }
 }
 

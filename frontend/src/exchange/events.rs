@@ -33,41 +33,13 @@ use super::handlers::{
     push_hidden_exclusion, push_membership, push_named_regions, with_global,
 };
 use super::{ExchangeInfo, SearchParams, TemplateExchange};
-use crate::local_time::{Clocks, TimeFormat, zoned_time, zoned_time_range};
+use crate::local_time::Clocks;
 use crate::middleware::authorization::Authenticated;
 use crate::project::location::{ANYWHERE, Where};
 
 /// How many events a page of an exchange's listing holds: one row of cards,
 /// so the projects below stay in view.
 pub const PAGE_SIZE: usize = 2;
-
-/// One session of an event, as `event_instances` holds it.
-#[derive(Debug, Clone)]
-pub struct Session {
-    pub begin: String,
-    pub end: String,
-}
-
-impl Session {
-    /// Whether it ended before `now`, a time as `TimeString` writes it.
-    pub fn is_over(&self, now: &str) -> bool {
-        self.end.as_str() < now
-    }
-
-    /// Whether it runs a day or more, and so reads better as a span of dates
-    /// than as the time it begins.
-    pub fn spans_days(&self) -> bool {
-        match (
-            self.begin.parse::<jiff::Timestamp>(),
-            self.end.parse::<jiff::Timestamp>(),
-        ) {
-            (Ok(begin), Ok(end)) => {
-                end.duration_since(begin) >= jiff::SignedDuration::from_hours(24)
-            }
-            _ => false,
-        }
-    }
-}
 
 /// An event as an exchange's listing shows it.
 #[derive(Debug, Clone)]
@@ -81,7 +53,7 @@ pub struct EventSummary {
     /// The session the listing is about: the one under way or next to
     /// begin, or, for an event that is over, the last one it held. `None`
     /// for an event that never gave its dates.
-    pub session: Option<Session>,
+    pub session: Option<crate::event::session::Session>,
 
     /// How many sessions the event has besides `session`.
     pub other_sessions: usize,
@@ -143,16 +115,16 @@ impl EventSummary {
         }
         query_builder.push(r#") ORDER BY "begin""#);
 
-        let mut sessions: HashMap<String, Vec<Session>> = HashMap::new();
+        let now: jiff::Timestamp = now.parse()?;
+        let mut sessions: HashMap<String, Vec<crate::event::session::Session>> = HashMap::new();
         for (event_id, begin, end) in query_builder
             .build_query_as::<(String, String, String)>()
             .fetch_all(common::shared::db())
             .await?
         {
-            sessions
-                .entry(event_id)
-                .or_default()
-                .push(Session { begin, end });
+            if let Some(session) = crate::event::session::Session::parse(&begin, &end) {
+                sessions.entry(event_id).or_default().push(session);
+            }
         }
 
         for event in events.iter_mut() {
@@ -163,8 +135,8 @@ impl EventSummary {
             // The first that has not ended, else the last that did.
             let chosen = held
                 .iter()
-                .find(|session| session.end.as_str() >= now)
-                .or_else(|| held.iter().max_by(|a, b| a.end.cmp(&b.end)));
+                .find(|session| session.end >= now)
+                .or_else(|| held.iter().max_by_key(|session| session.end));
 
             event.session = chosen.cloned();
             event.other_sessions = held.len().saturating_sub(1);

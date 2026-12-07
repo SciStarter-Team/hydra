@@ -92,7 +92,7 @@ const ADD_NOT_SAVED: &str = "Your project couldn't be saved. Try again in a mome
 
 /// What the image field says of the image, as orrery's project form says
 /// it.
-const IMAGE_HELP: &str = "A photo or graphic, not a logo, in landscape orientation: JPEG or PNG, at least 300 × 175 pixels, at most 1.5 MB. One at least 1200 pixels wide will look sharp on every screen.";
+pub const IMAGE_HELP: &str = "A photo or graphic, not a logo: a JPEG or PNG. A wide one at least 1200 pixels across looks best, since cards show only the middle of a tall one.";
 
 /// The label the schema page gives the field `key`, which the form gives it
 /// too.
@@ -285,6 +285,15 @@ impl FormShell {
         lists.remove(&list).expect("each list is shown once")
     }
 
+    /// The months a project may have been completed in, as the form offers
+    /// them: each one's number, as it's saved, and its name.
+    fn months() -> impl Iterator<Item = (String, &'static str)> {
+        crate::i18n::MONTHS
+            .iter()
+            .enumerate()
+            .map(|(index, name)| ((index + 1).to_string(), *name))
+    }
+
     /// "Time per participation"'s values, as its select offers them.
     fn times() -> impl Iterator<Item = (String, &'static str)> {
         TIME_PER_PARTICIPATION
@@ -347,11 +356,6 @@ pub struct FormBody {
     shell: FormShell,
 }
 
-/// Whether `req` comes from htmx, which wants the form's shell alone.
-fn from_htmx(req: &Request) -> bool {
-    req.headers().contains_key("HX-Request")
-}
-
 /// The form in reply to a request: the shell alone to htmx, else the whole
 /// page, at `path`.
 async fn respond(
@@ -360,7 +364,7 @@ async fn respond(
     path: String,
     user_info: Option<Arc<BasicInfo>>,
 ) -> Result<Response, anyhow::Error> {
-    if from_htmx(req) {
+    if crate::htmx::from_htmx(req) {
         return Ok(Html(shell.render_once()?).into_response());
     }
 
@@ -380,7 +384,7 @@ async fn respond(
 /// Send the visitor to `path`: with htmx, by telling it to; else by a
 /// redirect.
 fn go_to(req: &Request, path: &str) -> Response {
-    if from_htmx(req) {
+    if crate::htmx::from_htmx(req) {
         Response::builder().header("HX-Redirect", path).finish()
     } else {
         Redirect::see_other(path).into_response()
@@ -496,7 +500,7 @@ pub async fn add_submit(
     let path = edit_path(&slug);
     let mut response = respond(req, shell, path.clone(), user_info).await?;
     // The address is the edit form's from now on.
-    if from_htmx(req)
+    if crate::htmx::from_htmx(req)
         && let Ok(path) = path.parse()
     {
         response.headers_mut().insert("HX-Replace-Url", path);
@@ -564,7 +568,10 @@ async fn editable(
     user_info: Option<Arc<BasicInfo>>,
 ) -> Result<Result<(Arc<BasicInfo>, Saved), Response>, anyhow::Error> {
     let (user, project_id) = match gate(slug, &edit_path(slug), user_info).await? {
-        Gate::Open { user, project_id } => (user, project_id),
+        Gate::Open {
+            user,
+            target: project_id,
+        } => (user, project_id),
         Gate::Closed(response) => return Ok(Err(response)),
     };
     let entity = Entity::of_kind(slug, EntityKind::Project).await?;

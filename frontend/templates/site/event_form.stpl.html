@@ -70,7 +70,7 @@
     <%# The event's name comes first, on its own, and then when and where
         it is, before what it's about. %>
     <div class="add-area add-area-name">
-      <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint("Enter event name").required().errors(errors) %>
+      <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint("Enter event name").required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
     </div>
 
     <section class="add-section" aria-labelledby="add-section-when">
@@ -107,7 +107,7 @@
 
       <div class="field-group">
         <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "Event description", self.values.description.as_str()).id("event-description").required().described_by("description-help").errors(errors) %>
-        <p id="description-help" class="field-help">What is your event about? What will people learn or do? Why should they attend?</p>
+        <p id="description-help" class="field-help">What is your event about? What will people learn or do? Why should they attend? Include anything people need to know to take part, such as where to meet or what to bring.</p>
         <%+ self.rewrite %>
       </div>
 
@@ -125,19 +125,6 @@
       <h2 id="add-section-who" class="add-section-title"><%+ LineIcon::People.with_class("add-section-icon") %><span>Who can participate?<span class="pill-required" aria-hidden="true"> *</span></span></h2>
       <%+ crate::component::event_answers::AttendanceFields { attendance: self.values.attendance, limited_to: &self.values.limited_to, ages: self.audience, legend_shown: false, errors } %>
     </section>
-
-    <%# The logistics, asked only of an event saved with them; a new event's
-        go in its description. %>
-    <% if self.asks_how_to_join { %>
-    <section class="add-section" aria-labelledby="add-section-participate">
-      <h2 id="add-section-participate" class="add-section-title"><%+ LineIcon::Route.with_class("add-section-icon") %><span>How to participate</span></h2>
-      <div class="field-group">
-        <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "how_to_join", "How to participate", self.values.how_to_join.as_str()).described_by("how-to-join-help how-to-join-example").errors(errors) %>
-        <p id="how-to-join-help" class="field-help">Tell attendees how to join, where to go, what to bring, or anything else they should know before the event.<span data-online-only <% if !online { %>hidden<% } %>> For a virtual event, include the link people join at, or where they get it.</span></p>
-        <p id="how-to-join-example" class="field-help field-example">Example: Meet at the library entrance 10 minutes early. Bring comfortable walking shoes and a smartphone if you have one.</p>
-      </div>
-    </section>
-    <% } %>
 
     <%# The event's webpage, and where people register or get tickets, then
         whether they must register. Both links are always asked, since a

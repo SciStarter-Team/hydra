@@ -5,7 +5,7 @@ use common::{
     insensitivestring::InsensitiveString, timestring::TimeString, transaction::Immediate,
 };
 
-use crate::local_time::{Clocks, TimeFormat, zoned_time};
+use crate::local_time::{Clocks, TimeFormat};
 
 use crate::choice::{ChoiceCheckboxes, ChoiceList, ChoiceValue, OrreryValue};
 use crate::event::attendance::Attendance;
@@ -14,6 +14,7 @@ pub mod admission;
 pub mod all;
 pub mod attendance;
 pub mod calendar;
+pub mod description;
 pub mod detail;
 pub mod facebook;
 pub mod field;
@@ -84,20 +85,22 @@ pub fn push_unfinished(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, alias: &str, n
     qb.push_bind(now);
 }
 
-/// When each of the events `event_ids` next begins: the first of its dates
-/// not yet over, which may be under way, by event id. An event with no date
-/// to come is left out.
-pub async fn next_begins<'e, E, I>(
+/// The next session of each of the events `event_ids`: the first of its
+/// dates not yet over, which may be under way, by event id. An event with no
+/// date to come is left out.
+pub async fn next_sessions<'e, E, I>(
     executor: E,
     event_ids: I,
-) -> Result<HashMap<String, TimeString>, Error>
+) -> Result<HashMap<String, session::Session>, Error>
 where
     E: sqlx::SqliteExecutor<'e>,
     I: IntoIterator,
     I::Item: AsRef<str>,
 {
     let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-        "SELECT i.event_id, MIN(i.begin) FROM event_instances i WHERE i.event_id IN (",
+        // With a single MIN() aggregate, SQLite takes the bare `i.end` from
+        // the row holding the minimum: that session's own end.
+        "SELECT i.event_id, MIN(i.begin), i.end FROM event_instances i WHERE i.event_id IN (",
     );
     let mut ids = query.separated(", ");
     let mut any = false;
@@ -113,10 +116,13 @@ where
     query.push(" GROUP BY i.event_id");
 
     Ok(query
-        .build_query_as::<(String, TimeString)>()
+        .build_query_as::<(String, String, String)>()
         .fetch_all(executor)
         .await?
         .into_iter()
+        .filter_map(|(event_id, begin, end)| {
+            Some((event_id, session::Session::parse(&begin, &end)?))
+        })
         .collect())
 }
 
@@ -130,23 +136,21 @@ pub enum CardDate {
     BannerOnly,
 }
 
-/// The banner over an event card's image naming the day the event next
-/// begins, `next_begin` ("APR 15", no year, Darlene's mockup), on its
-/// venue's clocks, `zone`, or the viewer's when it has none, as every other
-/// date of the event is told; nothing for an event with no date to come. The
-/// card's image link is what it is placed in.
+/// The banner over an event card's image naming the day its `session`, the
+/// next, begins ("APR 15", no year, Darlene's mockup), on its venue's
+/// clocks, `zone`, or the viewer's when it has none, as every other date of
+/// the event is told, or the first of an all-day session's days, which are
+/// the same on every reader's; nothing for an event with no date to come.
+/// The card's image link is what it is placed in.
 pub fn date_banner(
-    next_begin: Option<&str>,
+    session: Option<&session::Session>,
     zone: Option<&jiff::tz::TimeZone>,
     card: CardDate,
 ) -> String {
-    let Some(next_begin) = next_begin else {
+    let Some(session) = session else {
         return String::new();
     };
-    let time = zoned_time(next_begin, TimeFormat::MonthDay, Clocks::of(zone));
-    if time.is_empty() {
-        return String::new();
-    }
+    let time = session.first_day(TimeFormat::MonthDay, Clocks::of(zone));
     let hidden = match card {
         CardDate::Elsewhere => r#" aria-hidden="true""#,
         CardDate::BannerOnly => "",
@@ -231,17 +235,59 @@ pub async fn write_instances(
     .await?;
 
     for instance in instances {
+        let (first_day, last_day) = session_days(&instance.begin, &instance.end);
         sqlx::query!(
-            r#"INSERT INTO event_instances ("event_id", "begin", "end") VALUES (?, ?, ?)"#,
+            r#"INSERT INTO event_instances ("event_id", "begin", "end", "first_day", "last_day", "days_settled")
+               VALUES (?, ?, ?, ?, ?, 1)"#,
             event_id,
             instance.begin,
             instance.end,
+            first_day,
+            last_day,
         )
         .execute(&mut *tx)
         .await?;
     }
 
     Ok(())
+}
+
+/// The first and last of the days of the session from `begin` to `end`, as
+/// `event_instances` stores them: dates for an all-day session, none for
+/// one held at given hours (or whose times can't be read).
+fn session_days(begin: &str, end: &str) -> (Option<String>, Option<String>) {
+    match session::Session::parse(begin, end).and_then(|session| session.days()) {
+        Some(days) => (Some(days.first.to_string()), Some(days.last.to_string())),
+        None => (None, None),
+    }
+}
+
+/// Write the days of every session in `event_instances` not yet settled:
+/// those stored before the table kept them. Returns how many were.
+pub async fn settle_session_days(pool: &sqlx::SqlitePool) -> Result<usize, Error> {
+    let unsettled = sqlx::query!(
+        r#"SELECT rowid AS "rowid!: i64", "begin", "end" FROM event_instances WHERE days_settled = 0"#
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut tx = Immediate::begin_with_retry(pool, None, None).await?;
+    for row in &unsettled {
+        let (first_day, last_day) = session_days(&row.begin, &row.end);
+        sqlx::query!(
+            r#"UPDATE event_instances SET first_day = ?, last_day = ?, days_settled = 1
+               WHERE rowid = ? AND "begin" = ? AND "end" = ?"#,
+            first_day,
+            last_day,
+            row.rowid,
+            row.begin,
+            row.end,
+        )
+        .execute(&mut tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(unsettled.len())
 }
 
 #[derive(Clone, Copy, Default, Debug, sqlx::Type, serde::Serialize, serde::Deserialize)]
@@ -370,36 +416,14 @@ pub fn choice_checkboxes(
     .stacked(choice_stacked(list))
 }
 
-/// Whether `value`, of one of the event-type lists, is one an organizer
-/// chooses: all but Online, which where the event is held answers. The event
-/// forms offer only these, and the event page shows only these, beside the
-/// "Virtual" it says of where an online event is held.
-pub fn type_is_chosen(value: &ChoiceValue) -> bool {
-    !OrreryValue::EVENT_ONLINE.is(value)
-}
-
-/// The values of `list` the event forms offer an event saved with `kept`,
-/// in list order, as orrery's `event_type_choices` gives them: all but
-/// Online ([`type_is_chosen`]), and but those deprecated that `kept` doesn't
-/// hold ([`ChoiceValue::offered_to`]). The event page lists an event's picks
-/// as the forms offer them to it, with its picks as `kept`, so a deprecated
-/// value still shows there.
-pub async fn offered(list: ChoiceList, kept: &BTreeSet<String>) -> Result<Vec<ChoiceValue>, Error> {
-    Ok(ChoiceValue::offered(list, kept)
-        .await?
-        .into_iter()
-        .filter(type_is_chosen)
-        .collect())
-}
-
 /// The first of `picked`, slugs of `list` an event is saved with, in the
-/// order the event forms offer them ([`offered`]): what a form asking for
-/// one answer shows of an event saved with several, and saves.
+/// order the event forms offer them ([`ChoiceValue::offered`]): what a form
+/// asking for one answer shows of an event saved with several, and saves.
 pub async fn first_offered(
     list: ChoiceList,
     picked: &BTreeSet<String>,
 ) -> Result<Option<String>, Error> {
-    Ok(offered(list, picked)
+    Ok(ChoiceValue::offered(list, picked)
         .await?
         .into_iter()
         .map(|value| value.slug)
@@ -412,6 +436,29 @@ mod tests {
 
     use super::*;
 
+    /// A session of an hour from `begin`.
+    fn evening(begin: &str) -> session::Session {
+        let begin: jiff::Timestamp = begin.parse().unwrap();
+        session::Session {
+            begin,
+            end: begin + jiff::SignedDuration::from_hours(1),
+        }
+    }
+
+    #[test]
+    fn an_all_day_sessions_banner_names_its_first_day_for_everyone() {
+        let los_angeles = jiff::tz::TimeZone::get("America/Los_Angeles").unwrap();
+        // All day Sunday in New York, which is Saturday evening in Los Angeles.
+        let sunday =
+            session::Session::parse("2026-12-20T05:00:00Z", "2026-12-21T04:59:00Z").unwrap();
+        let banner = date_banner(Some(&sunday), Some(&los_angeles), CardDate::Elsewhere);
+
+        check!(
+            banner.contains(r#"<time datetime="2026-12-20" data-format="month-day">DEC 20</time>"#)
+        );
+        check!(!banner.contains("data-zone"));
+    }
+
     #[test]
     fn the_date_banner_names_the_day_on_the_venues_clocks() {
         let los_angeles = jiff::tz::TimeZone::get("America/Los_Angeles").unwrap();
@@ -419,7 +466,7 @@ mod tests {
         // Two in the morning in London is still the evening before in Los
         // Angeles.
         let banner = date_banner(
-            Some("2027-04-16T02:00:00Z"),
+            Some(&evening("2027-04-16T02:00:00Z")),
             Some(&los_angeles),
             CardDate::Elsewhere,
         );
@@ -432,7 +479,11 @@ mod tests {
 
     #[test]
     fn a_banner_that_is_the_cards_only_date_is_read_out() {
-        let banner = date_banner(Some("2027-04-16T02:00:00Z"), None, CardDate::BannerOnly);
+        let banner = date_banner(
+            Some(&evening("2027-04-16T02:00:00Z")),
+            None,
+            CardDate::BannerOnly,
+        );
 
         check!(!banner.contains("aria-hidden"));
         // On the viewer's clocks, which only the browser knows.
@@ -443,21 +494,6 @@ mod tests {
     #[test]
     fn an_event_with_no_date_to_come_has_no_banner() {
         check!(date_banner(None, None, CardDate::Elsewhere).is_empty());
-    }
-
-    #[test]
-    fn online_is_no_type_an_organizer_chooses() {
-        let format = |orrery_id| ChoiceValue {
-            list: ChoiceList::EventFormat,
-            slug: "x".to_string(),
-            name: "X".to_string(),
-            position: 0,
-            orrery_id,
-            deprecated: None,
-        };
-        check!(!type_is_chosen(&format(Some(OrreryValue::EVENT_ONLINE.id))));
-        check!(type_is_chosen(&format(Some(208))));
-        check!(type_is_chosen(&format(None)));
     }
 
     #[test]

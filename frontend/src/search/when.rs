@@ -28,9 +28,8 @@ pub enum When {
 }
 
 impl When {
-    /// The choices that need nothing more said, in the order they're
-    /// offered.
-    pub const NAMED: [When; 8] = [
+    /// The choices that need nothing more said, soonest first.
+    const NAMED: [When; 8] = [
         When::Any,
         When::Today,
         When::Tomorrow,
@@ -41,38 +40,54 @@ impl When {
         When::NextMonth,
     ];
 
-    /// The parameter that says a month is named.
-    pub const IN_MONTH: &'static str = "in-month";
+    /// Those the form always offers. The rest are for addresses.
+    const OFFERED: [When; 6] = [
+        When::Any,
+        When::Today,
+        When::Tomorrow,
+        When::ThisWeekend,
+        When::ThisWeek,
+        When::NextWeek,
+    ];
 
-    /// The choice an address makes: `month` matters only when `param` says
-    /// one is named. One that names no month is no choice.
-    pub fn from_params(param: &str, month: &str) -> When {
-        if param == When::IN_MONTH {
-            return Month::parse(month).map(When::In).unwrap_or_default();
-        }
+    /// The choices to offer besides a month: the usual ones, and `chosen`,
+    /// if it's another, so that the form shows what was asked for.
+    pub fn offered(chosen: When) -> Vec<When> {
         When::NAMED
             .into_iter()
-            .find(|when| when.param() == param)
+            .filter(|when| When::OFFERED.contains(when) || *when == chosen)
+            .collect()
+    }
+
+    /// The choice an address makes: one of the named ones, or a month. One
+    /// that's neither is no choice. An address can also spell a month as
+    /// `when=in-month` with the month in `month`.
+    pub fn from_params(when: &str, month: &str) -> When {
+        let when = if when == "in-month" { month } else { when };
+        When::NAMED
+            .into_iter()
+            .find(|named| named.param() == when)
+            .or_else(|| Month::parse(when).map(When::In))
             .unwrap_or_default()
     }
 
-    pub fn param(self) -> &'static str {
+    pub fn param(self) -> String {
         match self {
-            When::Any => "any",
-            When::Today => "today",
-            When::Tomorrow => "tomorrow",
-            When::ThisWeekend => "this-weekend",
-            When::ThisWeek => "this-week",
-            When::NextWeek => "next-week",
-            When::ThisMonth => "this-month",
-            When::NextMonth => "next-month",
-            When::In(_) => When::IN_MONTH,
+            When::Any => "any".into(),
+            When::Today => "today".into(),
+            When::Tomorrow => "tomorrow".into(),
+            When::ThisWeekend => "this-weekend".into(),
+            When::ThisWeek => "this-week".into(),
+            When::NextWeek => "next-week".into(),
+            When::ThisMonth => "this-month".into(),
+            When::NextMonth => "next-month".into(),
+            When::In(month) => month.param(),
         }
     }
 
     pub fn label(self) -> String {
         match self {
-            When::Any => "All events".into(),
+            When::Any => "All upcoming".into(),
             When::Today => "Today".into(),
             When::Tomorrow => "Tomorrow".into(),
             When::ThisWeekend => "This weekend".into(),
@@ -154,11 +169,11 @@ impl Month {
     }
 
     /// "YYYY-MM"
-    pub fn param(self) -> String {
+    fn param(self) -> String {
         self.0.strftime("%Y-%m").to_string()
     }
 
-    pub fn label(self) -> String {
+    fn label(self) -> String {
         self.0.strftime("%B %Y").to_string()
     }
 }
@@ -209,16 +224,36 @@ mod tests {
     #[test]
     fn a_choice_reads_back_from_its_parameters() {
         for when in When::NAMED {
-            check!(When::from_params(when.param(), "") == when);
+            check!(When::from_params(&when.param(), "") == when);
         }
-        let april = When::from_params("in-month", "2027-04");
-        let month = april.month().unwrap().param();
-        check!(When::from_params(april.param(), &month) == april);
+        let april = When::from_params("2027-04", "");
+        check!(april.label() == "April 2027");
+        check!(april.param() == "2027-04");
+        check!(When::from_params("in-month", "2027-04") == april);
 
         check!(When::from_params("in-month", "") == When::Any);
         check!(When::from_params("in-month", "April") == When::Any);
-        check!(When::from_params("in-month", "2027-13") == When::Any);
+        check!(When::from_params("2027-13", "") == When::Any);
         check!(When::from_params("someday", "2027-04") == When::Any);
+    }
+
+    #[test]
+    fn few_choices_are_offered_and_the_one_chosen() {
+        let usual = [
+            When::Any,
+            When::Today,
+            When::Tomorrow,
+            When::ThisWeekend,
+            When::ThisWeek,
+            When::NextWeek,
+        ];
+        check!(When::offered(When::Any) == usual);
+        check!(When::offered(When::NextWeek) == usual);
+        check!(When::offered(When::from_params("in-month", "2027-04")) == usual);
+
+        let mut with_next_month = usual.to_vec();
+        with_next_month.push(When::NextMonth);
+        check!(When::offered(When::NextMonth) == with_next_month);
     }
 
     #[test]

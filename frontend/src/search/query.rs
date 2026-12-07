@@ -17,7 +17,7 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::{
     catalogue::{Catalogue, EVENTS, PROJECTS},
-    choice::{ChoiceList, ValueKey, push_picks_any},
+    choice::{ChoiceList, ChoiceLists, OrreryValue, ValueKey, push_picks_any},
     geocode::us_states::{self, UsState},
     lazy_cache::{LazyCached, get_cached, push_cached_value},
     project::{
@@ -325,6 +325,25 @@ pub fn coordinate(param: Option<&str>) -> Option<f64> {
 }
 
 impl FinderQuery {
+    /// The search, as an address that names a retired value means it: the
+    /// activity "Exclusively virtual" ([`OrreryValue::EXCLUSIVELY_VIRTUAL`])
+    /// is the Virtual filter, as orrery's `FinderQuery::as_meant` reads it.
+    pub fn as_meant(mut self, lists: &ChoiceLists) -> FinderQuery {
+        let retired = |slug: &String| {
+            lists
+                .get(ChoiceList::Activity)
+                .iter()
+                .any(|value| value.slug == *slug && OrreryValue::EXCLUSIVELY_VIRTUAL.is(value))
+        };
+        if self.activity.iter().any(retired) {
+            self.activity.retain(|slug| !retired(slug));
+            if !self.filters.contains(&Filter::Online) {
+                self.filters.push(Filter::Online);
+            }
+        }
+        self
+    }
+
     /// The search as the Project Finder's address spells it, which reads
     /// back as the same search: what differs from the search the page opens
     /// with, by the names the Vue finder's addresses used.
@@ -391,16 +410,7 @@ impl FinderQuery {
 
     /// The phrase as an FTS5 query, matching as `how` says.
     fn fts_term(&self, how: PhraseMatch) -> String {
-        let words: Vec<&str> = self.phrase.split_whitespace().collect();
-
-        match self.phrase_style {
-            PhraseStyle::Phrase => fts_phrase(&words.join(" "), how),
-            PhraseStyle::AllWords => words
-                .iter()
-                .map(|word| fts_phrase(word, how))
-                .collect::<Vec<_>>()
-                .join(" AND "),
-        }
+        fts_term(&self.phrase, self.phrase_style, how)
     }
 
     /// Location only narrows a search that takes in projects; a search of
@@ -581,11 +591,7 @@ impl FinderQuery {
         }
 
         if self.has_phrase() {
-            qb.push(
-                " AND ev.event_id IN (SELECT entity_id FROM entities_fts WHERE entities_fts MATCH ",
-            );
-            qb.push_bind(self.fts_term(how));
-            qb.push(")");
+            push_event_phrase(qb, &self.phrase, self.phrase_style, how);
         }
 
         if self.has(Filter::Online) {
@@ -789,13 +795,42 @@ pub enum PhraseStyle {
 }
 
 /// How the phrase has to appear for something to match.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PhraseMatch {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PhraseMatch {
     /// As whole words: "ant" does not find "Antarctica".
+    #[default]
     WholeWord,
 
     /// At the start of a word: "pollin" finds "pollinators".
     Prefix,
+}
+
+/// Narrow to the events (`ev`) whose words have `phrase`, read as `style`
+/// says, matching as `how` says: the Project Finder's events, and the Event
+/// Finder's, are matched alike.
+pub fn push_event_phrase(
+    qb: &mut QueryBuilder<Sqlite>,
+    phrase: &str,
+    style: PhraseStyle,
+    how: PhraseMatch,
+) {
+    qb.push(" AND ev.event_id IN (SELECT entity_id FROM entities_fts WHERE entities_fts MATCH ");
+    qb.push_bind(fts_term(phrase, style, how));
+    qb.push(")");
+}
+
+/// `phrase` as an FTS5 query, read as `style` says, matching as `how` says.
+fn fts_term(phrase: &str, style: PhraseStyle, how: PhraseMatch) -> String {
+    let words: Vec<&str> = phrase.split_whitespace().collect();
+
+    match style {
+        PhraseStyle::Phrase => fts_phrase(&words.join(" "), how),
+        PhraseStyle::AllWords => words
+            .iter()
+            .map(|word| fts_phrase(word, how))
+            .collect::<Vec<_>>()
+            .join(" AND "),
+    }
 }
 
 /// `text` as an FTS5 string, which FTS5 takes literally: it is always
@@ -961,12 +996,12 @@ pub(super) fn held_somewhere() -> String {
     )
 }
 
-/// SQL true when an event (`events ev`) can be done anywhere, and not only
-/// online.
+/// SQL true when an event (`events ev`) can be done anywhere, and can't be
+/// joined online.
 pub(super) fn done_anywhere() -> String {
     format!(
         "(ev.location_type = '{ANYWHERE}' AND NOT {})",
-        OnlineEvents::Only.test()
+        OnlineEvents::Joinable.test()
     )
 }
 

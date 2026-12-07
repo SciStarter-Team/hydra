@@ -11,6 +11,7 @@ use ulid::Ulid;
 /// How someone came to be on a project's roster. Someone who has both
 /// joined and saved it is listed once, as having joined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ParticipantKind {
     Joined,
     Saved,
@@ -40,16 +41,61 @@ impl ParticipantKind {
     }
 }
 
-/// `user.roster.list`: one page of a project's roster, most recent first.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RosterRequest {
-    pub project_id: Ulid,
+/// Which of a project's roster are listed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RosterFilters {
     /// Only those who came this way, or everyone.
     pub kind: Option<ParticipantKind>,
     /// Only the starred, or only the unstarred, or everyone.
     pub starred: Option<bool>,
-    /// Only those whose name or handle contains this; empty for everyone.
+    /// Only those whose name or handle contains this, or whose orrery
+    /// number (`#1234`) or whole id (in any case) it is; empty for
+    /// everyone.
     pub search: String,
+}
+
+/// What the user service can sort a roster by: what it holds of each
+/// participant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RosterSort {
+    Name,
+    Kind,
+    Since,
+    Consent,
+    Starred,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortOrder {
+    Ascending,
+    Descending,
+}
+
+impl SortOrder {
+    pub fn key(self) -> &'static str {
+        match self {
+            SortOrder::Ascending => "ascending",
+            SortOrder::Descending => "descending",
+        }
+    }
+
+    pub fn reversed(self) -> SortOrder {
+        match self {
+            SortOrder::Ascending => SortOrder::Descending,
+            SortOrder::Descending => SortOrder::Ascending,
+        }
+    }
+}
+
+/// `user.roster.list`: one page of a project's roster, as `filters` list
+/// it, by `sort` in `order`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RosterRequest {
+    pub project_id: Ulid,
+    pub filters: RosterFilters,
+    pub sort: RosterSort,
+    pub order: SortOrder,
     pub offset: u32,
     pub limit: u32,
 }
@@ -69,9 +115,33 @@ pub struct Participant {
     pub name: String,
     /// When they joined or saved the project.
     pub since: String,
+    /// When their save last changed, or, for someone who joined, when they
+    /// joined.
+    pub activity: String,
     pub starred: bool,
     /// When they last agreed to the project's consent statement.
     pub consented: Option<String>,
+}
+
+/// `user.roster.matching`: one page of everyone on a project's roster that
+/// `filters` lists, by `user_id`, after `after`. A page shorter than
+/// `limit` is the last.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RosterMatchingRequest {
+    pub project_id: Ulid,
+    pub filters: RosterFilters,
+    pub after: Option<Ulid>,
+    pub limit: u32,
+}
+
+/// Someone `user.roster.matching` lists: enough to sort them by what other
+/// services hold of them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RosterEntry {
+    pub user_id: Ulid,
+    pub kind: ParticipantKind,
+    /// As [`Participant::activity`].
+    pub activity: String,
 }
 
 /// `user.roster.star`: star or unstar someone on a project's roster.
@@ -84,10 +154,10 @@ pub struct StarRequest {
     pub starred: bool,
 }
 
-/// `user.roster.members`: which of `user_ids` are on the project's roster,
-/// the only people its managers may write to from it.
+/// `user.roster.among`: those of `user_ids` who are on the project's roster,
+/// as it lists them: the only people its managers may write to from it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RosterMembersRequest {
+pub struct RosterAmongRequest {
     pub project_id: Ulid,
     pub user_ids: Vec<Ulid>,
 }
@@ -99,6 +169,16 @@ pub struct RosterMembersRequest {
 pub struct ContributionsRequest {
     pub project_id: Ulid,
     pub user_ids: Vec<Ulid>,
+}
+
+/// `log.project_contributors`: one page of everyone who has contributed to
+/// the project, as of the daily stats snapshot, by `user_id`, after
+/// `after`. A page shorter than `limit` is the last.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContributorsRequest {
+    pub project_id: Ulid,
+    pub after: Option<Ulid>,
+    pub limit: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,4 +201,14 @@ pub struct LastContactedRequest {
 pub struct LastContacted {
     pub user_id: Ulid,
     pub when: String,
+}
+
+/// `forum.messaging.contacted`: one page of everyone `from_id` has written
+/// to, with when it last did, by `user_id`, after `after`. A page shorter
+/// than `limit` is the last.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactedRequest {
+    pub from_id: Ulid,
+    pub after: Option<Ulid>,
+    pub limit: u32,
 }

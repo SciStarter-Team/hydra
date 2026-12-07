@@ -577,32 +577,8 @@ pub struct UserParticipationBreakdownResponse {
     pub entries: Vec<UserParticipationBreakdownEntry>,
 }
 
-/// Request the user's recent page-view paths over the last `days`
-/// days. The caller is responsible for resolving paths against its
-/// local entity catalog (entities are routed at `/<slug>`, but other
-/// paths share the same shape, so log-service cannot classify them).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UserRecentVisitsRequest {
-    pub user_id: Ulid,
-    pub days: i64,
-    pub limit: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UserRecentVisit {
-    pub path: String,
-    pub when: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UserRecentVisitsResponse {
-    pub visits: Vec<UserRecentVisit>,
-}
-
-/// Request the timestamp of the user's most recent page view, with no
-/// recency window or path-deduplication. Unlike `UserRecentVisits` (which
-/// is tuned for "recent activity" listings), this answers an unbounded
-/// "when was this user last seen" question.
+/// Request the timestamp of the user's most recent page view: when this
+/// user was last seen.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserLastViewRequest {
     pub user_id: Ulid,

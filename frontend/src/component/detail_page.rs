@@ -35,8 +35,10 @@ use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
 use crate::project::linked_platform::{NamedAccount, name_account};
 
+pub mod address;
 pub mod event;
 pub mod markdown;
+pub mod name;
 pub mod project;
 
 const DOMAIN: &str = env!("DOMAIN");
@@ -111,14 +113,19 @@ pub struct ReviewForDisplay {
 }
 
 impl ReviewForDisplay {
-    /// The day it was written, as the page and its Markdown say it:
-    /// "November 11, 2026".
+    /// The day it was written, as the page and its Markdown say it.
     pub fn day(&self) -> String {
         self.when
             .parse::<jiff::Timestamp>()
-            .map(|when| when.strftime("%B %-d, %Y").to_string())
+            .map(long_date)
             .unwrap_or_default()
     }
+}
+
+/// A day as the detail pages and their Markdown write it, in UTC:
+/// "November 11, 2026".
+pub fn long_date(at: jiff::Timestamp) -> String {
+    at.strftime("%B %-d, %Y").to_string()
 }
 
 // ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ use super::{
 use crate::{
     api::fields::Kind,
     component::{
+        detail_page::name::NameProblem,
         floating_field::{FormError, FormErrors},
         image_field::ImageUrlInput,
     },
@@ -80,8 +81,15 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
     let text = |text: Text| values.text(text).trim();
 
     // What the project is.
-    if values.name.trim().is_empty() {
-        errors.require("name", "Enter the project's name.");
+    let name_changed = original.changed(values, |v| v.name.trim());
+    match NameProblem::of(&values.name, name_changed) {
+        None => {}
+        Some(problem @ NameProblem::Missing) => {
+            errors.require("name", &problem.message("Enter the project's name."))
+        }
+        Some(problem @ NameProblem::TooLong) => {
+            errors.refuse("name", &problem.message("Enter the project's name."))
+        }
     }
     for (summary, field) in [(Summary::Goal, Text::Goal), (Summary::Task, Text::Task)] {
         if changed_text(field)
@@ -187,7 +195,7 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
     if original.changed(values, |v| &v.month_completed)
         && !matches!(whole(&values.month_completed), Ok(None) | Ok(Some(1..=12)))
     {
-        errors.refuse("month_completed", "Enter a month from 1 to 12.");
+        errors.refuse("month_completed", "Choose a month.");
     }
     if original.changed(values, |v| &v.year_completed)
         && !matches!(

@@ -1,16 +1,16 @@
 <%#
   The Event Finder (`EventFinder`, src/search/events.rs), as orrery's
   (templates/finder/events.stpl.html there). As on the Project Finder, the
-  form searches only when "Find events" is pressed, and the chips, tabs and
-  pager are links to searches, which htmx swaps in over the page's own
-  `#finder-page`. Its cards carry no date banner: the date is their first
+  form searches only when "Find events" is pressed, and the chips, tabs,
+  pager and the links to whole lists are links to searches, which htmx swaps
+  in over the page's own `#finder-page`. Its cards carry no date banner: the date is their first
   fact.
 %>
 <%
   use crate::component::coverage_map::CoverageMapDialog;
   use crate::component::line_icon::LineIcon;
   use crate::number::thousands;
-  use crate::search::events::{Display, PAGE_SIZE, PATH, Whereabouts};
+  use crate::search::events::{Display, PAGE_SIZE, PATH, Section, Whereabouts};
   use crate::search::view::{LocationBox, showing};
   use crate::search::when::When;
 
@@ -18,19 +18,28 @@
   let (location_name, longitude, latitude) = self.location_box();
 %>
 <main id="finder-page" class="finder finder--events" role="main"
-      hx-target:inherited="#finder-page" hx-select:inherited="#finder-page" hx-swap:inherited="outerHTML show:none">
+      hx-target:inherited="#finder-page" hx-select:inherited="#finder-page" hx-swap:inherited="outerHTML show:none" hx-push-url:inherited="true" hx-indicator:inherited="#finder-page">
   <div class="finder__wrapper">
     <header class="finder__head">
-      <div>
-        <h1 class="finder__title">Event Finder</h1>
+      <div class="finder__place">
+        <p class="finder__eyebrow">Event Finder</p>
+        <div class="finder__place-line">
+          <h1 class="finder__title"><%= &self.heading %></h1>
+          <% if search.whereabouts != Whereabouts::Online { %><p class="finder__change"><%+ self.change_location.clone() %></p><% } %>
+        </div>
       </div>
       <div class="finder__head-actions">
-        <a class="finder__add" href="/add/event"><span aria-hidden="true">+</span> Add an Event</a>
+        <a class="finder__secondary" href="/add/event"><span aria-hidden="true">+</span> Add an event</a>
       </div>
     </header>
 
     <div class="finder__columns">
-      <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-boost="true" data-finder-form>
+      <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-get="<%= PATH %>" data-finder-form>
+        <div class="finder__field">
+          <label for="finder-phrase">Search by word or phrase</label>
+          <input type="search" id="finder-phrase" name="phrase" value="<%= &search.phrase %>" placeholder="birds, stargazing, etc">
+        </div>
+
         <div class="finder__field" data-whereabouts>
           <label for="finder-where">Where</label>
           <select id="finder-where" name="where">
@@ -47,33 +56,26 @@
             </button>
             <p class="finder__message" role="status" data-location-message></p>
           </div>
-          <label class="finder__choice finder__choice--with-online"><input type="checkbox" name="online" value="1"<% if search.with_online { %> checked<% } %>> <span>Include virtual events</span></label>
-          <label class="finder__choice finder__choice--with-anywhere"><input type="checkbox" name="anywhere" value="1"<% if search.with_anywhere { %> checked<% } %>> <span>Include events you can do anywhere</span></label>
         </div>
 
-        <fieldset class="finder__choices finder__choices--dates">
-          <legend>When</legend>
-          <% for when in When::NAMED { %>
-          <label class="finder__choice"><input type="radio" name="when" value="<%= when.param() %>"<% if search.when == when { %> checked<% } %>> <span><%= when.label() %></span></label>
-          <% } %>
-          <label class="finder__choice"><input type="radio" name="when" value="<%= When::IN_MONTH %>"<% if search.when.month().is_some() { %> checked<% } %>> <span>Choose a month</span></label>
-          <%# It opens on no month, so that picking any is a change, which the
-              script takes as choosing it. %>
-          <div class="finder__field finder__field--month">
-            <label for="finder-month" class="sr-only">Month</label>
-            <select id="finder-month" name="month">
-              <option value="">Pick a month</option>
-              <% for month in &self.months { %>
-              <option value="<%= month.param() %>"<% if search.when.month() == Some(*month) { %> selected<% } %>><%= month.label() %></option>
+        <div class="finder__field">
+          <label for="finder-when">When</label>
+          <select id="finder-when" name="when">
+            <% for when in When::offered(search.when) { %>
+            <option value="<%= when.param() %>"<% if search.when == when { %> selected<% } %>><%= when.label() %></option>
+            <% } %>
+            <optgroup label="Months">
+              <% for when in self.months.iter().copied().map(When::In) { %>
+              <option value="<%= when.param() %>"<% if search.when == when { %> selected<% } %>><%= when.label() %></option>
               <% } %>
-            </select>
-          </div>
+            </optgroup>
+          </select>
           <input type="hidden" name="tz" value="<%= &search.zone %>" data-time-zone>
-        </fieldset>
+        </div>
 
-        <% if !self.type_groups.is_empty() { %>
-        <details class="finder__more"<% if !search.types.is_empty() { %> open<% } %>>
-          <summary>Event type<% if !search.types.is_empty() { %> (<%= search.types.len() %>)<% } %></summary>
+        <% let chosen = self.types_chosen(); %>
+        <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
+          <summary>Event type<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
           <div class="finder__more-body">
             <% for group in &self.type_groups { %>
             <fieldset class="finder__choices">
@@ -85,16 +87,29 @@
             <% } %>
           </div>
         </details>
-        <% } %>
+
+        <% let chosen = self.who_chosen(); %>
+        <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
+          <summary>Who can participate<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
+          <div class="finder__more-body">
+            <fieldset class="finder__choices">
+              <legend class="sr-only">Who can participate</legend>
+              <% for who in Who::ALL { %>
+              <label class="finder__choice"><input type="radio" name="who" value="<%= who.param() %>"<% if search.who == who { %> checked<% } %>> <span><%= who.label() %></span></label>
+              <% } %>
+            </fieldset>
+          </div>
+        </details>
 
         <%# What the search has that the form doesn't offer, kept as it is
             (until Clear form clears them). %>
+        <% if let Some(section) = search.only { %><input type="hidden" name="list" value="<%= section.param() %>" data-clearable><% } %>
         <% for (name, slug) in self.kept_picks() { %><input type="hidden" name="<%= name %>" value="<%= slug %>" data-clearable><% } %>
         <% if !search.tag.is_empty() { %><input type="hidden" name="tag" value="<%= &search.tag %>" data-clearable><% } %>
         <% if search.display == Display::Map { %><input type="hidden" name="map" value=""><% } %>
 
         <p class="finder__unapplied" role="status" data-unapplied hidden>Your changes apply when you press <strong>Find events</strong>.</p>
-        <div class="finder__buttons">
+        <div class="finder__buttons finder__buttons--beside">
           <button type="button" class="finder__secondary" data-clear>Clear form</button>
           <button type="submit" class="detail__primary">Find events</button>
         </div>
@@ -103,37 +118,32 @@
       <section class="finder__results" id="finder-results" aria-labelledby="finder-results-heading">
         <h2 class="sr-only" id="finder-results-heading">Results</h2>
         <% if !self.chips.is_empty() { %>
-        <div class="finder__chips" role="group" aria-label="Filters in use" hx-boost:inherited="true">
+        <div class="finder__chips" role="group" aria-label="Filters in use">
           <% for chip in &self.chips { %>
-          <a class="finder__chip" href="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
+          <a class="finder__chip btn btn-xs btn-secondary" href="<%= &chip.address %>" hx-get="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
           <% } %>
-          <% if self.chips.len() > 1 { %><a class="finder__chip finder__chip--clear" href="<%= search.unfiltered_address() %>">Clear filters</a><% } %>
+          <% if self.chips.len() > 1 { %><a class="finder__clear" href="<%= search.unfiltered_address() %>" hx-get="<%= search.unfiltered_address() %>">Clear filters</a><% } %>
         </div>
         <% } %>
 
-        <% if self.nothing_near && self.total > 0 { %>
-        <p class="finder__notice" role="status">
-          <% if !search.place_unknown() { %>We found no upcoming events <%= search.location.nearness() %><% if search.display == Display::Map { %> to put on the map<% } else if !self.chips.is_empty() { %> for this search<% } %>, so these are from all locations, virtual events included.<% } else if search.whereabouts == Whereabouts::NearMe { %>We couldn&rsquo;t tell where you are, so these are events from all locations, virtual events included.<% } else if search.location.name.is_empty() { %>Enter a location to find events near it. Until then, these are events from all locations, virtual events included.<% } else { %>We couldn&rsquo;t find &ldquo;<%= &search.location.name %>&rdquo;, so these are events from all locations, virtual events included.<% } %>
-          <%+ self.change_location.clone() %>
-        </p>
-        <% } else if search.whereabouts.is_near_somewhere() && !self.nothing_near { %>
-        <p class="finder__near">Events <strong><%= search.location.nearness() %></strong><%= search.besides_near() %>. <%+ self.change_location.clone() %></p>
-        <% } %>
-        <% if !self.offers.is_empty() { %>
-        <p class="finder__offers" hx-boost:inherited="true"><span><% if self.nothing_near { %>Show instead:<% } else { %>Also show:<% } %></span>
-          <% for offer in &self.offers { %>
-          <a class="finder__offer" href="<%= &offer.address %>"><% if !self.nothing_near { %><span aria-hidden="true">+ </span><% } %><%= offer.label %> (<%= thousands(i64::from(offer.count)) %>)</a>
-          <% } %>
-        </p>
+        <% if search.only.is_some() { %>
+        <p class="finder__back"><a href="<%= search.shown_address(Display::Cards) %>" hx-get="<%= search.shown_address(Display::Cards) %>"><span aria-hidden="true">&lsaquo;</span> Back to all results</a></p>
         <% } %>
 
-        <div class="finder__toolbar" hx-boost:inherited="true">
-          <p class="finder__count" role="status" tabindex="-1" data-results-status>
-            <% if self.total == 0 { %>No upcoming events match your search.<% } else if search.display == Display::Map { %><%= thousands(i64::from(self.total)) %> <% if self.total == 1 { %>event<% } else { %>events<% } %> on the map<% } else { %><%= showing(self.page, PAGE_SIZE, self.total) %><% } %>
+        <% if search.place_unknown() { %>
+        <p class="finder__notice" role="status"><% if search.whereabouts == Whereabouts::NearMe { %>We couldn&rsquo;t tell where you are, so these are events in all locations.<% } else if search.location.name.is_empty() { %>Enter a location to find events near it. Until then, these are events in all locations.<% } else { %>We couldn&rsquo;t find &ldquo;<%= &search.location.name %>&rdquo;, so these are events in all locations.<% } %></p>
+        <% } %>
+
+        <div class="finder__toolbar">
+          <%# With lists to count, this counts each and leads to it, since the
+              later ones start out of sight. A total would read as every
+              event there is. %>
+          <p class="finder__count<% if self.pager.is_none() { %> finder__count--unpaged<% } %>" role="status" tabindex="-1" data-results-status>
+            <% if self.total == 0 { if search.display == Display::Map { %>No upcoming events to show on the map.<% } else { %>No upcoming events match your search.<% } } else if search.display == Display::Map { %><%= thousands(i64::from(self.total)) %> upcoming <% if self.total == 1 { %>event<% } else { %>events<% } %> on the map<% } else if self.is_overview { for listing in &self.listings { %><a class="finder__jump" href="#finder-list-<%= listing.section.param() %>" data-jump><%= listing.short_title %> (<%= thousands(i64::from(listing.total)) %>)</a> <% } } else { %><%= showing(self.page, PAGE_SIZE, self.total) %><% } %>
           </p>
           <nav class="finder__tabs" aria-label="Show results">
             <% for (display, label) in [(Display::Cards, "List"), (Display::Map, "Map")] { %>
-            <% if search.display == display { %><span class="finder__tab" aria-current="page"><%= label %></span><% } else { %><a class="finder__tab" href="<%= search.shown_address(display) %>"><%= label %></a><% } %>
+            <% if search.display == display { %><span class="finder__tab" aria-current="page"><%= label %></span><% } else { %><a class="finder__tab" href="<%= search.shown_address(display) %>" hx-get="<%= search.shown_address(display) %>"><%= label %></a><% } %>
             <% } %>
           </nav>
           <% if let Some(pager) = &self.pager { %><%+ pager.clone() %><% } %>
@@ -143,14 +153,25 @@
         <% if self.total > 0 { %>
         <div class="finder__map" data-events-map="finder-map-events"><div class="finder__map-display"></div></div>
         <script type="application/json" id="finder-map-events"><%- &self.mapped %></script>
-        <p class="finder__help">Virtual events and events you can do anywhere aren&rsquo;t on the map. The list shows them.</p>
         <% } %>
-        <% } else { %>
-        <div class="finder__grid finder__grid--events">
-          <% for card in self.finder_cards() { %><%+ card %><% } %>
-        </div>
-        <% if let Some(pager) = &self.pager { %><div class="finder__toolbar finder__toolbar--end" hx-boost:inherited="true"><%+ pager.clone() %></div><% } %>
+        <p class="finder__help">Virtual events, and events you can do in person, wherever you are, aren&rsquo;t on the map. The list shows them.</p>
         <% } %>
+        <% for (listing, cards) in self.listed_cards() { %>
+        <section class="finder__list" aria-labelledby="finder-list-<%= listing.section.param() %>">
+          <h2 class="finder__list-title<% if listing.title == self.heading { %> sr-only<% } %>" id="finder-list-<%= listing.section.param() %>" tabindex="-1"><%= listing.title %><% if self.is_overview && listing.total > 0 { %> <span class="finder__list-count">(<%= thousands(i64::from(listing.total)) %>)</span><% } %></h2>
+          <% if listing.total == 0 { %>
+          <p class="finder__none">No upcoming <% if search.place_unknown() || !search.whereabouts.is_near_somewhere() { %>in-person events<% } else { %>events <%= search.location.nearness() %><% } %><% if self.chips.is_empty() { %> yet<% } else { %> match your search<% } %>.</p>
+          <% } else { %>
+          <div class="finder__grid finder__grid--events">
+            <% for card in cards { %><%+ card %><% } %>
+          </div>
+          <% } %>
+          <% if let Some(more) = &listing.more { %><p class="finder__all"><a href="<%= more %>" hx-get="<%= more %>"><%= listing.see_all() %></a></p><% } %>
+        </section>
+        <% if self.nothing_held && listing.section == Section::Held { if let Some(offer) = &self.offer { %><%+ offer.clone() %><% } } %>
+        <% } %>
+        <% if !self.nothing_held { if let Some(offer) = &self.offer { %><%+ offer.clone() %><% } } %>
+        <% if let Some(pager) = &self.pager { %><div class="finder__toolbar finder__toolbar--end"><%+ pager.clone() %></div><% } %>
       </section>
     </div>
   </div>

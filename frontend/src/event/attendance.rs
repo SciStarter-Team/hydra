@@ -63,6 +63,27 @@ impl Attendance {
     }
 }
 
+/// What doesn't count as naming a group in `limited_to`: an event whose
+/// `limited_to` holds nothing else is open to everyone.
+const BLANK: [char; 7] = [' ', '\t', '\n', '\u{b}', '\u{c}', '\r', '\u{a0}'];
+
+/// Who may come to an event limited to `limited_to` (empty for one open to
+/// everyone), as its page, its Markdown copy and its card say.
+pub fn who_may_come(limited_to: &str) -> &str {
+    match limited_to.trim_matches(BLANK) {
+        "" => "Open to everyone",
+        group => group,
+    }
+}
+
+/// An SQL condition, true of an event limited to a group: whether its
+/// `limited_to`, the column `column`, holds anything [`who_may_come`] would
+/// name, rather than say it's open to everyone.
+pub fn limited_sql(column: &str) -> String {
+    let blank = BLANK.map(|c| u32::from(c).to_string()).join(", ");
+    format!("TRIM({column}, char({blank})) <> ''")
+}
+
 /// Who can participate in an event.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EventAttendance {
@@ -111,6 +132,12 @@ mod tests {
     use assert2::check;
 
     use super::*;
+
+    #[test]
+    fn an_event_is_open_to_everyone_unless_it_names_its_audience() {
+        check!(who_may_come(" ") == "Open to everyone");
+        check!(who_may_come(" Library cardholders ") == "Library cardholders");
+    }
 
     #[test]
     fn only_an_event_for_a_specific_audience_is_asked_its_ages() {

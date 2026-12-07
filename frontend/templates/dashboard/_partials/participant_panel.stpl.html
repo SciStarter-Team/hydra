@@ -12,7 +12,7 @@
 
 <section class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
     <div class="ss-card !p-4">
-        <div class="text-3xl font-bold"><%= self.joined_count %></div>
+        <%+ self.joined_count %>
         <div class="text-xs opacity-70">Projects clicked to join</div>
     </div>
     <div class="ss-card !p-4">
@@ -51,34 +51,19 @@
 
 <details class="ss-accordion-accessible border border-linework rounded-sm bg-primary-light mb-4">
     <summary class="accordion__summary !flex justify-between items-center text-lg p-4 m-0 text-primary-dark">
-        <span>Saved and Visited Projects <span class="text-sm opacity-70">— review later &amp; join!</span></span>
+        <span>Saved and Visited Projects <span class="text-sm opacity-70">— review later &amp; join!</span> <%+ self.visited_count %></span>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" class="w-4 fill-primary-action"><path d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 144L48 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l144 0 0 144c0 17.7 14.3 32 32 32s32-14.3 32-32l0-144 144 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-144 0 0-144z"/></svg>
     </summary>
     <div class="accordion__panel bg-white p-4">
-        <div class="flex items-baseline justify-between mb-3">
+        <h3 class="font-semibold mb-3">Visited</h3>
+        <%+ self.visited %>
+
+        <div class="flex items-baseline justify-between mt-6 mb-3">
             <h3 class="font-semibold mb-0">Saves</h3>
             <a href="/dashboard/bookmarks" class="text-sm text-primary-action hover:underline">See all</a>
         </div>
         <%+ self.saves %>
 
-        <% if !self.visited.is_empty() { %>
-        <h3 class="font-semibold mt-6 mb-3">Recently visited</h3>
-        <ul class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            <% for entity in &self.visited { %>
-            <li class="ss-card overflow-hidden flex flex-col">
-                <% if let Some(image) = &entity.image { %>
-                <a href="<%= entity.link %>" class="ss-entity-thumb">
-                    <img src="<%= image %>" alt="" />
-                </a>
-                <% } %>
-                <div class="p-4 flex-1 flex flex-col">
-                    <span class="text-xs uppercase opacity-60 mb-1"><%= entity.kind_label() %></span>
-                    <a href="<%= entity.link %>" class="font-semibold text-sm hover:text-primary"><%= entity.name %></a>
-                </div>
-            </li>
-            <% } %>
-        </ul>
-        <% } %>
     </div>
 </details>
 

@@ -83,7 +83,7 @@
                     <div class="flex gap-4">
                         <% if let Some(image) = &card.image { %>
                         <div class="relative flex-none">
-                            <%- crate::event::date_banner(entry.next_begin.as_deref(), card.zone.as_ref(), CardDate::BannerOnly) %>
+                            <%- crate::event::date_banner(entry.next_session.as_ref(), card.zone.as_ref(), CardDate::BannerOnly) %>
                             <img src="<%= image %>" alt="" class="w-24 h-24 object-cover rounded" />
                         </div>
                         <% } %>

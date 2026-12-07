@@ -6,7 +6,8 @@ use ulid::Ulid;
 use crate::{
     component::html_escape,
     entity::EntityKind,
-    local_time::{Clocks, TimeFormat, zoned_time, zoned_time_range},
+    event::session::Session,
+    local_time::{Clocks, TimeFormat, local_days, zoned_time_range},
     peering::LoadStorePeered,
 };
 
@@ -47,17 +48,15 @@ impl FeaturedItem {
 pub enum Timing {
     /// A project's timing, in its own words.
     Described(String),
-    /// An event's session that is under way or next to come: its start, and
-    /// its end, which is its start when it was given none. Told on the
+    /// An event's session that is under way or next to come, told on the
     /// clocks of its venue's `zone`, or the viewer's when it has none.
     Next {
-        begin: String,
-        end: String,
+        session: Session,
         zone: Option<TimeZone>,
     },
-    /// An event whose sessions are all over: when the last of them began.
+    /// An event whose sessions are all over: the last of them.
     Past {
-        begin: String,
+        session: Session,
         zone: Option<TimeZone>,
     },
     /// An event with no sessions.
@@ -69,12 +68,21 @@ impl Timing {
     pub fn html(&self) -> String {
         match self {
             Timing::Described(text) => html_escape(text),
-            Timing::Next { begin, end, zone } => {
-                zoned_time_range(begin, end, TimeFormat::ShortDate, Clocks::of(zone.as_ref()))
-            }
-            Timing::Past { begin, zone } => format!(
+            // The days it's held: an all-day session's, the same for every
+            // reader, else those from its start to its end.
+            Timing::Next { session, zone } => match session.days() {
+                Some(days) => local_days(days.first, days.last, TimeFormat::ShortDate),
+                None => zoned_time_range(
+                    &session.begin.to_string(),
+                    &session.end.to_string(),
+                    TimeFormat::ShortDate,
+                    Clocks::of(zone.as_ref()),
+                ),
+            },
+            // The day it began.
+            Timing::Past { session, zone } => format!(
                 "Was {}",
-                zoned_time(begin, TimeFormat::ShortDate, Clocks::of(zone.as_ref()))
+                session.first_day(TimeFormat::ShortDate, Clocks::of(zone.as_ref()))
             ),
             Timing::Unscheduled => "Date TBD".to_string(),
         }
@@ -255,12 +263,12 @@ impl Schedule {
                       COALESCE(p.city, ev.city, '') as "city: String",
                       COALESCE(p.state, ev.state, '') as "state: String",
                       COALESCE(p.country, ev.country, '') as "country: String",
-                      p.project_timing as "project_timing: String",
+                      p.project_timing as "project_timing?: String",
                       (SELECT GROUP_CONCAT(cn.name, ', ' ORDER BY cn.position, cn.name)
                        FROM choice_names cn
                        WHERE cn.target = e.target
                          AND cn.list = 'Topic'
-                         AND e.kind = 'Project') as "topics: String",
+                         AND e.kind = 'Project') as "topics?: String",
                       (SELECT ei.begin
                        FROM event_instances ei
                        WHERE ei.event_id = e.target
@@ -281,7 +289,14 @@ impl Schedule {
                          AND e.kind = 'Event'
                          AND ei.end < ?3
                        ORDER BY ei.end DESC
-                       LIMIT 1) as "last_instance_begin: String"
+                       LIMIT 1) as "last_instance_begin: String",
+                      (SELECT ei.end
+                       FROM event_instances ei
+                       WHERE ei.event_id = e.target
+                         AND e.kind = 'Event'
+                         AND ei.end < ?3
+                       ORDER BY ei.end DESC
+                       LIMIT 1) as "last_instance_end: String"
                FROM schedules s
                LEFT JOIN entities e ON s.featured_entity = e.slug
                LEFT JOIN projects p ON e.kind = 'Project' AND e.target = p.project_id
@@ -358,7 +373,7 @@ impl Schedule {
                     &entity_kind,
                     row.project_timing,
                     row.next_instance_begin.zip(row.next_instance_end),
-                    row.last_instance_begin,
+                    row.last_instance_begin.zip(row.last_instance_end),
                     zone,
                 );
 
@@ -427,18 +442,19 @@ fn timing(
     entity_kind: &EntityKind,
     project_timing: Option<String>,
     next: Option<(String, String)>,
-    last_begin: Option<String>,
+    last: Option<(String, String)>,
     zone: Option<TimeZone>,
 ) -> Timing {
+    let session = |(begin, end): (String, String)| Session::parse(&begin, &end);
     match entity_kind {
         EntityKind::Project => Timing::Described(
             project_timing
                 .filter(|timing| !timing.is_empty())
                 .unwrap_or_else(|| "Ongoing".to_string()),
         ),
-        EntityKind::Event => match (next, last_begin) {
-            (Some((begin, end)), _) => Timing::Next { begin, end, zone },
-            (None, Some(begin)) => Timing::Past { begin, zone },
+        EntityKind::Event => match (next.and_then(session), last.and_then(session)) {
+            (Some(session), _) => Timing::Next { session, zone },
+            (None, Some(session)) => Timing::Past { session, zone },
             (None, None) => Timing::Unscheduled,
         },
         _ => Timing::Described(String::new()),
@@ -571,11 +587,36 @@ mod tests {
             &EntityKind::Event,
             None,
             None,
-            Some("2026-03-06T15:00:00Z".to_string()),
+            Some((
+                "2026-03-06T15:00:00Z".to_string(),
+                "2026-03-06T16:00:00Z".to_string(),
+            )),
             None,
         );
         check!(past.html().starts_with("Was <time"));
         check!(timing(&EntityKind::Event, None, None, None, None) == Timing::Unscheduled);
+    }
+
+    #[test]
+    fn an_all_day_session_is_its_days_for_every_reader() {
+        // All day Sunday in New York, told the same in Los Angeles.
+        let zone = TimeZone::get("America/Los_Angeles").ok();
+        let sunday = || {
+            Some((
+                "2026-12-20T05:00:00Z".to_string(),
+                "2026-12-21T04:59:00Z".to_string(),
+            ))
+        };
+        let next = timing(&EntityKind::Event, None, sunday(), None, zone.clone());
+        check!(
+            next.html()
+                == r#"<time datetime="2026-12-20" data-format="short-date">Dec 20, 2026</time>"#
+        );
+        let past = timing(&EntityKind::Event, None, None, sunday(), zone);
+        check!(
+            past.html()
+                .starts_with(r#"Was <time datetime="2026-12-20" "#)
+        );
     }
 
     #[test]

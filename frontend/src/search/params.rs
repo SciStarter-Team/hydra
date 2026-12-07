@@ -94,7 +94,8 @@ impl FinderParams {
 
     /// The search asked for, its choices read against `lists`. Empty and
     /// unknown filter numbers are ignored: the form's "Anywhere" gives an
-    /// empty one, and old links may carry numbers since retired.
+    /// empty one, and old links may carry numbers since retired. A retired
+    /// value is read as it's meant ([`FinderQuery::as_meant`]).
     pub fn query(&self, lists: &ChoiceLists) -> FinderQuery {
         let mut filters: Vec<Filter> = Vec::new();
         for filter in self
@@ -124,6 +125,7 @@ impl FinderParams {
             active: self.flag("active"),
             ..FinderQuery::default()
         }
+        .as_meant(lists)
     }
 }
 
@@ -200,5 +202,32 @@ mod tests {
         check!(params.near_me());
         check!(params.back() == "philly");
         check!(FinderParams::parse("page=0").page() == 1);
+    }
+
+    /// A link that still asks for the retired activity "Exclusively
+    /// virtual", by orrery's id or by slug, asks for the Virtual filter.
+    #[test]
+    fn the_retired_virtual_activity_is_the_virtual_filter() {
+        let activity = |slug: &str, name: &str, id: i64| ChoiceValue {
+            list: ChoiceList::Activity,
+            slug: slug.into(),
+            name: name.into(),
+            position: id,
+            orrery_id: Some(id),
+            deprecated: None,
+        };
+        let lists = ChoiceLists::of([
+            activity("exclusively-online", "Exclusively virtual", 34),
+            activity("on-a-hike", "On a hike", 40),
+        ]);
+        for address in [
+            "activity=34&activity=40",
+            "activity=exclusively-online&activity=on-a-hike",
+            "activity=34&filters=1&activity=40",
+        ] {
+            let query = FinderParams::parse(address).query(&lists);
+            check!(query.activity == ["on-a-hike"], "{address}");
+            check!(query.filters == [Filter::Online], "{address}");
+        }
     }
 }

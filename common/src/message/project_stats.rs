@@ -22,7 +22,8 @@ pub const VISIT_LINK_TYPE: &str = "visit";
 pub const ORRERY_VISIT_LINK_TYPE: &str = "join";
 
 /// One page of a feed: the rows after `after`, in the feed's order, at most
-/// `limit` of them. A page shorter than `limit` is the last.
+/// `limit` of them. The service answering may send fewer, to fit its answer
+/// in one NATS message, so only an empty page ends the feed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PageRequest<K> {
     pub after: Option<K>,
@@ -154,9 +155,9 @@ impl Gender {
         match self {
             Gender::Female => "Female",
             Gender::Male => "Male",
-            Gender::AnotherIdentity => "Another Identity",
-            Gender::PreferNotToSay => "Prefer Not To Say",
-            Gender::Unknown => "Unknown",
+            Gender::AnotherIdentity => "Another identity",
+            Gender::PreferNotToSay => "Prefer not to say",
+            Gender::Unknown => "Not given",
         }
     }
 }
@@ -213,13 +214,13 @@ impl AgeGroup {
     pub fn label(self) -> &'static str {
         match self {
             AgeGroup::Under18 => "Under 18",
-            AgeGroup::From18To24 => "18-24",
-            AgeGroup::From25To34 => "25-34",
-            AgeGroup::From35To44 => "35-44",
-            AgeGroup::From45To54 => "45-54",
-            AgeGroup::From55To64 => "55-64",
-            AgeGroup::From65 => "65+",
-            AgeGroup::Unknown => "Unknown",
+            AgeGroup::From18To24 => "18–24",
+            AgeGroup::From25To34 => "25–34",
+            AgeGroup::From35To44 => "35–44",
+            AgeGroup::From45To54 => "45–54",
+            AgeGroup::From55To64 => "55–64",
+            AgeGroup::From65 => "65 and over",
+            AgeGroup::Unknown => "Not given",
         }
     }
 }
@@ -408,27 +409,145 @@ pub struct ShareStats {
     pub platforms: Vec<(String, Comparison)>,
 }
 
-/// Who views a project, from the views of signed-in accounts other than
-/// staff.
+/// Who views a project: the signed-in accounts other than staff that have
+/// viewed it, counted as people, as orrery counts them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Audience {
-    pub views: i64,
+    pub members: i64,
     pub by_gender: Vec<(Gender, i64)>,
     pub by_age: Vec<(AgeGroup, i64)>,
-    /// The published projects this project's viewers view most, with how
-    /// many times they viewed each, most viewed first.
+    /// The published projects most of them have also viewed, with how many
+    /// of them viewed each, most first.
     pub also_viewed: Vec<(Ulid, i64)>,
 }
 
-/// What the signed-in accounts that went to a project's site did next:
-/// joined it, or have not said. Each is compared both as a count and as a
-/// percentage of the two together.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// What the people who went to a project's site said they did then, as
+/// orrery's joins record it: everyone who joined it, everyone who said they
+/// didn't (and why), and the accounts that clicked through and have said
+/// neither.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Feedback {
-    pub joins: Comparison,
-    pub joins_percent: Comparison,
-    pub unknown: Comparison,
-    pub unknown_percent: Comparison,
+    pub joined: i64,
+    pub did_not_join: i64,
+    pub unsaid: i64,
+    /// How many of those who didn't join gave each of the reasons offered,
+    /// every one of them listed.
+    pub reasons: Vec<(Reason, i64)>,
+}
+
+impl Feedback {
+    pub fn total(&self) -> i64 {
+        self.joined + self.did_not_join + self.unsaid
+    }
+
+    /// `count`'s share of them all, in whole percent.
+    pub fn percent(&self, count: i64) -> i64 {
+        match self.total() {
+            0 => 0,
+            total => (count * 100 + total / 2) / total,
+        }
+    }
+}
+
+/// Why someone who went to a project's site didn't join it, as the
+/// dashboard asks: one of these, or in their own words. Orrery's
+/// `Join.reason` keeps the code, or the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Reason {
+    NotInterested,
+    TooComplicated,
+    Timing,
+    NoData,
+    Materials,
+    Website,
+    NotSay,
+}
+
+impl Reason {
+    pub const ALL: [Reason; 7] = [
+        Reason::NotInterested,
+        Reason::TooComplicated,
+        Reason::Timing,
+        Reason::NoData,
+        Reason::Materials,
+        Reason::Website,
+        Reason::NotSay,
+    ];
+
+    /// As a reason is stored.
+    pub fn code(self) -> &'static str {
+        match self {
+            Reason::NotInterested => "not-interested",
+            Reason::TooComplicated => "too-complicated",
+            Reason::Timing => "timing",
+            Reason::NoData => "no-data",
+            Reason::Materials => "materials",
+            Reason::Website => "website",
+            Reason::NotSay => "not-say",
+        }
+    }
+
+    /// The reason stored as `reason`, unless it's someone's own words.
+    pub fn of(reason: &str) -> Option<Reason> {
+        Reason::ALL.into_iter().find(|each| each.code() == reason)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Reason::NotInterested => "I was not interested in this project",
+            Reason::TooComplicated => "The project seemed too complicated",
+            Reason::Timing => "It was the wrong time of year",
+            Reason::NoData => "There was no data around me to collect",
+            Reason::Materials => "I did not have access to the materials required",
+            Reason::Website => "The website was confusing",
+            Reason::NotSay => "I can't remember or I'd rather not say",
+        }
+    }
+}
+
+/// Someone's word that they didn't join a project, as `user.stats.declines`
+/// gives it. Paged by `(user_id, project_id)`, the table's primary key.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Decline {
+    pub user_id: Ulid,
+    pub project_id: Ulid,
+    /// A [`Reason`]'s code, or their own words.
+    pub reason: String,
+}
+
+/// `log.user_clickthroughs`, asked with an account's id: every project
+/// whose site the account has clicked through to, by the rule a project's
+/// visits are counted by, each with when they first did. A click from a
+/// project's page is given by the page's path, for the frontend to resolve
+/// as [`page_slug`] does; one from an exchange's page by the project's id.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ClickedThrough {
+    pub from_pages: Vec<FirstClick>,
+    pub from_exchanges: Vec<FirstClick>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FirstClick {
+    /// A page's path, or a project's id.
+    pub at: String,
+    /// RFC 3339.
+    pub when: String,
+}
+
+/// `user.stats.written_reasons`: the latest reasons for not joining a
+/// project given in someone's own words, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WrittenReasonsRequest {
+    pub project_id: Ulid,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WrittenReason {
+    pub user_id: Ulid,
+    /// RFC 3339.
+    pub when: String,
+    pub reason: String,
 }
 
 #[cfg(test)]
@@ -473,6 +592,26 @@ mod tests {
         check!(page_slug("/") == None);
         check!(page_slug("/-admin") == None);
         check!(page_slug("bee-count") == None);
+    }
+
+    #[test]
+    fn a_reason_is_a_code_or_someones_own_words() {
+        for reason in Reason::ALL {
+            check!(Reason::of(reason.code()) == Some(reason));
+        }
+        check!(Reason::of("The app wouldn't install") == None);
+    }
+
+    #[test]
+    fn feedback_shares_round_to_whole_percents() {
+        let feedback = Feedback {
+            joined: 1,
+            did_not_join: 1,
+            unsaid: 1,
+            reasons: Vec::new(),
+        };
+        check!(feedback.percent(1) == 33);
+        check!(Feedback::default().percent(0) == 0);
     }
 
     #[test]

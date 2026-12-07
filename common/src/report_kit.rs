@@ -1,7 +1,7 @@
-//! Building blocks shared by the monthly staff reports: months and ranges,
+//! Building blocks shared by the monthly staff reports: days, months and ranges,
 //! formatting, chart drawing, the page shell with its range controls and PNG
-//! download, and the stylesheet that every report page, monthly or not,
-//! shares.
+//! download, the stylesheet that every report page, monthly or not, shares,
+//! and reading the spreadsheets staff upload.
 //!
 //! **Shared files.** This module and everything under `report_kit/` are
 //! byte-identical in orrery (`src/staff/report_kit`) and hydra
@@ -9,7 +9,9 @@
 //! sites' reports look and behave the same. Change both copies together; a
 //! `diff` of the two directories should always come back empty.
 
+pub mod day;
 pub mod format;
 pub mod month;
 pub mod shell;
 pub mod svg;
+pub mod upload;

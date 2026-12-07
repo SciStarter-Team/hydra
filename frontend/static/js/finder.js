@@ -9,7 +9,8 @@
    - the note that changes wait for the button, and "Clear form";
    - the goal and task on each card, clamped to a few lines until "more";
    - after htmx swaps in a search's results, the results brought into view
-     and their count read out;
+     and their count read out, and a search that fails loaded as a page;
+   - the links to each of the Event Finder's lists;
    - the Event Finder's map of what it found.
 
    Each page's own region (#finder-page) is swapped whole, so what's set up
@@ -59,6 +60,10 @@
             /* Its input is labelled by its submit button. */
             translations: { submitButtonTitle: 'Location' },
             initialState: name.value ? { query: name.value } : undefined,
+            /* The autocomplete keeps its input in a form of its own, so Enter
+               there would submit that, which goes nowhere: it searches. Enter
+               on a suggestion picks it instead. */
+            onSubmit: function () { form.requestSubmit(); },
             onStateChange: function (params) {
                 const query = params.state.query || '';
                 if (query === settled) { return; }
@@ -91,12 +96,12 @@
                         }];
                     },
                 },
-                opencage.OpenCageGeoSearchPlugin({ key: key }, {
+                not_for_located(opencage.OpenCageGeoSearchPlugin({ key: key }, {
                     onSelect: function (params) {
                         settled = params.item.formatted;
                         choose(params.item.formatted, params.item.geometry.lng, params.item.geometry.lat);
                     },
-                }),
+                })),
             ],
         });
 
@@ -106,11 +111,31 @@
         const label = form.querySelector('label[for="' + name.id + '"]');
         if (input && label) { label.htmlFor = input.id; }
 
+        /* "Your current location" stands for a place, and isn't a name to
+           edit: whatever's typed over it takes its place. */
+        if (input) {
+            input.addEventListener('beforeinput', function () {
+                if (input.value === UNNAMED) { input.value = ''; }
+            });
+        }
+
         box.set_place = function (text, lon, lat) {
             settled = text;
             autocomplete.setQuery(text);
             choose(text === UNNAMED ? '' : text, lon, lat);
         };
+    }
+
+    /* `plugin`, which looks up the place typed, except when the box says
+       "Your current location", which names none: the autocomplete looks up
+       what the box holds whenever it's focused. */
+    function not_for_located(plugin) {
+        const sources = plugin.getSources;
+        return Object.assign({}, plugin, {
+            getSources: function (params) {
+                return params.query === UNNAMED ? [] : sources.call(plugin, params);
+            },
+        });
     }
 
     /* Typing a place in the Event Finder's box means searching there. */
@@ -127,8 +152,6 @@
     function show_place(where) {
         const choice = where.querySelector('select[name="where"]');
         where.classList.toggle('is-at-place', choice.value === 'place');
-        where.classList.toggle('is-only-online', choice.value === 'online');
-        where.classList.toggle('is-near-somewhere', choice.value === 'near' || choice.value === 'place');
     }
 
     /* "Change location": the form's own box, brought into view and focused.
@@ -144,19 +167,6 @@
         const box = where.querySelector('.aa-Input, .aa-DetachedSearchButton, [data-location-name]');
         where.scrollIntoView({ block: 'nearest' });
         box.focus({ preventScroll: true });
-    }
-
-    /* Picking a month means searching it, and searching a month means
-       picking one. */
-    function month_picked(select) {
-        const radio = select.form.querySelector('input[name="when"][value="in-month"]');
-        if (select.value && !radio.checked) { radio.checked = true; }
-    }
-
-    function require_month(form) {
-        const select = form.querySelector('select[name="month"]');
-        if (!select) { return; }
-        select.required = form.querySelector('input[name="when"][value="in-month"]').checked;
     }
 
     /* The device's position, asked of the browser only when the visitor
@@ -224,7 +234,6 @@
         }
         const where = form.querySelector('[data-whereabouts]');
         if (where) { show_place(where); }
-        require_month(form);
         changed(form);
     }
 
@@ -310,36 +319,37 @@
             show_place(where);
         }
 
-        const form = page.querySelector('[data-finder-form]');
-        if (form) { require_month(form); }
-
         page.querySelectorAll('[data-location-box]').forEach(enhance_location);
         page.querySelectorAll('[data-clamp]').forEach(clamp);
         page.querySelectorAll('[data-events-map]').forEach(draw_map);
-
-        /* Asked for what's near them (`near=me`): the device is asked, and
-           the search made from there. */
-        if (page.hasAttribute('data-near-me') && !page.near_asked) {
-            page.near_asked = true;
-            locate(form).then(function () { form.requestSubmit(); }, function () {});
-        }
     }
 
-    /* Ahead of htmx, which would follow the link. */
+    /* A list's link shows it without a step in the history, which htmx
+       would answer "Back" to by fetching the page again. */
+    document.addEventListener('click', function (event) {
+        const link = event.target.closest('#finder-page [data-jump]');
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+        const title = document.getElementById(link.getAttribute('href').slice(1));
+        if (!title) { return; }
+        event.preventDefault();
+        title.scrollIntoView({ block: 'start' });
+        title.focus({ preventScroll: true });
+    });
+
     document.addEventListener('click', function (event) {
         const link = event.target.closest('#finder-page [data-change-location]');
         if (!link || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
         event.preventDefault();
-        event.stopPropagation();
         change_location(link.closest('#finder-page'));
-    }, true);
+    });
 
     document.addEventListener('click', function (event) {
         const button = event.target.closest('#finder-page [data-locate], #finder-page [data-clear]');
         if (!button) { return; }
         const form = button.closest('form');
         if (button.hasAttribute('data-locate')) {
-            locate(form).catch(function () {});
+            /* Asking to be located is asking to search there. */
+            locate(form).then(function () { form.requestSubmit(); }, function () {});
         } else {
             clear(form);
         }
@@ -349,8 +359,6 @@
         const form = event.target.closest && event.target.closest('#finder-page [data-finder-form]');
         if (!form) { return; }
         if (event.target.name === 'where') { show_place(event.target.closest('[data-whereabouts]')); }
-        if (event.target.name === 'month') { month_picked(event.target); }
-        require_month(form);
         if (event.target.matches('[data-location-name]') && event.target.value.trim()) {
             at_place(event.target.closest('[data-location-box]'));
         }
@@ -359,13 +367,15 @@
     document.addEventListener('input', form_edited);
     document.addEventListener('change', form_edited);
 
-    /* After a search is swapped in, which htmx processes as the page's new
-       region: its results in view, and their count read out (the count is a
-       status, and takes the focus). */
+    /* After htmx puts in a page's region: alone, for a search, or with the
+       whole body, for "Back" and "Forward". A search's results are brought
+       into view, and their count read out (the count is a status, and takes
+       the focus). */
     document.addEventListener('htmx:after:process', function (event) {
-        const page = event.target;
-        if (!page || page.id !== 'finder-page' || page.enhanced) { return; }
+        const page = document.getElementById('finder-page');
+        if (!page || page.enhanced || !event.target.contains(page)) { return; }
         enhance(page);
+        if (event.target !== page) { return; }
 
         const results = document.getElementById('finder-results');
         const status = page.querySelector('[data-results-status]');
@@ -378,9 +388,50 @@
         if (status) { status.focus({ preventScroll: true }); }
     });
 
+    /* A search that fails, at the server or on the way (a lost connection,
+       the 60s timeout), is loaded as a page instead, so that the visitor
+       sees what went wrong: its address, put in the history as the search
+       would have put it. htmx swaps every status but 204 and 304, and
+       records the address as it swaps, so a failed answer is neither
+       swapped (the error page has no #finder-page, and would empty the
+       region) nor recorded (the page's own loading records it). */
+    function load_failed_search(event) {
+        const page = document.getElementById('finder-page');
+        const ctx = event.detail.ctx;
+        if (!page || !ctx || !page.contains(ctx.sourceElement)) { return; }
+        const replace = ctx.replace && ctx.replace !== 'false';
+        ctx.swap = 'none';
+        ctx.push = null;
+        ctx.replace = null;
+        if (replace) {
+            window.location.replace(ctx.request.action);
+        } else {
+            window.location.assign(ctx.request.action);
+        }
+    }
+    document.addEventListener('htmx:response:error', load_failed_search);
+    document.addEventListener('htmx:error', load_failed_search);
+
     /* Every script the page loads has run by DOMContentLoaded, the
        autocomplete's library and the map's among them. */
-    function enhance_page() { enhance(document.getElementById('finder-page')); }
+    function enhance_page() {
+        const page = document.getElementById('finder-page');
+        if (!page) { return; }
+        enhance(page);
+
+        /* Asked for what's near them (`near=me`): the device is asked, and
+           the search made from there, in place of the one that asked, so
+           that "Back" goes past it. Only as the page opens: "Back" to one
+           that couldn't be located doesn't ask again. */
+        if (page.hasAttribute('data-near-me')) {
+            const form = page.querySelector('[data-finder-form]');
+            locate(form).then(function () {
+                form.setAttribute('hx-push-url', 'false');
+                form.setAttribute('hx-replace-url', 'true');
+                form.requestSubmit();
+            }, function () {});
+        }
+    }
     if (document.readyState === 'complete') {
         enhance_page();
     } else {

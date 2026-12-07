@@ -3,8 +3,8 @@
   (templates/finder/projects.stpl.html there). The form searches only when
   "Find projects" is pressed (a GET of this page); the chips, sort and pager
   are links to searches. With htmx, each of those swaps in the page's own
-  `#finder-page` rather than loading the page: boosted where they are, the
-  cards excepted, since they link off to other pages.
+  `#finder-page` rather than loading the page. The cards have none of this,
+  since they link off to other pages.
 %>
 <%
   use crate::component::line_icon::LineIcon;
@@ -20,7 +20,7 @@
   let place_filter = self.place_filter();
 %>
 <main id="finder-page" class="finder finder--projects" role="main"
-      hx-target:inherited="#finder-page" hx-select:inherited="#finder-page" hx-swap:inherited="outerHTML show:none"<% if self.near_me { %> data-near-me<% } %>>
+      hx-target:inherited="#finder-page" hx-select:inherited="#finder-page" hx-swap:inherited="outerHTML show:none" hx-push-url:inherited="true" hx-indicator:inherited="#finder-page"<% if self.near_me { %> data-near-me<% } %>>
   <div class="finder__wrapper">
     <header class="finder__head">
       <div>
@@ -28,12 +28,12 @@
         <% if self.back == "philly" { %><a href="/philly">&laquo; back to Philly</a><% } %>
       </div>
       <div class="finder__head-actions">
-        <a class="finder__add" href="/add"><span aria-hidden="true">+</span> Add Project or Event</a>
+        <a class="finder__secondary" href="/add"><span aria-hidden="true">+</span> Add a project or event</a>
       </div>
     </header>
 
     <div class="finder__columns">
-      <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-boost="true" data-finder-form>
+      <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-get="<%= PATH %>" data-finder-form>
         <div class="finder__field">
           <label for="finder-phrase">Search by word or phrase</label>
           <input type="search" id="finder-phrase" name="phrase" value="<%= &query.phrase %>" placeholder="plants, animals, weather, etc">
@@ -120,22 +120,22 @@
       <section class="finder__results" id="finder-results" aria-labelledby="finder-results-heading">
         <h2 class="sr-only" id="finder-results-heading">Results</h2>
         <% if !self.chips.is_empty() { %>
-        <div class="finder__chips" role="group" aria-label="Filters in use" hx-boost:inherited="true">
+        <div class="finder__chips" role="group" aria-label="Filters in use">
           <% for chip in &self.chips { %>
-          <a class="finder__chip" href="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
+          <a class="finder__chip btn btn-xs btn-secondary" href="<%= &chip.address %>" hx-get="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
           <% } %>
-          <% if self.chips.len() > 1 { %><a class="finder__chip finder__chip--clear" href="<%= self.unfiltered_address() %>">Clear filters</a><% } %>
+          <% if self.chips.len() > 1 { %><a class="finder__clear" href="<%= self.unfiltered_address() %>" hx-get="<%= self.unfiltered_address() %>">Clear filters</a><% } %>
         </div>
         <% } %>
 
-        <div class="finder__toolbar" hx-boost:inherited="true">
+        <div class="finder__toolbar">
           <p class="finder__count" role="status" tabindex="-1" data-results-status>
             <% if self.total > 0 { %><%= showing(self.page, PAGE_SIZE, self.total) %><% } else if affiliate_only { %>No SciStarter Affiliate projects match your search.<% } else { %>No results<% } %>
             <% if self.total > 0 && self.sortable() { %>
             <span class="finder__sort">
               <span aria-hidden="true">&middot;</span> Newest
-              <% if query.sort == Sort::UpdatedDescending { %><span aria-current="true" title="Newest first" aria-label="Newest first">&uarr;</span><% } else { %><a href="<%= self.sorted_address(Sort::UpdatedDescending) %>" title="Newest first" aria-label="Newest first">&uarr;</a><% } %>
-              <% if query.sort == Sort::Updated { %><span aria-current="true" title="Oldest first" aria-label="Oldest first">&darr;</span><% } else { %><a href="<%= self.sorted_address(Sort::Updated) %>" title="Oldest first" aria-label="Oldest first">&darr;</a><% } %>
+              <% if query.sort == Sort::UpdatedDescending { %><span aria-current="true" title="Newest first" aria-label="Newest first">&uarr;</span><% } else { %><a href="<%= self.sorted_address(Sort::UpdatedDescending) %>" hx-get="<%= self.sorted_address(Sort::UpdatedDescending) %>" title="Newest first" aria-label="Newest first">&uarr;</a><% } %>
+              <% if query.sort == Sort::Updated { %><span aria-current="true" title="Oldest first" aria-label="Oldest first">&darr;</span><% } else { %><a href="<%= self.sorted_address(Sort::Updated) %>" hx-get="<%= self.sorted_address(Sort::Updated) %>" title="Oldest first" aria-label="Oldest first">&darr;</a><% } %>
             </span>
             <% } %>
           </p>
@@ -143,14 +143,16 @@
         </div>
 
         <% if self.total == 0 && affiliate_only { %>
-        <p class="finder__empty" hx-boost:inherited="true"><a class="finder__secondary" href="<%= self.without_affiliate_address() %>">Remove Affiliate filter</a></p>
+        <p class="finder__empty"><a class="finder__secondary" href="<%= self.without_affiliate_address() %>" hx-get="<%= self.without_affiliate_address() %>">Remove Affiliate filter</a></p>
         <% } %>
 
+        <% if !self.cards.is_empty() { %>
         <div class="finder__grid">
           <% for card in self.finder_cards() { %><%+ card %><% } %>
         </div>
+        <% } %>
 
-        <% if let Some(pager) = &self.pager { %><div class="finder__toolbar finder__toolbar--end" hx-boost:inherited="true"><%+ pager.clone() %></div><% } %>
+        <% if let Some(pager) = &self.pager { %><div class="finder__toolbar finder__toolbar--end"><%+ pager.clone() %></div><% } %>
       </section>
     </div>
   </div>

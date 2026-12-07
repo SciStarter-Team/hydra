@@ -17,6 +17,9 @@
 
 use std::fmt;
 
+/// A calendar day, the report kit's.
+pub use super::super::report_kit::day::Day;
+
 /// Where staff read and edit it.
 pub const VIEW_URL: &str =
     "https://docs.google.com/spreadsheets/d/1H6ah5DJbAGk_tKc7Jfx3v7TYjpyFr5q8j2HvRzV7lJ4/edit";
@@ -29,15 +32,6 @@ const LIBRARIES_ROW: &str = "Number of libraries";
 
 /// The column holding each row's deliverable name.
 const DELIVERABLE_COLUMN: usize = 1;
-
-/// A calendar day.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Day {
-    pub year: i32,
-    /// 1 through 12.
-    pub month: u32,
-    pub day: u32,
-}
 
 /// One update in the tracker: the network's size as of that day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

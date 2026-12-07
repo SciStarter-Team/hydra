@@ -11,6 +11,7 @@ pub mod owned;
 pub mod places;
 pub mod profile;
 pub mod settings;
+pub mod visited;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -62,6 +63,15 @@ pub struct EntityGridSection {
     pub items: Vec<EntityCardModel>,
     pub empty_text: String,
     pub pager: Pager,
+    /// Sent out of band, in place of the section the page shows.
+    pub oob: bool,
+}
+
+impl EntityGridSection {
+    /// The section, to be sent out of band.
+    pub fn out_of_band(self) -> EntityGridSection {
+        EntityGridSection { oob: true, ..self }
+    }
 }
 
 pub fn entity_grid_section(
@@ -88,6 +98,7 @@ pub fn entity_grid_section(
             endpoint: endpoint.to_string(),
             target: target.to_string(),
         },
+        oob: false,
     }
 }
 
@@ -265,6 +276,11 @@ pub fn routes() -> impl Endpoint {
     Route::new()
         .at("/", get(main::page))
         .at("/section/:section", get(main::section))
+        .at("/visited/:project_id/joined", post(visited::said_joined))
+        .at(
+            "/visited/:project_id/declined",
+            post(visited::said_declined),
+        )
         .at("/emails", post(email_addresses::add))
         .at("/emails/remove", post(email_addresses::remove))
         .at("/emails/confirm", post(email_addresses::confirm))
@@ -274,16 +290,12 @@ pub fn routes() -> impl Endpoint {
         .at("/owned", get(owned::page))
         .at(
             "/owned/:entity_id/broadcast",
-            get(entity_messages::broadcast_form).post(entity_messages::broadcast),
+            get(entity_messages::broadcast),
         )
         .at("/owned/:entity_id/messages", get(entity_messages::inbox))
         .at(
             "/owned/:entity_id/messages/:topic_id",
             get(entity_messages::thread),
-        )
-        .at(
-            "/owned/:entity_id/messages/:topic_id/reply",
-            post(entity_messages::reply),
         )
         .at("/lists", get(lists::page).post(lists::create))
         .at("/lists/:list_id/update", post(lists::update))

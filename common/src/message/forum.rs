@@ -308,6 +308,10 @@ pub struct SendMessageResponse {
 /// project/event messages its own participants (trusted like any
 /// entity-authored message). Otherwise each copy is held for review unless
 /// its recipient has written to the sender.
+///
+/// A message to more people than one request can carry is sent in parts,
+/// each naming the batch the first was given, so that the copies are still
+/// one batch. Reviewers are emailed once for each part with copies held.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SendBulkMessage {
     /// Author ULID — a user or an entity (project/event) sending as itself.
@@ -317,6 +321,10 @@ pub struct SendBulkMessage {
     pub body: String,
     #[serde(default)]
     pub pre_approved: bool,
+    /// The batch an earlier part of the same message was given; a new one
+    /// when this is the first part, or the whole.
+    #[serde(default)]
+    pub batch: Option<Ulid>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -445,4 +453,63 @@ pub struct ReviewMessageDecision {
 pub struct ReviewBatchDecision {
     pub batch: Ulid,
     pub accept: bool,
+}
+
+/// How many days back a message box's folders list a conversation before
+/// it's older, as orrery's `RECENT_DAYS`.
+pub const RECENT_DAYS: i64 = 14;
+
+/// Which of a message box's conversations a folder holds: those in which it
+/// was written to, or in which it wrote.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoxFolder {
+    Received,
+    Sent,
+}
+
+/// `forum.messaging.folder`: a page of the conversations in a folder of the
+/// box `box_id` (a project's, say), the latest first.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct BoxFolderQuery {
+    pub box_id: Ulid,
+    pub folder: BoxFolder,
+
+    /// Every conversation; otherwise only those of the last [`RECENT_DAYS`]
+    /// days, and those received and unread.
+    pub older: bool,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct BoxFolderResponse {
+    pub conversations: Vec<BoxConversation>,
+
+    /// Whether more follow this page.
+    pub more: bool,
+
+    /// How many conversations the box has received something in that it
+    /// hasn't read, in every page.
+    pub unread: i64,
+}
+
+/// A conversation as a folder lists it: with whom, about what, and when the
+/// latest message in the folder's direction went.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoxConversation {
+    pub topic_id: Ulid,
+    pub correspondent_id: Ulid,
+
+    /// `None` for an account since deleted.
+    pub correspondent_name: Option<String>,
+    pub subject: String,
+
+    /// RFC 3339.
+    pub when: String,
+
+    /// Whether the box has read it: always, for one it sent.
+    pub seen: bool,
+
+    /// Whether the latest message the box sent in it waits for review.
+    pub pending: bool,
 }

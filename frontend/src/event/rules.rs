@@ -13,7 +13,9 @@ use jiff::{Timestamp, Zoned, civil, tz::TimeZone};
 
 use crate::{
     choice::ChoiceList,
-    component::{floating_field::FormError, image_field::ImageUrlInput},
+    component::{
+        detail_page::name::NameProblem, floating_field::FormError, image_field::ImageUrlInput,
+    },
     contact::Unreachable,
     event::{
         EventInstance,
@@ -187,15 +189,21 @@ fn changed(value: &str, stored: Option<&str>) -> bool {
     stored.is_none_or(|stored| stored.trim() != value.trim())
 }
 
-/// An event's name is required and, as a project's, may be of any length.
-pub fn name(name: &str) -> Checked {
-    if name.trim().is_empty() {
-        return Err(Refusal::missing(
+/// An event's name is required and, as a project's, held to
+/// [`NAME_LIMIT`](crate::component::detail_page::name::NAME_LIMIT) when it's
+/// new or changed from what was `stored`.
+pub fn name(name: &str, stored: Option<&str>) -> Checked {
+    match NameProblem::of(name, changed(name, stored)) {
+        None => Ok(()),
+        Some(problem @ NameProblem::Missing) => Err(Refusal::missing(
             Field::Name,
-            "Enter a name for your event.",
-        ));
+            problem.message("Enter a name for your event."),
+        )),
+        Some(problem @ NameProblem::TooLong) => Err(Refusal::new(
+            Field::Name,
+            problem.message("Enter a name for your event."),
+        )),
     }
-    Ok(())
 }
 
 pub fn description(description: &str) -> Checked {
@@ -232,23 +240,17 @@ pub fn image(image: &str, stored: Option<&str>) -> Checked {
 }
 
 /// A virtual event says how people join it: at its webpage, or at
-/// `ticket_url`, where people register, as it's saved, or in the
-/// instructions it was saved with (`how_to_join`). The refusal is told under
-/// the webpage; it speaks of the registration link, and marks it, only while
-/// that's asked ([`Registration::asks_link`]).
+/// `ticket_url`, where people register, as it's saved. The refusal is told
+/// under the webpage; it speaks of the registration link, and marks it, only
+/// while that's asked ([`Registration::asks_link`]).
 pub fn way_to_join(
     mode: LocationMode,
-    how_to_join: &str,
     url: &str,
     ticket_url: &str,
     registration: Option<Registration>,
 ) -> Checked {
     let nothing = |value: &str| value.trim().is_empty();
-    if mode != LocationMode::Online
-        || !nothing(how_to_join)
-        || !nothing(url)
-        || !nothing(ticket_url)
-    {
+    if mode != LocationMode::Online || !nothing(url) || !nothing(ticket_url) {
         return Ok(());
     }
     Err(if Registration::asks_link(registration) {
@@ -378,7 +380,7 @@ pub fn limited_to(group: &str, limited: bool) -> Checked {
     if limited && group.is_empty() {
         return Err(Refusal::missing(
             Field::LimitedTo,
-            "Say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}",
+            "Say who the event is for.",
         ));
     }
     // Counted in characters, as the field counts them.
@@ -660,6 +662,20 @@ fn starts_before_today(begin: &Zoned, now: &Zoned) -> bool {
     begin.date() < now.with_time_zone(begin.time_zone().clone()).date()
 }
 
+/// Refused when a date/time row was left blank among others (of `rows` in
+/// all): a date added and not filled in is filled in or removed, rather
+/// than lost on saving. The form's only row, blank, is [`some_date`]'s.
+pub fn blank_row(rows: usize) -> Checked {
+    if rows > 1 {
+        return Err(Refusal::missing(
+            Field::Date(RowPart::BeginDate),
+            "Add a start date and time for this date, or remove it.",
+        )
+        .also(Field::Date(RowPart::BeginTime)));
+    }
+    Ok(())
+}
+
 /// Refused when an event would be left with no dates.
 pub fn some_date(dated: bool) -> Checked {
     if !dated {
@@ -917,7 +933,8 @@ mod tests {
     /// one filled in wrong.
     #[test]
     fn a_field_filled_in_wrong_isnt_missing() {
-        check!(name(" ").unwrap_err().missing);
+        check!(name(" ", None).unwrap_err().missing);
+        check!(!name(&"x".repeat(81), None).unwrap_err().missing);
         check!(image("", None).unwrap_err().missing);
         check!(!image("photo.jpg", None).unwrap_err().missing);
         check!(!link("example", None).unwrap_err().missing);
@@ -937,16 +954,17 @@ mod tests {
     }
 
     #[test]
-    fn a_name_is_required_whatever_its_length() {
-        check!(name(&"x".repeat(500)).is_ok());
-        check!(name(" ").is_err());
+    fn a_name_is_required_and_a_new_one_held_to_the_limit() {
+        let long = "x".repeat(500);
+        check!(name(&long, None).is_err());
+        check!(name(&long, Some(&long)).is_ok());
+        check!(name(" ", Some(" ")).is_err());
     }
 
     #[test]
     fn a_virtual_event_says_how_people_join() {
-        let refused = |registration| {
-            way_to_join(LocationMode::Online, " ", "", "", registration).unwrap_err()
-        };
+        let refused =
+            |registration| way_to_join(LocationMode::Online, " ", "", registration).unwrap_err();
         for asked in [Registration::Required, Registration::Optional] {
             let refusal = refused(Some(asked));
             check!(refusal.field == Field::Url);
@@ -971,17 +989,16 @@ mod tests {
     }
 
     #[test]
-    fn instructions_a_webpage_or_a_registration_link_will_do() {
-        let joined = |how, url, link| way_to_join(LocationMode::Online, how, url, link, None);
-        check!(joined("Dial in", "", "").is_ok());
-        check!(joined("", "https://example.org", "").is_ok());
-        check!(joined("", "", "https://example.org/register").is_ok());
+    fn a_webpage_or_a_registration_link_will_do() {
+        let joined = |url, link| way_to_join(LocationMode::Online, url, link, None);
+        check!(joined("https://example.org", "").is_ok());
+        check!(joined("", "https://example.org/register").is_ok());
     }
 
     #[test]
     fn an_event_held_somewhere_needn_t_say_how_people_join() {
-        check!(way_to_join(LocationMode::InPerson, "", "", "", None).is_ok());
-        check!(way_to_join(LocationMode::Anywhere, "", "", "", None).is_ok());
+        check!(way_to_join(LocationMode::InPerson, "", "", None).is_ok());
+        check!(way_to_join(LocationMode::Anywhere, "", "", None).is_ok());
     }
 
     #[test]
@@ -1097,10 +1114,7 @@ mod tests {
     fn an_event_for_a_specific_audience_names_it() {
         let refusal = limited_to(" ", true).unwrap_err();
         check!(refusal.field == Field::LimitedTo);
-        check!(
-            refusal.message
-                == "Say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}"
-        );
+        check!(refusal.message == "Say who the event is for.");
         check!(limited_to("Anything left typed", false).is_ok());
     }
 

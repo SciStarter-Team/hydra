@@ -12,12 +12,13 @@ use ulid::Ulid;
 
 use super::{
     ProjectStatus,
-    field::TIME_PER_PARTICIPATION,
-    location::{StoredLocation, Where},
+    field::{DIFFICULTY_VOCABULARY, TIME_PER_PARTICIPATION},
+    form::values::{Flag, WAYS},
+    location::{AT_AN_ADDRESS, IN_A_RANGE, StoredLocation, Where},
 };
 use crate::{
     choice::{ChoiceList, ChoiceValue},
-    component::detail_page::PublishStatus,
+    component::detail_page::{PublishStatus, address::Address},
     entity::{Entity, EntityKind},
     participant_file::ParticipantFile,
     search::{link::FinderLink, query::Filter},
@@ -140,6 +141,23 @@ pub struct Reference {
     pub url: Option<String>,
 }
 
+/// A way of taking part a project offers, with the Project Finder's filter
+/// for the projects taken part in that way, when it has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Way {
+    pub name: &'static str,
+    pub filter: Option<Filter>,
+}
+
+/// Another project, which a project's page links to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    pub name: String,
+
+    /// The path of its page.
+    pub path: String,
+}
+
 /// The project or event a project is part of, while it is published.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartOf {
@@ -228,6 +246,13 @@ pub struct ProjectDetail {
 
     pub location: Where,
 
+    /// The address of a project done at one place; empty for any other.
+    pub address: Address,
+
+    /// What the place leaves unsaid: a project at one place's other
+    /// location details, or the description of a project's area.
+    pub location_note: String,
+
     /// Its area as GeoJSON, when its location has a map to draw.
     pub coverage: Option<String>,
 
@@ -263,11 +288,15 @@ pub struct ProjectDetail {
     pub activities: Vec<FinderLink>,
     pub topics: Vec<FinderLink>,
 
-    /// Indoors, outdoors, or both, as it says.
-    pub settings: Vec<FinderLink>,
+    /// The ways of taking part it offers, as the form asks them.
+    pub ways: Vec<Way>,
 
-    /// How often to take part (`participation_schedule`).
+    /// How often to take part (`participation_schedule`); empty when it
+    /// doesn't say.
     pub frequency: String,
+
+    /// How hard it is, in the form's words.
+    pub difficulty: Option<&'static str>,
 
     /// How long taking part takes each time, when it says.
     pub average_time: Option<&'static str>,
@@ -275,6 +304,9 @@ pub struct ProjectDetail {
     pub training_materials: Option<String>,
     pub classroom_materials: Option<String>,
     pub references: Vec<Reference>,
+
+    /// The published projects it's connected to (`associated_projects`).
+    pub connected: Vec<Linked>,
 
     /// The tags the viewer is shown.
     pub tags: Vec<String>,
@@ -337,10 +369,13 @@ impl ProjectDetail {
                 location_landuse,
                 regions_description,
                 location_description,
+                location_name,
                 address,
                 city,
                 state,
+                zip,
                 country,
+                other,
                 outcomes_label,
                 outcomes_link,
                 total_expense,
@@ -349,9 +384,13 @@ impl ProjectDetail {
                 mobile_app_url_ios,
                 materials,
                 special_skills,
+                entirely_online as "entirely_online: bool",
+                on_demand as "on_demand: bool",
+                in_person as "in_person: bool",
                 indoors as "indoors: bool",
                 outdoors as "outdoors: bool",
                 participation_schedule,
+                difficulty,
                 time_per_participation,
                 training_materials,
                 classroom_materials,
@@ -380,6 +419,7 @@ impl ProjectDetail {
             forms,
             platform,
             part_of,
+            connected,
             updated,
         ) = tokio::try_join!(
             async {
@@ -413,6 +453,7 @@ impl ProjectDetail {
                     None => Ok(None),
                 }
             },
+            connected(&id),
             crate::component::detail_page::last_updated(project_id, &row.created),
         )?;
 
@@ -439,6 +480,38 @@ impl ProjectDetail {
             regions: row.region_geojson.as_ref().and_then(Option::as_deref),
         }
         .read();
+        let address = if row.location_type == AT_AN_ADDRESS {
+            Address {
+                name: trimmed(&row.location_name),
+                street: trimmed(&row.address),
+                city: trimmed(&row.city),
+                state: trimmed(&row.state),
+                zip: trimmed(&row.zip),
+                country: trimmed(&row.country),
+            }
+        } else {
+            Address::default()
+        };
+        let location_note = match row.location_type.as_str() {
+            AT_AN_ADDRESS => trimmed(&row.other),
+            IN_A_RANGE => trimmed(&row.location_description),
+            _ => String::new(),
+        };
+        let ways = WAYS
+            .iter()
+            .filter(|(flag, _, _)| match flag {
+                Flag::EntirelyOnline => row.entirely_online,
+                Flag::OnDemand => row.on_demand,
+                Flag::InPerson => row.in_person,
+                Flag::Indoors => row.indoors,
+                Flag::Outdoors => row.outdoors,
+                Flag::DataVisualization => false,
+            })
+            .map(|(flag, name, _)| Way {
+                name,
+                filter: finder_filter(*flag),
+            })
+            .collect();
 
         let outcomes = match (row.outcomes_label.trim(), row.outcomes_link.trim()) {
             (label, link) if !label.is_empty() && !link.is_empty() => {
@@ -490,6 +563,8 @@ impl ProjectDetail {
             data_form,
             url: present(&row.url),
             location,
+            address,
+            location_note,
             coverage,
             outcomes,
             resources,
@@ -510,8 +585,12 @@ impl ProjectDetail {
             audience,
             activities,
             topics,
-            settings: settings(row.indoors, row.outdoors),
-            frequency: trimmed(&row.participation_schedule),
+            ways,
+            frequency: said(trimmed(&row.participation_schedule)),
+            difficulty: DIFFICULTY_VOCABULARY
+                .iter()
+                .copied()
+                .find(|difficulty| *difficulty == row.difficulty.trim()),
             average_time: average_time(&row.time_per_participation),
             training_materials: present(&row.training_materials),
             classroom_materials: present(&row.classroom_materials),
@@ -522,6 +601,7 @@ impl ProjectDetail {
                     label: reference.label,
                 })
                 .collect(),
+            connected,
             tags: tags
                 .into_iter()
                 .filter(|tag| crate::tag::shown_to(tag, is_staff))
@@ -562,6 +642,30 @@ impl ProjectDetail {
             Flavour::UnderConstruction
         } else {
             Flavour::OffSite
+        }
+    }
+
+    /// Where it's done, a line to each part of an address for a project at
+    /// one place, else a line naming the place.
+    pub fn place_lines(&self) -> Vec<String> {
+        let lines = self.address.lines();
+        if !lines.is_empty() {
+            return lines;
+        }
+        let label = self.location.label();
+        if label.is_empty() {
+            Vec::new()
+        } else {
+            vec![label.to_owned()]
+        }
+    }
+
+    /// The location note, unless it's what names the place already.
+    pub fn separate_location_note(&self) -> &str {
+        if self.location_note == self.location.label() {
+            ""
+        } else {
+            &self.location_note
         }
     }
 
@@ -671,16 +775,53 @@ async fn picks(list: ChoiceList, id: &str) -> Result<Vec<FinderLink>, Error> {
         .collect())
 }
 
-/// The finder's filters for where a project's time is spent, as it says.
-fn settings(indoors: bool, outdoors: bool) -> Vec<FinderLink> {
-    [
-        (indoors, Filter::Indoors, "Indoors"),
-        (outdoors, Filter::Outdoors, "Outdoors"),
-    ]
-    .into_iter()
-    .filter(|(says, _, _)| *says)
-    .map(|(_, filter, name)| FinderLink::to_filter(filter, name))
-    .collect()
+/// The Project Finder's filter for the projects taken part in a way, when
+/// it has one.
+fn finder_filter(way: Flag) -> Option<Filter> {
+    match way {
+        Flag::EntirelyOnline => Some(Filter::Online),
+        Flag::Indoors => Some(Filter::Indoors),
+        Flag::Outdoors => Some(Filter::Outdoors),
+        Flag::OnDemand | Flag::InPerson | Flag::DataVisualization => None,
+    }
+}
+
+/// How often to take part, as written, or nothing for the answers that
+/// don't say: "Unspecified" and a bare "Other", which old forms offered.
+fn said(frequency: String) -> String {
+    if ["unspecified", "other"]
+        .iter()
+        .any(|unsaid| frequency.eq_ignore_ascii_case(unsaid))
+    {
+        String::new()
+    } else {
+        frequency
+    }
+}
+
+/// The published projects the project `id` is connected to, in the order
+/// they were given.
+async fn connected(id: &str) -> Result<Vec<Linked>, Error> {
+    let rows = sqlx::query!(
+        r#"SELECT p.name AS "name!", e.slug AS "slug!"
+           FROM project_associated_projects a
+           JOIN entities e ON e.target = a.associated_project_id
+                AND e.kind = 'Project' AND e.publish = 1
+           JOIN projects p ON p.project_id = a.associated_project_id
+           WHERE a.project_id = ?
+           ORDER BY a.rowid"#,
+        id
+    )
+    .fetch_all(db())
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| Linked {
+            path: path(&row.slug),
+            name: row.name,
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -723,6 +864,8 @@ pub(crate) mod tests {
             location: Where::Anywhere {
                 landuse: String::new(),
             },
+            address: Address::default(),
+            location_note: String::new(),
             coverage: None,
             outcomes: None,
             resources: Vec::new(),
@@ -742,12 +885,14 @@ pub(crate) mod tests {
                 project_link(ChoiceList::Topic, "physics", "Physics"),
                 project_link(ChoiceList::Topic, "astronomy-space", "Astronomy & Space"),
             ],
-            settings: Vec::new(),
+            ways: Vec::new(),
             frequency: String::new(),
+            difficulty: None,
             average_time: Some("Fifteen minutes"),
             training_materials: None,
             classroom_materials: None,
             references: Vec::new(),
+            connected: Vec::new(),
             tags: vec!["nasa".into(), "universe".into()],
             provided_by: None,
             end: None,
@@ -765,18 +910,57 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_setting_is_each_filter_it_is_found_by() {
-        let found = |indoors, outdoors| {
-            settings(indoors, outdoors)
-                .into_iter()
-                .map(|link| (link.name, link.path))
-                .collect::<Vec<_>>()
+    fn each_way_of_taking_part_the_finder_filters_by_links_to_it() {
+        check!(finder_filter(Flag::EntirelyOnline) == Some(Filter::Online));
+        check!(finder_filter(Flag::Indoors) == Some(Filter::Indoors));
+        check!(finder_filter(Flag::Outdoors) == Some(Filter::Outdoors));
+        check!(finder_filter(Flag::OnDemand) == None);
+        check!(finder_filter(Flag::InPerson) == None);
+    }
+
+    #[test]
+    fn a_frequency_that_says_nothing_is_not_shown() {
+        check!(said("Unspecified".into()) == "");
+        check!(said("other".into()) == "");
+        check!(said("Every few days".into()) == "Every few days");
+        check!(said(String::new()) == "");
+    }
+
+    #[test]
+    fn a_place_is_its_address_and_a_note_it_doesnt_already_say() {
+        let mut project = inspector();
+        check!(project.place_lines() == vec!["Global, anywhere on the planet"]);
+
+        project.location = Where::At {
+            address: "Leiden".into(),
         };
-        let inside = ("Indoors".to_string(), "/finder?filters=11".to_string());
-        let outside = ("Outdoors".to_string(), "/finder?filters=12".to_string());
-        check!(found(true, true) == [inside, outside.clone()]);
-        check!(found(false, true) == [outside]);
-        check!(found(false, false).is_empty());
+        project.address = Address {
+            name: "Hortus Botanicus".into(),
+            street: "Rapenburg 73".into(),
+            city: "Leiden".into(),
+            country: "The Netherlands".into(),
+            ..Address::default()
+        };
+        project.location_note = "Meet at the gate.".into();
+        check!(
+            project.place_lines()
+                == vec![
+                    "Hortus Botanicus",
+                    "Rapenburg 73",
+                    "Leiden",
+                    "The Netherlands"
+                ]
+        );
+        check!(project.separate_location_note() == "Meet at the gate.");
+
+        project.location = Where::Area {
+            coverage: false,
+            description: "The Chesapeake Bay".into(),
+        };
+        project.address = Address::default();
+        project.location_note = "The Chesapeake Bay".into();
+        check!(project.place_lines() == vec!["The Chesapeake Bay"]);
+        check!(project.separate_location_note() == "");
     }
 
     #[test]

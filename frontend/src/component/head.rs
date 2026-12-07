@@ -13,6 +13,7 @@ pub struct Head {
     enable_geosearch: bool,
     enable_event_form: bool,
     enable_project_form: bool,
+    enable_image_upload: bool,
 }
 
 impl Default for Head {
@@ -28,6 +29,7 @@ impl Default for Head {
             enable_geosearch: false,
             enable_event_form: false,
             enable_project_form: false,
+            enable_image_upload: false,
         }
     }
 }
@@ -131,7 +133,7 @@ impl Head {
     pub fn with_event_form(mut self) -> Self {
         self.enable_event_form = true;
         // Where an event is held is picked on a map, as an area or a place.
-        self.with_region_editor()
+        self.with_region_editor().with_image_upload()
     }
 
     /// Enable the scripts that drive the project form, adding a project and
@@ -140,7 +142,16 @@ impl Head {
     pub fn with_project_form(mut self) -> Self {
         self.enable_project_form = true;
         // Where a project is done is drawn on a map, as an area.
-        self.with_region_editor()
+        self.with_region_editor().with_image_upload()
+    }
+
+    /// Enable the script that shrinks a picture chosen for an image field
+    /// (`crate::component::image_field::ImageField`) before it's uploaded,
+    /// wherever a page has one.
+    #[tracing::instrument]
+    pub fn with_image_upload(mut self) -> Self {
+        self.enable_image_upload = true;
+        self
     }
 
     #[tracing::instrument]
@@ -167,6 +178,7 @@ mod tests {
             "quiet-disclosure.js",
             "detail-form.js",
             "event-form.js",
+            "image-upload.js",
         ];
 
         let html = Head::default().with_event_form().render_once().unwrap();
@@ -188,6 +200,7 @@ mod tests {
             "quiet-disclosure.js",
             "detail-form.js",
             "project-form.js",
+            "image-upload.js",
         ];
 
         let html = Head::default().with_project_form().render_once().unwrap();

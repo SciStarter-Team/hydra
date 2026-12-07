@@ -35,7 +35,10 @@
 
     <header class="detail__header">
       <% if !event.publish_status.is_published() { %>
-      <p class="detail__status"><%= event.publish_status.label() %></p>
+      <p class="detail__status status-label"><%= event.publish_status.label() %></p>
+      <% } %>
+      <% if let Some(attendance) = event.attendance() { %>
+      <p class="event__attendance"><%+ attendance.icon().with_class("detail__icon") %><span><%= attendance.label() %></span></p>
       <% } %>
       <h1 class="detail__title"><%= &event.name %></h1>
       <% if !event.presenter.is_empty() { %>
@@ -46,7 +49,9 @@
     <div class="detail__columns">
       <% if !event.image.is_empty() { %>
       <figure class="detail__image">
-        <img src="<%= &event.image %>" alt="">
+        <div class="detail__frame">
+          <img src="<%= &event.image %>" alt="">
+        </div>
         <% if !event.image_credit.is_empty() && event.image_credit != "null" { %>
         <figcaption><%= &event.image_credit %></figcaption>
         <% } %>
@@ -85,13 +90,13 @@
             <% if let Some(geojson) = coverage { %>
             <div class="detail__map" id="detail-region-map" data-region="<%= geojson %>"></div>
             <% } %>
-            <% } Place::Venue { name, street, country, also_online, .. } => { %>
+            <% } Place::Venue { address, also_online, .. } => { %>
             <p>
-              <% if !name.is_empty() { %><strong><%= name %></strong><br><% } %>
-              <% if !street.is_empty() { %><%= street %><br><% } %>
-              <% let locality = event.place.locality(); %>
+              <% if !address.name.is_empty() { %><strong><%= &address.name %></strong><br><% } %>
+              <% if !address.street.is_empty() { %><%= &address.street %><br><% } %>
+              <% let locality = address.locality(); %>
               <% if !locality.is_empty() { %><%= &locality %><br><% } %>
-              <% if !country.is_empty() { %><%= country %><% } %>
+              <% if !address.country.is_empty() { %><%= &address.country %><% } %>
             </p>
             <% if *also_online { %><p>Also virtual</p><% } %>
             <% } Place::Unstated => {} } %>
@@ -105,7 +110,7 @@
         <div class="detail__fact">
           <%+ crate::component::line_icon::LineIcon::People.with_class("detail__icon") %>
           <div>
-            <p><% if event.limited_to.is_empty() { %>Open to everyone<% } else { %><%= &event.limited_to %><% } %></p>
+            <p><%= event.who() %></p>
             <% if !event.ages.is_empty() { %>
             <p class="detail__note">Recommended ages: <%+ FinderLinks { links: &event.ages } %></p>
             <% } %>
@@ -169,7 +174,7 @@
               <% let entry = self.calendar_entry(session, &location_line, &page_url); %>
               <div class="event__calendar-session">
                 <% if upcoming.len() > 1 { %>
-                <p class="event__calendar-date"><%- self.time(session.begin, crate::local_time::TimeFormat::LongDate) %></p>
+                <p class="event__calendar-date"><%- session.dates(crate::local_time::TimeFormat::LongDate, self.clocks()) %></p>
                 <% } %>
                 <ul>
                   <li><a href="<%= entry.google() %>" target="_blank" rel="noopener">Google Calendar</a></li>
@@ -189,13 +194,6 @@
         <section class="detail__section">
           <h2>Details</h2>
           <div class="detail__prose"><%- &event.description_html %></div>
-        </section>
-        <% } %>
-
-        <% if !event.how_to_join_html.is_empty() { %>
-        <section class="detail__section">
-          <h2>How to participate</h2>
-          <div class="detail__prose"><%- &event.how_to_join_html %></div>
         </section>
         <% } %>
 

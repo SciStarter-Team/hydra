@@ -22,6 +22,10 @@ mod moore;
 mod project_locations;
 mod projectmap;
 mod referrals;
+/// The report kit, where orrery keeps it beside its staff reports, so that
+/// the shared files below `staff/` reach it by the same relative path in
+/// both sites (`super::super::report_kit` and so on).
+pub(crate) use common::report_kit;
 pub(crate) mod report_range;
 mod reports;
 mod usermap;

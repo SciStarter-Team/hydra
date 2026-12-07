@@ -124,6 +124,10 @@ pub struct Schema {
 
     pub sections: &'static [Section],
 
+    /// What the API takes for those already sending it, though the form
+    /// doesn't ask for it and the schema page doesn't list it.
+    pub unlisted: &'static [Field],
+
     /// A request adding one, as JSON.
     pub example: &'static str,
 }
@@ -141,11 +145,12 @@ impl Schema {
         }
     }
 
-    /// Its fields, in the order shown.
+    /// Its fields, in the order shown, then those that aren't listed.
     pub fn fields(&self) -> impl Iterator<Item = &'static Field> + use<> {
         self.sections
             .iter()
             .flat_map(|section| section.fields.iter())
+            .chain(self.unlisted)
     }
 
     /// Its field `key`.
@@ -352,9 +357,9 @@ pub const PROJECT: Schema = Schema {
                 Field {
                     key: "image",
                     label: Some("Image"),
-                    holds: "A JPEG or PNG image, at least 300 × 175 pixels and no more than 1.5 MB",
+                    holds: "A JPEG or PNG image",
                     required: Required::Yes,
-                    about: "A photo or graphic, not a logo, in landscape orientation.",
+                    about: crate::project::form::IMAGE_HELP,
                     api: Api::Differs(
                         "`image`, as the image's URL. SciStarter downloads it, and rejects the request if the download fails.",
                     ),
@@ -427,7 +432,7 @@ pub const PROJECT: Schema = Schema {
                 },
                 Field {
                     key: "time_per_participation",
-                    label: Some("Time each time"),
+                    label: Some("How long each time"),
                     holds: "One id from the table below",
                     required: Required::No,
                     about: "",
@@ -860,7 +865,7 @@ pub const PROJECT: Schema = Schema {
                     label: Some("Total cost to the participant"),
                     holds: "An amount of money, such as 12.50; can't be negative",
                     required: Required::No,
-                    about: "Any fees, equipment, or other costs a participant has to pay.",
+                    about: "Any fees, equipment, or other costs a participant has to pay, in US dollars.",
                     api: Api::Same,
                     kind: Kind::Amount,
                 },
@@ -869,7 +874,7 @@ pub const PROJECT: Schema = Schema {
                     label: Some("Materials and instruments"),
                     holds: PARAGRAPHS,
                     required: Required::No,
-                    about: "Common materials participants need that the project doesn't provide.",
+                    about: "Common materials and any special instruments participants need that the project doesn't provide.",
                     api: Api::Same,
                     kind: Kind::Text { limit: None },
                 },
@@ -1255,6 +1260,7 @@ pub const PROJECT: Schema = Schema {
             ],
         },
     ],
+    unlisted: &[],
     example: r#"{
   "key": "your API key",
   "guid": "5f6b2a4e-3c1d-5e8f-9a7b-2c4d6e8f0a1b",
@@ -1489,7 +1495,7 @@ pub const EVENT: Schema = Schema {
                     label: Some("Cover image"),
                     holds: "An image URL",
                     required: Required::Yes,
-                    about: "JPEG or PNG, up to 1.5 MB; 1200 × 628 pixels works best. The form takes either an upload, saved in `image`, or a link, saved here.",
+                    about: "A JPEG or PNG. A wide one at least 1200 pixels across looks best, since cards show only the middle of a tall one. The form takes either an upload, saved in `image`, or a link, saved here.",
                     api: Api::Differs(
                         "`image_url`. Or send an image's URL as `image` instead: SciStarter downloads the image and saves it as though it had been uploaded. If the download fails, the request is rejected.",
                     ),
@@ -1509,7 +1515,7 @@ pub const EVENT: Schema = Schema {
                     label: Some("Event description"),
                     holds: PARAGRAPHS,
                     required: Required::Yes,
-                    about: "What the event is about, what people will learn or do, and why they should attend.",
+                    about: "What the event is about, what people will learn or do, and why they should attend. Include anything people need to know to take part, such as where to meet or what to bring.",
                     api: Api::Same,
                     kind: Kind::Text { limit: None },
                 },
@@ -1552,21 +1558,6 @@ pub const EVENT: Schema = Schema {
             ],
         },
         Section {
-            id: "participate",
-            title: "How to participate",
-            fields: &[Field {
-                key: "how_to_join",
-                label: Some("How to participate"),
-                holds: PARAGRAPHS,
-                required: Required::When(
-                    "the event is virtual and has neither `url` nor `ticket_url`",
-                ),
-                about: "How to join, where to go, what to bring, or anything else attendees should know beforehand.",
-                api: Api::Same,
-                kind: Kind::Text { limit: None },
-            }],
-        },
-        Section {
             id: "links",
             title: "Event links & registration",
             fields: &[
@@ -1574,7 +1565,7 @@ pub const EVENT: Schema = Schema {
                     key: "url",
                     label: Some("Event webpage"),
                     holds: LINK,
-                    required: Required::No,
+                    required: Required::When("the event is virtual and has no `ticket_url`"),
                     about: "The official webpage with more about the event.",
                     api: Api::Same,
                     kind: Kind::Link,
@@ -1676,6 +1667,13 @@ pub const EVENT: Schema = Schema {
             ],
         },
     ],
+    unlisted: &[api_only(
+        "how_to_join",
+        PARAGRAPHS,
+        Required::No,
+        "",
+        Kind::Text { limit: None },
+    )],
     example: r#"{
   "key": "your API key",
   "guid": "0b8e7f6a-5d4c-5b3a-8e2f-1a0b9c8d7e6f",
@@ -1695,9 +1693,8 @@ pub const EVENT: Schema = Schema {
   "location_description": "Meet at the north entrance.",
   "image_url": "https://example.org/images/bee-walk.jpg",
   "image_credit": "Photo: Example Network, CC-BY",
-  "description": "Join us for a guided walk to find and photograph native bees.",
+  "description": "Join us for a guided walk to find and photograph native bees.\n\nBring a phone or camera. No experience needed.",
   "presenter": "Example Network",
-  "how_to_join": "Bring a phone or camera. No experience needed.",
   "url": "https://example.org/bee-walk",
   "registration": "optional",
   "ticket_url": "https://example.org/bee-walk/rsvp",

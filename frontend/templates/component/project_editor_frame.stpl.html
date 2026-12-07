@@ -1,8 +1,9 @@
 <%# One of a project's own editor pages (`EditorFrame`,
-    crate::project::editor_nav): its head, then its content in a body as
-    wide, outside the page's look, whose resets would undo the content's own
-    spacing. %>
-<%+ self.head %>
-<div class="project-editor__body">
-  <%+ self.content %>
+    crate::project::editor_nav): its head, then its content, in the look of
+    the project's page. %>
+<div class="detail project editor" id="detail-page">
+  <div class="detail__wrapper">
+    <%+ self.head %>
+    <%+ self.content %>
+  </div>
 </div>

@@ -10,10 +10,13 @@
 //! - Views: orrery's daily view counts (`orrery_project_views`) and, from
 //!   cutover on, the page views logged here, matched to a project by the slug
 //!   in their path.
-//! - Visits: orrery's visits, which the join sync logged as `join`
-//!   clickthroughs, and, from cutover on, clicks on a project page's Visit
-//!   button and Visit clicks on an exchange's pages.
-//! - Saves and joins: the user service, which holds them.
+//! - Visits: the people who clicked through to a project's site, each dated
+//!   by their first click, as orrery counts them: orrery's visits, which the
+//!   join sync logged as `join` clickthroughs, and, from cutover on, clicks on
+//!   a project page's Visit button and Visit clicks on an exchange's pages,
+//!   by accounts signed in.
+//! - Saves and joins: the user service, which holds them, and the answers of
+//!   those who said they didn't join.
 //! - Shares: orrery's share clicks (`orrery_shares`) and, from cutover on,
 //!   the share log.
 //! - Contributions: the participation log, one row per repetition, leaving
@@ -28,8 +31,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::{Context, Result};
 use common::{
     message::project_stats::{
-        DayCounts, Gender, JoinPair, Measure, ORRERY_VISIT_LINK_TYPE, PageRequest, Person,
-        ProjectSlugs, Save, VISIT_LINK_TYPE, Window, page_slug,
+        DayCounts, Decline, Gender, JoinPair, Measure, ORRERY_VISIT_LINK_TYPE, PageRequest, Person,
+        ProjectSlugs, Reason, Save, VISIT_LINK_TYPE, Window, page_slug,
     },
     service::request,
     shared::db,
@@ -48,7 +51,9 @@ use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use log_service::database::tables::{ClickthroughRow, ParticipationRow};
 use ulid::Ulid;
 
-/// Rows asked for per page of a feed from another service.
+/// Rows asked for per page of a feed from another service. The service
+/// may send fewer, as many as fit in one NATS message, so a short page
+/// doesn't mean the feed has ended: only an empty one does.
 const PAGE: u32 = 5_000;
 
 /// How many days the snapshot keeps day by day.
@@ -78,12 +83,6 @@ impl Series {
     }
 }
 
-/// The feedback figures that are compared, by the series they are kept as.
-pub const FEEDBACK_JOINS: &str = "feedback:joins";
-pub const FEEDBACK_UNKNOWN: &str = "feedback:unknown";
-pub const FEEDBACK_JOINS_PERCENT: &str = "feedback:joins_percent";
-pub const FEEDBACK_UNKNOWN_PERCENT: &str = "feedback:unknown_percent";
-
 /// The last day the snapshot built at `now` counts: the last whole UTC day.
 pub fn through_for(now: Timestamp) -> Result<Date> {
     Ok(now.to_zoned(TimeZone::UTC).date().yesterday()?)
@@ -112,6 +111,36 @@ impl Tally {
     }
 }
 
+/// What one project's visitors said they did, before it is written.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Outcomes {
+    pub joined: i64,
+    pub did_not_join: i64,
+    pub unsaid: i64,
+    pub reasons: BTreeMap<Reason, i64>,
+}
+
+impl Outcomes {
+    /// The reasons, as they are kept: an object from code to count.
+    pub fn reasons_json(&self) -> String {
+        let reasons: BTreeMap<&str, i64> = self
+            .reasons
+            .iter()
+            .map(|(reason, count)| (reason.code(), *count))
+            .collect();
+        serde_json::to_string(&reasons).unwrap_or_else(|_| String::from("{}"))
+    }
+
+    /// The reasons kept as `json`, each one offered listed.
+    pub fn reasons_of(json: &str) -> Vec<(Reason, i64)> {
+        let kept: HashMap<String, i64> = serde_json::from_str(json).unwrap_or_default();
+        Reason::ALL
+            .into_iter()
+            .map(|reason| (reason, kept.get(reason.code()).copied().unwrap_or(0)))
+            .collect()
+    }
+}
+
 /// Everything the snapshot holds, before it is written.
 #[derive(Debug, Default)]
 pub struct Tallies {
@@ -124,8 +153,11 @@ pub struct Tallies {
     totals: HashMap<(Series, Ulid), Tally>,
     days: BTreeMap<(Ulid, String), DayCounts>,
     viewers: HashMap<(Ulid, Ulid), i64>,
-    visitors: HashSet<(Ulid, Ulid)>,
+    /// Who clicked through to which project, and when they first did.
+    visitors: HashMap<(Ulid, Ulid), String>,
     joiners: HashSet<(Ulid, Ulid)>,
+    /// Who said they didn't join which project, and why.
+    decliners: HashMap<(Ulid, Ulid), String>,
     people: Vec<Person>,
     /// The accounts deleted, whom no row names.
     forgotten: HashSet<Ulid>,
@@ -208,18 +240,55 @@ impl Tallies {
         }
     }
 
-    /// Each project's feedback: how many of the signed-in accounts that went
-    /// to its site, or joined it, have joined, and how many have not said.
-    fn feedback(&self) -> BTreeMap<Ulid, (i64, i64)> {
-        let mut feedback: BTreeMap<Ulid, (i64, i64)> = BTreeMap::new();
+    /// That `user` clicked through to `project` at `when`, which counts as
+    /// their visit if it's their first.
+    fn visited(&mut self, project: Ulid, user: Ulid, when: &str) {
+        self.visitors
+            .entry((project, user))
+            .and_modify(|first| {
+                if when < first.as_str() {
+                    *first = when.to_string();
+                }
+            })
+            .or_insert_with(|| when.to_string());
+    }
+
+    /// Count each visitor's visit, on the day of their first click through.
+    fn count_visitors(&mut self) {
+        let visits: Vec<(Ulid, String)> = self
+            .visitors
+            .iter()
+            .map(|((project, _), first)| (*project, first.clone()))
+            .collect();
+        for (project, first) in visits {
+            self.count(Series::Measure(Measure::Visits), project, &first, 1);
+        }
+    }
+
+    /// Each project's feedback, as orrery's joins record it: everyone who
+    /// joined it; everyone else who said they didn't, and why; and everyone
+    /// else who clicked through, who hasn't said.
+    fn feedback(&self) -> BTreeMap<Ulid, Outcomes> {
+        let mut feedback: BTreeMap<Ulid, Outcomes> = BTreeMap::new();
 
         for (project, _) in &self.joiners {
-            feedback.entry(*project).or_default().0 += 1;
+            feedback.entry(*project).or_default().joined += 1;
         }
 
-        for visitor in &self.visitors {
-            if !self.joiners.contains(visitor) {
-                feedback.entry(visitor.0).or_default().1 += 1;
+        for (pair, reason) in &self.decliners {
+            if self.joiners.contains(pair) {
+                continue;
+            }
+            let outcomes = feedback.entry(pair.0).or_default();
+            outcomes.did_not_join += 1;
+            if let Some(reason) = Reason::of(reason) {
+                *outcomes.reasons.entry(reason).or_default() += 1;
+            }
+        }
+
+        for pair in self.visitors.keys() {
+            if !self.joiners.contains(pair) && !self.decliners.contains_key(pair) {
+                feedback.entry(pair.0).or_default().unsaid += 1;
             }
         }
 
@@ -227,11 +296,8 @@ impl Tallies {
     }
 
     /// What every project with any of each series has of it over each span,
-    /// ascending, and likewise each feedback figure.
-    fn distributions(
-        &self,
-        feedback: &BTreeMap<Ulid, (i64, i64)>,
-    ) -> BTreeMap<(String, &'static str), Vec<f64>> {
+    /// ascending.
+    fn distributions(&self) -> BTreeMap<(String, &'static str), Vec<f64>> {
         let mut distributions: BTreeMap<(String, &'static str), Vec<f64>> = BTreeMap::new();
 
         for ((series, _), tally) in &self.totals {
@@ -246,29 +312,55 @@ impl Tallies {
             }
         }
 
-        for &(joined, unknown) in feedback.values() {
-            let all = (joined + unknown) as f64;
-            let span = Window::AllTime.key();
-
-            for (series, value) in [
-                (FEEDBACK_JOINS, joined as f64),
-                (FEEDBACK_UNKNOWN, unknown as f64),
-                (FEEDBACK_JOINS_PERCENT, 100.0 * joined as f64 / all),
-                (FEEDBACK_UNKNOWN_PERCENT, 100.0 * unknown as f64 / all),
-            ] {
-                distributions
-                    .entry((series.to_string(), span))
-                    .or_default()
-                    .push(value);
-            }
-        }
-
         for values in distributions.values_mut() {
             values.sort_by(f64::total_cmp);
         }
 
         distributions
     }
+}
+
+/// The condition a row logged by hydra meets if it is real traffic: that it
+/// was logged after hydra became the primary site. `None` until it has.
+pub async fn native_since() -> Result<Option<String>> {
+    let primary: Option<TimeString> = request("user.stats.primary_since", ())
+        .await
+        .context("asking when hydra became primary")?;
+    match primary {
+        Some(since) => {
+            let since = Timestamp::try_from(since).context("reading the primary-since time")?;
+            Ok(Some(format!(
+                r#"to_timestamp("when") >= to_timestamp('{since}')"#
+            )))
+        }
+        None => Ok(None),
+    }
+}
+
+/// The condition a row of `clicks_realtime` meets if it is a click through
+/// to a project's site from its page: one of orrery's visits, or, from
+/// cutover on, a click on a project page's Visit button. `native` is
+/// [`native_since`]'s.
+pub fn visit_clicks(native: Option<&str>) -> String {
+    let since = since_cutover(native);
+    format!(
+        r#"("link_type" = '{ORRERY_VISIT_LINK_TYPE}'
+            OR ("link_type" = '{VISIT_LINK_TYPE}' AND {since}))"#
+    )
+}
+
+/// The condition a row of `exchange_events_realtime` meets if it is a click
+/// through to a project's site from an exchange's page, logged by hydra from
+/// cutover on; `None` before. Orrery's own exchange visits are already among
+/// its visits; the ones synced into the exchange log are told apart by their
+/// ids, which carry no time.
+pub fn exchange_visits(native: Option<&str>) -> Option<String> {
+    native.map(|since| {
+        format!(
+            r#""action" = 'visit' AND "page_id" IS NOT NULL
+               AND "event_id" NOT LIKE '0000000000%' AND {since}"#
+        )
+    })
 }
 
 /// Build the snapshot as of `now` and write it.
@@ -282,18 +374,7 @@ pub async fn build(ctx: &SessionContext, now: Timestamp) -> Result<()> {
 
     let mut tallies = Tallies::new(through, projects)?;
 
-    let primary: Option<TimeString> = request("user.stats.primary_since", ())
-        .await
-        .context("asking when hydra became primary")?;
-    let native = match primary {
-        Some(since) => {
-            let since = Timestamp::try_from(since).context("reading the primary-since time")?;
-            Some(format!(
-                r#"to_timestamp("when") >= to_timestamp('{since}')"#
-            ))
-        }
-        None => None,
-    };
+    let native = native_since().await?;
 
     count_views(ctx, &mut tallies, native.as_deref()).await?;
     count_visits(ctx, &mut tallies, native.as_deref()).await?;
@@ -301,6 +382,7 @@ pub async fn build(ctx: &SessionContext, now: Timestamp) -> Result<()> {
     count_contributions(ctx, &mut tallies).await?;
     count_saves(&mut tallies).await?;
     count_joins(&mut tallies).await?;
+    count_declines(&mut tallies).await?;
 
     tallies.people = paged::<Ulid, Person>("user.stats.people", |person| person.user_id)
         .await
@@ -319,23 +401,33 @@ where
     K: serde::Serialize + Clone,
     T: serde::de::DeserializeOwned,
 {
+    every_page(|page| async move { request(subject, &page).await }, key).await
+}
+
+/// Every row of a paged feed, each page fetched by `fetch`.
+async fn every_page<K, T, Page>(
+    mut fetch: impl FnMut(PageRequest<K>) -> Page,
+    key: impl Fn(&T) -> K,
+) -> Result<Vec<T>>
+where
+    K: Clone,
+    Page: Future<Output = Result<Vec<T>>>,
+{
     let mut rows = Vec::new();
     let mut page = PageRequest::<K>::first(PAGE);
 
     loop {
-        let batch: Vec<T> = request(subject, &page).await?;
-        let full = batch.len() as u32 >= PAGE;
-
-        page.after = batch.last().map(&key).or(page.after);
-        rows.extend(batch);
-
-        if !full {
+        let batch = fetch(page.clone()).await?;
+        let Some(last) = batch.last() else {
             return Ok(rows);
-        }
+        };
+
+        page.after = Some(key(last));
+        rows.extend(batch);
     }
 }
 
-async fn query(ctx: &SessionContext, sql: &str) -> Result<Vec<RecordBatch>> {
+pub(super) async fn query(ctx: &SessionContext, sql: &str) -> Result<Vec<RecordBatch>> {
     let frame = ctx
         .sql(sql)
         .await
@@ -344,7 +436,7 @@ async fn query(ctx: &SessionContext, sql: &str) -> Result<Vec<RecordBatch>> {
 }
 
 /// A column of a result as strings, whatever string type it came as.
-fn strings(batch: &RecordBatch, column: usize) -> Result<StringArray> {
+pub(super) fn strings(batch: &RecordBatch, column: usize) -> Result<StringArray> {
     let array = cast(batch.column(column), &DataType::Utf8)?;
     Ok(array
         .as_any()
@@ -451,117 +543,58 @@ async fn count_visits(
 ) -> Result<()> {
     const CLICKS_REALTIME: &str = ClickthroughRow::CLICKS_REALTIME;
 
-    let since = since_cutover(native);
-    let clicks = format!(
-        r#"("link_type" = '{ORRERY_VISIT_LINK_TYPE}'
-            OR ("link_type" = '{VISIT_LINK_TYPE}' AND {since}))"#
-    );
-    // Orrery's own exchange visits are already among its visits; the ones
-    // synced into the exchange log are told apart by their ids, which carry
-    // no time.
-    let exchange = format!(
-        r#""action" = 'visit' AND "page_id" IS NOT NULL
-           AND "event_id" NOT LIKE '0000000000%' AND {since}"#
-    );
-
-    let by_day = query(
-        ctx,
-        &format!(
-            r#"SELECT "from_path", substr("when", 1, 10), COUNT(*)
-               FROM {CLICKS_REALTIME}
-               WHERE {clicks}
-               GROUP BY "from_path", substr("when", 1, 10)"#
-        ),
-    )
-    .await?;
-
-    for batch in &by_day {
-        let (paths, days, counts) = (strings(batch, 0)?, strings(batch, 1)?, integers(batch, 2)?);
-        for row in 0..batch.num_rows() {
-            if let Some(project) = tallies.project_at(paths.value(row)) {
-                tallies.count(
-                    Series::Measure(Measure::Visits),
-                    project,
-                    days.value(row),
-                    counts.value(row),
-                );
-            }
-        }
-    }
+    let clicks = visit_clicks(native);
 
     let visitors = query(
         ctx,
         &format!(
-            r#"SELECT DISTINCT "from_path", "user_id"
+            r#"SELECT "from_path", "user_id", MIN("when")
                FROM {CLICKS_REALTIME}
-               WHERE "user_id" IS NOT NULL AND {clicks}"#
+               WHERE "user_id" IS NOT NULL AND {clicks}
+               GROUP BY "from_path", "user_id""#
         ),
     )
     .await?;
 
     for batch in &visitors {
-        let (paths, users) = (strings(batch, 0)?, strings(batch, 1)?);
+        let (paths, users, firsts) = (strings(batch, 0)?, strings(batch, 1)?, strings(batch, 2)?);
         for row in 0..batch.num_rows() {
             if let (Some(project), Ok(user)) = (
                 tallies.project_at(paths.value(row)),
                 users.value(row).parse::<Ulid>(),
             ) {
-                tallies.visitors.insert((project, user));
+                tallies.visited(project, user, firsts.value(row));
             }
         }
     }
 
-    if native.is_none() {
-        return Ok(());
-    }
+    if let Some(exchange) = exchange_visits(native) {
+        let visitors = query(
+            ctx,
+            &format!(
+                r#"SELECT "page_id", "user_id", MIN("when")
+                   FROM exchange_events_realtime
+                   WHERE "user_id" IS NOT NULL AND {exchange}
+                   GROUP BY "page_id", "user_id""#
+            ),
+        )
+        .await?;
 
-    let by_day = query(
-        ctx,
-        &format!(
-            r#"SELECT "page_id", substr("when", 1, 10), COUNT(*)
-               FROM exchange_events_realtime
-               WHERE {exchange}
-               GROUP BY "page_id", substr("when", 1, 10)"#
-        ),
-    )
-    .await?;
-
-    for batch in &by_day {
-        let (pages, days, counts) = (strings(batch, 0)?, strings(batch, 1)?, integers(batch, 2)?);
-        for row in 0..batch.num_rows() {
-            if let Some(project) = tallies.project(pages.value(row)) {
-                tallies.count(
-                    Series::Measure(Measure::Visits),
-                    project,
-                    days.value(row),
-                    counts.value(row),
-                );
+        for batch in &visitors {
+            let (pages, users, firsts) =
+                (strings(batch, 0)?, strings(batch, 1)?, strings(batch, 2)?);
+            for row in 0..batch.num_rows() {
+                if let (Some(project), Ok(user)) = (
+                    tallies.project(pages.value(row)),
+                    users.value(row).parse::<Ulid>(),
+                ) {
+                    tallies.visited(project, user, firsts.value(row));
+                }
             }
         }
     }
 
-    let visitors = query(
-        ctx,
-        &format!(
-            r#"SELECT DISTINCT "page_id", "user_id"
-               FROM exchange_events_realtime
-               WHERE "user_id" IS NOT NULL AND {exchange}"#
-        ),
-    )
-    .await?;
-
-    for batch in &visitors {
-        let (pages, users) = (strings(batch, 0)?, strings(batch, 1)?);
-        for row in 0..batch.num_rows() {
-            if let (Some(project), Ok(user)) = (
-                tallies.project(pages.value(row)),
-                users.value(row).parse::<Ulid>(),
-            ) {
-                tallies.visitors.insert((project, user));
-            }
-        }
-    }
-
+    tallies.count_visitors();
     Ok(())
 }
 
@@ -735,6 +768,24 @@ async fn count_joins(tallies: &mut Tallies) -> Result<()> {
     Ok(())
 }
 
+async fn count_declines(tallies: &mut Tallies) -> Result<()> {
+    let declines = paged::<(Ulid, Ulid), Decline>("user.stats.declines", |decline| {
+        (decline.user_id, decline.project_id)
+    })
+    .await
+    .context("reading declines")?;
+
+    for decline in declines {
+        if tallies.published.contains_key(&decline.project_id) {
+            tallies
+                .decliners
+                .insert((decline.project_id, decline.user_id), decline.reason);
+        }
+    }
+
+    Ok(())
+}
+
 /// Replace the snapshot with `tallies`.
 async fn write(tallies: &Tallies, now: Timestamp) -> Result<()> {
     let rows = Rows::of(tallies)?;
@@ -805,10 +856,15 @@ async fn write(tallies: &Tallies, now: Timestamp) -> Result<()> {
 
     insert(
         &mut tx,
-        r#"INSERT INTO "project_stats_feedback" ("project_id", "joined", "unknown") "#,
+        r#"INSERT INTO "project_stats_feedback"
+           ("project_id", "joined", "did_not_join", "unsaid", "reasons") "#,
         rows.feedback,
-        |mut row, (project, joined, unknown)| {
-            row.push_bind(project).push_bind(joined).push_bind(unknown);
+        |mut row, (project, outcomes)| {
+            row.push_bind(project)
+                .push_bind(outcomes.joined)
+                .push_bind(outcomes.did_not_join)
+                .push_bind(outcomes.unsaid)
+                .push_bind(outcomes.reasons_json());
         },
     )
     .await?;
@@ -870,7 +926,7 @@ struct Rows {
     totals: Vec<(String, String, &'static str, i64)>,
     days: Vec<(String, DayCounts)>,
     distributions: Vec<(String, &'static str, String)>,
-    feedback: Vec<(String, i64, i64)>,
+    feedback: Vec<(String, Outcomes)>,
     viewers: Vec<(String, String, i64)>,
     people: Vec<(String, &'static str, Option<String>)>,
     participants: Vec<(String, String, i64, String)>,
@@ -897,7 +953,7 @@ impl Rows {
         }
 
         let mut distributions = Vec::new();
-        for ((series, span), values) in tallies.distributions(&feedback) {
+        for ((series, span), values) in tallies.distributions() {
             distributions.push((series, span, serde_json::to_string(&values)?));
         }
 
@@ -916,7 +972,7 @@ impl Rows {
             distributions,
             feedback: feedback
                 .into_iter()
-                .map(|(project, (joined, unknown))| (project.to_string(), joined, unknown))
+                .map(|(project, outcomes)| (project.to_string(), outcomes))
                 .collect(),
             viewers: tallies
                 .viewers
@@ -982,6 +1038,32 @@ mod tests {
     const ADA: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1A";
     const BEA: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1B";
 
+    #[tokio::test]
+    async fn a_feed_is_read_to_its_end_whatever_the_pages_hold() {
+        // A service that sends fewer rows than asked for, as the frontend's
+        // project slugs do, a page at a time.
+        let feed: Vec<u32> = (1..=2_500).collect();
+        let mut asked = 0;
+        let rows = every_page(
+            |page: PageRequest<u32>| {
+                asked += 1;
+                let rows: Vec<u32> = feed
+                    .iter()
+                    .copied()
+                    .filter(|row| page.after.is_none_or(|after| *row > after))
+                    .take(page.limit.min(1_000) as usize)
+                    .collect();
+                async move { Ok(rows) }
+            },
+            |row| *row,
+        )
+        .await
+        .unwrap();
+
+        check!(rows == feed);
+        check!(asked == 4);
+    }
+
     fn tallies() -> Tallies {
         let project = |id: &str, slug: &str| ProjectSlugs {
             project_id: id.parse().unwrap(),
@@ -1029,19 +1111,48 @@ mod tests {
     }
 
     #[test]
-    fn feedback_counts_visitors_who_have_not_joined() {
+    fn feedback_counts_who_joined_who_said_they_didnt_and_who_hasnt_said() {
         let mut tallies = tallies();
         let bees: Ulid = BEES.parse().unwrap();
         let (ada, bea): (Ulid, Ulid) = (ADA.parse().unwrap(), BEA.parse().unwrap());
+        let cy: Ulid = "01HQ3Z8Y6V2N4J5K7M8P9R0S1C".parse().unwrap();
+        let dee: Ulid = "01HQ3Z8Y6V2N4J5K7M8P9R0S1D".parse().unwrap();
 
+        // Ada joined, though she also once said she didn't; Bea and Cy
+        // didn't, one for a reason offered and one in her own words; Dee
+        // clicked through and hasn't said.
         tallies.joiners.insert((bees, ada));
-        tallies.visitors.insert((bees, ada));
-        tallies.visitors.insert((bees, bea));
+        tallies.decliners.insert((bees, ada), "timing".into());
+        tallies.decliners.insert((bees, bea), "timing".into());
+        tallies.decliners.insert((bees, cy), "Too far".into());
+        for user in [ada, bea, dee] {
+            tallies.visited(bees, user, "2026-11-01T00:00:00Z");
+        }
 
-        check!(tallies.feedback()[&bees] == (1, 1));
+        let outcomes = &tallies.feedback()[&bees];
+        check!(outcomes.joined == 1);
+        check!(outcomes.did_not_join == 2);
+        check!(outcomes.unsaid == 1);
+        check!(outcomes.reasons_json() == r#"{"timing":1}"#);
+        let reasons = Outcomes::reasons_of(&outcomes.reasons_json());
+        check!(reasons.len() == Reason::ALL.len());
+        check!(reasons.contains(&(Reason::Timing, 1)));
+    }
 
-        let distributions = tallies.distributions(&tallies.feedback());
-        check!(distributions[&(FEEDBACK_JOINS_PERCENT.to_string(), "all_time")] == [50.0]);
+    #[test]
+    fn a_visit_is_a_person_counted_on_the_day_of_their_first_click() {
+        let mut tallies = tallies();
+        let bees: Ulid = BEES.parse().unwrap();
+        let ada: Ulid = ADA.parse().unwrap();
+
+        tallies.visited(bees, ada, "2026-11-10T00:00:00Z");
+        tallies.visited(bees, ada, "2026-11-02T00:00:00Z");
+        tallies.visited(bees, ada, "2026-11-12T00:00:00Z");
+        tallies.count_visitors();
+
+        let visits = Series::Measure(Measure::Visits);
+        check!(tallies.totals[&(visits, bees)].all_time == 1);
+        check!(tallies.days[&(bees, "2026-11-02".to_string())].visits == 1);
     }
 
     #[test]
@@ -1052,7 +1163,7 @@ mod tests {
         tallies.count(saves.clone(), BEES.parse().unwrap(), "2026-11-16", 3);
         tallies.count(saves.clone(), MOTHS.parse().unwrap(), "2020-11-16", 1);
 
-        let distributions = tallies.distributions(&BTreeMap::new());
+        let distributions = tallies.distributions();
         check!(distributions[&(saves.key(), "all_time")] == [1.0, 3.0]);
         check!(distributions[&(saves.key(), "last_30")] == [3.0]);
     }

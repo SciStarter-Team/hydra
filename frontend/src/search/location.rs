@@ -16,6 +16,10 @@ use crate::geocode::{locate, us_states};
 /// named.
 const UNNAMED: &str = "Your current location";
 
+/// What the IP2Location data behind `location.ip` holds in a field it can't
+/// tell.
+const UNTOLD: &str = "-";
+
 /// A place a search is centred on.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Location {
@@ -43,29 +47,35 @@ impl Location {
 
     /// What's at or near the place, as a phrase: "near Raleigh", "in Ohio".
     pub fn nearness(&self) -> String {
+        let name = us_states::without_country(&self.name);
         if self.is_state() {
-            format!("in {}", self.name)
+            format!("in {name}")
         } else if self.name.is_empty() || self.name == UNNAMED {
             "near you".to_owned()
         } else {
-            format!("near {}", self.name)
+            format!("near {name}")
         }
     }
 
     /// The visitor's surroundings, by where their network address is
     /// (`location.ip`), named for the city and region it's in. Nowhere when
-    /// that can't be told, the lookup's `(0, 0)` among it.
+    /// that can't be told: the lookup's `(0, 0)`, or an address it places in
+    /// no city, whose point stands for its whole country.
     pub fn of_visitor(found: &LocationInfo) -> Location {
+        let told = |part: &str| {
+            let part = part.trim();
+            (!part.is_empty() && part != UNTOLD).then(|| part.to_owned())
+        };
         let point = found
             .as_point()
             .filter(|point| (point.latitude, point.longitude) != (0.0, 0.0));
-        let Some(point) = point else {
+        let (Some(point), Some(city)) = (point, told(&found.city_name)) else {
             return Location::default();
         };
 
-        let name = [found.city_name.trim(), found.region_name.trim()]
+        let name = [Some(city), told(&found.region_name)]
             .into_iter()
-            .filter(|part| !part.is_empty())
+            .flatten()
             .collect::<Vec<_>>()
             .join(", ");
 
@@ -182,6 +192,20 @@ mod tests {
         check!(Location::of_visitor(&found("", "", "", "")) == Location::default());
     }
 
+    /// IP2Location places some addresses only in a country: its city and
+    /// region are "-", and its point is one for the whole country.
+    #[test]
+    fn a_visitor_found_in_no_city_is_nowhere() {
+        check!(Location::of_visitor(&found("40.71", "-74.00", "-", "-")) == Location::default());
+        check!(Location::of_visitor(&found("40.71", "-74.00", "", "")) == Location::default());
+    }
+
+    #[test]
+    fn a_region_that_cant_be_told_is_left_out() {
+        check!(Location::of_visitor(&found("33.89", "35.50", "Beirut", "-")).name == "Beirut");
+        check!(Location::of_visitor(&found("33.89", "35.50", "Beirut", " ")).name == "Beirut");
+    }
+
     #[test]
     fn a_place_is_near_or_in_or_where_the_visitor_is() {
         let nearness = |name: &str| {
@@ -192,7 +216,10 @@ mod tests {
             .nearness()
         };
         check!(nearness("Raleigh, NC") == "near Raleigh, NC");
+        check!(nearness("Raleigh, NC, United States") == "near Raleigh, NC");
+        check!(nearness("Paris, United States") == "near Paris, United States");
         check!(nearness("Ohio") == "in Ohio");
+        check!(nearness("Ohio, United States") == "in Ohio");
         check!(nearness(UNNAMED) == "near you");
         check!(nearness("") == "near you");
     }

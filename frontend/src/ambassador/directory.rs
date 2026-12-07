@@ -33,7 +33,7 @@ use ulid::Ulid;
 use super::{DIRECTORY_PATH, profile_path};
 use crate::component::{Component, Head, NumberedPagination, StandardLayout};
 use crate::entity::EntityKind;
-use crate::local_time::{TimeFormat, local_time};
+use crate::local_time::{Clocks, TimeFormat};
 use crate::markdown::user_content_html;
 use crate::middleware::authorization::Authenticated;
 use crate::middleware::error_pages::error_response;
@@ -231,13 +231,15 @@ struct HostedEvent {
     name: String,
     href: String,
     location_name: String,
-    /// For an upcoming event, its next start; for a past one, its first.
-    when: String,
+    /// For an upcoming event, its next session; for a past one, its first.
+    when: crate::event::session::Session,
 }
 
 impl HostedEvent {
+    /// The day `when` begins, on the viewer's clocks, or the first of an
+    /// all-day session's days.
     fn date_html(&self) -> String {
-        local_time(&self.when, TimeFormat::Date)
+        self.when.first_day(TimeFormat::Date, Clocks::Viewer)
     }
 }
 
@@ -261,20 +263,25 @@ async fn hosted_events(
     let rows = sqlx::query!(
         r#"SELECT e.name AS "name!", en.slug AS "slug!", e.location_name AS "location_name!",
                   (SELECT MIN(i.begin) FROM event_instances i
-                    WHERE i.event_id = e.event_id AND i.begin > ?) AS "next_begin?: String",
+                    WHERE i.event_id = e.event_id AND i.begin > ?1) AS "next_begin?: String",
+                  (SELECT i.end FROM event_instances i
+                    WHERE i.event_id = e.event_id AND i.begin > ?1
+                    ORDER BY i.begin LIMIT 1) AS "next_end?: String",
                   (SELECT MIN(i.begin) FROM event_instances i
-                    WHERE i.event_id = e.event_id) AS "first_begin?: String"
+                    WHERE i.event_id = e.event_id) AS "first_begin?: String",
+                  (SELECT i.end FROM event_instances i
+                    WHERE i.event_id = e.event_id
+                    ORDER BY i.begin LIMIT 1) AS "first_end?: String"
            FROM events e
            JOIN entities en ON en.target = e.event_id AND en.kind = 'Event' AND en.publish = 1
            WHERE EXISTS (SELECT 1 FROM event_tags t
                           WHERE t.event_id = e.event_id AND upper(t.tag) LIKE '%AMBASSADOR%')
-             AND (e.event_id IN (SELECT value FROM json_each(?))
-                  OR e.page_creator_id = ?
+             AND (e.event_id IN (SELECT value FROM json_each(?2))
+                  OR e.page_creator_id = ?3
                   OR EXISTS (SELECT 1 FROM event_page_editors p
-                              WHERE p.event_id = e.event_id AND p.user_id = ?))"#,
+                              WHERE p.event_id = e.event_id AND p.user_id = ?3))"#,
         now,
         connected,
-        user_id,
         user_id,
     )
     .fetch_all(db())
@@ -284,20 +291,26 @@ async fn hosted_events(
     let mut past = Vec::new();
     for row in rows {
         let href = format!("{}{}", EntityKind::Event.path_prefix(), row.slug);
-        let event = |when: String| HostedEvent {
+        let event = |when: crate::event::session::Session| HostedEvent {
             name: row.name.clone(),
             href: href.clone(),
             location_name: row.location_name.clone(),
             when,
         };
-        match (row.next_begin, row.first_begin) {
+        let session = |begin: Option<String>, end: Option<String>| {
+            crate::event::session::Session::parse(&begin?, &end?)
+        };
+        match (
+            session(row.next_begin, row.next_end),
+            session(row.first_begin, row.first_end),
+        ) {
             (Some(next), _) => upcoming.push(event(next)),
             (None, Some(first)) => past.push(event(first)),
             (None, None) => {}
         }
     }
-    upcoming.sort_by(|a, b| a.when.cmp(&b.when));
-    past.sort_by(|a, b| b.when.cmp(&a.when));
+    upcoming.sort_by_key(|event| event.when.begin);
+    past.sort_by_key(|event| std::cmp::Reverse(event.when.begin));
     Ok((upcoming, past))
 }
 

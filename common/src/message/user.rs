@@ -1488,6 +1488,17 @@ pub struct ProjectJoinRequest {
     pub source: JoinSource,
 }
 
+/// Someone's word that they went to a project's site and didn't join it
+/// (`user.declines.create`), and why: one of the reasons the dashboard
+/// offers (`project_stats::Reason`'s code), or their own words. A later
+/// word replaces an earlier one, and a join replaces it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ProjectDeclineRequest {
+    pub user_id: Ulid,
+    pub project_id: Ulid,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectJoinResponse {
     pub success: bool,

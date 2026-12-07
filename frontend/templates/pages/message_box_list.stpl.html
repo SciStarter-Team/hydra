@@ -1,0 +1,53 @@
+<%# A folder of a project's or event's message box (`FolderList`,
+    crate::message_box), as orrery's project/messages.stpl.html: a row a
+    conversation. %>
+<% let owner = &self.owner; let base = owner.path(self.folder); %>
+<section class="project-messages" aria-labelledby="project-messages-folder">
+  <nav class="messages-folders" aria-label="Message folders">
+    <% for each in Folder::ALL { %>
+    <a href="<%= owner.path(each) %>"<% if each == self.folder { %> aria-current="page"<% } %>><%= each.label() %><% if each == Folder::Inbox && self.unread > 0 { %> <span class="messages-unread-count">(<%= self.unread %> unread)</span><% } %></a>
+    <% } %>
+  </nav>
+
+  <h2 id="project-messages-folder" class="sr-only"><%= self.folder.label() %></h2>
+
+  <% if self.conversations.is_empty() && self.listing.page() == 0 { %>
+  <p class="messages-empty"><% if self.folder == Folder::Inbox { %>No messages<% } else { %>Nothing sent<% } %><% if !self.listing.older { %> in the last <%= RECENT_DAYS %> days<% } %>.</p>
+  <% } else { %>
+  <table class="messages-list">
+    <thead>
+      <tr>
+        <th scope="col"><% if self.folder == Folder::Inbox { %>From<% } else { %>To<% } %></th>
+        <th scope="col">Subject</th>
+        <th scope="col">Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for conversation in &self.conversations { %>
+      <% let unread = !conversation.seen; %>
+      <tr<% if unread { %> class="messages-unread"<% } %>>
+        <td><%= conversation.correspondent_name.as_deref().unwrap_or(DELETED) %></td>
+        <td>
+          <a href="<%= owner.conversation_path(conversation.topic_id) %>"><%= &conversation.subject %></a>
+          <% if unread { %><span class="sr-only"> (unread)</span><% } %>
+          <% if conversation.pending { %><span class="messages-review">Awaiting review</span><% } %>
+        </td>
+        <td><time datetime="<%= &conversation.when %>"><%= date(&conversation.when) %></time></td>
+      </tr>
+      <% } %>
+    </tbody>
+  </table>
+
+  <% if self.listing.page() > 0 || self.more { %>
+  <nav class="messages-pages" aria-label="Pages">
+    <% if self.listing.page() > 0 { %><a href="<%= self.listing.url(&base, self.listing.page() - 1) %>" rel="prev">&larr; Newer</a><% } %>
+    <span>Page <%= self.listing.page() + 1 %></span>
+    <% if self.more { %><a href="<%= self.listing.url(&base, self.listing.page() + 1) %>" rel="next">Older &rarr;</a><% } %>
+  </nav>
+  <% } %>
+  <% } %>
+
+  <% if !self.listing.older { %>
+  <p class="messages-older"><a href="<%= base %>?older=true">Show older<% if self.folder == Folder::Inbox { %> and already-read<% } %> messages</a></p>
+  <% } %>
+</section>

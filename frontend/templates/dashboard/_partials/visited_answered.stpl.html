@@ -1,0 +1,3 @@
+<li class="visited-card visited-answered" id="visited-<%= self.id | disp %>" role="status">
+    <% match self.answer { Answer::Joined => { %>Thanks! <%= self.name %> is now among your joined projects.<% } Answer::Removed => { %>Thanks for telling us. We've taken <%= self.name %> off your dashboard.<% } Answer::Saved => { %>Thanks for telling us. <%= self.name %> is now among your saved projects.<% } } %>
+</li>

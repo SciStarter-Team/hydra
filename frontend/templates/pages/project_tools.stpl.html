@@ -1,0 +1,8 @@
+<%# The Tools tab (crate::project::guides): the project's old number, then
+    the `project-tools` content page, which staff edit. %>
+<div class="detail__prose editor__text">
+  <% if let Some(id) = self.legacy_id { %>
+  <p class="editor__note">ID# <%= id %></p>
+  <% } %>
+  <%- self.content %>
+</div>

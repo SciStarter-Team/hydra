@@ -12,6 +12,7 @@ pub mod content_filter;
 pub mod deletion;
 pub mod forums;
 pub mod health;
+pub mod message_box;
 pub mod messaging;
 pub mod moderation;
 pub mod people_finder;
@@ -159,6 +160,8 @@ async fn main() {
         "last_contacted",
         messaging::last_contacted
     ));
+    toplevel.spawn(handler!(messaging, "contacted", messaging::contacted));
+    toplevel.spawn(handler!(messaging, "folder", message_box::folder));
     toplevel.spawn(recv_handler!(messaging, "read", messaging::mark_read));
     toplevel.spawn(recv_handler!(messaging, "discard", messaging::discard));
     toplevel.spawn(handler!(messaging, "unread_count", messaging::unread_count));

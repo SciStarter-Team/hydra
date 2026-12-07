@@ -110,10 +110,14 @@ impl ScannerChoices {
                         || renamed.is_some_and(|new| same_name(&value.name, new))
                 })
             {
-                event_types
-                    .entry(value.list)
-                    .or_default()
-                    .insert(value.slug.clone());
+                // A retired value (Online, which the event's location says
+                // now) is never picked.
+                if value.deprecated.is_none() {
+                    event_types
+                        .entry(value.list)
+                        .or_default()
+                        .insert(value.slug.clone());
+                }
             } else if let Some((_, list, superseding)) = SUPERSEDED_EVENT_TYPES
                 .iter()
                 .find(|(superseded, _, _)| same_name(superseded, name))
@@ -452,6 +456,22 @@ mod tests {
         check!(event.formats == slugs(&["bioblitz"]));
         check!(event.venues == slugs(&["library"]));
         check!(event.audience == slugs(&["elementary-school-6-10-years", "families"]));
+    }
+
+    #[test]
+    fn a_retired_type_is_never_picked() {
+        let mut online = value(ChoiceList::EventFormat, "online", "Online");
+        online.deprecated = Some(common::timestring::TimeString::now());
+        let lists = ChoiceLists::of([
+            value(ChoiceList::EventFormat, "bioblitz", "BioBlitz"),
+            online,
+        ]);
+        let mut event = EventAll::default();
+
+        let read = ScannerChoices::read(&lists, &names(&["BioBlitz", "Online"]), "e");
+        read.apply(&mut event);
+
+        check!(event.formats == slugs(&["bioblitz"]));
     }
 
     #[test]

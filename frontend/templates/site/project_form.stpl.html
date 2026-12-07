@@ -1,7 +1,7 @@
 <% use crate::component::line_icon::LineIcon; %>
 <% use crate::component::floating_field::{FieldIcon, FieldKind, FieldProblems, FloatingField}; %>
 <% use crate::project::form::{FormShell, RelatedPicker, ReferenceRow, InvestigatorRow, ResourceRow, options, text_field}; %>
-<% use crate::project::form::values::{Flag, List, Text}; %>
+<% use crate::project::form::values::{Flag, List, RETIRED_WAYS, Text, WAYS}; %>
 <% use crate::schema::fields::{PROJECT_DIFFICULTIES, PROJECT_LOCATION_TYPES, PROJECT_PROMOTION_TIMES, PROJECT_STATUSES, PROMOTE_ON_TARGET}; %>
 <% let errors = &self.errors; %>
 <% let values = &self.values; %>
@@ -49,7 +49,7 @@
     </div>
 
     <div class="add-area add-area-name">
-      <%+ FloatingField::new(FieldKind::Text, "name", "Project name", values.name.as_str()).id("project-name").required().errors(errors) %>
+      <%+ FloatingField::new(FieldKind::Text, "name", "Project name", values.name.as_str()).id("project-name").required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
     </div>
 
     <section class="add-section" aria-labelledby="add-section-about">
@@ -102,7 +102,7 @@
           </div>
           <div class="pill-field">
             <label class="pill-body">
-              <span class="pill-label">Time each time</span>
+              <span class="pill-label">How long each time</span>
               <select name="time_per_participation">
                 <option value=""<% if values.time_per_participation.is_empty() { %> selected<% } %>></option>
                 <% for (id, name) in FormShell::times() { %>
@@ -207,15 +207,12 @@
       <fieldset class="choice-group">
         <legend>How people take part</legend>
         <div class="choice-options stacked-options">
-          <% for (flag, label, help) in [
-               (Flag::EntirelyOnline, "Virtual", "Done entirely on the internet: participants don't travel, collect observations, or need instruments. A virtual project may still be limited to an area, given above."),
-               (Flag::OnDemand, "On demand", "Done at each participant's own pace and time, often over the internet."),
-               (Flag::InPerson, "In person", "Involves meeting people face to face, and possibly some travel."),
-               (Flag::Indoors, "Indoors", "Most or all of it can be done indoors."),
-               (Flag::Outdoors, "Outdoors", "Most or all of it can be done outdoors."),
-             ] { %>
+          <% for (flag, label, help) in WAYS { %>
           <label class="checkbox-option"><input type="checkbox" name="<%= flag.name() %>" value="yes"<% if values.flag(flag) { %> checked<% } %>> <span><%= label %><span class="radio-option-note"><%= help %></span></span></label>
           <% } %>
+          <% for flag in RETIRED_WAYS { if values.flag(flag) { %>
+          <input type="hidden" name="<%= flag.name() %>" value="yes">
+          <% } } %>
         </div>
       </fieldset>
     </section>
@@ -247,7 +244,21 @@
           <legend>Completed</legend>
           <p class="field-help">If the project is finished, the month and year it finished.</p>
           <div class="field-pair">
-            <%+ FloatingField::new(FieldKind::Text, "month_completed", "Month (1–12)", values.month_completed.as_str()).errors(errors) %>
+            <% let month_problem = errors.described_by("month_completed"); %>
+            <div class="field-group" data-problem-holder>
+              <div class="pill-field">
+                <label class="pill-body">
+                  <span class="pill-label">Month</span>
+                  <select name="month_completed"<% if let Some(problem) = &month_problem { %> aria-describedby="<%= problem %>" aria-invalid="true"<% } %>>
+                    <option value=""<% if values.month_completed.trim().is_empty() { %> selected<% } %>></option>
+                    <% for (number, month) in FormShell::months() { %>
+                    <option value="<%= &number %>"<% if values.month_completed.trim() == number { %> selected<% } %>><%= month %></option>
+                    <% } %>
+                  </select>
+                </label>
+              </div>
+              <%+ FieldProblems::under(errors, "month_completed") %>
+            </div>
             <%+ FloatingField::new(FieldKind::Text, "year_completed", "Year", values.year_completed.as_str()).errors(errors) %>
           </div>
         </fieldset>
@@ -291,12 +302,12 @@
       <h2 id="add-section-need" class="add-section-title"><%+ LineIcon::Backpack.with_class("add-section-icon") %><span>What participants need</span></h2>
       <div class="field-group">
         <%+ FloatingField::new(FieldKind::Text, "total_expense", "Total cost to the participant", values.total_expense.as_str()).hint("e.g., 12.50").described_by("expense-help").errors(errors) %>
-        <p id="expense-help" class="field-help">Any fees, equipment, or other costs a participant has to pay.</p>
+        <p id="expense-help" class="field-help">Any fees, equipment, or other costs a participant has to pay, in US dollars.</p>
       </div>
       <div class="add-stack">
         <div class="field-group">
           <%+ text(Text::Materials, "Materials and instruments").described_by("materials-help") %>
-          <p id="materials-help" class="field-help">Common materials participants need that the project doesn't provide.</p>
+          <p id="materials-help" class="field-help">Common materials and any special instruments participants need that the project doesn't provide.</p>
         </div>
         <div class="field-pair">
           <%+ text(Text::AndroidApp, "Android app") %>

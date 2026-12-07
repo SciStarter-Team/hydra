@@ -170,7 +170,10 @@ pub fn gridlines(svg: &mut String, frame: &Frame, lines: &[(f64, String)]) {
 /// tall from `top`: round steps up to the largest value, with headroom above
 /// it for a label. Returns the scale's top value.
 pub fn count_gridlines(svg: &mut String, frame: &Frame, top: f64, height: f64, max: f64) -> f64 {
-    let step = nice_step(max);
+    // Counts are whole, so a fractional step (2.5, or 0.5 under a small
+    // maximum) is rounded down to a whole one, never below 1; otherwise its
+    // gridlines would be labelled with numbers they are not at.
+    let step = nice_step(max).floor().max(1.0);
     let scale = (max * 1.15).max(step);
     let y = |value: f64| top + height - value / scale * height;
 
@@ -458,6 +461,22 @@ mod tests {
         assert!(svg.contains(r#"class="tick">2,000<"#));
         assert!(!svg.contains(r#"class="tick">3,000<"#));
         assert!(scale > 2111.0);
+    }
+
+    #[test]
+    fn a_small_count_scale_steps_by_whole_numbers() {
+        let ticks = |max: f64| {
+            let mut svg = String::new();
+            count_gridlines(&mut svg, &Frame::new(2), 0.0, 100.0, max);
+            svg.split(r#"class="tick">"#)
+                .skip(1)
+                .map(|rest| rest.split('<').next().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(ticks(6.0), ["0", "2", "4", "6"]);
+        assert_eq!(ticks(1.0), ["0", "1"]);
+        assert_eq!(ticks(619.0), ["0", "250", "500"]);
     }
 
     #[test]

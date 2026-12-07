@@ -6,10 +6,65 @@
    results; above, the form in a column beside them. As there, every rule
    hangs off the page's id, to outrank the site's own element styles. */
 
+/* The end of the page's content is 64px above the footer, which adds no
+   space of its own, as on orrery's finders. A word too long for its line
+   breaks, since a place's name, which the page repeats, can be one; where
+   that's in a flex or grid item (the title, a chip), the item says so
+   itself, as `anywhere`, so that it can shrink. */
 #finder-page .finder__wrapper {
     max-width: 1200px;
     margin: 0 auto;
     padding: 24px 16px 64px;
+    overflow-wrap: break-word;
+}
+
+/* While a search is on its way. Whatever starts it inside the page (the
+   form, a chip, a list's link, the pager) names the page as its indicator,
+   so htmx puts `htmx-request` on it. After 0.2s, so a quick answer doesn't
+   flash, a bar runs across the top of the window and the results dim. The
+   bar is navy, since the site's aqua stripe there would hide a teal one. */
+#finder-page::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 10000;
+    width: 40vw;
+    height: 4px;
+    background: var(--detail-heading);
+    opacity: 0;
+    pointer-events: none;
+}
+
+#finder-page.htmx-request {
+    cursor: progress;
+}
+
+#finder-page.htmx-request::before {
+    opacity: 1;
+    transition: opacity 0s 0.2s;
+    animation: finder-busy 1.2s linear infinite;
+}
+
+#finder-page.htmx-request .finder__results {
+    opacity: 0.5;
+    transition: opacity 0.2s 0.2s;
+}
+
+@keyframes finder-busy {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+}
+
+/* Without motion, the bar spans the window and stays put. */
+@media (prefers-reduced-motion: reduce) {
+    #finder-page::before {
+        width: 100vw;
+    }
+
+    #finder-page.htmx-request::before {
+        animation: none;
+    }
 }
 
 /* Head of the page */
@@ -23,10 +78,12 @@
     margin-bottom: 24px;
 }
 
+/* The mobile handoff's 22-26px page title on a phone; larger wider. */
 #finder-page .finder__title {
     margin: 0;
+    overflow-wrap: anywhere;
     font-family: inherit;
-    font-size: 32px;
+    font-size: 26px;
     font-weight: 600;
     line-height: 1.25;
     color: var(--detail-heading);
@@ -34,15 +91,17 @@
     letter-spacing: normal;
 }
 
+@media (min-width: 768px) {
+    #finder-page .finder__title {
+        font-size: 32px;
+    }
+}
+
 #finder-page .finder__head-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 20px;
-}
-
-#finder-page a.finder__add {
-    font-weight: 600;
 }
 
 /* Columns */
@@ -55,7 +114,7 @@
 
 @media (min-width: 768px) {
     #finder-page .finder__wrapper {
-        padding: 32px 24px 80px;
+        padding: 32px 24px 64px;
     }
 
     #finder-page .finder__columns {
@@ -118,23 +177,40 @@
     border: 0;
 }
 
+/* On a phone each choice is a 44px target, its box centred on its row
+   with its words; wider, the box sits by the first line. */
 #finder-page .finder__choice {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
+    min-height: 44px;
     margin: 0;
-    padding: 4px 0;
+    padding: 0;
     font-weight: 400;
     color: var(--detail-text);
     cursor: pointer;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__choice {
+        align-items: flex-start;
+        min-height: auto;
+        padding: 4px 0;
+    }
 }
 
 #finder-page .finder__choice input {
     flex: none;
     width: 18px;
     height: 18px;
-    margin: 3px 0 0;
+    margin: 0;
     accent-color: var(--detail-action);
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__choice input {
+        margin-top: 3px;
+    }
 }
 
 /* A long list scrolls inside the form rather than running it on. */
@@ -197,6 +273,12 @@
     border-bottom: 1px solid var(--detail-line);
 }
 
+/* Foldouts one after another share the rule between them. */
+#finder-page .finder__more + .finder__more {
+    margin-top: -16px;
+    border-top: 0;
+}
+
 #finder-page .finder__more > summary {
     display: list-item;
     margin: 0;
@@ -208,10 +290,6 @@
     padding: 4px 0 8px;
 }
 
-#finder-page .finder__field--month {
-    margin: 4px 0 0 26px;
-}
-
 /* The place box shows only while "Other location" is chosen, when scripts
    can say so; without them, always. */
 #finder-page .finder__field--place {
@@ -219,18 +297,6 @@
 }
 
 #finder-page [data-whereabouts].is-enhanced:not(.is-at-place) .finder__field--place {
-    display: none;
-}
-
-#finder-page .finder__field > :is(.finder__choice--with-online, .finder__choice--with-anywhere) {
-    display: flex;
-    margin: 8px 0 0;
-    font-weight: 400;
-    color: var(--detail-text);
-}
-
-#finder-page .is-only-online[data-whereabouts] > .finder__choice--with-online,
-#finder-page .is-enhanced[data-whereabouts]:not(.is-near-somewhere) > .finder__choice--with-anywhere {
     display: none;
 }
 
@@ -250,13 +316,16 @@
     margin: 16px 0 0;
 }
 
-/* The secondary action, a link or a button: outlined, beside or below the
-   primary one. */
+/* A secondary action, a link or a button: outlined, since it isn't the
+   page's main action. It's the head's "+ Add" link and the form's "Clear
+   form", beside or below the primary one. The gap keeps a "+" apart from the
+   words, as flex drops the space between them. */
 #finder-page a.finder__secondary,
 #finder-page button.finder__secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 6px;
     min-height: 44px;
     padding: 8px 16px;
     border: 1px solid var(--detail-action);
@@ -276,6 +345,24 @@
     text-decoration: none;
 }
 
+/* On a phone, where the form comes before the results, it's kept short. */
+@media (max-width: 767px) {
+    #finder-page .finder__buttons--beside {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-top: 16px;
+    }
+
+    #finder-page .finder__buttons--beside button.finder__secondary,
+    #finder-page .finder__buttons--beside button.detail__primary {
+        box-sizing: border-box;
+        width: 100%;
+        margin: 0;
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+}
+
 /* The location autocomplete (OpenCage's), sized to the form. Its own styles
    are in no cascade layer, so only `!important` outranks them. */
 #finder-page .aa-Form {
@@ -289,6 +376,15 @@
     outline-offset: 1px;
 }
 
+/* On a phone, the box is a button that opens a search over the page; a
+   place's name too long for it ends in an ellipsis. */
+#finder-page .aa-DetachedSearchButtonQuery {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* The results */
 
 #finder-page .finder__chips {
@@ -298,29 +394,23 @@
     margin-bottom: 16px;
 }
 
+/* Each filter in use is a small button that removes it; its look is the
+   button's, kept tall enough to tap on a phone, as people tap one after
+   another here. A label too long for the width, a place's name, wraps. */
 #finder-page a.finder__chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     min-height: 36px;
-    padding: 4px 12px;
-    border: 1px solid var(--detail-line);
-    border-radius: 18px;
-    background: var(--detail-tint);
-    color: var(--detail-action-dark);
-    font-size: 15px;
-    font-weight: 600;
+    height: auto;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
 }
 
-#finder-page a.finder__chip:hover {
-    border-color: var(--detail-action);
-    text-decoration: none;
-}
-
-#finder-page a.finder__chip--clear {
-    border-color: transparent;
-    background: none;
-    font-weight: 400;
+#finder-page a.finder__clear {
+    align-self: center;
     text-decoration: underline;
 }
 
@@ -331,37 +421,93 @@
     background: var(--detail-tint);
 }
 
-/* Where the events shown are, and what else there is to show. */
-#finder-page .finder__near {
-    margin-bottom: 12px;
+/* Where the events shown are, and the lists of them. */
+#finder-page .finder__eyebrow {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--detail-text);
 }
 
-#finder-page .finder__offers {
+#finder-page .finder__place-line {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    margin-bottom: 20px;
+    align-items: baseline;
+    gap: 4px 20px;
+}
+
+#finder-page .finder__change {
+    margin: 0;
     font-size: 16px;
 }
 
-#finder-page a.finder__offer {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
-    padding: 4px 12px;
-    border: 1px solid var(--detail-action);
-    border-radius: 18px;
-    background: #fff;
-    color: var(--detail-action-dark);
-    font-size: 15px;
-    font-weight: 600;
-    white-space: pre-wrap;
+#finder-page .finder__list + .finder__list,
+#finder-page .finder__all + .finder__list {
+    margin-top: 40px;
+    padding-top: 32px;
+    border-top: 1px solid var(--detail-line);
 }
 
-#finder-page a.finder__offer:hover {
-    background: var(--detail-tint);
-    text-decoration: none;
+#finder-page .finder__list-title {
+    scroll-margin-top: 16px;
+    margin: 0 0 16px;
+    font-family: inherit;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--detail-heading);
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#finder-page .finder__list-title:focus {
+    outline: none;
+}
+
+#finder-page .finder__list-count {
+    font-weight: 400;
+    color: var(--detail-text);
+}
+
+#finder-page .finder__list .finder__none {
+    margin: 0;
+}
+
+#finder-page .finder__all {
+    margin: 20px 0 0;
+    font-weight: 600;
+}
+
+#finder-page .finder__back {
+    margin: 0 0 12px;
+    font-weight: 600;
+}
+
+/* On a phone, every link a finger aims at alone is at least 44px tall;
+   links among other words (a card's details) aren't. A flex box drops the
+   space between its items, so the gap puts back the one between an arrow
+   and its words. Wider, they're links like any other. */
+#finder-page .finder__change a,
+#finder-page .finder__all a,
+#finder-page .finder__back a,
+#finder-page .finder__jump,
+#finder-page .finder__tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+    min-height: 44px;
+    box-sizing: border-box;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__change a,
+    #finder-page .finder__all a,
+    #finder-page .finder__back a,
+    #finder-page .finder__jump,
+    #finder-page .finder__tab {
+        display: inline;
+        min-height: auto;
+    }
 }
 
 #finder-page .finder__toolbar {
@@ -382,6 +528,23 @@
     font-size: 16px;
     font-weight: 600;
     color: var(--detail-heading);
+}
+
+/* What's before the tabs can fill the row, and the tabs wrap below it. With
+   pages, the tabs are between it and the pager. */
+#finder-page .finder__count--unpaged + .finder__tabs {
+    margin-left: auto;
+}
+
+#finder-page .finder__jump {
+    margin-right: 20px;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__jump {
+        display: inline-block;
+        padding: 4px 0;
+    }
 }
 
 #finder-page .finder__count:focus {
@@ -414,10 +577,16 @@
 }
 
 #finder-page .finder__tab {
-    padding: 6px 16px;
+    padding: 0 16px;
     border-bottom: 3px solid transparent;
     font-size: 16px;
     font-weight: 600;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__tab {
+        padding: 6px 16px;
+    }
 }
 
 #finder-page .finder__tab[aria-current] {
@@ -425,23 +594,37 @@
     color: var(--detail-heading);
 }
 
+/* At the right of its row, above the cards and below, even on a line of its
+   own when the toolbar wraps, and so is each line of numbers when it wraps
+   itself. */
 #finder-page .finder__pager {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
+    margin-left: auto;
     font-size: 16px;
 }
 
+/* 44px targets on a phone; smaller wider. */
 #finder-page .finder__pager a,
 #finder-page .finder__pager span {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 36px;
-    min-height: 36px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 6px;
     border-radius: 4px;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__pager a,
+    #finder-page .finder__pager span {
+        min-width: 36px;
+        min-height: 36px;
+    }
 }
 
 #finder-page .finder__pager a:hover {
@@ -476,12 +659,20 @@
     margin-top: 8px;
 }
 
-/* Cards: one column, two from 600px, three where the results are wide. */
+/* Cards: one column, two from 600px, three where the results are wide.
+   Each card takes four of the grid's rows as its own, one for each of its
+   parts (picture, credit, title, details), so each part's row is as tall as
+   the tallest of that part across the row of cards: the parts start level
+   whatever the titles' lengths, and nothing is held open where no card
+   needs it. Rows of cards are 32px apart by each card's bottom margin,
+   since a row gap would fall between every card's parts too; the grid
+   takes back the last row's, so what follows is spaced from the cards. */
 
 #finder-page .finder__grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 32px 24px;
+    column-gap: 24px;
+    margin-bottom: -32px;
 }
 
 @media (min-width: 600px) {
@@ -496,28 +687,37 @@
     }
 }
 
+/* Each card takes five of the grid's rows (how people attend, picture,
+   credit, title, details) as its own (a subgrid), so each part's row is as
+   tall as the tallest of that part across the row of cards. */
 #finder-page .finder-card {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
     min-width: 0;
+    margin-bottom: 32px;
     font-size: 16px;
     line-height: 1.45;
 }
 
-/* Cards in rows of the same height: every card gives its picture, credit
-   and title the same room, and what follows the title room for the most a
-   card usually holds: a project's goal and task, each clamped with "more",
-   and where, with its map; or an event's day, time and a six-line address
-   (the Event Finder's cards, all events, need less). A card with more makes
-   its own row taller; one column has no rows to even out. */
-@media (min-width: 600px) {
-    #finder-page .finder-card__body {
-        min-height: 23em;
-    }
+/* How people attend an event, first on its card; empty, and so no
+   height, on a project's. */
+#finder-page .finder-card__attendance {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
 
-    #finder-page .finder__grid--events .finder-card__body {
-        min-height: 14.5em;
-    }
+#finder-page .finder-card__attendance:empty {
+    margin: 0;
+}
+
+#finder-page .finder-card__attendance .finder-card__icon {
+    margin-top: 0;
 }
 
 /* The picture, with the affiliate note over its foot. */
@@ -573,10 +773,8 @@
     height: auto;
 }
 
-/* One line, whether or not there's a credit; a long one is cut short,
-   whole in its title. */
+/* One line; a long one is cut short, whole in its title. */
 #finder-page .finder-card__credit {
-    min-height: 1.45em;
     margin-top: 4px;
     font-size: 13px;
     color: var(--detail-muted);
@@ -612,21 +810,28 @@
     color: var(--detail-text);
 }
 
-/* Two lines, however long the name; a longer one is cut short, whole in
-   its link's title. */
+/* Three lines at most; a longer name is cut short, whole in its link's
+   title. A row of cards gives its titles only as many lines as its longest
+   needs, so most take two. Room below it, before the card's details. */
 #finder-page .finder-card__title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     overflow: hidden;
-    min-height: 2.6em;
-    margin: 12px 0 8px;
+    margin: 12px 0 16px;
     font-family: inherit;
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 600;
     line-height: 1.3;
     text-transform: none;
     letter-spacing: normal;
+}
+
+/* The mobile handoff's 17-18px card title on a phone; larger wider. */
+@media (min-width: 768px) {
+    #finder-page .finder-card__title {
+        font-size: 20px;
+    }
 }
 
 #finder-page .finder-card__title a {
@@ -698,6 +903,14 @@
     height: 20px;
     margin-top: 1px;
     stroke: var(--detail-accent);
+}
+
+/* Who may come: a group's name may be long. */
+#finder-page .finder-card__who {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
 }
 
 #finder-page .finder-card__icon--date {

@@ -35,8 +35,7 @@ use handlers::{
     handle_recent_activity, handle_review_set, handle_reviewers_by_projects, handle_search_event,
     handle_share, handle_top_performers_analytics, handle_user_emails_update,
     handle_user_first_participation, handle_user_last_view, handle_user_participation,
-    handle_user_participation_breakdown, handle_user_recent_visits, handle_user_tags_update,
-    handle_users_active_since,
+    handle_user_participation_breakdown, handle_user_tags_update, handle_users_active_since,
 };
 use log_service::{Database, run_compactor_service};
 use parking_lot::RwLock;
@@ -393,11 +392,6 @@ async fn main() -> Result<()> {
         "user_participation_breakdown",
         handle_user_participation_breakdown
     ));
-    toplevel.spawn(handler!(
-        log_group,
-        "user_recent_visits",
-        handle_user_recent_visits
-    ));
     toplevel.spawn(handler!(log_group, "user_last_view", handle_user_last_view));
 
     toplevel.spawn(handler!(
@@ -409,6 +403,16 @@ async fn main() -> Result<()> {
         log_group,
         "project_participants",
         project_stats::handle_project_participants
+    ));
+    toplevel.spawn(handler!(
+        log_group,
+        "project_contributors",
+        project_stats::handle_project_contributors
+    ));
+    toplevel.spawn(handler!(
+        log_group,
+        "user_clickthroughs",
+        project_stats::handle_user_clickthroughs
     ));
 
     // Stats endpoints
@@ -523,6 +527,8 @@ async fn main() -> Result<()> {
     println!("  - log.entity_list_stats");
     println!("  - log.project_stats");
     println!("  - log.project_participants");
+    println!("  - log.project_contributors");
+    println!("  - log.user_clickthroughs");
     println!("  - log.stats.go_url");
     println!("  - log.acts.contributors");
     println!("  - log.cache.user_tags_update");

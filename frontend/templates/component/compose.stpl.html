@@ -1,0 +1,28 @@
+<%# A message being written (`Compose`, crate::component::compose), as
+    orrery's project/compose.stpl.html. %>
+<div id="<%= self.id %>" class="compose">
+  <% match &self.outcome { Some(Ok(said)) => { %>
+  <p role="status"><%= said %></p>
+  <% if self.dialog { %>
+  <p><button type="button" class="project__button" data-close-dialog>Close</button></p>
+  <% } %>
+  <% } _ => { %>
+  <form method="post" action="<%= &self.action %>" hx-post="<%= &self.action %>" hx-target="#<%= self.id %>" hx-swap="outerHTML"<% if let Some(include) = self.include { %> hx-include="<%= include %>"<% } %> class="project__form">
+    <% if let Some(subject) = &self.subject { %>
+    <label for="<%= self.id %>-subject">Subject</label>
+    <input type="text" name="subject" id="<%= self.id %>-subject" value="<%= subject %>" required>
+    <% } %>
+    <label for="<%= self.id %>-body"><% if self.subject.is_some() { %>Message<% } else { %>Reply<% } %></label>
+    <textarea name="body" id="<%= self.id %>-body" rows="6" required><%= &self.body %></textarea>
+    <% if let Some(Err(problem)) = &self.outcome { %>
+    <p class="project__problem" role="alert"><%= problem %></p>
+    <% } %>
+    <p class="project__form-actions">
+      <% if self.dialog { %>
+      <button type="button" class="detail__link-action" data-close-dialog>Cancel</button>
+      <% } %>
+      <button type="submit" class="project__button">Send</button>
+    </p>
+  </form>
+  <% } } %>
+</div>

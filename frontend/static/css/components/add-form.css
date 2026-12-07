@@ -142,13 +142,11 @@ form .pill-field .pill-label {
     overflow-wrap: anywhere;
     transform: translateY(-50%);
 }
-/* A field's hint ("https://") shows only while it has focus. */
+/* A field's hint ("https://") shows whenever the field is empty: its label
+   is in the border, so nothing else sits where the value goes. */
 form .pill-body > :is(input, textarea)::placeholder {
     color: var(--color-neutral-mid);
     opacity: 1;
-}
-form .pill-body > :is(input, textarea):not(:focus)::placeholder {
-    color: transparent;
 }
 /* The select covers the field's whole height, the padding around it
    included, so that a click anywhere in the box opens the list. */
@@ -501,11 +499,6 @@ form .field-label:has(+ .image-cover) {
     color: var(--color-field-label);
     font-size: 0.875rem;
     line-height: 1.125rem;
-}
-
-/* An example of what to write, under the guidance it illustrates. */
-form .field-example {
-    @apply italic;
 }
 
 /* A missing image, outlined as an invalid pill field is. */
@@ -926,7 +919,7 @@ form fieldset.instance-row + fieldset.instance-row {
     list-style: none;
 }
 #project-form .related-item {
-    @apply inline-flex items-center gap-1 py-1 pr-2 pl-3 rounded-full bg-primary-light text-neutral-dark;
+    @apply inline-flex items-center gap-1 py-1 pr-2 pl-3 rounded bg-primary-light text-neutral-dark;
 }
 #project-form .related-picker .place-search-results:empty {
     display: none;

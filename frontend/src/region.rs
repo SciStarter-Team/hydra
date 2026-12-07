@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_placed_one_keeps_its_shapes_as_its_footprint() {
-        for location_type in [IN_A_RANGE, AT_AN_ADDRESS, "Online", ""] {
+        for location_type in [IN_A_RANGE, AT_AN_ADDRESS, ""] {
             check!(
                 placement(location_type, true, false).footprint() == Some((Some(vec![1]), None))
             );

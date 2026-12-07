@@ -28,7 +28,7 @@ use crate::{
         detail::{Action, EventDetail, Place},
         session::Session,
     },
-    local_time::{Clocks, TimeFormat, zoned_time, zoned_time_range},
+    local_time::{Clocks, TimeFormat, zoned_time},
     middleware::authorization::Authenticated,
 };
 
@@ -207,14 +207,9 @@ impl EventPageContent {
         )
     }
 
-    /// A span, on the event's clocks, in `format`.
-    fn span(&self, begin: Timestamp, end: Timestamp, format: TimeFormat) -> String {
-        zoned_time_range(
-            &begin.to_string(),
-            &end.to_string(),
-            format,
-            Clocks::of(self.event.zone.as_ref()),
-        )
+    /// The event's clocks, its venue's, or the viewer's when it has none.
+    fn clocks(&self) -> Clocks<'_> {
+        Clocks::of(self.event.zone.as_ref())
     }
 
     /// Session `session` as a calendar entry.
@@ -238,7 +233,10 @@ mod tests {
     use assert2::check;
 
     use super::*;
-    use crate::{component::detail_page::PublishStatus, event::detail::tests::hike};
+    use crate::{
+        component::detail_page::{PublishStatus, address::Address},
+        event::detail::tests::hike,
+    };
 
     fn content(event: EventDetail) -> EventPageContent {
         EventPageContent {
@@ -361,12 +359,14 @@ mod tests {
     fn a_venue_is_written_as_an_address() {
         let mut event = hike();
         event.place = Place::Venue {
-            name: "Wildwood State Park".into(),
-            street: "1368 Sound Avenue".into(),
-            city: "Calverton".into(),
-            state: "New York".into(),
-            zip: "11933".into(),
-            country: String::new(),
+            address: Address {
+                name: "Wildwood State Park".into(),
+                street: "1368 Sound Avenue".into(),
+                city: "Calverton".into(),
+                state: "New York".into(),
+                zip: "11933".into(),
+                country: String::new(),
+            },
             point: None,
             also_online: true,
         };
@@ -376,6 +376,10 @@ mod tests {
         check!(html.contains("<strong>Wildwood State Park</strong>"));
         check!(html.contains("Calverton, New York 11933"));
         check!(html.contains("Also virtual"));
+        // How people attend, over the name.
+        let attendance = html.find(r#"<p class="event__attendance">"#).unwrap();
+        check!(html[attendance..].contains("<span>Hybrid</span>"));
+        check!(Some(attendance) < html.find(r#"<h1 class="detail__title">"#));
     }
 
     #[test]

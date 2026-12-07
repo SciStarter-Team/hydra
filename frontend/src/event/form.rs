@@ -118,8 +118,6 @@ pub struct FormShell {
     just_saved: bool,
     /// The answer to "Admission" the event was saved with.
     kept_admission: Option<Admission>,
-    /// Whether it asks how to participate.
-    asks_how_to_join: bool,
     /// The offer to rewrite the description.
     rewrite: RewriteOffer,
     /// Where the form posts.
@@ -153,7 +151,7 @@ impl FormShell {
         .with_place_query(&values.place_query)
         .for_events()
         .with_venues(
-            crate::event::offered(ChoiceList::EventVenue, kept(ChoiceList::EventVenue)).await?,
+            ChoiceValue::offered(ChoiceList::EventVenue, kept(ChoiceList::EventVenue)).await?,
             &values.venue,
         )
         .errors(&errors);
@@ -189,14 +187,14 @@ impl FormShell {
             choice_checkboxes(
                 "formats",
                 ChoiceList::EventFormat,
-                crate::event::offered(ChoiceList::EventFormat, kept(ChoiceList::EventFormat))
+                ChoiceValue::offered(ChoiceList::EventFormat, kept(ChoiceList::EventFormat))
                     .await?,
                 &values.formats,
             ),
             choice_checkboxes(
                 "programs",
                 ChoiceList::EventProgram,
-                crate::event::offered(ChoiceList::EventProgram, kept(ChoiceList::EventProgram))
+                ChoiceValue::offered(ChoiceList::EventProgram, kept(ChoiceList::EventProgram))
                     .await?,
                 &values.programs,
             ),
@@ -248,7 +246,6 @@ impl FormShell {
             image,
             just_saved: false,
             kept_admission: original.kept_admission(),
-            asks_how_to_join: original.asks_how_to_join(),
             rewrite: RewriteOffer::new(Described::Event, "event-description"),
             action,
         })
@@ -306,11 +303,6 @@ impl FormContent {
     }
 }
 
-/// Whether `req` comes from htmx, which wants the form's shell alone.
-fn from_htmx(req: &Request) -> bool {
-    req.headers().contains_key("HX-Request")
-}
-
 /// The form in reply to a request: the shell alone to htmx, else the whole
 /// page, at `path`, with the edit page's panels for an edit.
 async fn respond(
@@ -319,7 +311,7 @@ async fn respond(
     path: String,
     user_info: Option<Arc<BasicInfo>>,
 ) -> Result<Response, anyhow::Error> {
-    if from_htmx(req) {
+    if crate::htmx::from_htmx(req) {
         return Ok(Html(shell.render_once()?).into_response());
     }
 
@@ -341,7 +333,7 @@ async fn respond(
 /// Send the visitor to `path`: with htmx, by telling it to; else by a
 /// redirect.
 fn go_to(req: &Request, path: &str) -> Response {
-    if from_htmx(req) {
+    if crate::htmx::from_htmx(req) {
         Response::builder().header("HX-Redirect", path).finish()
     } else {
         Redirect::see_other(path).into_response()

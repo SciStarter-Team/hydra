@@ -13,6 +13,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::super::super::report_kit::upload::{addresses_in, read_sheets};
+
 /// Which of the two lists to download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum List {
@@ -144,16 +146,6 @@ fn meeting_topic(rows: &[Vec<String>]) -> Option<String> {
     None
 }
 
-/// The email addresses written anywhere in a cell, as whole words.
-fn addresses_in(cell: &str) -> Vec<String> {
-    cell.split(|c: char| c.is_whitespace() || ",;:<>()[]\"'".contains(c))
-        .map(|word| word.trim_end_matches('.'))
-        .filter(|word| word.contains('@'))
-        .filter(|word| word.parse::<lettre::Address>().is_ok())
-        .map(str::to_owned)
-        .collect()
-}
-
 /// Everyone in the uploaded exports, one entry per address, in the order
 /// they first appear.
 #[derive(Debug, Default)]
@@ -183,20 +175,10 @@ impl Registrants {
     /// A file that cannot be read, or that yields nobody, is refused with a
     /// message for staff that names it.
     pub fn add_export(&mut self, filename: &str, bytes: &[u8]) -> Result<(), String> {
-        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-
-        let mut reader = csv::ReaderBuilder::new()
-            .has_headers(false)
-            .flexible(true)
-            .from_reader(bytes);
-
-        let mut rows: Vec<Vec<String>> = Vec::new();
-
-        for record in reader.records() {
-            let record = record
-                .map_err(|err| format!("{filename} could not be read as a CSV file ({err})."))?;
-            rows.push(record.iter().map(|cell| cell.trim().to_owned()).collect());
-        }
+        let rows: Vec<Vec<String>> = read_sheets(filename, bytes)?
+            .into_iter()
+            .flat_map(|sheet| sheet.rows)
+            .collect();
 
         let topic = meeting_topic(&rows);
         let session = topic.unwrap_or_else(|| filename.to_owned());
@@ -613,17 +595,6 @@ Katherine,Johnson,katherine@example.invalid,2026-11-04 13:00
         )]);
 
         check!(registrants.addresses() == vec!["ada@example.invalid".to_owned()]);
-    }
-
-    #[test]
-    fn only_whole_addresses_are_taken_from_a_cell() {
-        check!(addresses_in("mailto:ada@example.invalid") == vec!["ada@example.invalid"]);
-        check!(addresses_in("@scistarter on social media").is_empty());
-        check!(addresses_in("a@b@c").is_empty());
-        check!(
-            addresses_in("ada@example.invalid; grace@example.invalid")
-                == vec!["ada@example.invalid", "grace@example.invalid"]
-        );
     }
 
     #[test]

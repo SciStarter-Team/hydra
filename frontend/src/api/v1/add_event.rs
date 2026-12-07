@@ -24,7 +24,7 @@ use ulid::Ulid;
 use super::{answered, api_field_refusal, api_refusal, api_text};
 use crate::{
     api::fields::{Fixed, Kind, Notes, Picked, Read, Refused},
-    choice::{ChoiceList, ChoiceLists, ChoiceValue, OrreryValue},
+    choice::{ChoiceList, ChoiceLists, ChoiceValue},
     edit_access::Page,
     event::{
         EventInstance,
@@ -290,16 +290,13 @@ impl EventType {
 }
 
 /// The event's "Event type" values, held to what the event form makes of
-/// them, as orrery's `settle_event` holds them: Online is among them exactly
-/// when the event is virtual (anywhere, and entirely online), and a kind of
-/// venue only when it's held at an address, one at most; refused if there
-/// are more. What was sent (`sent`) that doesn't fit is left out, and noted.
+/// them, as orrery's `settle_event` holds them: a kind of venue only when
+/// it's held at an address, one at most; refused if there are more. What was sent (`sent`) that doesn't fit is left out, and noted.
 /// `None` when nothing deciding them was sent.
 fn settle_event_types(
     event: &EventAll,
     sent: Option<Vec<EventType>>,
     touched: bool,
-    online: Option<&ChoiceValue>,
     lists: &ChoiceLists,
     notes: &mut Notes,
 ) -> Result<Option<Vec<EventType>>, Refused> {
@@ -334,7 +331,6 @@ fn settle_event_types(
     });
 
     let at_address = event.location_type == AT_AN_ADDRESS;
-    let virtual_event = event.location_type == ANYWHERE && event.entirely_online;
     let venues = current
         .iter()
         .filter(|value| value.list == ChoiceList::EventVenue)
@@ -346,15 +342,8 @@ fn settle_event_types(
         ));
     }
 
-    let online = online.map(EventType::of);
     let mut settled = Vec::new();
     for value in current {
-        if online.as_ref() == Some(&value) {
-            if !virtual_event && sent_here {
-                notes.leave_out("event_type", value.told());
-            }
-            continue;
-        }
         if value.list == ChoiceList::EventVenue && !at_address {
             if sent_here {
                 notes.leave_out("event_type", value.told());
@@ -364,9 +353,6 @@ fn settle_event_types(
         if !settled.contains(&value) {
             settled.push(value);
         }
-    }
-    if virtual_event && let Some(online) = online {
-        settled.push(online);
     }
     Ok(Some(settled))
 }
@@ -512,7 +498,6 @@ pub async fn event_add(body: String) -> Result<Response, Error> {
     }
 
     let lists = ChoiceLists::load().await?;
-    let online = OrreryValue::EVENT_ONLINE.find().await?;
     let mut notes = Notes::default();
 
     let mut event = match existing {
@@ -541,9 +526,7 @@ pub async fn event_add(body: String) -> Result<Response, Error> {
                 .push(("location_type", Read::Fixed(Some(Fixed::Word("ANY")))));
         }
         let instances = settle_dates(&event.instances, &sent.dates)?;
-        let touched = sent.event_types.is_some()
-            || sent.sent("location_type")
-            || sent.sent("entirely_online");
+        let touched = sent.event_types.is_some() || sent.sent("location_type");
         Ok::<_, Refused>((sent, instances, touched))
     }
     .await;
@@ -577,14 +560,7 @@ pub async fn event_add(body: String) -> Result<Response, Error> {
             })
             .collect()
     });
-    match settle_event_types(
-        &event,
-        sent_types,
-        touched,
-        online.as_ref(),
-        &lists,
-        &mut notes,
-    ) {
+    match settle_event_types(&event, sent_types, touched, &lists, &mut notes) {
         Ok(Some(types)) => {
             let of = |list| {
                 types
@@ -736,72 +712,60 @@ mod tests {
         }
     }
 
-    fn types(
-        event: &EventAll,
-        sent: &[&ChoiceValue],
-        online: &ChoiceValue,
-    ) -> Result<Vec<String>, Refused> {
+    fn types(event: &EventAll, sent: &[&ChoiceValue]) -> Result<Vec<String>, Refused> {
         let mut notes = Notes::default();
         let sent = sent.iter().map(|value| EventType::of(value)).collect();
-        Ok(settle_event_types(
-            event,
-            Some(sent),
-            true,
-            Some(online),
-            &ChoiceLists::default(),
-            &mut notes,
-        )?
-        .unwrap()
-        .into_iter()
-        .map(|value| value.slug)
-        .collect())
+        Ok(
+            settle_event_types(event, Some(sent), true, &ChoiceLists::default(), &mut notes)?
+                .unwrap()
+                .into_iter()
+                .map(|value| value.slug)
+                .collect(),
+        )
     }
 
+    /// Where an event is held is its own to say: no type is added for one
+    /// held online.
     #[test]
-    fn online_marks_exactly_the_virtual_events() {
-        let online = value(ChoiceList::EventFormat, "online", 405);
+    fn a_virtual_event_keeps_the_types_sent() {
         let talk = value(ChoiceList::EventFormat, "talk", 404);
-        let mut event = EventAll {
+        let event = EventAll {
             location_type: ANYWHERE.to_string(),
             entirely_online: true,
             ..EventAll::default()
         };
-        check!(types(&event, &[&talk], &online).unwrap() == ["talk", "online"]);
-        event.entirely_online = false;
-        check!(types(&event, &[&talk, &online], &online).unwrap() == ["talk"]);
+        check!(types(&event, &[&talk]).unwrap() == ["talk"]);
     }
 
     #[test]
     fn a_venue_is_kept_only_at_an_address_and_only_one() {
-        let online = value(ChoiceList::EventFormat, "online", 405);
         let library = value(ChoiceList::EventVenue, "library", 406);
         let park = value(ChoiceList::EventVenue, "park", 407);
         let mut event = EventAll {
             location_type: IN_A_RANGE.to_string(),
             ..EventAll::default()
         };
-        check!(types(&event, &[&library], &online).unwrap().is_empty());
+        check!(types(&event, &[&library]).unwrap().is_empty());
         event.location_type = AT_AN_ADDRESS.to_string();
-        check!(types(&event, &[&library], &online).unwrap() == ["library"]);
-        let refused = types(&event, &[&library, &park], &online).unwrap_err();
+        check!(types(&event, &[&library]).unwrap() == ["library"]);
+        let refused = types(&event, &[&library, &park]).unwrap_err();
         check!(refused.field == "event_type");
     }
 
     #[test]
     fn what_doesnt_fit_is_told_by_orrerys_id() {
-        let online = value(ChoiceList::EventFormat, "online", 405);
+        let library = value(ChoiceList::EventVenue, "library", 406);
         let event = EventAll::default();
         let mut notes = Notes::default();
         settle_event_types(
             &event,
-            Some(vec![EventType::of(&online)]),
+            Some(vec![EventType::of(&library)]),
             true,
-            Some(&online),
             &ChoiceLists::default(),
             &mut notes,
         )
         .unwrap();
-        check!(notes.left_out["event_type"] == [json!(405)]);
+        check!(notes.left_out["event_type"] == [json!(406)]);
     }
 
     #[test]

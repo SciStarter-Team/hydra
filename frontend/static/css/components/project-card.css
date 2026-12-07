@@ -15,6 +15,12 @@
     @apply flex gap-2 flex-wrap mb-4;
 }
 
+/* A status such as Canceled or Ended, one at a time: Brick, bold, with the
+   tag's padding at body size and a button's corners. */
+.status-label {
+    @apply inline-block rounded border border-accent1-dark bg-white px-2 py-1 text-base font-bold text-accent1-dark;
+}
+
 /** PROJECT CARD **/
 .ss-pc {
     @apply border-linework border p-4 mb-8;

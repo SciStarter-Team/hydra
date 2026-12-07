@@ -37,6 +37,7 @@ pub mod gourl;
 pub mod health;
 pub mod home;
 pub mod hosted_form;
+pub mod htmx;
 pub mod i18n;
 pub mod invitation;
 pub mod lazy_cache;
@@ -46,6 +47,7 @@ pub mod lru_cache;
 pub mod markdown;
 pub mod mcp;
 pub mod mcp_token;
+pub mod message_box;
 pub mod middleware;
 pub mod mirror;
 pub mod misc;
@@ -319,6 +321,12 @@ fn user_facing() -> impl Endpoint {
             get(event::form::edit_page).post(event::form::edit_submit),
         )
         .at("/events/:slug/edit/check", post(event::form::edit_check))
+        .at("/events/:slug/messages", get(message_box::event_inbox))
+        .at("/events/:slug/messages/sent", get(message_box::event_sent))
+        .at(
+            "/events/:slug/messages/:topic_id",
+            get(message_box::event_conversation).post(message_box::event_reply),
+        )
         .at(rewrite::PATH, post(rewrite::rewrite))
         .at("/add/tag-search", get(add::add_tag_search))
         .at("/add/upload-image", post(add::add_upload_image))
@@ -329,6 +337,15 @@ fn user_facing() -> impl Endpoint {
         .nest("/staff", staff::routes())
         .at(common::ssa_progress::page::URL, get(ssa_progress::index))
         .at(common::ssa_progress::page::CSV_URL, get(ssa_progress::csv))
+        .at(
+            common::ssa_progress::upload::URL,
+            get(ssa_progress::roster_form).post(ssa_progress::roster_load),
+        )
+        .at(
+            common::ssa_progress::upload::PREVIEW_URL,
+            post(ssa_progress::roster_preview)
+                .with(poem::middleware::SizeLimit::new(ssa_progress::UPLOAD_LIMIT)),
+        )
         .at(
             project::form::ADD_PATH,
             get(project::form::add_page).post(project::form::add_submit),
@@ -610,6 +627,20 @@ fn user_facing() -> impl Endpoint {
         .at(people_finder::SEND_PATH, post(people_finder::send))
         .at("/projects/:slug/stats", get(project::stats::page))
         .at(
+            "/projects/:slug/recruitment",
+            get(project::guides::recruitment),
+        )
+        .at("/projects/:slug/tools", get(project::guides::tools))
+        .at("/projects/:slug/messages", get(message_box::project_inbox))
+        .at(
+            "/projects/:slug/messages/sent",
+            get(message_box::project_sent),
+        )
+        .at(
+            "/projects/:slug/messages/:topic_id",
+            get(message_box::project_conversation).post(message_box::project_reply),
+        )
+        .at(
             "/projects/:slug/edit",
             get(project::form::edit_page).post(project::form::edit_submit),
         )
@@ -626,8 +657,8 @@ fn user_facing() -> impl Endpoint {
             post(project::participants::message),
         )
         .at(
-            "/projects/:slug/participants/:kind/:user_id/star",
-            post(project::participants::star).delete(project::participants::unstar),
+            "/projects/:slug/participants/star",
+            post(project::participants::star),
         )
         .at("/projects/*slug", get(project_page))
         .at(
@@ -711,6 +742,10 @@ async fn main() -> Result<(), Error> {
     common::shared::init("frontend").await;
 
     sqlx::migrate!("./migrations").run(db()).await?;
+    let settled = event::settle_session_days(db()).await?;
+    if settled > 0 {
+        tracing::info!("Settled the days of {settled} event sessions");
+    }
 
     let routes = Route::new()
         .at("/favicon.ico", StaticFile::new("favicon.ico"))

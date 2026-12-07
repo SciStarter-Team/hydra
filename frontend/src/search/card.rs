@@ -23,11 +23,11 @@ use super::{
 use crate::{
     event::{
         CardDate, EventInstance,
-        detail::{Place, StoredPlace},
+        detail::{Attendance, Place, StoredPlace},
         session::Session,
         zone::EventVenue,
     },
-    local_time::{Clocks, TimeFormat, zoned_time, zoned_time_range},
+    local_time::Clocks,
     project::{
         detail::NO_IMAGE,
         location::{StoredLocation, Where},
@@ -104,6 +104,11 @@ pub struct EventCard {
 }
 
 impl EventCard {
+    /// Who may come ([`crate::event::attendance::who_may_come`]).
+    pub fn who(&self) -> &str {
+        crate::event::attendance::who_may_come(&self.limited_to)
+    }
+
     /// The session a listing searched from `from` is about: the first that
     /// hasn't ended by then, else the last it held. None for an event that
     /// never gave its dates.
@@ -113,31 +118,23 @@ impl EventCard {
             .find(|session| session.end >= from)
             .or(self.sessions.last())
     }
-    /// `at` on the event's clocks, in `format`, as its page tells it.
-    pub fn time(&self, at: Timestamp, format: TimeFormat) -> String {
-        zoned_time(&at.to_string(), format, Clocks::of(self.zone.as_ref()))
-    }
-
-    /// From `begin` to `end` on the event's clocks, in `format`.
-    pub fn span(&self, begin: Timestamp, end: Timestamp, format: TimeFormat) -> String {
-        zoned_time_range(
-            &begin.to_string(),
-            &end.to_string(),
-            format,
-            Clocks::of(self.zone.as_ref()),
-        )
+    /// The event's clocks, its venue's, or the viewer's when it has none, as
+    /// its page tells its dates on.
+    pub fn clocks(&self) -> Clocks<'_> {
+        Clocks::of(self.zone.as_ref())
     }
 
     /// The banner over the card's picture naming the day `session` begins,
     /// which `told` says whether the card also tells.
     pub fn banner(&self, session: &Session, told: CardDate) -> String {
-        crate::event::date_banner(Some(&session.begin.to_string()), self.zone.as_ref(), told)
+        crate::event::date_banner(Some(session), self.zone.as_ref(), told)
     }
 }
 
 /// One result's card, on either finder. A project's shows its goal, task
-/// and where; an event's its session from `from` on, and where. Only the
-/// Project Finder's event cards carry the date banner, as orrery's do.
+/// and where; an event's its session from `from` on, where, and, in the
+/// Event Finder, who may come. Only the Project Finder's event cards carry
+/// the date banner, as orrery's do.
 /// `index` tells the cards on a page apart.
 #[derive(TemplateOnce)]
 #[template(path = "finder/card.stpl.html")]
@@ -155,6 +152,11 @@ impl Card {
             CardKind::Event(event) => Some(event),
             CardKind::Project(_) => None,
         }
+    }
+
+    /// How people attend it, which an event's card says first.
+    pub fn attendance(&self) -> Option<Attendance> {
+        self.event().and_then(|event| Attendance::of(&event.place))
     }
 
     pub fn is_affiliate(&self) -> bool {
@@ -480,6 +482,76 @@ mod tests {
             slug: slug.into(),
             name: slug.into(),
         }
+    }
+
+    fn event_card(limited_to: &str) -> Card {
+        Card {
+            name: "Bioblitz".into(),
+            slug: "bioblitz".into(),
+            picture: None,
+            image_credit: String::new(),
+            summary: String::new(),
+            distance_km: None,
+            kind: CardKind::Event(Box::new(EventCard {
+                limited_to: limited_to.into(),
+                zone: None,
+                place: crate::event::detail::Place::Unstated,
+                sessions: Vec::new(),
+            })),
+        }
+    }
+
+    /// Every event card says who may come, in either finder.
+    #[test]
+    fn an_event_card_says_who_may_come() {
+        let shown = |card: &Card, in_event_finder| {
+            FinderCard {
+                card,
+                index: 0,
+                in_event_finder,
+                from: Timestamp::now(),
+            }
+            .render_once()
+            .unwrap()
+        };
+        for in_event_finder in [true, false] {
+            check!(
+                shown(&event_card(""), in_event_finder)
+                    .contains(r#"<span class="finder-card__who">Open to everyone</span>"#)
+            );
+            let limited = shown(&event_card("Scouts"), in_event_finder);
+            check!(limited.contains(r#"<span class="finder-card__who">Scouts</span>"#));
+            check!(!limited.contains("Who can participate"));
+        }
+    }
+
+    /// An event's card says first how people attend it; a card with nothing
+    /// to say has the row all the same, empty, so its parts line up.
+    #[test]
+    fn an_event_card_says_first_how_people_attend() {
+        let shown = |card: &Card| {
+            FinderCard {
+                card,
+                index: 0,
+                in_event_finder: true,
+                from: Timestamp::now(),
+            }
+            .render_once()
+            .unwrap()
+        };
+        let mut card = event_card("");
+        if let CardKind::Event(event) = &mut card.kind {
+            event.place = Place::Virtual;
+        }
+        let html = shown(&card);
+        check!(html.contains("<span>Virtual</span></p>"));
+        check!(
+            html.find("finder-card__attendance") < html.find("finder-card__media"),
+            "first"
+        );
+
+        let unstated = shown(&event_card(""));
+        check!(unstated.contains(r#"<p class="finder-card__attendance"></p>"#));
     }
 
     #[tokio::test]

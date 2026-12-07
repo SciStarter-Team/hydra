@@ -1,237 +1,157 @@
-<div class="ss-project-stats">
-
+<% let slug = &self.slug; let view = self.view; %>
+<% let swap = |id: &str| format!(r##"hx-select="#{id}" hx-target="#{id}" hx-swap="outerHTML" hx-push-url="true""##); %>
+<div class="project-stats">
   <% if let Some(stats) = &self.stats { %>
-  <p class="ps-through">Counted through the end of <%= stats.through %> (UTC), and updated daily. Only you, the project's other editors, and SciStarter staff can see this page.</p>
+  <p class="editor__note">Figures are counted through the end of <%= stats.through %> (UTC), and updated each day. Views count every time the page was opened; visits, saves and joins count people.</p>
 
-  <div class="tabs-bar-wrapper mb-8">
-    <div class="tabs-wrapper no-shadow">
-      <div class="tabs tabs-bar tabs-subtitled" role="tablist" aria-label="Project stats">
-        <button class="tab tab-icon" role="tab" aria-selected="true" aria-controls="ps-panel-events" id="ps-tab-events">
-          <svg width="24" height="24" aria-hidden="true" class="shrink-0"><use xlink:href="/-static/img/icons.svg#icon--ld-participates"></use></svg>
-          <span class="tab-text">
-            <span class="tab-name">Events</span>
-            <span class="tab-subtitle">Views, visits, saves, joins and shares</span>
-          </span>
-        </button>
-        <button class="tab tab-icon" role="tab" aria-selected="false" aria-controls="ps-panel-users" id="ps-tab-users">
-          <svg width="24" height="24" aria-hidden="true" class="shrink-0"><use xlink:href="/-static/img/icons.svg#icon--org-groups"></use></svg>
-          <span class="tab-text">
-            <span class="tab-name">Users</span>
-            <span class="tab-subtitle">Who views your project</span>
-          </span>
-        </button>
-        <button class="tab tab-icon" role="tab" aria-selected="false" aria-controls="ps-panel-feedback" id="ps-tab-feedback">
-          <svg width="24" height="24" aria-hidden="true" class="shrink-0"><use xlink:href="/-static/img/icons.svg#icon--feedback"></use></svg>
-          <span class="tab-text">
-            <span class="tab-name">Feedback</span>
-            <span class="tab-subtitle">How many visitors join</span>
-          </span>
-        </button>
-        <% if self.is_affiliate { %>
-        <button class="tab tab-icon" role="tab" aria-selected="false" aria-controls="ps-panel-contributions" id="ps-tab-contributions">
-          <svg width="24" height="24" aria-hidden="true" class="shrink-0"><use xlink:href="/-static/img/icons.svg#icon--org-contributions"></use></svg>
-          <span class="tab-text">
-            <span class="tab-name">Contributions</span>
-            <span class="tab-subtitle">What participants report</span>
-          </span>
-        </button>
+  <section class="stats-section" aria-labelledby="stats-all-time-title">
+    <h2 id="stats-all-time-title">All time</h2>
+    <ul class="stats-cards">
+      <% for card in &stats.all_time { %><%+ CardInclude { card } %><% } %>
+    </ul>
+  </section>
+
+  <section class="stats-section" aria-labelledby="stats-month-title">
+    <h2 id="stats-month-title">Last 30 days</h2>
+    <ul class="stats-cards">
+      <% for card in &stats.last_month { %><%+ CardInclude { card } %><% } %>
+    </ul>
+  </section>
+
+  <section class="stats-section" id="stats-daily" aria-labelledby="stats-daily-title">
+    <div class="stats-section-head">
+      <h2 id="stats-daily-title">Day by day</h2>
+      <nav class="stats-spans" aria-label="Days shown">
+        <% for each in Days::ALL { %>
+        <a href="<%= view.with_days(each).url(slug) %>" hx-get="<%= view.with_days(each).url(slug) %>" <%- swap("stats-daily") %><% if each == view.days { %> aria-current="true"<% } %>><%= each.label() %></a>
         <% } %>
-      </div>
+      </nav>
+    </div>
+    <div class="stats-panels">
+      <figure>
+        <figcaption><span class="stats-key stats-views"></span>Page views</figcaption>
+        <%- chart::panel(&stats.days, &Series { one: "view", many: "views", class: "stats-views", values: &stats.views }) %>
+      </figure>
+      <figure>
+        <figcaption><span class="stats-key stats-visits"></span>Visits (clicks through to your website)</figcaption>
+        <%- chart::panel(&stats.days, &Series { one: "visit", many: "visits", class: "stats-visits", values: &stats.visits }) %>
+      </figure>
+      <figure>
+        <figcaption><span class="stats-key stats-saves"></span>Saves to dashboards</figcaption>
+        <%- chart::panel(&stats.days, &Series { one: "save", many: "saves", class: "stats-saves", values: &stats.saves }) %>
+      </figure>
+    </div>
+  </section>
 
-      <%# Narrow screens scroll the tab row; tabs.js shows this when a tab is
-          scrolled out of sight. %>
-      <div class="chevron">
-        <button class="chev-btn" aria-label="Show more tabs">
-          <svg class="chev-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 6l6 6-6 6"></path>
-          </svg>
-        </button>
+  <section class="stats-section" id="stats-shares" aria-labelledby="stats-shares-title">
+    <div class="stats-section-head">
+      <h2 id="stats-shares-title">Shares</h2>
+      <nav class="stats-spans" aria-label="Shares counted">
+        <% for each in ShareSpan::ALL { %>
+        <a href="<%= view.with_shares(each).url(slug) %>" hx-get="<%= view.with_shares(each).url(slug) %>" <%- swap("stats-shares") %><% if each == view.shares { %> aria-current="true"<% } %>><%= each.label() %></a>
+        <% } %>
+      </nav>
+    </div>
+    <% let shares = &stats.shares; let recent = view.shares == ShareSpan::Month; %>
+    <p class="stats-total"><span class="stats-card-count"><%= thousands(if recent { shares.recent } else { shares.total }) %></span> times shared from your SciStarter page<% if recent { %> in the last 30 days<% } %></p>
+    <%+ bars("Shares by network", shares.listed.iter().map(|(network, all, last)| (network.clone(), if recent { *last } else { *all }))) %>
+  </section>
+
+  <section class="stats-section" aria-labelledby="stats-feedback-title">
+    <h2 id="stats-feedback-title">After clicking through</h2>
+    <% let outcomes = &stats.feedback; %>
+    <% if outcomes.total() == 0 { %>
+    <p class="editor__note">No one has clicked through to your website from SciStarter yet.</p>
+    <% } else { %>
+    <p class="editor__note">What the <%= thousands(outcomes.total()) %> <% if outcomes.total() == 1 { %>person<% } else { %>people<% } %> who clicked through to your website said in their dashboards afterwards.</p>
+    <div class="stats-split" aria-hidden="true">
+      <span class="stats-joined" style="width: <%= outcomes.percent(outcomes.joined) %>%"></span><span class="stats-not-joined" style="width: <%= outcomes.percent(outcomes.did_not_join) %>%"></span><span class="stats-unsaid" style="width: <%= outcomes.percent(outcomes.unsaid) %>%"></span>
+    </div>
+    <dl class="stats-split-key">
+      <div><dt><span class="stats-key stats-joined"></span>Joined</dt><dd><%= thousands(outcomes.joined) %> (<%= outcomes.percent(outcomes.joined) %>%)</dd></div>
+      <div><dt><span class="stats-key stats-not-joined"></span>Didn't join</dt><dd><%= thousands(outcomes.did_not_join) %> (<%= outcomes.percent(outcomes.did_not_join) %>%)</dd></div>
+      <div><dt><span class="stats-key stats-unsaid"></span>Haven't said</dt><dd><%= thousands(outcomes.unsaid) %> (<%= outcomes.percent(outcomes.unsaid) %>%)</dd></div>
+    </dl>
+    <% } %>
+
+    <% if outcomes.did_not_join > 0 { %>
+    <h3>Why they didn't join</h3>
+    <%+ bars("Reasons for not joining", outcomes.reasons.iter().map(|(reason, count)| (reason.label(), *count))) %>
+
+    <% if !stats.written.is_empty() { %>
+    <h3>In their own words</h3>
+    <div class="stats-table">
+      <table class="stats-written">
+        <thead><tr><th scope="col">Reason given</th><th scope="col">By</th><th scope="col">Date</th></tr></thead>
+        <tbody>
+          <% for written in &stats.written { %>
+          <tr>
+            <td><%= written.reason %></td>
+            <td><% if let Some(profile) = &written.profile { %><a href="<%= profile %>"><%= written.name %></a><% } else { %><%= written.name %><% } %></td>
+            <td><%= written.when %></td>
+          </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+    <% } %>
+  </section>
+
+  <% if let Some(contributions) = &stats.contributions { %>
+  <section class="stats-section" id="stats-contributions" aria-labelledby="stats-contributions-title">
+    <div class="stats-section-head">
+      <h2 id="stats-contributions-title">Contributions</h2>
+      <nav class="stats-spans" aria-label="Days shown">
+        <% for each in Days::ALL { %>
+        <a href="<%= view.with_contributions(each).url(slug) %>" hx-get="<%= view.with_contributions(each).url(slug) %>" <%- swap("stats-contributions") %><% if each == view.contributions { %> aria-current="true"<% } %>><%= each.label() %></a>
+        <% } %>
+      </nav>
+    </div>
+    <p class="editor__note">Reported through your affiliate tools. Not every contribution takes the same time or effort, from project to project.</p>
+    <ul class="stats-cards">
+      <% for card in &contributions.cards { %><%+ CardInclude { card } %><% } %>
+    </ul>
+    <figure>
+      <figcaption><span class="stats-key stats-contributed"></span>Contributions, day by day</figcaption>
+      <%- chart::panel(&contributions.days, &Series { one: "contribution", many: "contributions", class: "stats-contributed", values: &contributions.daily }) %>
+    </figure>
+  </section>
+  <% } %>
+
+  <% let audience = &stats.audience; %>
+  <section class="stats-section" id="stats-audience" aria-labelledby="stats-audience-title">
+    <h2 id="stats-audience-title">Who viewed your page</h2>
+    <p class="editor__note"><%= thousands(audience.members) %> signed-in <% if audience.members == 1 { %>member<% } else { %>members<% } %> (not counting staff) viewed your project's page. Worked out on <%= audience.day %>; it's updated each day.</p>
+    <% if audience.members > 0 { %>
+    <div class="stats-columns">
+      <div>
+        <h3>By gender</h3>
+        <%+ bars("Members by gender", audience.genders.iter().copied()) %>
+      </div>
+      <div>
+        <h3>By age</h3>
+        <%+ bars("Members by age", audience.ages.iter().copied()) %>
       </div>
     </div>
 
-    <div class="tab-panels border border-linework border-t-0 p-4">
-
-      <%# ------------------------------------------------------------------ %>
-      <%# Events                                                              %>
-      <%# ------------------------------------------------------------------ %>
-      <div class="tab-panel" id="ps-panel-events" role="tabpanel" aria-labelledby="ps-tab-events" aria-hidden="false">
-        <h2>All-Time</h2>
-        <div class="ps-cards">
-          <% for card in &stats.all_time { %>
-          <%+ CardInclude { card } %>
-          <% } %>
-        </div>
-
-        <h2>Last 30 Days</h2>
-        <div class="ps-cards">
-          <% for card in &stats.last_30 { %>
-          <%+ CardInclude { card } %>
-          <% } %>
-        </div>
-
-        <div class="ps-panel">
-          <div class="ps-panel-head">
-            <h2>Conversions</h2>
-            <div class="ps-toggle" role="tablist" aria-label="Conversions over">
-              <button role="tab" aria-selected="true" aria-controls="ps-conversions-30">30 Days</button>
-              <button role="tab" aria-selected="false" aria-controls="ps-conversions-90">90 Days</button>
-            </div>
-          </div>
-          <p class="ps-legend">
-            <span class="ps-key ps-key-views">Views</span>
-            <span class="ps-key ps-key-visits">Visits</span>
-            <span class="ps-key ps-key-saves">Saves</span>
-          </p>
-          <div>
-            <div class="tab-panel" id="ps-conversions-30" role="tabpanel" aria-hidden="false">
-              <%+ DayChartInclude { chart: &stats.conversions_30, label: "Views, visits and saves by day over the last 30 days" } %>
-            </div>
-            <div class="tab-panel" id="ps-conversions-90" role="tabpanel" aria-hidden="true">
-              <%+ DayChartInclude { chart: &stats.conversions_90, label: "Views, visits and saves by day over the last 90 days" } %>
-            </div>
-          </div>
-        </div>
-
-        <div class="ps-panel">
-          <div class="ps-panel-head">
-            <h2>Shares</h2>
-            <div class="ps-toggle" role="tablist" aria-label="Shares over">
-              <% for (i, shares) in stats.shares.iter().enumerate() { %>
-              <button role="tab" aria-selected="<%= i == 0 %>" aria-controls="ps-<%= shares.id %>"><%= shares.timeframe %></button>
-              <% } %>
-            </div>
-          </div>
-          <div>
-            <% for (i, shares) in stats.shares.iter().enumerate() { %>
-            <div class="tab-panel" id="ps-<%= shares.id %>" role="tabpanel" aria-hidden="<%= i != 0 %>">
-              <div class="ps-shares">
-                <%+ DonutInclude { donut: &shares.donut, figure: &shares.total, caption: "Shares" } %>
-                <% if shares.platforms.is_empty() { %>
-                <p>Nothing on SciStarter has been shared yet.</p>
-                <% } else { %>
-                <div class="ps-share-platforms">
-                  <% for platform in &shares.platforms { %>
-                  <div class="ps-share-platform">
-                    <p class="ps-share-name"><span class="ps-swatch <%= platform.class %>"></span><%= platform.label %>: <strong><%= platform.count %></strong></p>
-                    <%+ MedAvgInclude { graph: &platform.median } %>
-                    <%+ MedAvgInclude { graph: &platform.mean } %>
-                  </div>
-                  <% } %>
-                </div>
-                <% } %>
-              </div>
-            </div>
-            <% } %>
-          </div>
-        </div>
-      </div>
-
-      <%# ------------------------------------------------------------------ %>
-      <%# Users                                                               %>
-      <%# ------------------------------------------------------------------ %>
-      <div class="tab-panel" id="ps-panel-users" role="tabpanel" aria-labelledby="ps-tab-users" aria-hidden="true">
-        <p class="ps-note">From the <%= stats.audience_views %> views of your project's page by people signed in to SciStarter, counted since SciStarter moved to its new site. Visitors who have not told us their gender or age are counted as unknown.</p>
-
-        <div class="ps-columns">
-          <div class="ps-panel">
-            <h2>Views by Gender</h2>
-            <%+ BarsInclude { rows: &stats.by_gender } %>
-          </div>
-          <div class="ps-panel">
-            <h2>Views by Age</h2>
-            <%+ BarsInclude { rows: &stats.by_age } %>
-          </div>
-        </div>
-
-        <div class="ps-panel">
-          <h2>Users Who Viewed Your Project Also Viewed</h2>
-          <% if stats.also_viewed.is_empty() { %>
-          <p>Not enough signed-in visitors have viewed your project yet.</p>
-          <% } else { %>
-          <table class="ps-also-viewed">
-            <thead>
-              <tr><th scope="col" colspan="2">Project</th><th scope="col">Goal</th><th scope="col" class="text-right">Views</th></tr>
-            </thead>
-            <tbody>
-              <% for project in &stats.also_viewed { %>
-              <tr>
-                <td class="ps-also-image">
-                  <% if let Some(image) = &project.image { %>
-                  <img src="<%= image %>" alt="" loading="lazy">
-                  <% } %>
-                </td>
-                <td><a href="<%= project.link %>"><%= project.name %></a></td>
-                <td><%= project.goal %></td>
-                <td class="text-right"><%= project.views %></td>
-              </tr>
-              <% } %>
-            </tbody>
-          </table>
-          <% } %>
-        </div>
-      </div>
-
-      <%# ------------------------------------------------------------------ %>
-      <%# Feedback                                                            %>
-      <%# ------------------------------------------------------------------ %>
-      <div class="tab-panel" id="ps-panel-feedback" role="tabpanel" aria-labelledby="ps-tab-feedback" aria-hidden="true">
-        <p class="ps-note">Of the signed-in people who went from SciStarter to your project's site, or joined it: how many have joined, and how many have not told us.</p>
-
-        <div class="ps-panel">
-          <div class="ps-shares">
-            <%+ DonutInclude { donut: &stats.feedback.pie, figure: &stats.feedback.joins, caption: "Joins" } %>
-            <div>
-              <p class="ps-legend">
-                <span class="ps-key ps-key-joins">Joined: <strong><%= stats.feedback.joins %></strong></span>
-                <span class="ps-key ps-key-unknown">Unknown: <strong><%= stats.feedback.unknown %></strong></span>
-              </p>
-              <div class="ps-feedback-rows">
-                <% for row in &stats.feedback.rows { %>
-                <div class="ps-feedback-row">
-                  <% for graph in row { %>
-                  <%+ MedAvgInclude { graph } %>
-                  <% } %>
-                </div>
-                <% } %>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <% if self.is_affiliate { %>
-      <%# ------------------------------------------------------------------ %>
-      <%# Contributions                                                       %>
-      <%# ------------------------------------------------------------------ %>
-      <div class="tab-panel" id="ps-panel-contributions" role="tabpanel" aria-labelledby="ps-tab-contributions" aria-hidden="true">
-        <div class="ps-cards ps-cards-3">
-          <% for card in &stats.contributions { %>
-          <%+ CardInclude { card } %>
-          <% } %>
-        </div>
-
-        <div class="ps-panel">
-          <div class="ps-panel-head">
-            <h2>Contributions Trend</h2>
-            <div class="ps-toggle" role="tablist" aria-label="Contributions over">
-              <button role="tab" aria-selected="true" aria-controls="ps-contributions-30">30 Days</button>
-              <button role="tab" aria-selected="false" aria-controls="ps-contributions-90">90 Days</button>
-            </div>
-          </div>
-          <div>
-            <div class="tab-panel" id="ps-contributions-30" role="tabpanel" aria-hidden="false">
-              <%+ DayChartInclude { chart: &stats.contributions_30, label: "Contributions by day over the last 30 days" } %>
-            </div>
-            <div class="tab-panel" id="ps-contributions-90" role="tabpanel" aria-hidden="true">
-              <%+ DayChartInclude { chart: &stats.contributions_90, label: "Contributions by day over the last 90 days" } %>
-            </div>
-          </div>
-        </div>
-      </div>
+    <h3>Other projects they viewed</h3>
+    <% if audience.elsewhere.is_empty() { %>
+    <p class="editor__note">They haven't viewed any other published project.</p>
+    <% } else { %>
+    <ol class="stats-elsewhere">
+      <% for other in &audience.elsewhere { %>
+      <li>
+        <% if let Some(image) = &other.image { %><img src="<%= image %>" alt="" loading="lazy" width="64" height="64"><% } else { %><span class="stats-elsewhere-blank" aria-hidden="true"></span><% } %>
+        <a href="<%= other.link %>"><%= other.name %></a>
+        <span class="stats-elsewhere-count"><%= thousands(other.members) %> of them</span>
+      </li>
       <% } %>
-    </div>
-  </div>
+    </ol>
+    <% } %>
+    <% } %>
+  </section>
   <% } else { %>
-  <p class="ps-note">Project stats are worked out once a day, and the first count has not finished yet. Please check back tomorrow.</p>
+  <p class="editor__note">Project stats are worked out once a day, and the first count hasn't finished yet. Check back tomorrow.</p>
   <% } %>
 </div>

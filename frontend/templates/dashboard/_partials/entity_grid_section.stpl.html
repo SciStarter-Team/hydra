@@ -1,4 +1,4 @@
-<div id="<%= self.target %>">
+<div id="<%= self.target %>"<% if self.oob { %> hx-swap-oob="true"<% } %>>
     <% if self.items.is_empty() { %>
     <p class="mb-0"><%= self.empty_text %></p>
     <% } else { %>

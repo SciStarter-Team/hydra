@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::component::{Component, Head, StandardLayout, html_escape};
-use crate::local_time::{TimeFormat, zoned_time, zoned_time_range};
+use crate::local_time::{Clocks, TimeFormat, zoned_time_range};
 use crate::middleware::authorization::Authenticated;
 use crate::project::location::ANYWHERE;
 
@@ -756,8 +756,9 @@ pub struct CsmEventsQuery {
 struct CsmEvent {
     slug: String,
     name: String,
-    begin: String,
-    end: String,
+    /// Its first session in the range searched; none when its times can't
+    /// be read.
+    session: Option<crate::event::session::Session>,
     entirely_online: bool,
     /// Held anywhere in the world: online, or in person wherever people are.
     anywhere: bool,
@@ -770,6 +771,34 @@ struct CsmEvent {
 }
 
 impl CsmEvent {
+    /// The session's day, in `format` (a month or a day of the month), as
+    /// the card's date tile tells it.
+    fn day(&self, format: TimeFormat) -> String {
+        self.session
+            .as_ref()
+            .map(|session| session.first_day(format, Clocks::of(self.zone.as_ref())))
+            .unwrap_or_default()
+    }
+
+    /// The session's hours, under its name: "All day" for an all-day
+    /// session of one day, nothing for one of several, whose days the tile
+    /// can't say; else from when it begins to when it ends.
+    fn hours(&self) -> String {
+        let Some(session) = &self.session else {
+            return String::new();
+        };
+        let clocks = Clocks::of(self.zone.as_ref());
+        match session.days() {
+            Some(_) => session.hours(clocks).unwrap_or_default(),
+            None => zoned_time_range(
+                &session.begin.to_string(),
+                &session.end.to_string(),
+                TimeFormat::Time,
+                clocks,
+            ),
+        }
+    }
+
     fn location_display(&self) -> String {
         if self.entirely_online {
             return crate::event::detail::Place::VIRTUAL.to_string();
@@ -1019,8 +1048,7 @@ pub async fn csm_events(Query(query): Query<CsmEventsQuery>) -> Result<Response,
         .map(|r| CsmEvent {
             slug: r.0,
             name: r.1,
-            begin: r.2,
-            end: r.3,
+            session: crate::event::session::Session::parse(&r.2, &r.3),
             entirely_online: r.4,
             anywhere: r.5,
             signature: r.6,
@@ -1198,6 +1226,7 @@ pub fn routes() -> impl Endpoint {
 
 #[cfg(test)]
 mod tests {
+    use crate::local_time::TimeFormat;
     use assert2::check;
     use sqlx::SqlitePool;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -1311,12 +1340,42 @@ mod tests {
     }
 
     #[test]
+    fn an_all_day_session_is_its_day_all_day() {
+        let event = |begin: &str, end: &str| super::CsmEvent {
+            slug: String::new(),
+            name: String::new(),
+            session: crate::event::session::Session::parse(begin, end),
+            entirely_online: false,
+            anywhere: false,
+            signature: false,
+            address: String::new(),
+            city: String::new(),
+            state: String::new(),
+            zone: jiff::tz::TimeZone::get("America/Los_Angeles").ok(),
+        };
+
+        // All day Sunday in New York: Sunday in Los Angeles too.
+        let sunday = event("2026-12-20T05:00:00Z", "2026-12-21T04:59:00Z");
+        check!(
+            sunday
+                .day(TimeFormat::Day)
+                .contains(r#"datetime="2026-12-20""#)
+        );
+        check!(sunday.day(TimeFormat::Day).contains(">20</time>"));
+        check!(sunday.hours() == "All day");
+        let weekend = event("2026-12-19T05:00:00Z", "2026-12-21T04:59:00Z");
+        check!(weekend.hours().is_empty());
+
+        let talk = event("2026-12-20T17:00:00Z", "2026-12-20T18:00:00Z");
+        check!(talk.hours().contains(r#"data-format="time""#));
+    }
+
+    #[test]
     fn an_event_held_anywhere_is_listed_so_unless_online() {
         let event = |entirely_online, anywhere| super::CsmEvent {
             slug: String::new(),
             name: String::new(),
-            begin: String::new(),
-            end: String::new(),
+            session: None,
             entirely_online,
             anywhere,
             signature: false,

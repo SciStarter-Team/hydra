@@ -1,4 +1,5 @@
 use assert2::check;
+use jiff::civil::date;
 use sqlx::SqlitePool;
 
 use super::*;
@@ -23,7 +24,7 @@ fn lists() -> ChoiceLists {
             name: "Online".into(),
             position: 2,
             orrery_id: Some(405),
-            deprecated: None,
+            deprecated: Some(common::timestring::TimeString::now()),
         },
         ChoiceValue {
             list: ChoiceList::EventVenue,
@@ -48,6 +49,27 @@ fn search(query: &str) -> EventSearch {
     EventSearch::of(&FinderParams::parse(query), &lists())
 }
 
+/// The words are read trimmed and written back, and kept when the filters
+/// are cleared, as the Project Finder keeps its words; they're no chip.
+#[test]
+fn the_words_are_kept_but_not_a_filter() {
+    let given = search("phrase=++owls+&who=everyone&format=bioblitz");
+    check!(given.phrase == "owls");
+    check!(given.phrase_match == PhraseMatch::WholeWord);
+    check!(search_address(&given, 1).starts_with("/events?phrase=owls&"));
+    check!(given.unfiltered_address() == "/events?phrase=owls");
+    check!(
+        chips(&given, &lists())
+            .iter()
+            .all(|chip| chip.address.contains("phrase=owls"))
+    );
+    check!(
+        chips(&given, &lists())
+            .iter()
+            .all(|chip| !chip.label.contains("owls"))
+    );
+}
+
 #[test]
 fn the_opening_search_needs_no_parameters() {
     let opening = search("");
@@ -64,104 +86,128 @@ fn the_opening_search_needs_no_parameters() {
 }
 
 #[test]
-fn online_events_and_ones_done_anywhere_are_wanted_as_well() {
-    // The form's checkbox, and the Vue finder's addresses.
-    for (query, whereabouts, with_online) in [
-        ("where=near&online=1", Whereabouts::NearMe, true),
-        ("where=any&online=1", Whereabouts::AllLocations, true),
-        ("where=any", Whereabouts::AllLocations, false),
-        ("where=online&online=1", Whereabouts::Online, false),
-        ("online=true", Whereabouts::Online, false),
-        ("online", Whereabouts::Online, false),
+fn the_vue_finders_online_is_only_what_is_online() {
+    for (query, whereabouts) in [
+        ("online=true", Whereabouts::Online),
+        ("online", Whereabouts::Online),
+        ("where=near&online=1", Whereabouts::NearMe),
+        ("where=any&online=1", Whereabouts::AllLocations),
     ] {
-        let given = search(query);
-        check!(given.whereabouts == whereabouts, "{query}");
-        check!(given.with_online == with_online, "{query}");
-    }
-
-    // What can be done anywhere is in all locations already.
-    check!(search("where=near&anywhere=1").with_anywhere);
-    check!(search("anywhere").with_anywhere);
-    check!(!search("where=any&anywhere=1").with_anywhere);
-    check!(!search("where=online&anywhere=1").with_anywhere);
-
-    for query in [
-        "where=near&online=1",
-        "where=near&anywhere=1",
-        "where=near&online=1&anywhere=1",
-        "where=any&online=1",
-        "where=online",
-    ] {
-        check!(search_address(&search(query), 1) == format!("{PATH}?{query}"));
+        check!(search(query).whereabouts == whereabouts, "{query}");
     }
 }
 
 #[test]
-fn a_search_can_be_widened_step_by_step() {
-    let wider = |query: &str| -> Vec<(&str, String)> {
-        search(query)
-            .wider()
+fn virtual_events_come_last() {
+    let sections = |query: &str| search(query).sections();
+    check!(sections("") == [Section::Held, Section::Anywhere, Section::Virtual]);
+    check!(sections("where=any") == sections(""));
+    check!(sections("where=online") == [Section::Virtual]);
+}
+
+#[test]
+fn one_list_can_be_asked_for_whole() {
+    check!(search("").only == None);
+    check!(search("list=dragons").only == None);
+    check!(search("list=virtual").only == Some(Section::Virtual));
+
+    // A search of only what's online has one list, and the map none.
+    check!(search("where=online&list=in-person").only == None);
+    check!(search("list=virtual&map=").only == None);
+
+    for query in [
+        "list=in-person",
+        "list=anywhere&format=bioblitz",
+        "where=any&list=virtual",
+        "where=online",
+    ] {
+        let given = search(query);
+        check!(search_address(&given, 1) == format!("{PATH}?{query}"));
+        check!(given.sections().len() == 1, "{query}");
+    }
+    check!(search("").sections().len() == 3);
+
+    let given = search("list=virtual");
+    check!(given.shown_address(Display::Map) == format!("{PATH}?map="));
+    check!(
+        search_address(&given.in_person_everywhere(), 1)
+            == format!("{PATH}?where=any&list=in-person")
+    );
+    check!(
+        search_address(&search("map=").in_person_everywhere(), 1)
+            == format!("{PATH}?where=any&map=")
+    );
+}
+
+#[test]
+fn the_page_and_its_lists_are_called_by_where_they_look() {
+    let called = |query: &str| {
+        let given = search(query);
+        (given.heading(), given.title(Section::Held))
+    };
+    let expected = |heading: &str, title| (heading.to_owned(), title);
+
+    check!(called(NEAR_RALEIGH) == expected("Events near Raleigh", "Nearby events"));
+    check!(called("where=place&location=Ohio") == expected("Events in Ohio", "In-person events"));
+    for query in ["", "where=place&location=Atlantis", "where=any"] {
+        check!(
+            called(query) == expected("Events in all locations", "In-person events"),
+            "{query}"
+        );
+    }
+    check!(called("where=online").0 == "Virtual events");
+
+    let short = |query: &str| {
+        let given = search(query);
+        given
+            .sections()
             .into_iter()
-            .map(|(label, search)| (label, search_address(&search, 1)))
-            .collect()
+            .map(|section| given.short_title(section))
+            .collect::<Vec<_>>()
     };
-    let expected = |offers: &[(&'static str, &str)]| -> Vec<(&str, String)> {
-        offers
-            .iter()
-            .map(|(label, query)| (*label, format!("{PATH}?{query}")))
-            .collect()
+    check!(short(NEAR_RALEIGH) == ["Nearby", "In person, wherever you are", "Virtual"]);
+    for query in ["where=place&location=Ohio", "where=any"] {
+        check!(
+            short(query) == ["In person", "In person, wherever you are", "Virtual"],
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn a_list_leads_to_the_whole_of_it() {
+    let listing: Listing<Hit> = Listing {
+        section: Section::Virtual,
+        title: "Virtual events",
+        short_title: "Virtual",
+        total: 1100,
+        events: Vec::new(),
+        more: None,
     };
-    check!(
-        wider("format=bioblitz")
-            == expected(&[
-                ("Virtual events", "where=near&online=1&format=bioblitz"),
-                (
-                    "Events you can do anywhere",
-                    "where=near&anywhere=1&format=bioblitz"
-                ),
-            ])
-    );
-    check!(
-        wider("where=near&online=1")
-            == expected(&[(
-                "Events you can do anywhere",
-                "where=near&online=1&anywhere=1"
-            )])
-    );
-    check!(wider("where=any") == expected(&[("Virtual events", "where=any&online=1")]));
-    check!(
-        wider("where=online") == expected(&[("Events that aren’t virtual", "where=any&online=1")])
-    );
-    check!(wider("where=any&online=1").is_empty());
-    check!(wider("where=near&online=1&anywhere=1").is_empty());
+    check!(listing.see_all() == "See all 1,100 virtual events");
 }
 
 #[test]
 fn a_filter_taken_away_goes_back_to_what_the_page_opens_with() {
-    let chips: Vec<(String, String)> = chips(
-        &search("where=place&location=Ohio&online=1&anywhere=1"),
-        &lists(),
-    )
-    .into_iter()
-    .map(|chip| (chip.label, chip.address))
-    .collect();
-    check!(
-        chips
-            == [
-                (
-                    "In Ohio".to_owned(),
-                    format!("{PATH}?where=near&online=1&anywhere=1")
-                ),
-                (
-                    "Virtual events too".to_owned(),
-                    format!("{PATH}?where=place&location=Ohio&anywhere=1")
-                ),
-                (
-                    "Events you can do anywhere too".to_owned(),
-                    format!("{PATH}?where=place&location=Ohio&online=1")
-                ),
-            ]
-    );
+    let chips: Vec<(String, String)> =
+        chips(&search("where=place&location=Ohio&list=virtual"), &lists())
+            .into_iter()
+            .map(|chip| (chip.label, chip.address))
+            .collect();
+    check!(chips == [("In Ohio".to_owned(), format!("{PATH}?list=virtual"))]);
+}
+
+#[test]
+fn a_list_shown_whole_leads_back_to_the_rest_of_the_search() {
+    let given = search("list=anywhere&when=today");
+    check!(given.shown_address(Display::Cards) == format!("{PATH}?when=today"));
+
+    // Which list it is isn't a filter to take away.
+    let labels: Vec<String> = chips(&given, &lists())
+        .into_iter()
+        .map(|chip| chip.label)
+        .collect();
+    check!(labels == ["Today"]);
 }
 
 #[test]
@@ -175,18 +221,20 @@ fn only_somebody_who_may_see_the_answer_is_looked_for() {
 #[test]
 fn a_search_reads_back_from_its_parameters() {
     let given = search(
-        "where=place&location=Raleigh&longitude=-78.6&latitude=35.8&online=1&anywhere=1&when=in-month\
-         &month=2027-04&tz=America/New_York&format=bioblitz&venue=park&tag=csm&map=",
+        "where=place&location=Raleigh&longitude=-78.6&latitude=35.8&list=virtual&when=2027-04\
+         &tz=America/New_York&format=bioblitz&venue=park&tag=csm",
     );
     check!(given.whereabouts == Whereabouts::AtPlace);
-    check!(given.with_online);
-    check!(given.with_anywhere);
-    check!(given.display == Display::Map);
+    check!(given.only == Some(Section::Virtual));
     check!(given.types.len() == 2);
 
     let address = search_address(&given, 1);
     let (_, query) = address.split_once('?').unwrap();
     check!(search(query) == given);
+
+    let map = search("where=any&map");
+    check!(map.display == Display::Map);
+    check!(search_address(&map, 1) == format!("{PATH}?where=any&map="));
 }
 
 #[test]
@@ -239,14 +287,22 @@ fn days_are_the_visitors() {
         search("when=today&tz=America/New_York").span(now)
             == Span {
                 from: now,
-                until: Some(at("2026-12-02T05:00:00Z"))
+                days: Some(WantedDays {
+                    first: date(2026, 12, 1),
+                    last: date(2026, 12, 1),
+                    until: at("2026-12-02T05:00:00Z")
+                })
             }
     );
     check!(
         search("when=tomorrow&tz=America/New_York").span(now)
             == Span {
                 from: at("2026-12-02T05:00:00Z"),
-                until: Some(at("2026-12-03T05:00:00Z"))
+                days: Some(WantedDays {
+                    first: date(2026, 12, 2),
+                    last: date(2026, 12, 2),
+                    until: at("2026-12-03T05:00:00Z")
+                })
             }
     );
 
@@ -256,7 +312,7 @@ fn days_are_the_visitors() {
         unknown.span(now)
             == Span {
                 from: now,
-                until: None
+                days: None
             }
     );
 }
@@ -281,38 +337,75 @@ fn a_chip_says_the_choice_and_takes_it_away() {
         .collect();
     check!(labels == ["All locations", "This weekend"]);
 
-    let given = search("when=in-month&month=2027-04&tz=America/New_York&format=bioblitz");
+    let given = search("when=2027-04&tz=America/New_York&format=bioblitz");
     let chips = chips(&given, &lists());
     let labels: Vec<&str> = chips.iter().map(|chip| chip.label.as_str()).collect();
     check!(labels == ["April 2027", "Bioblitz"]);
     check!(chips[0].address == "/events?format=bioblitz");
 
-    // The type saying an event is online is offered only to a search that
-    // asked for it, and is read as its place is.
-    let offered = |search: &EventSearch| -> Vec<String> {
-        type_groups(&lists(), search)
-            .into_iter()
-            .flat_map(|group| group.offered)
-            .map(|(_, name)| name)
-            .collect()
-    };
-    check!(offered(&search("")) == ["Bioblitz", "Park"]);
-    let online = search("format=online");
-    check!(offered(&online) == ["Bioblitz", "Virtual", "Park"]);
-    let chips = super::chips(&online, &lists());
-    check!(chips[0].label == "Virtual");
+    // Neither the retired type Online nor the kind of venue is offered.
+    let offered = type_groups(&lists(), &search(""))
+        .into_iter()
+        .flat_map(|group| group.offered)
+        .map(|(_, name)| name)
+        .collect::<Vec<_>>();
+    check!(offered == ["Bioblitz"]);
 }
 
-/// The slugs of the events a search lists from now, in its order.
-async fn listed(pool: &SqlitePool, search: &EventSearch) -> Vec<String> {
-    search
-        .page_in(pool, 1, search.span(Timestamp::now()))
+/// A link that still asks for the retired type Online, by slug, orrery's id
+/// or name, asks for virtual events, unless it says where; it's never a
+/// type searched for.
+#[test]
+fn the_retired_online_type_asks_for_virtual_events() {
+    for query in [
+        "format=online&format=bioblitz",
+        "type=405&format=bioblitz",
+        "type=Online&format=bioblitz",
+    ] {
+        let given = search(query);
+        check!(given.whereabouts == Whereabouts::Online, "{query}");
+        check!(
+            given.types
+                == [EventType {
+                    list: ChoiceList::EventFormat,
+                    slug: "bioblitz".into(),
+                }],
+            "{query}"
+        );
+    }
+
+    let given = search("type=405&where=any");
+    check!(given.whereabouts == Whereabouts::AllLocations);
+    check!(given.types.is_empty());
+}
+
+/// The slugs of the events in one of a search's lists from now, in order.
+async fn in_section(pool: &SqlitePool, search: &EventSearch, section: Section) -> Vec<String> {
+    let span = search.span(Timestamp::now());
+    let slugs: Vec<String> = search
+        .page_in(pool, section, 1, PAGE_SIZE, span)
         .await
         .unwrap()
-        .0
         .into_iter()
         .map(|hit| hit.slug)
-        .collect()
+        .collect();
+    let count = search.count_in(pool, section, span).await.unwrap();
+    check!(count as usize == slugs.len());
+    slugs
+}
+
+/// The slugs of the events in the first of a search's lists.
+async fn listed(pool: &SqlitePool, search: &EventSearch) -> Vec<String> {
+    in_section(pool, search, search.sections()[0]).await
+}
+
+/// The slugs of the events in each of a search's lists.
+async fn listings(pool: &SqlitePool, search: &EventSearch) -> [Vec<String>; 3] {
+    [
+        in_section(pool, search, Section::Held).await,
+        in_section(pool, search, Section::Virtual).await,
+        in_section(pool, search, Section::Anywhere).await,
+    ]
 }
 
 #[tokio::test]
@@ -325,6 +418,30 @@ async fn the_soonest_come_first_and_the_past_not_at_all() {
     check!(listed(&pool, &search("")).await == ["sooner", "later"]);
 }
 
+/// Words narrow the events as the Project Finder's narrow its events: as
+/// whole words, or, when no event in a list shown has them, at the start of
+/// one; soonest first all the same.
+#[tokio::test]
+async fn words_narrow_the_events_as_whole_words_else_as_a_words_start() {
+    let pool = database(None).await;
+    add_event(&pool, "prowl", "Owl Prowl", 5, "").await;
+    add_event(&pool, "walk", "Owl Walk", 1, "").await;
+    add_event(&pool, "count", "Pollinator Count", 2, "").await;
+    add_event(&pool, "bowling", "Bowling Night", 3, "").await;
+
+    let shown = |found: Found| -> Vec<String> {
+        found
+            .listings
+            .into_iter()
+            .flat_map(|listing| listing.events)
+            .map(|hit| hit.slug)
+            .collect()
+    };
+    check!(shown(found(&pool, &search("phrase=owls")).await) == ["walk", "prowl"]);
+    check!(shown(found(&pool, &search("phrase=pollin")).await) == ["count"]);
+    check!(found(&pool, &search("phrase=heron")).await.total == 0);
+}
+
 #[tokio::test]
 async fn the_days_asked_for_hold_a_session() {
     let pool = database(None).await;
@@ -332,6 +449,27 @@ async fn the_days_asked_for_hold_a_session() {
     add_event(&pool, "far-off", "Far off", 40, "").await;
 
     check!(listed(&pool, &search("when=tomorrow")).await == ["tomorrow"]);
+}
+
+#[tokio::test]
+async fn an_all_day_session_is_in_the_days_it_takes_up_for_everyone() {
+    let pool = database(None).await;
+    add_event(&pool, "sydney", "All day April 1 in Sydney", 1, "").await;
+    // Midnight to 11:59 PM on April 1, 2031, in Sydney, which is still
+    // March 31 in Los Angeles when it begins.
+    sqlx::query(
+        "UPDATE event_instances SET begin = '2031-03-31T13:00:00Z', \"end\" = '2031-04-01T12:59:00Z' \
+         WHERE event_id = 'sydney'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    check!(crate::event::settle_session_days(&pool).await.unwrap() == 1);
+    check!(crate::event::settle_session_days(&pool).await.unwrap() == 0);
+
+    let near_los_angeles = |month: &str| search(&format!("when={month}&tz=America/Los_Angeles"));
+    check!(listed(&pool, &near_los_angeles("2031-04")).await == ["sydney"]);
+    check!(listed(&pool, &near_los_angeles("2031-03")).await.is_empty());
 }
 
 #[tokio::test]
@@ -460,8 +598,9 @@ async fn near_and_online(pool: &SqlitePool) {
 }
 
 /// Add an event that can be done anywhere, whose point is only where its
-/// organizers are.
-async fn done_anywhere_near_raleigh(pool: &SqlitePool) {
+/// organizers are, and one that says nothing of where it is but that it can
+/// be joined online.
+async fn done_anywhere_and_unplaced(pool: &SqlitePool) {
     add_event(
         pool,
         "done-anywhere",
@@ -474,77 +613,85 @@ async fn done_anywhere_near_raleigh(pool: &SqlitePool) {
         ),
     )
     .await;
+    add_event(
+        pool,
+        "unplaced",
+        "Unplaced and online",
+        7,
+        "also_online = 1",
+    )
+    .await;
 }
 
 const NEAR_RALEIGH: &str = "where=place&location=Raleigh&longitude=-78.64&latitude=35.78";
 
 #[tokio::test]
-async fn online_events_and_ones_done_anywhere_are_added_to_those_near() {
+async fn every_event_is_in_one_list() {
     let pool = database(None).await;
     near_and_online(&pool).await;
+    done_anywhere_and_unplaced(&pool).await;
+    let expected = |lists: [&[&str]; 3]| {
+        lists.map(|list| list.iter().map(|slug| slug.to_string()).collect::<Vec<_>>())
+    };
 
+    // One that's near and can be joined online is listed as near. A state's
+    // events are told apart alike.
     let near = search(NEAR_RALEIGH);
-    check!(listed(&pool, &near).await == ["near", "near-online"]);
+    for given in [&near, &search("where=place&location=North Carolina")] {
+        check!(
+            listings(&pool, given).await
+                == expected([
+                    &["near", "near-online"],
+                    &["far-online", "online", "unplaced"],
+                    &["done-anywhere"],
+                ])
+        );
+    }
 
-    let and_online = search(&format!("{NEAR_RALEIGH}&online=1"));
-    check!(listed(&pool, &and_online).await == ["near", "near-online", "far-online", "online"]);
-
-    // It isn't near its organizers: it's done wherever people are.
-    done_anywhere_near_raleigh(&pool).await;
-    check!(listed(&pool, &near).await == ["near", "near-online"]);
-    check!(listed(&pool, &and_online).await == ["near", "near-online", "far-online", "online"]);
-
-    let and_anywhere = search(&format!("{NEAR_RALEIGH}&anywhere=1"));
-    check!(listed(&pool, &and_anywhere).await == ["near", "near-online", "done-anywhere"]);
-
-    let and_both = search(&format!("{NEAR_RALEIGH}&online=1&anywhere=1"));
+    let everywhere = search("where=any");
     check!(
-        listed(&pool, &and_both).await
-            == [
-                "near",
-                "near-online",
-                "far-online",
-                "online",
-                "done-anywhere"
-            ]
+        listings(&pool, &everywhere).await
+            == expected([
+                &["near", "near-online", "far", "far-online", "unplaced"],
+                &["online"],
+                &["done-anywhere"],
+            ])
     );
 
-    let all_locations = search("where=any");
-    check!(
-        listed(&pool, &all_locations).await
-            == ["near", "near-online", "far", "far-online", "done-anywhere"]
-    );
-
-    let everything = search("where=any&online=1");
-    check!(listed(&pool, &everything).await.len() == 6);
-
+    // Nothing's held back from a search of only what's online.
     let only_online = search("where=online");
-    check!(listed(&pool, &only_online).await == ["near-online", "far-online", "online"]);
-
-    // A state's events are narrowed and added to alike.
-    let state = search("where=place&location=North Carolina");
-    check!(listed(&pool, &state).await == ["near", "near-online"]);
-    let state_and_online = search("where=place&location=North Carolina&online=1");
-    check!(listed(&pool, &state_and_online).await.len() == 4);
-    let state_and_anywhere = search("where=place&location=North Carolina&anywhere=1");
-    check!(listed(&pool, &state_and_anywhere).await == ["near", "near-online", "done-anywhere"]);
+    check!(
+        listed(&pool, &only_online).await == ["near-online", "far-online", "online", "unplaced"]
+    );
 
     // The map counts what it shows, and neither what's only online nor what
     // can be done anywhere is on it.
-    for (shown, count) in [
-        (near, 2),
-        (and_anywhere, 2),
-        (and_online, 3),
-        (everything, 4),
-    ] {
+    for (shown, count) in [(near, 2), (everywhere, 4), (only_online, 2)] {
         let map = EventSearch {
             display: Display::Map,
             ..shown
         };
         let span = map.span(Timestamp::now());
-        check!(map.count_in(&pool, span).await.unwrap() == count);
+        let section = map.mapped_section();
+        check!(map.count_in(&pool, section, span).await.unwrap() == count);
         check!(map.mapped_in(&pool, span).await.unwrap().len() == count as usize);
     }
+}
+
+#[tokio::test]
+async fn an_event_done_anywhere_and_joined_online_is_virtual() {
+    let pool = database(None).await;
+    let anywhere = crate::project::location::ANYWHERE;
+    for (slug, online) in [("only", "entirely_online"), ("also", "also_online")] {
+        let set = format!("location_type = '{anywhere}', {online} = 1");
+        add_event(&pool, slug, slug, 1, &set).await;
+    }
+
+    let [held, mut joined, done_anywhere] = listings(&pool, &search("where=any")).await;
+    joined.sort();
+    check!(held.is_empty());
+    check!(joined == ["also", "only"]);
+    check!(done_anywhere.is_empty());
 }
 
 async fn found(pool: &SqlitePool, search: &EventSearch) -> Found {
@@ -553,55 +700,88 @@ async fn found(pool: &SqlitePool, search: &EventSearch) -> Found {
         .unwrap()
 }
 
-fn offered(found: &Found) -> Vec<(&'static str, u32)> {
-    found
-        .offers
-        .iter()
-        .map(|offer| (offer.label, offer.count))
-        .collect()
+/// What's offered, as its query and how many events it finds.
+fn offered(found: &Found) -> Option<(&str, u32)> {
+    let offer = found.offer.as_ref()?;
+    let (_, query) = offer.address.split_once('?')?;
+    Some((query, offer.count))
 }
 
 #[tokio::test]
-async fn what_else_there_is_is_offered_with_how_many_it_adds() {
+async fn each_list_starts_short_and_leads_to_the_whole_of_it() {
     let pool = database(None).await;
-    near_and_online(&pool).await;
-    done_anywhere_near_raleigh(&pool).await;
-
-    let near = found(&pool, &search(NEAR_RALEIGH)).await;
-    check!(!near.nothing_near);
-    check!(near.total == 2);
-    check!(offered(&near) == [("Virtual events", 2), ("Events you can do anywhere", 1)]);
-
-    let online = found(&pool, &search("where=online")).await;
-    check!(offered(&online) == [("Events that aren’t virtual", 3)]);
-
-    let everything = found(&pool, &search("where=any&online=1")).await;
-    check!(offered(&everything).is_empty());
-}
-
-#[tokio::test]
-async fn a_search_that_finds_nothing_near_shows_everything() {
-    let pool = database(None).await;
-    near_and_online(&pool).await;
-
-    // Nobody knows where the visitor is, where Atlantis is, or of an event
-    // in Nome; each search keeps its address.
-    for query in [
-        "",
-        "where=place&location=Atlantis",
-        "where=place&location=Nome&longitude=-165.4&latitude=64.5",
-    ] {
-        let asked = search(query);
-        let found = found(&pool, &asked).await;
-        check!(found.nothing_near, "{query}");
-        check!(found.total == 5, "{query}");
-        check!(offered(&found) == [("Only virtual events", 3)], "{query}");
+    for day in 1..=7 {
+        let slug = format!("online-{day}");
+        add_event(&pool, &slug, &slug, day, "entirely_online = 1").await;
     }
+    add_event(&pool, "near", "Near", 1, &point(35.78, -78.64)).await;
 
-    let elsewhere = found(&pool, &search("where=any&tag=nothing")).await;
-    check!(!elsewhere.nothing_near);
-    check!(elsewhere.total == 0);
-    check!(elsewhere.offers.is_empty());
+    let overview = found(&pool, &search(NEAR_RALEIGH)).await;
+    check!(overview.is_overview);
+    check!(overview.total == 8);
+
+    // An empty list isn't there.
+    check!(overview.listings.len() == 2);
+    let [held, joined] = &overview.listings[..] else {
+        return;
+    };
+    check!((held.title, held.total, &held.more) == ("Nearby events", 1, &None));
+    check!((joined.title, joined.total, joined.events.len()) == ("Virtual events", 7, 6));
+    check!(joined.more == Some(format!("{PATH}?{NEAR_RALEIGH}&list=virtual")));
+
+    let whole = found(&pool, &search(&format!("{NEAR_RALEIGH}&list=virtual"))).await;
+    check!(!whole.is_overview);
+    check!(whole.listings.len() == 1);
+    check!(whole.listings[0].events.len() == 7);
+    check!(whole.listings[0].more == None);
+
+    let only_online = found(&pool, &search("where=online")).await;
+    check!(!only_online.is_overview);
+    check!(only_online.listings[0].events.len() == 7);
+}
+
+#[tokio::test]
+async fn a_search_with_none_held_there_says_so_and_offers_those_elsewhere() {
+    let pool = database(None).await;
+    near_and_online(&pool).await;
+    const NOME: &str = "where=place&location=Nome&longitude=-165.4&latitude=64.5";
+
+    let nome = found(&pool, &search(NOME)).await;
+    check!(nome.nothing_held);
+    check!(nome.listings[0].section == Section::Held);
+    check!(nome.listings[0].total == 0);
+    check!(nome.total == 3);
+    check!(offered(&nome) == Some(("where=any&list=in-person", 4)));
+
+    let map = found(&pool, &search(&format!("{NOME}&map"))).await;
+    check!(map.mapped.is_empty());
+    check!(offered(&map) == Some(("where=any&map=", 4)));
+
+    // A search of only what's online is offered them too.
+    let only_online = found(&pool, &search("where=online")).await;
+    check!(!only_online.nothing_held);
+    check!(offered(&only_online) == Some(("where=any&list=in-person", 4)));
+
+    for query in [NEAR_RALEIGH, "where=any", "where=any&tag=nothing"] {
+        check!(
+            offered(&found(&pool, &search(query)).await) == None,
+            "{query}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_place_that_cant_be_found_shows_all_locations() {
+    let pool = database(None).await;
+    near_and_online(&pool).await;
+
+    for query in ["", "where=place&location=Atlantis"] {
+        let found = found(&pool, &search(query)).await;
+        check!(!found.nothing_held, "{query}");
+        check!(found.total == 5, "{query}");
+        check!(found.listings[0].title == "In-person events", "{query}");
+        check!(offered(&found) == None, "{query}");
+    }
 }
 
 #[tokio::test]
@@ -611,31 +791,95 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
 
     let html = async |query: &str| {
         let search = search(query);
-        let found = found(&pool, &search).await;
-        page_content(search, &lists(), found, Vec::new(), Timestamp::now())
+        let mut found = found(&pool, &search).await;
+        let listings = std::mem::take(&mut found.listings)
+            .into_iter()
+            .map(|listing| listing.with_events(Vec::new()))
+            .collect();
+        page_content(search, &lists(), found, listings, Timestamp::now())
             .unwrap()
             .render_once()
             .unwrap()
     };
 
     let near = html(NEAR_RALEIGH).await;
-    check!(near.contains("Events <strong>near Raleigh</strong>."));
+    check!(near.contains(r#"<h1 class="finder__title">Events near Raleigh</h1>"#));
     check!(near.contains("data-change-location>Change location</a>"));
-    check!(near.contains("Virtual events (2)"));
-    check!(near.contains(r#"name="online" value="1">"#));
+    check!(near.contains(r#">Nearby events <span class="finder__list-count">(2)</span></h2>"#));
+    check!(near.contains(r##"href="#finder-list-in-person" data-jump>Nearby (2)</a>"##));
+    check!(near.contains(r##"href="#finder-list-virtual" data-jump>Virtual (2)</a>"##));
+    check!(!near.contains("#finder-list-anywhere"));
+    check!(!near.contains("See in-person events"));
 
     let unknown = html("").await;
     check!(unknown.contains("We couldn&rsquo;t tell where you are"));
-    check!(unknown.contains("Show instead:"));
+    check!(unknown.contains("Events in all locations</h1>"));
 
-    let nome = html("where=place&location=Nome&longitude=-165.4&latitude=64.5&online=").await;
-    check!(nome.contains("Events <strong>near Nome</strong>, and virtual events."));
+    let nome = "where=place&location=Nome&longitude=-165.4&latitude=64.5";
+    let nome = html(nome).await;
+    check!(nome.contains("No upcoming events near Nome match your search."));
+    check!(nome.contains("See in-person events in all locations (4)"));
+    check!(nome.contains(">Nearby events</h2>"));
+    check!(nome.contains("data-jump>Nearby (0)</a>"));
 
-    check!(near.contains(r#"name="anywhere" value="1">"#));
-    let anywhere = html(&format!("{NEAR_RALEIGH}&anywhere=1")).await;
-    check!(anywhere.contains("near Raleigh</strong>, and events you can do anywhere."));
-    let both = html(&format!("{NEAR_RALEIGH}&online=1&anywhere=1")).await;
-    check!(both.contains("near Raleigh</strong>, virtual events, and events you can do anywhere."));
+    // With nothing found at all, that's said to everyone.
+    let nothing = html("where=any&tag=nothing").await;
+    check!(nothing.contains("No upcoming events match your search."));
+    check!(!nothing.contains("data-jump"));
+
+    let whole = html("list=virtual").await;
+    check!(whole.contains(r#"<input type="hidden" name="list" value="virtual" data-clearable>"#));
+    check!(!whole.contains("finder__list-count"));
+    check!(whole.contains("Back to all results"));
+    check!(!near.contains("Back to all results"));
+    check!(!whole.contains("data-jump"));
+
+    // The heading says what the list is.
+    let only_online = html("where=online").await;
+    check!(only_online.contains(r#"<h2 class="finder__list-title sr-only""#));
+    check!(!only_online.contains("data-change-location"));
+    check!(!only_online.contains("Back to all results"));
+
+    // A kind of venue asked for is still asked for, though the form doesn't
+    // offer it, and isn't counted among the types the form offers.
+    let park = html("where=any&venue=park").await;
+    check!(park.contains(r#"<input type="hidden" name="venue" value="park" data-clearable>"#));
+    check!(park.contains("<summary>Event type</summary>"));
+    check!(park.contains(">Park <span"));
+    let bioblitz = html("where=any&venue=park&format=bioblitz").await;
+    check!(bioblitz.contains("<summary>Event type (1)</summary>"));
+
+    // Who can participate, in its own foldout after the Event type one,
+    // which is open and counts it when it's chosen.
+    let group = html("where=any&who=group").await;
+    check!(group.contains(r#"<input type="radio" name="who" value="group" checked>"#));
+    check!(group.contains("<summary>Event type</summary>"));
+    check!(group.contains(
+        r#"<details class="finder__more" open>
+          <summary>Who can participate (1)</summary>"#
+    ));
+    check!(group.find(r#"name="format""#) < group.find(r#"name="who""#));
+    let everyone = html("where=any").await;
+    check!(everyone.contains(r#"<input type="radio" name="who" value="" checked>"#));
+    check!(everyone.contains("<summary>Who can participate</summary>"));
+    check!(!everyone.contains("<details class=\"finder__more\" open>"));
+
+    // The form keeps a choice it doesn't usually offer.
+    let this_month = r#"<option value="this-month""#;
+    check!(!near.contains(this_month));
+    let monthly = html("when=this-month").await;
+    check!(monthly.contains(&format!("{this_month} selected")));
+
+    // A month is chosen however its address spells it.
+    for query in ["when=2031-04", "when=in-month&month=2031-04"] {
+        let april = html(query).await;
+        check!(april.contains(r#"<option value="2031-04" selected>April 2031</option>"#));
+    }
+
+    let map = html("where=any&map").await;
+    check!(map.contains("4 upcoming events on the map"));
+    let empty = html("where=any&tag=nothing&map").await;
+    check!(empty.contains("No upcoming events to show on the map."));
 }
 
 #[tokio::test]
@@ -652,4 +896,60 @@ async fn the_map_holds_only_what_is_at_a_place() {
     check!(mapped.len() == 1);
     check!(mapped[0].name == "Placed");
     check!(mapped[0].link == "/events/placed");
+}
+
+/// Back on "Near me", the form still sends the place it was at; the
+/// address shown after the swap is the search's own, without it.
+#[test]
+fn a_searchs_address_is_what_it_searched_by() {
+    let near_me = search(
+        "where=near&location=Raleigh&longitude=-78.6&latitude=35.8&when=today&tz=America/New_York",
+    );
+    check!(
+        search_address(&near_me, 2) == format!("{PATH}?when=today&tz=America%2FNew_York&page=2")
+    );
+
+    let mut headers = poem::http::HeaderMap::new();
+    check!(!swapping(&headers));
+    headers.insert("HX-Request", "true".parse().unwrap());
+    check!(swapping(&headers));
+    headers.insert("HX-History-Restore-Request", "true".parse().unwrap());
+    check!(!swapping(&headers));
+}
+
+#[test]
+fn who_can_participate_is_everyone_unless_asked() {
+    check!(search("").who == Who::All);
+    check!(search("who=nonsense").who == Who::All);
+    check!(search_address(&search("who="), 1) == PATH);
+
+    let open = search("who=everyone");
+    check!(open.who == Who::Everyone);
+    check!(search_address(&open, 1) == format!("{PATH}?who=everyone"));
+    let chips = chips(&open, &lists());
+    check!(chips.len() == 1);
+    check!(chips[0].label == "Open to everyone");
+    check!(chips[0].address == PATH);
+    check!(super::chips(&search("who=group"), &lists())[0].label == "For a specific group");
+}
+
+#[tokio::test]
+async fn an_event_for_a_group_is_one_whose_limit_names_anything() {
+    let pool = database(None).await;
+    add_event(&pool, "open", "Open", 1, "").await;
+    add_event(
+        &pool,
+        "blank",
+        "Blank",
+        2,
+        "limited_to = char(32, 9, 10, 160)",
+    )
+    .await;
+    add_event(&pool, "scouts", "Scouts", 3, "limited_to = ' Girl Scouts '").await;
+
+    check!(listed(&pool, &search("where=any")).await == ["open", "blank", "scouts"]);
+    check!(listed(&pool, &search("where=any&who=everyone")).await == ["open", "blank"]);
+    check!(listed(&pool, &search("where=any&who=group")).await == ["scouts"]);
+    // As the cards say it.
+    check!(crate::event::attendance::who_may_come(" \t\n\u{a0}") == "Open to everyone");
 }

@@ -1,10 +1,14 @@
 //! `/projects/<slug>/stats`: how a project is doing, for the people who may
-//! edit it and for SciStarter's staff, laid out as orrery's Stats tab was.
+//! edit it and for SciStarter's staff, laid out as orrery's Stats tab is:
+//! its figures all told and over the last 30 days, day by day ([`chart`]),
+//! its shares, what the people who clicked through to its site said they
+//! did then, its contributions, and who viewed it.
 //!
 //! The numbers come from the log service's daily snapshot
 //! (`log.project_stats`); this module turns them into what the page draws.
 //! Every chart is drawn here as SVG, so the page loads no charting script.
 
+pub mod chart;
 pub mod slugs;
 
 use anyhow::Error;
@@ -12,48 +16,170 @@ use common::{
     message::{
         dashboard::EntitySummary,
         project_stats::{
-            Comparison, DayCounts, Measure, ProjectStats, ProjectStatsRequest,
-            ProjectStatsResponse, ShareStats, Window,
+            Comparison, DayCounts, Feedback, Measure, ProjectStats, ProjectStatsRequest,
+            ProjectStatsResponse, Window, WrittenReason, WrittenReasonsRequest,
         },
         user::BasicInfo,
     },
     service::request,
     shared::db,
 };
+use futures::future::try_join_all;
 use jiff::civil::Date;
-use poem::{IntoResponse, Response, handler, http::StatusCode, web::Path};
+use poem::{
+    IntoResponse, Response, handler,
+    http::StatusCode,
+    web::{Path, Query},
+};
 use sailfish::TemplateOnce;
-use std::{collections::HashMap, sync::Arc};
+use serde::Deserialize;
+use std::collections::HashMap;
 use ulid::Ulid;
 
+use self::chart::Series;
 use crate::{
     component::{Component, Head, StandardLayout},
     dashboard::entity_summary,
-    entity::EntityKind,
     middleware::authorization::Authenticated,
     number::thousands,
     project::editor_nav::{EditorFrame, EditorPage, Gate, gate},
 };
 
+/// Whether each figure is shown beside every project's. The log service
+/// works the comparisons out regardless, so showing them again is this
+/// switch alone.
+const COMPARISONS_SHOWN: bool = false;
+
+/// How many reasons for not joining, given in someone's own words, are
+/// listed.
+const WRITTEN_SHOWN: u32 = 25;
+
 /// The path of a project's stats page.
-pub fn path(slug: &str) -> String {
-    path_from_page(&EntityKind::Project.path(slug))
+fn path(slug: &str) -> String {
+    EditorPage::Stats.path(slug)
 }
 
-/// The path of the stats page of the project whose page is at `page`.
-pub fn path_from_page(project_page: &str) -> String {
-    format!("{project_page}/stats")
+/// How many days a day-by-day chart covers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub enum Days {
+    #[default]
+    #[serde(rename = "30")]
+    Thirty,
+    #[serde(rename = "90")]
+    Ninety,
+}
+
+impl Days {
+    const ALL: [Days; 2] = [Days::Thirty, Days::Ninety];
+
+    fn count(self) -> usize {
+        match self {
+            Days::Thirty => 30,
+            Days::Ninety => 90,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Days::Thirty => "30",
+            Days::Ninety => "90",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Days::Thirty => "Last 30 days",
+            Days::Ninety => "Last 90 days",
+        }
+    }
+}
+
+/// Over how long shares are counted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub enum ShareSpan {
+    #[default]
+    #[serde(rename = "all")]
+    AllTime,
+    #[serde(rename = "30")]
+    Month,
+}
+
+impl ShareSpan {
+    const ALL: [ShareSpan; 2] = [ShareSpan::AllTime, ShareSpan::Month];
+
+    fn key(self) -> &'static str {
+        match self {
+            ShareSpan::AllTime => "all",
+            ShareSpan::Month => "30",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            ShareSpan::AllTime => "All time",
+            ShareSpan::Month => "Last 30 days",
+        }
+    }
+}
+
+/// What the page shows: the span of each chart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct View {
+    days: Days,
+    shares: ShareSpan,
+    contributions: Days,
+}
+
+impl View {
+    fn url(&self, slug: &str) -> String {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        if self.days != Days::default() {
+            query.append_pair("days", self.days.key());
+        }
+        if self.shares != ShareSpan::default() {
+            query.append_pair("shares", self.shares.key());
+        }
+        if self.contributions != Days::default() {
+            query.append_pair("contributions", self.contributions.key());
+        }
+        let query = query.finish();
+        if query.is_empty() {
+            path(slug)
+        } else {
+            format!("{}?{query}", path(slug))
+        }
+    }
+
+    fn with_days(self, days: Days) -> View {
+        View { days, ..self }
+    }
+
+    fn with_shares(self, shares: ShareSpan) -> View {
+        View { shares, ..self }
+    }
+
+    fn with_contributions(self, contributions: Days) -> View {
+        View {
+            contributions,
+            ..self
+        }
+    }
 }
 
 #[handler]
 pub async fn page(
     Path(slug): Path<String>,
+    Query(view): Query<View>,
     Authenticated(user_info): Authenticated,
 ) -> Result<Response, Error> {
     let here = path(&slug);
 
     let (user_info, project_id) = match gate(&slug, &here, user_info).await? {
-        Gate::Open { user, project_id } => (user, project_id),
+        Gate::Open {
+            user,
+            target: project_id,
+        } => (user, project_id),
         Gate::Closed(response) => return Ok(response),
     };
 
@@ -73,7 +199,9 @@ pub async fn page(
         request("log.project_stats", ProjectStatsRequest { project_id }).await?;
 
     let stats = match response {
-        ProjectStatsResponse::Ready(stats) => Some(StatsView::of(*stats).await?),
+        ProjectStatsResponse::Ready(stats) => {
+            Some(StatsView::of(*stats, project_id, project.is_affiliate, view).await?)
+        }
         ProjectStatsResponse::Pending => None,
     };
 
@@ -84,28 +212,20 @@ pub async fn page(
         "Project Stats",
         project.name.clone(),
         StatsContent {
-            is_affiliate: project.is_affiliate,
+            slug: slug.clone(),
+            view,
             stats,
         },
     )
     .await;
 
-    render(here, project.name, content, user_info).await
-}
-
-async fn render(
-    here: String,
-    name: String,
-    content: EditorFrame<StatsContent>,
-    user_info: Arc<BasicInfo>,
-) -> Result<Response, Error> {
     let layout = StandardLayout::new(here, content)
         .prepare(Some(user_info))
         .await?;
 
     StatsPage {
         head: Head::default().prepare(None).await?,
-        title: format!("{name} stats"),
+        title: format!("{} stats", project.name),
         layout,
     }
     .into_response(None)
@@ -123,7 +243,8 @@ struct StatsPage {
 #[derive(TemplateOnce)]
 #[template(path = "pages/project_stats_content.stpl.html")]
 struct StatsContent {
-    is_affiliate: bool,
+    slug: String,
+    view: View,
     /// `None` until the first snapshot has been built.
     stats: Option<StatsView>,
 }
@@ -133,579 +254,403 @@ struct StatsView {
     /// The last day counted, as the page names it.
     through: String,
     all_time: Vec<Card>,
-    last_30: Vec<Card>,
-    conversions_30: DayChart,
-    conversions_90: DayChart,
-    shares: Vec<SharesView>,
-    audience_views: String,
-    by_gender: Vec<BarRow>,
-    by_age: Vec<BarRow>,
-    also_viewed: Vec<AlsoViewed>,
-    feedback: FeedbackView,
-    contributions: Vec<Card>,
-    contributions_30: DayChart,
-    contributions_90: DayChart,
+    last_month: Vec<Card>,
+    days: Vec<Date>,
+    views: Vec<i64>,
+    visits: Vec<i64>,
+    saves: Vec<i64>,
+    shares: Shares,
+    feedback: Feedback,
+    written: Vec<Written>,
+    contributions: Option<ContributionsSection>,
+    audience: AudienceView,
 }
 
 impl StatsView {
-    async fn of(stats: ProjectStats) -> Result<StatsView, Error> {
-        let card = |measure: Measure, window: Window| {
-            let comparison = stats
-                .comparison(measure, window)
-                .copied()
-                .unwrap_or_default();
-            Card::new(measure, window, comparison)
+    async fn of(
+        stats: ProjectStats,
+        project_id: Ulid,
+        is_affiliate: bool,
+        view: View,
+    ) -> Result<StatsView, Error> {
+        let through: Date = stats.through.parse()?;
+        let (days, daily) = last_days(&stats.days, through, view.days.count());
+        let figure = |measure, window| stats.comparison(measure, window).copied();
+        let contributed = figure(Measure::Contributions, Window::AllTime)
+            .is_some_and(|comparison| comparison.value > 0.0);
+
+        let contributions = if is_affiliate || contributed {
+            let (days, daily) = last_days(&stats.days, through, view.contributions.count());
+            Some(ContributionsSection {
+                cards: contribution_cards(&stats),
+                days,
+                daily: daily.iter().map(|day| day.contributions).collect(),
+            })
+        } else {
+            None
         };
 
-        let events = [
-            Measure::Views,
-            Measure::Visits,
-            Measure::Saves,
-            Measure::Joins,
-        ];
-        let last = |days: usize| &stats.days[stats.days.len().saturating_sub(days)..];
+        let (written, audience) =
+            tokio::try_join!(Written::of(project_id), AudienceView::of(&stats, through))?;
 
         Ok(StatsView {
-            through: day_label(&stats.through, true),
-            all_time: events.map(|m| card(m, Window::AllTime)).to_vec(),
-            last_30: events.map(|m| card(m, Window::Last30)).to_vec(),
-            conversions_30: DayChart::conversions(last(30)),
-            conversions_90: DayChart::conversions(last(90)),
-            shares: [Window::AllTime, Window::Last30]
-                .into_iter()
-                .filter_map(|window| stats.shares(window))
-                .map(SharesView::of)
-                .collect(),
-            audience_views: thousands(stats.audience.views),
-            by_gender: BarRow::rows(
-                stats
-                    .audience
-                    .by_gender
-                    .iter()
-                    .map(|(gender, views)| (gender.label(), *views)),
-            ),
-            by_age: BarRow::rows(
-                stats
-                    .audience
-                    .by_age
-                    .iter()
-                    .map(|(age, views)| (age.label(), *views)),
-            ),
-            also_viewed: AlsoViewed::of(&stats.audience.also_viewed).await?,
-            feedback: FeedbackView::of(&stats),
-            contributions: [Window::AllTime, Window::Last7, Window::Last30]
-                .map(|window| card(Measure::Contributions, window))
-                .to_vec(),
-            contributions_30: DayChart::contributions(last(30)),
-            contributions_90: DayChart::contributions(last(90)),
+            through: through.strftime("%B %-d, %Y").to_string(),
+            all_time: activity_cards(&stats, Window::AllTime),
+            last_month: activity_cards(&stats, Window::Last30),
+            views: daily.iter().map(|day| day.views).collect(),
+            visits: daily.iter().map(|day| day.visits).collect(),
+            saves: daily.iter().map(|day| day.saves).collect(),
+            days,
+            shares: Shares::of(&stats),
+            feedback: stats.feedback.clone(),
+            written,
+            contributions,
+            audience,
         })
     }
 }
 
-/// One measure over one window, beside every project's.
-#[derive(Clone)]
+/// The `count` days ending `through`, oldest first, and the counts of each,
+/// none on a day the snapshot has no counts for.
+fn last_days(known: &[DayCounts], through: Date, count: usize) -> (Vec<Date>, Vec<DayCounts>) {
+    let by_day: HashMap<&str, &DayCounts> =
+        known.iter().map(|day| (day.day.as_str(), day)).collect();
+    let days: Vec<Date> = (0..count as i64)
+        .rev()
+        .filter_map(|back| through.checked_sub(jiff::Span::new().days(back)).ok())
+        .collect();
+    let counts = days
+        .iter()
+        .map(|day| {
+            let key = day.to_string();
+            by_day.get(key.as_str()).map_or_else(
+                || DayCounts {
+                    day: key.clone(),
+                    ..DayCounts::default()
+                },
+                |counts| (*counts).clone(),
+            )
+        })
+        .collect();
+    (days, counts)
+}
+
+/// A figure, shown big, with what it counts.
 struct Card {
-    icon: &'static str,
     label: &'static str,
-    description: &'static str,
-    timeframe: &'static str,
-    figure: String,
-    median: MedAvg,
-    mean: MedAvg,
+    about: &'static str,
+    count: i64,
+
+    /// How it compares with other projects', while that's shown.
+    comparison: Option<Comparison>,
 }
 
 impl Card {
-    fn new(measure: Measure, window: Window, comparison: Comparison) -> Card {
-        let (icon, label, description) = match (measure, window) {
-            (Measure::Views, _) => (
-                "db-views",
-                "Views",
-                "How many times your project's page on SciStarter was viewed",
-            ),
-            (Measure::Visits, _) => (
-                "org-visits",
-                "Visits",
-                "A visit is when someone clicks from your SciStarter project page to your website",
-            ),
-            (Measure::Saves, _) => (
-                "db-bookmark",
-                "Saves",
-                "A save is when someone saves your project for later, which puts it in the saves area of their dashboard",
-            ),
-            (Measure::Joins, _) => (
-                "org-joins",
-                "Joins",
-                "A join is when someone marks in their SciStarter dashboard that they have joined your project, or when your project confirms their membership by reporting their participation",
-            ),
-            (Measure::Contributions, Window::AllTime) => {
-                ("org-contributions", "All-Time Contributions", "")
-            }
-            (Measure::Contributions, Window::Last7) => ("week", "Last Week's Contributions", ""),
-            (Measure::Contributions, Window::Last30) => {
-                ("month", "Last 30 Days' Contributions", "")
-            }
-        };
-
+    fn of(
+        stats: &ProjectStats,
+        measure: Measure,
+        window: Window,
+        label: &'static str,
+        about: &'static str,
+    ) -> Card {
+        let comparison = stats
+            .comparison(measure, window)
+            .copied()
+            .unwrap_or_default();
         Card {
-            icon,
             label,
-            description,
-            timeframe: match window {
-                Window::AllTime => "All-Time",
-                Window::Last30 => "30 Days",
-                Window::Last7 => "7 Days",
-            },
-            figure: thousands(comparison.value as i64),
-            median: MedAvg::median("Median across all projects", &comparison),
-            mean: MedAvg::mean("Mean across all projects", &comparison),
+            about,
+            count: comparison.value as i64,
+            comparison: COMPARISONS_SHOWN.then_some(comparison),
         }
     }
 }
 
-/// A figure placed on a line beside every project's median or mean, as
-/// orrery's comparison graph placed it.
-#[derive(Clone)]
-struct MedAvg {
-    label: String,
-    figure: String,
-    /// Where the projects' median or mean falls, as a percentage of the
-    /// line.
-    midline: f64,
-    /// Where this project falls, likewise.
-    dot: f64,
-    /// This project's figure, as the dot's tooltip gives it.
-    project: String,
+fn activity_cards(stats: &ProjectStats, window: Window) -> Vec<Card> {
+    vec![
+        Card::of(
+            stats,
+            Measure::Views,
+            window,
+            "Views",
+            "Times your project's page on SciStarter was viewed",
+        ),
+        Card::of(
+            stats,
+            Measure::Visits,
+            window,
+            "Visits",
+            "People who clicked through from your SciStarter page to your website",
+        ),
+        Card::of(
+            stats,
+            Measure::Saves,
+            window,
+            "Saves",
+            "People who saved your project to their SciStarter dashboard",
+        ),
+        Card::of(
+            stats,
+            Measure::Joins,
+            window,
+            "Joins",
+            "People who said in their dashboard that they joined, or whom your project confirmed through our Participant API",
+        ),
+    ]
 }
 
-impl MedAvg {
-    /// Against the median: the median sits mid-line and the project at its
-    /// percentile.
-    fn median(label: &str, comparison: &Comparison) -> MedAvg {
-        MedAvg {
-            label: label.to_string(),
-            figure: format!("{:.1}", comparison.median),
-            midline: 50.0,
-            dot: comparison.percentile.clamp(0.0, 100.0),
-            project: figure(comparison.value),
+fn contribution_cards(stats: &ProjectStats) -> Vec<Card> {
+    vec![
+        Card::of(
+            stats,
+            Measure::Contributions,
+            Window::AllTime,
+            "All time",
+            "Contributions reported all told",
+        ),
+        Card::of(
+            stats,
+            Measure::Contributions,
+            Window::Last7,
+            "Last 7 days",
+            "Contributions reported in the last 7 days",
+        ),
+        Card::of(
+            stats,
+            Measure::Contributions,
+            Window::Last30,
+            "Last 30 days",
+            "Contributions reported in the last 30 days",
+        ),
+    ]
+}
+
+/// The project's contributions, if its affiliate tools report them.
+struct ContributionsSection {
+    cards: Vec<Card>,
+    days: Vec<Date>,
+    daily: Vec<i64>,
+}
+
+/// The networks the share buttons offer, as the share log names them, in
+/// the order they're listed.
+const OFFERED: [&str; 4] = ["facebook", "twitter", "linkedin", "instagram"];
+
+/// A network, as the share log names it, as the page names it.
+fn network_label(network: &str) -> String {
+    match network {
+        "facebook" => "Facebook".to_owned(),
+        "twitter" => "X (Twitter)".to_owned(),
+        "linkedin" => "LinkedIn".to_owned(),
+        "instagram" => "Instagram".to_owned(),
+        "pinterest" => "Pinterest".to_owned(),
+        other => {
+            let mut letters = other.chars();
+            letters
+                .next()
+                .map(|first| first.to_uppercase().chain(letters).collect())
+                .unwrap_or_default()
         }
     }
-
-    /// Against the mean: both sit where they fall between zero and the
-    /// largest project's figure.
-    fn mean(label: &str, comparison: &Comparison) -> MedAvg {
-        let along = |value: f64| {
-            if comparison.max > 0.0 {
-                (100.0 * value / comparison.max).clamp(0.0, 100.0)
-            } else {
-                0.0
-            }
-        };
-
-        MedAvg {
-            label: label.to_string(),
-            figure: format!("{:.1}", comparison.mean),
-            midline: along(comparison.mean),
-            dot: along(comparison.value),
-            project: figure(comparison.value),
-        }
-    }
 }
 
-/// A figure as the page shows it: whole numbers grouped, fractions to one
-/// place.
-fn figure(value: f64) -> String {
-    if value.fract() == 0.0 {
-        thousands(value as i64)
-    } else {
-        format!("{value:.1}")
-    }
+/// How many times the project was shared to each network: all told, and in
+/// the last 30 days.
+struct Shares {
+    total: i64,
+    recent: i64,
+    /// The networks worth listing: those offered, and any other it was ever
+    /// shared to.
+    listed: Vec<(String, i64, i64)>,
 }
 
-/// A `YYYY-MM-DD` day as the page names it: `Nov 16`, or `Nov 16, 2026`
-/// with the year.
-fn day_label(day: &str, with_year: bool) -> String {
-    match day.parse::<Date>() {
-        Ok(date) if with_year => date.strftime("%b %-d, %Y").to_string(),
-        Ok(date) => date.strftime("%b %-d").to_string(),
-        Err(_) => day.to_string(),
-    }
-}
-
-/// Counts by day, drawn as bars with lines over them on one scale. The
-/// chart's own units are 10 across per day and 100 up, stretched to fit.
-struct DayChart {
-    width: usize,
-    bars: Vec<ChartBar>,
-    lines: Vec<ChartLine>,
-    /// The largest count, which the top of the chart stands for.
-    top: String,
-    first: String,
-    middle: String,
-    last: String,
-}
-
-struct ChartBar {
-    x: f64,
-    y: f64,
-    height: f64,
-    title: String,
-}
-
-struct ChartLine {
-    class: &'static str,
-    points: String,
-}
-
-const CHART_HEIGHT: f64 = 100.0;
-const DAY_WIDTH: f64 = 10.0;
-
-impl DayChart {
-    /// Views as bars, and visits and saves as lines over them, as orrery's
-    /// conversion chart drew them.
-    fn conversions(days: &[DayCounts]) -> DayChart {
-        DayChart::new(
-            days,
-            |day| day.views,
-            &[
-                ("ps-line-visits", |day| day.visits),
-                ("ps-line-saves", |day| day.saves),
-            ],
-            |day| {
-                format!(
-                    "{}: {} views, {} visits, {} saves",
-                    day_label(&day.day, false),
-                    thousands(day.views),
-                    thousands(day.visits),
-                    thousands(day.saves)
-                )
-            },
-        )
-    }
-
-    fn contributions(days: &[DayCounts]) -> DayChart {
-        DayChart::new(
-            days,
-            |day| day.contributions,
-            &[],
-            |day| {
-                format!(
-                    "{}: {} contributions",
-                    day_label(&day.day, false),
-                    thousands(day.contributions)
-                )
-            },
-        )
-    }
-
-    fn new(
-        days: &[DayCounts],
-        bar: fn(&DayCounts) -> i64,
-        lines: &[(&'static str, fn(&DayCounts) -> i64)],
-        title: impl Fn(&DayCounts) -> String,
-    ) -> DayChart {
-        let top = days
-            .iter()
-            .flat_map(|day| {
-                std::iter::once(bar(day)).chain(lines.iter().map(|(_, line)| line(day)))
-            })
-            .max()
-            .unwrap_or(0);
-        let scale = |count: i64| {
-            if top > 0 {
-                CHART_HEIGHT * count as f64 / top as f64
-            } else {
-                0.0
-            }
-        };
-
-        let bars = days
-            .iter()
-            .enumerate()
-            .map(|(i, day)| {
-                let height = scale(bar(day));
-                ChartBar {
-                    x: i as f64 * DAY_WIDTH + 1.0,
-                    y: CHART_HEIGHT - height,
-                    height,
-                    title: title(day),
-                }
-            })
-            .collect();
-
-        let lines = lines
-            .iter()
-            .map(|(class, line)| ChartLine {
-                class,
-                points: days
-                    .iter()
-                    .enumerate()
-                    .map(|(i, day)| {
-                        format!(
-                            "{:.1},{:.1}",
-                            i as f64 * DAY_WIDTH + DAY_WIDTH / 2.0,
-                            CHART_HEIGHT - scale(line(day))
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            })
-            .collect();
-
-        let label = |i: usize| {
-            days.get(i)
-                .map(|day| day_label(&day.day, false))
+impl Shares {
+    fn of(stats: &ProjectStats) -> Shares {
+        let counts = |window| -> HashMap<String, i64> {
+            stats
+                .shares(window)
+                .map(|shares| {
+                    shares
+                        .platforms
+                        .iter()
+                        .map(|(network, comparison)| (network.clone(), comparison.value as i64))
+                        .collect()
+                })
                 .unwrap_or_default()
         };
+        let (all, recent) = (counts(Window::AllTime), counts(Window::Last30));
 
-        DayChart {
-            width: days.len() * DAY_WIDTH as usize,
-            bars,
-            lines,
-            top: thousands(top),
-            first: label(0),
-            middle: label(days.len() / 2),
-            last: label(days.len().saturating_sub(1)),
+        let mut others: Vec<&String> = all
+            .iter()
+            .filter(|(network, count)| !OFFERED.contains(&network.as_str()) && **count > 0)
+            .map(|(network, _)| network)
+            .collect();
+        others.sort();
+
+        let listed = OFFERED
+            .iter()
+            .map(|network| network.to_string())
+            .chain(others.into_iter().cloned())
+            .map(|network| {
+                let count =
+                    |counts: &HashMap<String, i64>| counts.get(&network).copied().unwrap_or(0);
+                (network_label(&network), count(&all), count(&recent))
+            })
+            .collect();
+
+        Shares {
+            total: all.values().sum(),
+            recent: recent.values().sum(),
+            listed,
         }
     }
 }
 
-/// A ring divided among a few figures, drawn as stroked circles whose
-/// circumference is 100.
-struct Donut {
-    segments: Vec<DonutSegment>,
+/// A reason someone gave in their own words for not joining.
+struct Written {
+    when: String,
+    reason: String,
+
+    /// Who gave it, as the public sees them, and their profile, if it's
+    /// public.
+    name: String,
+    profile: Option<String>,
 }
 
-struct DonutSegment {
-    class: &'static str,
-    /// The segment's share of the ring, 0 to 100.
-    share: f64,
-    /// Where it starts, as a stroke-dashoffset from the top of the ring.
-    offset: f64,
-}
-
-impl Donut {
-    fn of(parts: &[(&'static str, i64)]) -> Donut {
-        let total: i64 = parts.iter().map(|(_, count)| count).sum();
-        let mut start = 0.0;
-
-        let segments = parts
-            .iter()
-            .filter(|(_, count)| *count > 0 && total > 0)
-            .map(|(class, count)| {
-                let share = 100.0 * *count as f64 / total as f64;
-                let segment = DonutSegment {
-                    class,
-                    share,
-                    offset: 25.0 - start,
-                };
-                start += share;
-                segment
-            })
-            .collect();
-
-        Donut { segments }
-    }
-}
-
-/// A platform the share log names, as the page shows it.
-fn platform(name: &str) -> (&'static str, &'static str) {
-    match name {
-        "facebook" => ("Facebook", "ps-share-facebook"),
-        "twitter" => ("Twitter", "ps-share-twitter"),
-        "pinterest" => ("Pinterest", "ps-share-pinterest"),
-        "linkedin" => ("LinkedIn", "ps-share-linkedin"),
-        "instagram" => ("Instagram", "ps-share-instagram"),
-        _ => ("Other", "ps-share-other"),
-    }
-}
-
-/// Shares over one window.
-struct SharesView {
-    id: &'static str,
-    timeframe: &'static str,
-    total: String,
-    donut: Donut,
-    platforms: Vec<SharePlatformView>,
-}
-
-struct SharePlatformView {
-    label: &'static str,
-    class: &'static str,
-    count: String,
-    median: MedAvg,
-    mean: MedAvg,
-}
-
-impl SharesView {
-    fn of(shares: &ShareStats) -> SharesView {
-        let platforms: Vec<(&'static str, &'static str, &Comparison)> = shares
-            .platforms
-            .iter()
-            .map(|(name, comparison)| {
-                let (label, class) = platform(name);
-                (label, class, comparison)
-            })
-            .collect();
-
-        SharesView {
-            id: match shares.window {
-                Window::AllTime => "shares-all-time",
-                Window::Last30 => "shares-last-30",
-                Window::Last7 => "shares-last-7",
+impl Written {
+    /// The latest few written reasons for not joining `project_id`, newest
+    /// first.
+    async fn of(project_id: Ulid) -> Result<Vec<Written>, Error> {
+        let reasons: Vec<WrittenReason> = request(
+            "user.stats.written_reasons",
+            WrittenReasonsRequest {
+                project_id,
+                limit: WRITTEN_SHOWN,
             },
-            timeframe: match shares.window {
-                Window::AllTime => "All-Time",
-                Window::Last30 => "Last 30 Days",
-                Window::Last7 => "Last 7 Days",
-            },
-            total: thousands(shares.total),
-            donut: Donut::of(
-                &platforms
-                    .iter()
-                    .map(|(_, class, comparison)| (*class, comparison.value as i64))
-                    .collect::<Vec<_>>(),
-            ),
-            platforms: platforms
-                .into_iter()
-                .map(|(label, class, comparison)| SharePlatformView {
-                    label,
-                    class,
-                    count: figure(comparison.value),
-                    median: MedAvg::median(&format!("{label} Median"), comparison),
-                    mean: MedAvg::mean(&format!("{label} Average"), comparison),
-                })
-                .collect(),
-        }
-    }
-}
+        )
+        .await?;
 
-/// One bar of a horizontal bar chart.
-struct BarRow {
-    label: &'static str,
-    count: String,
-    /// The bar's length, as a percentage of the longest.
-    width: f64,
-}
-
-impl BarRow {
-    fn rows(counts: impl Iterator<Item = (&'static str, i64)>) -> Vec<BarRow> {
-        let counts: Vec<(&'static str, i64)> = counts.collect();
-        let top = counts.iter().map(|(_, count)| *count).max().unwrap_or(0);
-
-        counts
-            .into_iter()
-            .map(|(label, count)| BarRow {
-                label,
-                count: thousands(count),
-                width: if top > 0 {
-                    100.0 * count as f64 / top as f64
-                } else {
-                    0.0
-                },
+        try_join_all(reasons.into_iter().map(|written| async move {
+            let user: BasicInfo =
+                request("user.basic_info.by_user_id", written.user_id.to_string()).await?;
+            let when = written
+                .when
+                .parse::<jiff::Timestamp>()
+                .map(|when| when.strftime("%b %-d, %Y").to_string())
+                .unwrap_or_default();
+            Ok::<_, Error>(Written {
+                when,
+                reason: written.reason,
+                name: user.display_handle().to_owned(),
+                profile: crate::profile::public_link(&user),
             })
-            .collect()
+        }))
+        .await
     }
 }
 
-/// A project the viewers of this one also view.
-struct AlsoViewed {
+/// Who viewed the page, as of the snapshot.
+struct AudienceView {
+    members: i64,
+    day: String,
+    genders: Vec<(&'static str, i64)>,
+    ages: Vec<(&'static str, i64)>,
+    elsewhere: Vec<Elsewhere>,
+}
+
+/// A published project the members who viewed this one also viewed.
+struct Elsewhere {
     name: String,
     link: String,
     image: Option<String>,
-    goal: String,
-    views: String,
+    members: i64,
 }
 
-impl AlsoViewed {
-    async fn of(projects: &[(Ulid, i64)]) -> Result<Vec<AlsoViewed>, Error> {
-        let ids: Vec<String> = projects.iter().map(|(id, _)| id.to_string()).collect();
+impl AudienceView {
+    async fn of(stats: &ProjectStats, through: Date) -> Result<AudienceView, Error> {
+        let audience = &stats.audience;
+        let ids: Vec<String> = audience
+            .also_viewed
+            .iter()
+            .map(|(id, _)| id.to_string())
+            .collect();
         let summaries: HashMap<Ulid, EntitySummary> = entity_summary::lookup_batch(&ids)
             .await?
             .into_iter()
             .map(|summary| (summary.id, summary))
             .collect();
-        let goals = goals(&ids).await?;
 
-        // In the order the log service ranked them, most viewed first.
-        Ok(projects
-            .iter()
-            .filter_map(|(id, views)| {
-                let summary = summaries.get(id)?;
-                Some(AlsoViewed {
-                    name: summary.name.clone(),
-                    link: entity_summary::entity_link(summary),
-                    image: summary.image.clone(),
-                    goal: goals.get(id).cloned().unwrap_or_default(),
-                    views: thousands(*views),
+        Ok(AudienceView {
+            members: audience.members,
+            day: through.strftime("%B %-d, %Y").to_string(),
+            genders: audience
+                .by_gender
+                .iter()
+                .map(|(gender, count)| (gender.label(), *count))
+                .collect(),
+            ages: audience
+                .by_age
+                .iter()
+                .map(|(age, count)| (age.label(), *count))
+                .collect(),
+            // In the order the log service ranked them, most first.
+            elsewhere: audience
+                .also_viewed
+                .iter()
+                .filter_map(|(id, members)| {
+                    let summary = summaries.get(id)?;
+                    Some(Elsewhere {
+                        name: summary.name.clone(),
+                        link: entity_summary::entity_link(summary),
+                        image: summary.image.clone(),
+                        members: *members,
+                    })
                 })
-            })
-            .collect())
+                .collect(),
+        })
     }
 }
 
-/// The goal of each of the projects `ids` names.
-async fn goals(ids: &[String]) -> Result<HashMap<Ulid, String>, Error> {
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
+/// A labelled count, as a bar as long as its share of the longest.
+struct Bar {
+    label: String,
+    count: i64,
 
-    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-        r#"SELECT "project_id", "goal" FROM "projects" WHERE "project_id" IN ("#,
-    );
-    let mut list = query.separated(", ");
-    for id in ids {
-        list.push_bind(id);
-    }
-    query.push(")");
-
-    let rows: Vec<(String, String)> = query.build_query_as().fetch_all(db()).await?;
-
-    Ok(rows
-        .into_iter()
-        .filter_map(|(id, goal)| Some((id.parse().ok()?, goal)))
-        .collect())
+    /// Of the longest bar's, in percent.
+    length: f64,
 }
 
-/// Joins against the visitors who have not said whether they joined.
-struct FeedbackView {
-    joins: String,
-    unknown: String,
-    pie: Donut,
-    rows: Vec<[MedAvg; 4]>,
-}
-
-impl FeedbackView {
-    fn of(stats: &ProjectStats) -> FeedbackView {
-        let feedback = &stats.feedback;
-        let row = |name: &str, count: &Comparison, percent: &Comparison| {
-            [
-                MedAvg::median(&format!("{name} Median"), count),
-                MedAvg::mean(&format!("{name} Average"), count),
-                MedAvg::median(&format!("{name} Median (by percent)"), percent),
-                MedAvg::mean(&format!("{name} Average (by percent)"), percent),
-            ]
-        };
-
-        FeedbackView {
-            joins: figure(feedback.joins.value),
-            unknown: figure(feedback.unknown.value),
-            pie: Donut::of(&[
-                ("ps-feedback-joins", feedback.joins.value as i64),
-                ("ps-feedback-unknown", feedback.unknown.value as i64),
-            ]),
-            rows: vec![
-                row("Join", &feedback.joins, &feedback.joins_percent),
-                row("Unknown", &feedback.unknown, &feedback.unknown_percent),
-            ],
-        }
-    }
-}
-
-/// A [`MedAvg`] as the page draws it.
+/// Counts, as a list of bars.
 #[derive(TemplateOnce)]
-#[template(path = "pages/project_stats_med_avg.stpl.html")]
-struct MedAvgInclude<'a> {
-    graph: &'a MedAvg,
+#[template(path = "pages/project_stats_bars.stpl.html")]
+struct Bars {
+    /// What they count, for those who can't see them.
+    label: &'static str,
+    rows: Vec<Bar>,
+}
+
+fn bars<L: Into<String>>(label: &'static str, counts: impl IntoIterator<Item = (L, i64)>) -> Bars {
+    let counts: Vec<(String, i64)> = counts
+        .into_iter()
+        .map(|(label, count)| (label.into(), count))
+        .collect();
+    let longest = counts
+        .iter()
+        .map(|(_, count)| *count)
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    Bars {
+        label,
+        rows: counts
+            .into_iter()
+            .map(|(label, count)| Bar {
+                label,
+                count,
+                length: 100.0 * count as f64 / longest as f64,
+            })
+            .collect(),
+    }
 }
 
 /// A [`Card`] as the page draws it.
@@ -715,79 +660,102 @@ struct CardInclude<'a> {
     card: &'a Card,
 }
 
-/// A [`DayChart`] as the page draws it.
-#[derive(TemplateOnce)]
-#[template(path = "pages/project_stats_day_chart.stpl.html")]
-struct DayChartInclude<'a> {
-    chart: &'a DayChart,
-    /// What the chart shows, for those who cannot see it.
-    label: &'a str,
-}
-
-/// A [`Donut`] as the page draws it, with a figure in its middle.
-#[derive(TemplateOnce)]
-#[template(path = "pages/project_stats_donut.stpl.html")]
-struct DonutInclude<'a> {
-    donut: &'a Donut,
-    figure: &'a str,
-    caption: &'a str,
-}
-
-/// Rows of [`BarRow`] as the page draws them.
-#[derive(TemplateOnce)]
-#[template(path = "pages/project_stats_bars.stpl.html")]
-struct BarsInclude<'a> {
-    rows: &'a [BarRow],
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use assert2::check;
 
     #[test]
-    fn a_median_graph_places_the_project_at_its_percentile() {
-        let comparison = Comparison {
-            value: 12.0,
-            median: 4.0,
-            mean: 6.0,
-            max: 24.0,
-            percentile: 80.0,
-        };
-
-        let median = MedAvg::median("Median", &comparison);
-        check!(median.midline == 50.0);
-        check!(median.dot == 80.0);
-
-        let mean = MedAvg::mean("Mean", &comparison);
-        check!(mean.midline == 25.0);
-        check!(mean.dot == 50.0);
+    fn a_view_is_where_it_says_and_no_more() {
+        check!(View::default().url("inspector") == "/projects/inspector/stats");
+        let view = View::default()
+            .with_days(Days::Ninety)
+            .with_shares(ShareSpan::Month)
+            .with_contributions(Days::Ninety);
+        check!(
+            view.url("inspector") == "/projects/inspector/stats?days=90&shares=30&contributions=90"
+        );
     }
 
     #[test]
-    fn a_donut_starts_at_the_top_and_goes_round() {
-        let donut = Donut::of(&[("a", 1), ("b", 0), ("c", 3)]);
-
-        check!(donut.segments.len() == 2);
-        check!(donut.segments[0].share == 25.0);
-        check!(donut.segments[0].offset == 25.0);
-        check!(donut.segments[1].offset == 0.0);
+    fn bars_run_as_long_as_their_share_of_the_longest() {
+        let shown = bars("x", [("a", 4), ("b", 1), ("c", 0)]).rows;
+        check!(shown[0].length == 100.0);
+        check!(shown[1].length == 25.0);
+        check!(shown[2].length == 0.0);
+        check!(bars("x", [("a", 0)]).rows[0].length == 0.0);
     }
 
     #[test]
-    fn a_day_chart_scales_to_its_largest_count() {
-        let day = |day: &str, views, visits| DayCounts {
-            day: day.to_string(),
-            views,
-            visits,
+    fn the_days_shown_end_with_the_last_counted_and_fill_the_gaps() {
+        let known = [DayCounts {
+            day: "2026-11-15".to_owned(),
+            views: 3,
             ..DayCounts::default()
+        }];
+        let (days, counts) = last_days(&known, Date::constant(2026, 11, 16), 3);
+        check!(
+            days == [
+                Date::constant(2026, 11, 14),
+                Date::constant(2026, 11, 15),
+                Date::constant(2026, 11, 16)
+            ]
+        );
+        check!(counts.iter().map(|day| day.views).collect::<Vec<_>>() == [0, 3, 0]);
+    }
+
+    #[test]
+    fn shares_list_every_network_offered_and_any_other_used() {
+        let shared =
+            |platforms: Vec<(&str, f64)>, window| common::message::project_stats::ShareStats {
+                window,
+                total: 0,
+                platforms: platforms
+                    .into_iter()
+                    .map(|(name, value)| {
+                        (
+                            name.to_owned(),
+                            Comparison {
+                                value,
+                                ..Comparison::default()
+                            },
+                        )
+                    })
+                    .collect(),
+            };
+        let stats = ProjectStats {
+            updated: String::new(),
+            through: "2026-11-16".to_owned(),
+            measures: Vec::new(),
+            days: Vec::new(),
+            shares: vec![
+                shared(
+                    vec![("facebook", 2.0), ("pinterest", 1.0), ("myspace", 0.0)],
+                    Window::AllTime,
+                ),
+                shared(vec![("facebook", 1.0)], Window::Last30),
+            ],
+            audience: Default::default(),
+            feedback: Default::default(),
         };
-
-        let chart = DayChart::conversions(&[day("2026-11-15", 10, 20), day("2026-11-16", 5, 0)]);
-
-        check!(chart.top == "20");
-        check!(chart.bars[0].height == 50.0);
-        check!(chart.lines[0].points == "5.0,0.0 15.0,100.0");
-        check!(chart.first == "Nov 15");
+        let shares = Shares::of(&stats);
+        check!(shares.total == 3);
+        check!(shares.recent == 1);
+        let names: Vec<&str> = shares
+            .listed
+            .iter()
+            .map(|(name, _, _)| name.as_str())
+            .collect();
+        check!(
+            names
+                == [
+                    "Facebook",
+                    "X (Twitter)",
+                    "LinkedIn",
+                    "Instagram",
+                    "Pinterest"
+                ]
+        );
+        check!(shares.listed[0] == ("Facebook".to_owned(), 2, 1));
     }
 }

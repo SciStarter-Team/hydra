@@ -256,7 +256,6 @@ impl Where {
         address: &str,
     ) -> Where {
         match location_type {
-            "Online" => Where::Online,
             ANYWHERE => Where::Anywhere {
                 landuse: landuse.trim().to_owned(),
             },
@@ -330,7 +329,7 @@ mod tests {
 
     #[test]
     fn online_projects_say_virtual() {
-        assert_eq!(location("Online").label(), "Virtual");
+        assert_eq!(Where::Online.label(), "Virtual");
     }
 
     #[test]

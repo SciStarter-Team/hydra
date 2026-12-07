@@ -10,6 +10,7 @@ use ulid::Ulid;
 
 use super::{
     admission::{Admission, EventAdmission},
+    description::{whole_description, whole_html, whole_markdown},
     part_of::LargerEvent,
     registration::{EventRegistration, Registration},
     session::Session,
@@ -17,7 +18,10 @@ use super::{
 };
 use crate::{
     choice::{ChoiceList, ChoiceValue},
-    component::detail_page::PublishStatus,
+    component::{
+        detail_page::{PublishStatus, address::Address},
+        line_icon::LineIcon,
+    },
     project::location::LocationMode,
     search::link::FinderLink,
 };
@@ -55,14 +59,9 @@ pub enum Place {
         coverage: Option<String>,
     },
 
-    /// At an address. Each part is empty when the event didn't give it.
+    /// At an address.
     Venue {
-        name: String,
-        street: String,
-        city: String,
-        state: String,
-        zip: String,
-        country: String,
+        address: Address,
 
         /// Where it is on the map, when the event has been placed there.
         point: Option<Point>,
@@ -70,6 +69,52 @@ pub enum Place {
         /// Whether people can also join online.
         also_online: bool,
     },
+}
+
+/// How people attend an event, which its page and its finder card say
+/// before anything else, in the handoff's words: in person, virtual, both
+/// (hybrid), or wherever each person is. As orrery's `Attendance`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attendance {
+    InPerson,
+    Virtual,
+    Hybrid,
+    Anywhere,
+}
+
+impl Attendance {
+    /// How people attend an event held at `place`; nothing for a place
+    /// unstated. One across an area is in person there.
+    pub fn of(place: &Place) -> Option<Attendance> {
+        match place {
+            Place::Unstated => None,
+            Place::Virtual => Some(Attendance::Virtual),
+            Place::Anywhere => Some(Attendance::Anywhere),
+            Place::Area { .. } => Some(Attendance::InPerson),
+            Place::Venue {
+                also_online: true, ..
+            } => Some(Attendance::Hybrid),
+            Place::Venue { .. } => Some(Attendance::InPerson),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Attendance::InPerson => "In person",
+            Attendance::Virtual => Place::VIRTUAL,
+            Attendance::Hybrid => "Hybrid",
+            Attendance::Anywhere => "Participate anywhere",
+        }
+    }
+
+    pub fn icon(self) -> LineIcon {
+        match self {
+            Attendance::InPerson => LineIcon::Person,
+            Attendance::Virtual => LineIcon::Screen,
+            Attendance::Hybrid => LineIcon::Hybrid,
+            Attendance::Anywhere => LineIcon::Globe,
+        }
+    }
 }
 
 /// A place on the map.
@@ -129,12 +174,14 @@ impl Place {
                 coverage: stored.coverage,
             },
             Some(LocationMode::InPerson) => Place::Venue {
-                name: trimmed(stored.name),
-                street,
-                city,
-                state,
-                zip: trimmed(stored.zip),
-                country,
+                address: Address {
+                    name: trimmed(stored.name),
+                    street,
+                    city,
+                    state,
+                    zip: trimmed(stored.zip),
+                    country,
+                },
                 point: match (stored.latitude, stored.longitude) {
                     // Null Island is where an event lands that was never
                     // placed.
@@ -159,20 +206,7 @@ impl Place {
             Place::Virtual => vec![Place::VIRTUAL.to_owned()],
             Place::Anywhere => vec!["Anywhere on the planet".to_owned()],
             Place::Area { label, .. } => vec![label.clone()],
-            Place::Venue {
-                name,
-                street,
-                country,
-                ..
-            } => [
-                name.clone(),
-                street.clone(),
-                self.locality(),
-                country.clone(),
-            ]
-            .into_iter()
-            .filter(|line| !line.is_empty())
-            .collect(),
+            Place::Venue { address, .. } => address.lines(),
         }
     }
 
@@ -183,29 +217,6 @@ impl Place {
             _ => None,
         }
     }
-
-    /// A venue's town, state and postal code, on one line as an address
-    /// writes them: "Calverton, New York 11933". Empty for anything else.
-    pub fn locality(&self) -> String {
-        let Place::Venue {
-            city, state, zip, ..
-        } = self
-        else {
-            return String::new();
-        };
-
-        let region = joined([state.as_str(), zip.as_str()], " ");
-        joined([city.as_str(), region.as_str()], ", ")
-    }
-}
-
-/// The parts that aren't empty, joined with `separator`.
-fn joined<'a>(parts: impl IntoIterator<Item = &'a str>, separator: &str) -> String {
-    parts
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(separator)
 }
 
 /// An area's label, as orrery names one (`Where::new` for "NEAR"): its
@@ -260,12 +271,12 @@ pub struct EventDetail {
 
     pub admission: EventAdmission,
 
-    /// The description and how to participate, as stored (Quill Delta, or
-    /// what they were written in before), and as HTML that's safe to show.
+    /// The whole description ([`super::description`]): as rich text is stored
+    /// (Quill Delta, or what it was written in before), as HTML that's safe
+    /// to show, and as Markdown for machines.
     pub description: String,
     pub description_html: String,
-    pub how_to_join: String,
-    pub how_to_join_html: String,
+    pub description_markdown: String,
 
     /// Its formats, kinds of venue and programs, in list order; never
     /// Online, which its place says.
@@ -305,6 +316,16 @@ pub struct EventDetail {
 }
 
 impl EventDetail {
+    /// How people attend it, which its page says over its name.
+    pub fn attendance(&self) -> Option<Attendance> {
+        Attendance::of(&self.place)
+    }
+
+    /// Who may come ([`super::attendance::who_may_come`]).
+    pub fn who(&self) -> &str {
+        super::attendance::who_may_come(&self.limited_to)
+    }
+
     /// The event `event_id`, whose page is at `slug` and is `published` or
     /// not, as it's shown to someone who is staff or not (`is_staff`).
     pub async fn load(
@@ -444,10 +465,9 @@ impl EventDetail {
                 admission: Admission::parse(&row.admission),
                 cost: row.cost,
             },
-            description_html: crate::rich_text::html(&row.description),
-            description: row.description,
-            how_to_join_html: crate::rich_text::html(&row.how_to_join),
-            how_to_join: row.how_to_join,
+            description: whole_description(&row.description, &row.how_to_join),
+            description_html: whole_html(&row.description, &row.how_to_join),
+            description_markdown: whole_markdown(&row.description, &row.how_to_join),
             formats,
             venues,
             programs,
@@ -559,23 +579,7 @@ impl EventDetail {
             Place::Unstated | Place::Anywhere => String::new(),
             Place::Virtual => Place::VIRTUAL.into(),
             Place::Area { label, .. } => label.clone(),
-            Place::Venue {
-                name,
-                street,
-                country,
-                ..
-            } => {
-                let locality = self.place.locality();
-                joined(
-                    [
-                        name.as_str(),
-                        street.as_str(),
-                        locality.as_str(),
-                        country.as_str(),
-                    ],
-                    ", ",
-                )
-            }
+            Place::Venue { address, .. } => address.lines().join(", "),
         }
     }
 
@@ -591,13 +595,11 @@ impl EventDetail {
     }
 }
 
-/// The values of `list` that the event `id` picks, in list order, but
-/// Online, which its place says.
+/// The values of `list` that the event `id` picks, in list order.
 async fn picks(list: ChoiceList, id: &str) -> Result<Vec<FinderLink>, Error> {
     Ok(ChoiceValue::picked_by(list, id)
         .await?
         .iter()
-        .filter(|value| super::type_is_chosen(value))
         .map(FinderLink::to_events)
         .collect())
 }
@@ -608,6 +610,29 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::event::session::tests::{at, session};
+
+    /// How people attend follows from where an event is: one across an area
+    /// is in person, one at a venue that's also online is hybrid.
+    #[test]
+    fn how_people_attend_follows_from_the_place() {
+        let venue = |also_online| Place::Venue {
+            address: Address::default(),
+            point: None,
+            also_online,
+        };
+        let area = Place::Area {
+            label: "Long Island".into(),
+            coverage: None,
+        };
+        let attending = |place: &Place| Attendance::of(place).map(Attendance::label);
+        check!(attending(&Place::Unstated) == None);
+        check!(attending(&Place::Virtual) == Some("Virtual"));
+        check!(attending(&Place::Anywhere) == Some("Participate anywhere"));
+        check!(attending(&area) == Some("In person"));
+        check!(attending(&venue(false)) == Some("In person"));
+        check!(attending(&venue(true)) == Some("Hybrid"));
+        check!(Attendance::Hybrid.icon() == LineIcon::Hybrid);
+    }
 
     /// A published beach hike on the 25th of November 2026, which says
     /// nothing else.
@@ -625,8 +650,7 @@ pub(crate) mod tests {
             admission: EventAdmission::default(),
             description: String::new(),
             description_html: String::new(),
-            how_to_join: String::new(),
-            how_to_join_html: String::new(),
+            description_markdown: String::new(),
             formats: Vec::new(),
             venues: Vec::new(),
             programs: Vec::new(),
@@ -695,17 +719,18 @@ pub(crate) mod tests {
     fn a_venue_is_written_on_one_line_for_calendars() {
         let mut event = hike();
         event.place = Place::Venue {
-            name: "Wildwood State Park".into(),
-            street: "1368 Sound Avenue".into(),
-            city: "Calverton".into(),
-            state: "New York".into(),
-            zip: "11933".into(),
-            country: "United States".into(),
+            address: Address {
+                name: "Wildwood State Park".into(),
+                street: "1368 Sound Avenue".into(),
+                city: "Calverton".into(),
+                state: "New York".into(),
+                zip: "11933".into(),
+                country: "United States".into(),
+            },
             point: None,
             also_online: false,
         };
 
-        check!(event.place.locality() == "Calverton, New York 11933");
         check!(
             event.location_line()
                 == "Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States"

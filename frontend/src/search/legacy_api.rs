@@ -92,7 +92,8 @@ impl ApiQuery {
                 Vec::new()
             },
             ..FinderQuery::default()
-        };
+        }
+        .as_meant(lists);
 
         let page = last("page")
             .and_then(|page| page.parse::<u32>().ok())
@@ -420,9 +421,19 @@ mod tests {
             value(ChoiceList::Topic, 11, "Birds"),
             value(ChoiceList::Topic, 13, "Astronomy & Space"),
             value(ChoiceList::Activity, 40, "On a hike"),
+            value(ChoiceList::Activity, 34, "Exclusively virtual"),
         ]);
 
         ApiQuery::parse(query, &lists)
+    }
+
+    /// The retired activity "Exclusively virtual" is read as the Virtual
+    /// filter, as orrery's `find_projects` reads it.
+    #[test]
+    fn the_retired_virtual_activity_is_the_virtual_filter() {
+        let query = parse("activity=34");
+        check!(query.finder.activity.is_empty());
+        check!(query.finder.filters == [Filter::Online]);
     }
 
     #[test]

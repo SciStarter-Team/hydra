@@ -17,3 +17,145 @@
 .ss-entity-thumb-sm img {
     @apply max-w-full max-h-full object-contain;
 }
+
+/* The Visited projects (src/dashboard/visited.rs), each asking whether
+   they joined. On a phone, one to a row, the picture above; wider, two to
+   a row, the picture beside. */
+.visited-list {
+    display: grid;
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.visited-card {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--color-linework);
+    border-radius: 4px;
+    background-color: #fff;
+}
+
+.visited-thumb {
+    height: 8rem;
+}
+
+.visited-body {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.visited-when {
+    font-size: 0.875rem;
+    opacity: 0.8;
+}
+
+.visited-name {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+.visited-button {
+    width: 100%;
+    min-height: 44px;
+}
+
+/* "I decided not to join" opens to ask why; the box for their own words
+   only once they choose to give them. */
+.visited-decline > summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    list-style: none;
+    border: 1px solid var(--color-primary-action);
+    color: var(--color-primary-action);
+    cursor: pointer;
+}
+
+.visited-decline > summary::-webkit-details-marker {
+    display: none;
+}
+
+.visited-decline-form {
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.visited-decline-form label {
+    font-weight: 600;
+}
+
+.visited-decline-form select,
+.visited-decline-form textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid #8A8A8A;
+    border-radius: 4px;
+    background-color: #fff;
+    font: inherit;
+}
+
+.visited-decline-form:not(:has(option[value="other"]:checked)) .visited-words {
+    display: none;
+}
+
+.visited-words {
+    display: grid;
+    gap: 4px;
+}
+
+.visited-next {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.visited-next legend {
+    margin-bottom: 4px;
+    font-weight: 600;
+}
+
+.visited-next label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-weight: 400;
+}
+
+.visited-answered {
+    font-weight: 600;
+}
+
+.visited-count:not(:empty) {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background-color: var(--color-primary-action);
+    color: #fff;
+    font-size: 0.875rem;
+}
+
+@media (min-width: 768px) {
+    .visited-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .visited-card:not(.visited-answered) {
+        grid-template-columns: 8rem minmax(0, 1fr);
+        align-items: start;
+    }
+
+    .visited-thumb {
+        height: 6rem;
+    }
+}

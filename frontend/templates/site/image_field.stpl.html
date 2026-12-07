@@ -9,7 +9,7 @@
   <label for="add-image"><%= self.label %></label>
   <%+ url_input %>
   <div class="flex items-center gap-2 mt-1">
-    <input type="file" accept="image/*" name="file"
+    <input type="file" accept="image/*" name="file" data-image-upload
       class="text-sm text-neutral-mid cursor-pointer file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-primary-action file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90"
       hx-post="/add/upload-image" hx-encoding="multipart/form-data" hx-trigger="change"
       hx-vals='{"image_layout": "<%= self.layout.as_str() %>"}'
@@ -47,7 +47,7 @@
     <%+ crate::component::line_icon::LineIcon::Image.with_class("image-cover-icon") %>
     <span class="image-cover-add"><% if self.heading.is_some() { %>Upload image<% } else { %>Add a cover image<% } %></span>
     <span class="image-cover-change">Change image</span>
-    <input type="file" accept="image/jpeg,image/png" name="file" class="sr-only" data-problem-for="<%= ImageUrlInput::NAME %>"<% if self.heading.is_some() { %> aria-labelledby="image-label"<% } %><% if self.required { %> aria-required="true"<% } %><% if let Some(problem) = &self.problem { %> aria-invalid="true" aria-describedby="<%= problem %> <%= IMAGE_HELP_ID %>"<% } else { %> aria-describedby="<%= IMAGE_HELP_ID %>"<% } %>
+    <input type="file" accept="image/jpeg,image/png" name="file" class="sr-only" data-image-upload data-problem-for="<%= ImageUrlInput::NAME %>"<% if self.heading.is_some() { %> aria-labelledby="image-label"<% } %><% if self.required { %> aria-required="true"<% } %><% if let Some(problem) = &self.problem { %> aria-invalid="true" aria-describedby="<%= problem %> <%= IMAGE_HELP_ID %>"<% } else { %> aria-describedby="<%= IMAGE_HELP_ID %>"<% } %>
       hx-post="/add/upload-image" hx-encoding="multipart/form-data" hx-trigger="change"
       hx-vals='{"image_layout": "<%= self.layout.as_str() %>"}'
       hx-target="#add-image-status" hx-swap="innerHTML">

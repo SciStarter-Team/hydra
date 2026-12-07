@@ -105,6 +105,31 @@ pub fn local_time_range(begin: &str, end: &str, format: TimeFormat) -> String {
     )
 }
 
+/// The days from `first` to `last` in `format`, one that says no time of
+/// day: a `<time>` whose `datetime` is a date, not an instant, which
+/// `local_time.js` writes as that same date for every reader, as an all-day
+/// session's days are the same wherever they're read
+/// ([`crate::event::session::SessionDays`]). The script writes what the
+/// first and last share only once.
+pub fn local_days(first: civil::Date, last: civil::Date, format: TimeFormat) -> String {
+    let text = |day: civil::Date| match day.to_zoned(TimeZone::UTC) {
+        Ok(midnight) => fallback(midnight.timestamp(), format),
+        Err(_) => day.to_string(),
+    };
+    if last > first {
+        format!(
+            r#"<time datetime="{first}" data-end="{last}" data-format="{format}">{} &ndash; {}</time>"#,
+            text(first),
+            text(last)
+        )
+    } else {
+        format!(
+            r#"<time datetime="{first}" data-format="{format}">{}</time>"#,
+            text(first)
+        )
+    }
+}
+
 /// Whose clocks a time is told on.
 #[derive(Debug, Clone, Copy)]
 pub enum Clocks<'a> {

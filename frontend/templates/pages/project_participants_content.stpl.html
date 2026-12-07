@@ -1,70 +1,99 @@
-<div class="ss-participants">
-  <p class="pm-note">Everyone who has joined your project, and everyone who has saved it without joining. Star people to keep track of them, and write to the people you pick. Only you, the project's other editors, and SciStarter staff can see this page. People who have asked SciStarter to keep their participation private are not listed.</p>
+<%# The Volunteer Manager tab (crate::project::participants), as orrery's
+    project/volunteers.stpl.html. %>
+<% let applied = self.view.applied(); let columns = columns(&self.terms); let slug = &self.slug; %>
+<section class="volunteers" aria-label="Participants">
+  <p class="editor__note">Keep track of who has joined your project, and message them. Their replies arrive in the <a href="<%= EditorPage::Messages.path(slug) %>">Messages</a> tab.</p>
 
-  <%# The filters are an ordinary GET back to this page, so they work with no
-      JavaScript; HTMX fetches the same address and lifts the roster out of
-      the response, keeping the address bar honest. %>
-  <div id="pm-roster">
-    <form method="get" action="<%= self.here %>" class="pm-filters"
-          hx-get="<%= self.here %>" hx-trigger="submit, change"
-          hx-target="#pm-roster" hx-select="#pm-roster" hx-swap="outerHTML" hx-push-url="true">
-      <label>
-        <span>Type</span>
-        <select name="kind">
-          <option value="">Everyone</option>
-          <% for choice in &self.kinds { %>
-          <option value="<%= choice.key %>"<% if choice.selected { %> selected<% } %>><%= choice.label %></option>
-          <% } %>
-        </select>
-      </label>
-      <label>
-        <span>Star</span>
-        <select name="starred">
-          <option value="">Everyone</option>
-          <% for choice in &self.stars { %>
-          <option value="<%= choice.key %>"<% if choice.selected { %> selected<% } %>><%= choice.label %></option>
-          <% } %>
-        </select>
-      </label>
-      <label class="pm-search">
-        <span>Name</span>
-        <input type="search" name="q" value="<%= self.search %>">
-      </label>
-      <button type="submit" class="btn btn-secondary">Filter</button>
-    </form>
+  <form class="volunteers-filters" method="get" action="<%= path(slug) %>" data-volunteer-filters data-applied-relation="<%= self.view.relation.map_or("", |relation| relation.key()) %>" data-applied-starred="<%= self.view.starred.key() %>" data-applied-q="<%= self.view.q.trim() %>">
+    <div class="volunteers-filter">
+      <label for="volunteers-relation">Taking part</label>
+      <select id="volunteers-relation" name="relation">
+        <option value="">Joined or saved</option>
+        <% for relation in ParticipantKind::ALL { %>
+        <option value="<%= relation.key() %>"<% if self.view.relation == Some(relation) { %> selected<% } %>><%= relation.label() %></option>
+        <% } %>
+      </select>
+    </div>
+    <div class="volunteers-filter">
+      <label for="volunteers-starred">Starred</label>
+      <select id="volunteers-starred" name="starred">
+        <% for starred in Starred::ALL { %>
+        <option value="<%= starred.key() %>"<% if self.view.starred == starred { %> selected<% } %>><%= starred.label() %></option>
+        <% } %>
+      </select>
+    </div>
+    <div class="volunteers-filter volunteers-search">
+      <label for="volunteers-q">Name, username, or ID</label>
+      <input type="search" id="volunteers-q" name="q" value="<%= self.view.q.trim() %>">
+    </div>
+    <% if let Some(sort) = self.view.sort { %><input type="hidden" name="sort" value="<%= sort.key() %>"><% } %>
+    <% if let Some(order) = self.view.order { %><input type="hidden" name="order" value="<%= order.key() %>"><% } %>
+    <button type="submit" class="project__button">Apply</button>
+    <p class="volunteers-unapplied" data-unapplied hidden>These filters aren't applied yet: press Apply to list the participants they choose.</p>
+  </form>
 
-    <p class="pm-total" role="status"><%= thousands(self.total as i64) %> <% if self.total == 1 { %>person<% } else { %>people<% } %></p>
+  <% if !applied.is_empty() { %>
+  <ul class="volunteers-applied" aria-label="Filters applied">
+    <% for (label, without) in &applied { %>
+    <li><a class="detail__small-button" href="<%= without.url(slug) %>" aria-label="Remove the filter <%= label %>"><%= label %> <span aria-hidden="true">&times;</span></a></li>
+    <% } %>
+    <% if applied.len() > 1 { %>
+    <li><a class="volunteers-clear" href="<%= self.view.unfiltered().url(slug) %>">Remove every filter</a></li>
+    <% } %>
+  </ul>
+  <% } %>
+
+  <div id="volunteer-recipients">
+    <input type="hidden" name="relation" value="<%= self.view.relation.map_or("", |relation| relation.key()) %>">
+    <input type="hidden" name="starred" value="<%= self.view.starred.key() %>">
+    <input type="hidden" name="q" value="<%= self.view.q.trim() %>">
+    <% for row in &self.rows { %><input type="hidden" name="shown" value="<%= row.participant.user_id | disp %>"><% } %>
+
+    <div class="volunteers-toolbar">
+      <p class="volunteers-count" role="status"><%= thousands(i64::from(self.matching)) %> <% if self.matching == 1 { %>participant<% } else { %>participants<% } %><% if !applied.is_empty() { %> chosen by the filters<% } %></p>
+      <% if self.matching > 0 { %>
+      <button type="button" class="project__button" data-open-dialog="volunteer-message-dialog">Message participants</button>
+      <% } %>
+    </div>
 
     <% if self.rows.is_empty() { %>
-    <p class="pm-note">Nobody on the list matches.</p>
+    <p class="volunteers-empty"><% if applied.is_empty() { %>No one has joined or saved the project yet.<% } else { %>No participants match these filters.<% } %></p>
     <% } else { %>
-    <div class="pm-table-wrap">
-      <table class="pm-table">
+    <div class="volunteers-table">
+      <table class="volunteers-list">
         <thead>
           <tr>
-            <th scope="col"><span class="sr-only">Pick</span></th>
-            <th scope="col"><span class="sr-only">Star</span></th>
-            <th scope="col">Name</th>
-            <th scope="col">Type</th>
-            <th scope="col">Since</th>
-            <th scope="col">Contacted</th>
-            <th scope="col">Activity</th>
-            <% if self.asks_consent { %><th scope="col">Consented</th><% } %>
-            <% if self.is_affiliate { %><th scope="col" class="text-right">Contributions</th><% } %>
+            <th scope="col" class="volunteers-check"><label class="volunteers-check-target"><input type="checkbox" data-check-all aria-label="Check everyone on this page"></label></th>
+            <% for column in columns.iter().copied() { %>
+            <th scope="col"<% if self.view.sort() == column { %> aria-sort="<%= self.view.order().key() %>"<% } %>>
+              <a href="<%= self.view.sorted_by(column).url(slug) %>"><%= column_label(column) %><% if self.view.sort() == column { %> <span aria-hidden="true"><% if self.view.order() == SortOrder::Ascending { %>&#9650;<% } else { %>&#9660;<% } %></span><% } %></a>
+            </th>
+            <% } %>
           </tr>
         </thead>
         <tbody>
-          <% for row in self.rows { %>
+          <% for row in &self.rows { let participant = &row.participant; %>
           <tr>
-            <td><input type="checkbox" name="to[]" value="<%= row.user_id | disp %>" form="pm-message" aria-label="Pick <%= row.name %>"></td>
-            <td><%+ row.star %></td>
-            <td><a href="<%= row.profile %>"><%= row.name %></a></td>
-            <td><%= row.kind %></td>
-            <td><%= row.since %></td>
-            <%+ ContactedCell { id: row.contacted_id, contacted: row.contacted, oob: false } %>
-            <td><%= row.activity %></td>
-            <% if self.asks_consent { %><td><% if let Some(consented) = &row.consented { %><%= consented %><% } %></td><% } %>
-            <% if self.is_affiliate { %><td class="text-right"><%= row.contributions %></td><% } %>
+            <td class="volunteers-check"><label class="volunteers-check-target"><input type="checkbox" name="to" value="<%= participant.user_id | disp %>" aria-label="Check <%= shown_name(&participant.name) %>" data-check></label></td>
+            <% for column in columns.iter().copied() { %>
+            <% match column { SortBy::Name => { %>
+            <th scope="row"><a href="/profile/<%= participant.user_id | disp %>"<% if participant.name.trim().is_empty() { %> class="volunteers-none"<% } %>><%= shown_name(&participant.name) %></a></th>
+            <% } SortBy::Relation => { %>
+            <td><%= participant.kind.label() %></td>
+            <% } SortBy::Since => { %>
+            <td><time datetime="<%= &participant.since %>"><%= date(&participant.since) %></time></td>
+            <% } SortBy::LastActive => { %>
+            <td><time datetime="<%= &row.last_active %>"><%= date(&row.last_active) %></time></td>
+            <% } SortBy::Contacted => { %>
+            <%+ ContactedCell { user: participant.user_id, contacted: row.contacted.as_deref().map(date), oob: false } %>
+            <% } SortBy::Contributions => { %>
+            <td class="volunteers-number"><%= thousands(row.contributions) %></td>
+            <% } SortBy::Consent => { %>
+            <td><% if let Some(consented) = &participant.consented { %><time datetime="<%= consented %>"><%= date(consented) %></time><% if !consent_is_current(Some(consented), self.terms.consent.flatten()) { %> <span class="volunteers-outdated">to an earlier statement</span><% } %><% } else { %><span class="volunteers-none">Not given</span><% } %></td>
+            <% } SortBy::Starred => { %>
+            <td class="volunteers-starred"><%+ StarButton { slug: slug.clone(), user: participant.user_id, name: participant.name.clone(), relation: participant.kind, starred: participant.starred } %></td>
+            <% } } %>
+            <% } %>
           </tr>
           <% } %>
         </tbody>
@@ -72,29 +101,28 @@
     </div>
 
     <% if self.pages > 1 { %>
-    <nav class="pm-pages" aria-label="Pages of the list">
-      <% if let Some(previous) = &self.previous { %><a href="<%= previous %>" hx-get="<%= previous %>" hx-target="#pm-roster" hx-select="#pm-roster" hx-swap="outerHTML" hx-push-url="true">&larr; Previous</a><% } %>
-      <span>Page <%= self.page %> of <%= self.pages %></span>
-      <% if let Some(next) = &self.next { %><a href="<%= next %>" hx-get="<%= next %>" hx-target="#pm-roster" hx-select="#pm-roster" hx-swap="outerHTML" hx-push-url="true">Next &rarr;</a><% } %>
+    <nav class="volunteers-pages" aria-label="Pages">
+      <% if self.view.page() > 0 { %><a href="<%= self.view.at_page(self.view.page() - 1).url(slug) %>" rel="prev">&larr; Previous</a><% } %>
+      <span>Page <%= self.view.page() + 1 %> of <%= thousands(i64::from(self.pages)) %></span>
+      <% if self.view.page() + 1 < self.pages { %><a href="<%= self.view.at_page(self.view.page() + 1).url(slug) %>" rel="next">Next &rarr;</a><% } %>
     </nav>
     <% } %>
     <% } %>
-  </div>
 
-  <form id="pm-message" class="pm-message" hx-post="<%= self.message_path %>" hx-target="#pm-message-result" hx-swap="innerHTML">
-    <h2>Write to the people you picked</h2>
-    <p class="pm-note">Sent as <strong><%= self.name %></strong>. Each person receives it as a private message they can reply to, and it is delivered immediately.</p>
-    <label>
-      <span>Subject</span>
-      <input name="subject" type="text" required>
-    </label>
-    <label>
-      <span>Message</span>
-      <textarea name="body" rows="6" required></textarea>
-    </label>
-    <div id="pm-message-result"></div>
-    <div class="flex justify-end">
-      <button type="submit" class="btn btn-primary">Send</button>
-    </div>
-  </form>
-</div>
+    <dialog class="detail__dialog" id="volunteer-message-dialog" aria-labelledby="volunteer-message-title" data-message-dialog>
+      <div class="detail__dialog-head">
+        <h2 id="volunteer-message-title">Message participants</h2>
+        <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+      </div>
+      <p class="editor__note">Sent as the project, without waiting for review.</p>
+      <fieldset class="volunteers-audience">
+        <legend>Send it to</legend>
+        <label><input type="radio" name="audience" value="checked" checked> <span>The participants checked (<span data-checked-count>0</span>)</span></label>
+        <label><input type="radio" name="audience" value="matching"> <span>All <%= thousands(i64::from(self.matching)) %> <% if self.matching == 1 { %>participant<% } else { %>participants<% } %><% if !applied.is_empty() { %> the filters choose<% } %>, on every page</span></label>
+      </fieldset>
+      <%+ self.message %>
+    </dialog>
+  </div>
+</section>
+<script src="/-static/js/detail-dialogs.js" defer></script>
+<script src="/-static/js/volunteers.js" defer></script>

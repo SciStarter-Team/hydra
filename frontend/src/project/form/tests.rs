@@ -20,6 +20,7 @@ use crate::{
     api::fields::{Fixed, Listing},
     choice::{CheckboxOption, ChoiceCheckboxes, ChoiceLists, ChoiceValue},
     component::{
+        detail_page::name::NAME_LIMIT,
         floating_field::{FormError, FormErrors},
         image_field::{ImageField, ImageLayout, ImageUrlInput},
         location_picker::RegionEditor,
@@ -384,6 +385,31 @@ fn an_edit_is_checked_only_where_it_changes() {
 }
 
 #[test]
+fn a_name_is_held_to_the_limit_unless_kept_as_saved() {
+    let longer = "é".repeat(NAME_LIMIT + 1);
+    let mut values = filled();
+    values.name = "é".repeat(NAME_LIMIT);
+    check!(check_form(&values, &Original::New, &Managers::Unchanged).is_empty());
+    values.name = longer.clone();
+    let errors = check_form(&values, &Original::New, &Managers::Unchanged);
+    check!(messages(&errors) == ["Shorten the name to 80 characters or fewer."]);
+
+    // A project saved with a longer name keeps it through an edit, but not
+    // a change to it.
+    let project = ProjectAll {
+        project_id: Ulid::new(),
+        name: longer.clone(),
+        ..ProjectAll::default()
+    };
+    let original = Original::Saved(Box::new(saved(project)));
+    let mut values = original.saved().unwrap().values.clone();
+    check!(check_form(&values, &original, &Managers::Unchanged).is_empty());
+    values.name = format!("{longer}!");
+    let errors = check_form(&values, &original, &Managers::Unchanged);
+    check!(messages(&errors) == ["Shorten the name to 80 characters or fewer."]);
+}
+
+#[test]
 fn links_addresses_dates_and_numbers_are_checked_as_such() {
     let mut values = filled();
     values
@@ -407,7 +433,7 @@ fn links_addresses_dates_and_numbers_are_checked_as_such() {
     );
     check!(problem(&errors, "end").as_deref() == Some("The project can't end before it begins."));
     check!(problem(&errors, "begin").as_deref() == Some("The project can't end before it begins."));
-    check!(problem(&errors, "month_completed").as_deref() == Some("Enter a month from 1 to 12."));
+    check!(problem(&errors, "month_completed").as_deref() == Some("Choose a month."));
     check!(problem(&errors, "year_completed").as_deref() == Some("Enter a year, such as 2024."));
     check!(problem(&errors, "total_expense").as_deref() == Some("Enter an amount, such as 12.50."));
 }
@@ -544,6 +570,20 @@ fn a_new_projects_form_is_the_add_form() {
     check!(html.contains(r#"value="ANY" checked"#));
     check!(html.contains(r#"data-when="near""#));
     check!(html.contains(r#"data-related="part_of" data-single"#));
+}
+
+/// "On demand" and "In person" aren't offered, but a project that said
+/// either keeps it through an edit.
+#[test]
+fn a_retired_way_of_taking_part_is_kept_but_not_offered() {
+    let html = shell(&Original::New, filled(), FormErrors::new())
+        .render_once()
+        .unwrap();
+    check!(html.contains(r#"<input type="hidden" name="on_demand" value="yes">"#));
+    check!(!html.contains(r#"type="checkbox" name="on_demand""#));
+    check!(!html.contains("name=\"in_person\""));
+    check!(html.contains(r#"type="checkbox" name="outdoors" value="yes" checked"#));
+    check!(html.contains("How long each time"));
 }
 
 #[test]

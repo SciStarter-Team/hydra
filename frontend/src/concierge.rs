@@ -722,11 +722,7 @@ async fn visitor_context(client_ip: Option<std::net::IpAddr>, user: Option<&Basi
             common::service::request("location.ip", addr.to_string())
                 .await
                 .unwrap_or_default();
-        let display = if !location.city_name.is_empty() && !location.region_name.is_empty() {
-            format!("{}, {}", location.city_name, location.region_name)
-        } else {
-            location.city_name.clone()
-        };
+        let display = crate::search::location::Location::of_visitor(&location).name;
         if !display.is_empty() {
             parts.push(format!("approximate location: {}", display));
         }

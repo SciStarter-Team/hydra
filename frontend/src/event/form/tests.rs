@@ -17,9 +17,9 @@ use super::{
 };
 use crate::{
     add::TagInput,
-    choice::{ChoiceList, ChoiceValue, OrreryValue},
+    choice::{ChoiceList, ChoiceValue},
     component::{
-        detail_page::PublishStatus,
+        detail_page::{PublishStatus, name::NAME_LIMIT},
         floating_field::{FormError, FormErrors},
         image_field::{ImageField, ImageLayout, ImageUrlInput},
         location_picker::LocationPicker,
@@ -169,7 +169,6 @@ fn a_virtual_event_says_how_people_join() {
         ("url", ""),
         ("registration", "optional"),
         ("ticket_url", ""),
-        ("how_to_join", " "),
     ];
     let refused = submit_event(&nothing).unwrap_err();
     check!(refused.is_told_under("url"));
@@ -180,7 +179,6 @@ fn a_virtual_event_says_how_people_join() {
     );
 
     for (field, value) in [
-        ("how_to_join", "Dial 555-0100"),
         ("url", "https://example.org/bioblitz"),
         ("ticket_url", "https://example.org/register"),
     ] {
@@ -315,10 +313,7 @@ fn everyone_is_welcome_unless_the_event_is_for_a_specific_audience() {
 fn a_specific_audience_is_named_briefly() {
     let refused = submit_event(&[("attendance", "limited"), ("limited_to", " ")]).unwrap_err();
     check!(refused.is_about("limited_to"));
-    check!(
-        refused.message
-            == "Say who the event is for, such as \u{201c}Educators\u{201d} or \u{201c}Girl Scouts.\u{201d}"
-    );
+    check!(refused.message == "Say who the event is for.");
 
     let at_limit = "é".repeat(rules::LIMITED_TO_LIMIT);
     let event = submit_event(&[("attendance", "limited"), ("limited_to", &at_limit)]).unwrap();
@@ -393,7 +388,6 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
         },
         just_saved: false,
         kept_admission: None,
-        asks_how_to_join: false,
         rewrite: RewriteOffer::new(Described::Event, "event-description"),
         action: ADD_PATH.to_string(),
     }
@@ -478,8 +472,10 @@ fn the_audience_is_asked_under_its_answer() {
     check!(specific < field && field < answers_end);
     check!(html.contains("Who is this event for?"));
     check!(html.contains(
-        r#"placeholder="e.g., Educators, library cardholders, Girl Scouts, registered volunteers""#
+        r#"<p id="limited-to-help" class="field-help">Such as educators, library cardholders, Girl Scouts, or registered volunteers.</p>"#
     ));
+    check!(html.contains(r#"aria-describedby="limited-to-help limited-to-count""#));
+    check!(!html.contains(r#"name="limited_to" placeholder"#));
 
     let refused = submit_event(&[("attendance", "limited"), ("limited_to", "")]).unwrap_err();
     let values = FormValues {
@@ -823,10 +819,27 @@ fn a_new_event_picks_at_least_one_topic_and_at_most_three() {
 }
 
 #[test]
-fn a_new_events_name_may_be_of_any_length() {
-    let long = "é".repeat(500);
-    let event = submit_event(&[("name", &long)]).unwrap();
-    check!(event.name == long);
+fn a_name_is_held_to_the_limit_unless_kept_as_saved() {
+    let longest = "é".repeat(NAME_LIMIT);
+    let longer = "é".repeat(NAME_LIMIT + 1);
+    check!(submit_event(&[("name", &longest)]).unwrap().name == longest);
+    let refused = submit_event(&[("name", &longer)]).unwrap_err();
+    check!(refused.is_about("name"));
+    check!(refused.message == "Shorten the name to 80 characters or fewer.");
+
+    // An event saved with a longer name, as an import may have made it,
+    // keeps it through an edit, but not a change to it.
+    let original = match saved_event(&[], &["2099-11-01T16:00:00Z"]) {
+        Original::Saved(mut saved) => {
+            saved.event.name = longer.clone();
+            Original::Saved(saved)
+        }
+        Original::New => unreachable!(),
+    };
+    check!(submit_edit(&original, &[("name".to_string(), longer.as_str())]).is_ok());
+    let changed = format!("{longer}!");
+    let refused = submit_edit(&original, &[("name".to_string(), changed.as_str())]).unwrap_err();
+    check!(refused.is_about("name"));
 }
 
 #[test]
@@ -938,24 +951,17 @@ fn each_mode_has_orrerys_location_type() {
     }
 }
 
-/// The event types saved for an event in `mode` with BioBlitz, Library,
-/// City Nature Challenge and Online ticked, with Online in `online`'s
-/// list.
-fn types_ticked_in(mode: &str, online: &ChoiceValue) -> BTreeMap<ChoiceList, BTreeSet<String>> {
-    let online_field = match online.list {
-        ChoiceList::EventFormat => "formats",
-        ChoiceList::EventProgram => "programs",
-        list => panic!("{list:?} isn't a list of several answers"),
-    };
+/// The event types saved for an event in `mode` with BioBlitz, Library and
+/// City Nature Challenge ticked.
+fn types_ticked_in(mode: &str) -> BTreeMap<ChoiceList, BTreeSet<String>> {
     let body = format!(
         "location_mode={mode}&formats[]=bioblitz&venue=library\
-         &programs[]=city-nature-challenge&{online_field}[]={}",
-        online.slug
+         &programs[]=city-nature-challenge"
     );
     let form: EventForm = serde_qs::Config::new(10, false)
         .deserialize_bytes(body.as_bytes())
         .unwrap();
-    event_type_picks(&form, Some(online))
+    event_type_picks(&form)
 }
 
 fn saved(picks: &BTreeMap<ChoiceList, BTreeSet<String>>, list: ChoiceList) -> Vec<&str> {
@@ -967,23 +973,17 @@ fn saved(picks: &BTreeMap<ChoiceList, BTreeSet<String>>, list: ChoiceList) -> Ve
         .collect()
 }
 
+/// Where an event is held is its location's to say: no type is added for
+/// an online one, and a kind of venue is kept only at an address.
 #[test]
-fn online_comes_from_the_toggle_and_a_venue_only_with_an_address() {
-    let online = ChoiceValue::sample(ChoiceList::EventFormat, "online", "Online", Some(405));
-    check!(OrreryValue::EVENT_ONLINE.is(&online));
-
-    let picks = types_ticked_in("in_person", &online);
+fn the_types_are_what_was_ticked_and_a_venue_only_with_an_address() {
+    let picks = types_ticked_in("in_person");
     check!(saved(&picks, ChoiceList::EventFormat) == ["bioblitz"]);
     check!(saved(&picks, ChoiceList::EventVenue) == ["library"]);
     check!(saved(&picks, ChoiceList::EventProgram) == ["city-nature-challenge"]);
 
-    let picks = types_ticked_in("online", &online);
-    check!(saved(&picks, ChoiceList::EventFormat) == ["bioblitz", "online"]);
-    check!(saved(&picks, ChoiceList::EventVenue).is_empty());
-    check!(saved(&picks, ChoiceList::EventProgram) == ["city-nature-challenge"]);
-
-    for mode in ["anywhere", "region"] {
-        let picks = types_ticked_in(mode, &online);
+    for mode in ["online", "anywhere", "region"] {
+        let picks = types_ticked_in(mode);
         check!(
             saved(&picks, ChoiceList::EventFormat) == ["bioblitz"],
             "{mode}"
@@ -994,29 +994,6 @@ fn online_comes_from_the_toggle_and_a_venue_only_with_an_address() {
             "{mode}"
         );
     }
-}
-
-#[test]
-fn online_is_known_by_orrerys_id_in_whichever_list_it_is() {
-    let renamed = ChoiceValue::sample(ChoiceList::EventFormat, "online", "Virtual", Some(405));
-    check!(OrreryValue::EVENT_ONLINE.is(&renamed));
-    check!(!OrreryValue::EVENT_ONLINE.is(&ChoiceValue::sample(
-        ChoiceList::EventFormat,
-        "online",
-        "Online",
-        None
-    )));
-    check!(!OrreryValue::EVENT_ONLINE.is(&ChoiceValue::sample(
-        ChoiceList::Topic,
-        "online",
-        "Online",
-        Some(405)
-    )));
-
-    let moved = ChoiceValue::sample(ChoiceList::EventProgram, "online", "Online", Some(405));
-    let picks = types_ticked_in("online", &moved);
-    check!(saved(&picks, ChoiceList::EventProgram) == ["city-nature-challenge", "online"]);
-    check!(saved(&picks, ChoiceList::EventFormat) == ["bioblitz"]);
 }
 
 #[test]
@@ -1228,43 +1205,61 @@ async fn the_check_tells_everything_wrong() {
 #[test]
 fn whats_no_longer_asked_is_only_on_events_that_have_it() {
     let added = event_form(fresh_event(), None);
-    check!(!added.contains(r#"name="how_to_join""#));
     check!(!added.contains(r#"value="donation""#));
     check!(added.contains(r#"value="paid""#));
     check!(!added.contains("(optional)"));
     check!(added.contains("Make it easier to read with AI"));
 
     let mut form = new_event_form(fresh_event(), None);
-    form.asks_how_to_join = true;
     form.kept_admission = Some(Admission::Donation);
     let edited = form.render_once().unwrap();
-    check!(edited.contains(r#"name="how_to_join""#));
     check!(edited.contains(r#"value="donation""#));
 
     let plain = saved_event(&[], &["2030-05-01T15:00:00Z"]);
-    check!(!plain.asks_how_to_join());
     check!(plain.kept_admission() == Some(Admission::Free));
-    let instructed = saved_event(
-        &[("how_to_join", "Dial 555-0100"), ("admission", "donation")],
-        &["2030-05-01T15:00:00Z"],
-    );
-    check!(instructed.asks_how_to_join());
-    check!(instructed.kept_admission() == Some(Admission::Donation));
+    let donated = saved_event(&[("admission", "donation")], &["2030-05-01T15:00:00Z"]);
+    check!(donated.kept_admission() == Some(Admission::Donation));
     check!(Original::New.kept_admission() == None);
+}
 
-    // A form that didn't ask leaves the instructions as they were.
-    let mut form = EventForm {
-        how_to_join: None,
-        ..event_form_submitted(&[])
+/// The form shows how to take part as the end of the description, and saves
+/// it there, once. It doesn't say how people join a virtual event.
+#[test]
+fn how_to_take_part_is_saved_in_the_description() {
+    let mut instructed = saved_event(&[], &["2030-05-01T15:00:00Z"]);
+    let Original::Saved(saved) = &mut instructed else {
+        panic!("the event is saved");
     };
-    form.url.clear();
+    saved.event.how_to_join = "Dial 555-0100".into();
+    let whole = "Count bugs\n\nDial 555-0100";
+    check!(saved.description() == whole);
+
+    let mut form = event_form_submitted(&[("description", &whole.replace('\n', "\r\n"))]);
     let kept = build(&form, &instructed, false).unwrap();
-    check!(kept.how_to_join == "Dial 555-0100");
-    // One that asked may clear them, given another way to join.
-    form.how_to_join = Some(String::new());
+    check!(kept.description == whole);
+    check!(kept.how_to_join == "");
+
+    form.url.clear();
+    form.ticket_url.clear();
     check!(build(&form, &instructed, false).is_err());
-    form.url = "https://example.org/bioblitz".to_string();
-    check!(build(&form, &instructed, false).unwrap().how_to_join == "");
+}
+
+/// Rich text left as the form showed it stays rich text, however the browser
+/// ended its lines.
+#[test]
+fn a_rich_description_left_alone_is_kept() {
+    let mut rich = saved_event(&[], &["2030-05-01T15:00:00Z"]);
+    let Original::Saved(saved) = &mut rich else {
+        panic!("the event is saved");
+    };
+    let delta = r#"{"ops":[{"insert":"Count bugs\nThen bees\n"}]}"#;
+    saved.event.description = delta.into();
+    let shown = crate::rich_text::editable(&saved.description());
+    check!(shown.contains('\n'));
+    for sent in [shown.clone(), shown.replace('\n', "\r\n")] {
+        let form = event_form_submitted(&[("description", &sent)]);
+        check!(build(&form, &rich, false).unwrap().description == delta);
+    }
 }
 
 /// Every field the form refuses tells its problem under it, once, in the
@@ -1320,4 +1315,42 @@ fn every_problem_is_told_under_its_field() {
             "{control}"
         );
     }
+}
+
+/// A date added and left empty is to be filled in or removed, rather than
+/// lost on saving, as orrery's form says (Roland's case); the form's only
+/// date, empty, is the event having none.
+#[test]
+fn a_date_added_and_left_empty_is_to_be_filled_in_or_removed() {
+    let refused = submit_event(&[
+        ("instances[1][begin_date]", ""),
+        ("instances[1][begin_time]", ""),
+        ("instances[1][timezone]", "America/Chicago"),
+    ])
+    .unwrap_err();
+    check!(refused.is_about("instances[1][begin_date]"));
+    check!(refused.is_about("instances[1][begin_time]"));
+    check!(refused.message == "Add a start date and time for this date, or remove it.");
+
+    // Both left empty: each is told, and not that there are no dates.
+    let refused = submit_event_with_problems(&[
+        ("instances[0][begin_date]", ""),
+        ("instances[0][begin_time]", ""),
+        ("instances[1][begin_date]", ""),
+        ("instances[1][begin_time]", ""),
+    ])
+    .unwrap_err();
+    let told = refused
+        .iter()
+        .map(|e| e.message.as_str())
+        .collect::<Vec<_>>();
+    check!(told == ["Add a start date and time for this date, or remove it."; 2]);
+
+    let refused = submit_event(&[
+        ("instances[0][begin_date]", ""),
+        ("instances[0][begin_time]", ""),
+    ])
+    .unwrap_err();
+    check!(refused.is_about("instances[0][begin_date]"));
+    check!(refused.message == "Add at least one date and start time.");
 }

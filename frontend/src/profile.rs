@@ -16,6 +16,12 @@ use crate::component::{Component, Head, StandardLayout};
 use crate::middleware::authorization::Authenticated;
 use crate::profile_card::ProfileCard;
 
+/// Where `user`'s public profile is, if it's public: what a page that
+/// names someone, by [`BasicInfo::display_handle`], links the name to.
+pub fn public_link(user: &BasicInfo) -> Option<String> {
+    (user.public && !user.protected).then(|| format!("/profile/{}", user.user_id))
+}
+
 #[handler]
 pub async fn public_profile_page(
     _session: &Session,

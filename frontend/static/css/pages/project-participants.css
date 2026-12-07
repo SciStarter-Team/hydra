@@ -1,73 +1,202 @@
-/* The Participant Manager (crate::project::participants). */
-.ss-participants .pm-note {
-    @apply text-sm text-neutral-dark mb-6 max-w-3xl;
+/* The Volunteer Manager (src/project/participants.rs), as orrery's
+   templates/project/volunteers.css: the filters, those applied, and the
+   list of participants. */
+
+/* The filters, side by side while they fit, and the button that applies
+   them. */
+#detail-page .volunteers-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 16px;
+    margin: 20px 0 12px;
 }
 
-.ss-participants .pm-filters {
-    @apply flex flex-wrap items-end gap-4 mb-4;
+#detail-page .volunteers-filter {
+    display: grid;
+    gap: 4px;
 }
 
-.ss-participants .pm-filters label,
-.ss-participants .pm-message label {
-    @apply flex flex-col gap-1 text-sm font-semibold;
+#detail-page .volunteers-filter label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--detail-heading);
 }
 
-.ss-participants .pm-filters select,
-.ss-participants .pm-filters input,
-.ss-participants .pm-message input,
-.ss-participants .pm-message textarea {
-    @apply border border-linework rounded-sm px-3 py-2 font-normal;
+#detail-page .volunteers-filter select,
+#detail-page .volunteers-filter input {
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid #8A8A8A;
+    border-radius: 4px;
+    background-color: #fff;
+    font: inherit;
 }
 
-.ss-participants .pm-search {
-    @apply grow max-w-sm;
+#detail-page .volunteers-search {
+    flex: 1 1 220px;
 }
 
-.ss-participants .pm-total {
-    @apply text-sm font-semibold mb-2;
+@media (min-width: 768px) {
+    #detail-page .volunteers-filter select,
+    #detail-page .volunteers-filter input {
+        min-height: 40px;
+    }
 }
 
-.ss-participants .pm-table-wrap {
-    @apply overflow-x-auto border border-linework rounded-sm;
+#detail-page .volunteers-unapplied {
+    flex-basis: 100%;
+    color: var(--detail-alert);
+    font-size: 15px;
 }
 
-.ss-participants .pm-table {
-    @apply w-full text-sm;
+/* The filters applied, each a small button (detail/page.css) that takes it
+   off. */
+#detail-page .volunteers-applied {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 0 0 12px;
+    list-style: none;
 }
 
-.ss-participants .pm-table th {
-    @apply text-left bg-primary-light px-3 py-2 whitespace-nowrap;
+#detail-page .volunteers-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 8px 0 12px;
 }
 
-.ss-participants .pm-table td {
-    @apply px-3 py-2 border-t border-linework whitespace-nowrap;
+#detail-page .volunteers-count {
+    color: var(--detail-muted);
 }
 
-.ss-participants .pm-never {
-    @apply text-neutral-dark opacity-70;
+#detail-page .volunteers-empty {
+    margin: 24px 0;
+    color: var(--detail-muted);
 }
 
-.ss-participants .pm-star {
-    @apply p-1 bg-transparent border-0 cursor-pointer;
+/* The list, scrolled sideways where it's wider than the page. */
+#detail-page .volunteers-table {
+    overflow-x: auto;
 }
 
-.ss-participants .pm-star svg {
-    fill: none;
-    @apply stroke-primary-action;
+#detail-page .volunteers-list {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
 }
 
-.ss-participants .pm-star[aria-pressed=true] svg {
-    @apply fill-accent1 stroke-accent1;
+#detail-page .volunteers-list th,
+#detail-page .volunteers-list td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--detail-line);
+    text-align: left;
+    vertical-align: middle;
+    white-space: nowrap;
 }
 
-.ss-participants .pm-pages {
-    @apply flex justify-center items-center gap-6 mt-4 text-sm;
+#detail-page .volunteers-list thead th {
+    font-size: 14px;
 }
 
-.ss-participants .pm-message {
-    @apply grid grid-cols-1 gap-3 mt-10 p-4 border border-linework rounded-sm bg-primary-light max-w-3xl;
+#detail-page .volunteers-list thead a {
+    color: var(--detail-heading);
+    text-decoration: none;
 }
 
-.ss-participants .pm-result {
-    @apply font-semibold text-primary-dark;
+#detail-page .volunteers-list thead a:hover {
+    color: var(--detail-action);
+    text-decoration: underline;
+}
+
+#detail-page .volunteers-list tbody th {
+    font-weight: 400;
+    white-space: normal;
+}
+
+/* A checkbox is small; the label around it is what a finger aims at. */
+#detail-page .volunteers-list .volunteers-check {
+    width: 44px;
+    padding: 0;
+}
+
+#detail-page .volunteers-check-target {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+#detail-page .volunteers-check input {
+    width: 18px;
+    height: 18px;
+}
+
+#detail-page .volunteers-none {
+    color: var(--detail-muted);
+}
+
+#detail-page .volunteers-number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+#detail-page .volunteers-outdated {
+    display: block;
+    color: var(--detail-alert);
+    font-size: 13px;
+}
+
+#detail-page .volunteers-star {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--detail-muted);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+#detail-page .volunteers-star[aria-pressed="true"] {
+    color: #B8860B;
+}
+
+#detail-page .volunteers-star.htmx-request {
+    opacity: 0.5;
+}
+
+#detail-page .volunteers-pages {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 20px;
+    margin: 16px 0;
+}
+
+#detail-page .volunteers-audience {
+    display: grid;
+    gap: 6px;
+    margin: 12px 0;
+    padding: 0;
+    border: 0;
+}
+
+#detail-page .volunteers-audience legend {
+    margin-bottom: 4px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#detail-page .volunteers-audience label {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
 }

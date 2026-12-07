@@ -283,6 +283,21 @@ mod tests {
         check!(Answers::of(field, &ChoiceLists::default()).is_none());
     }
 
+    /// An event's joining instructions go in its description; the API goes
+    /// on taking them apart from it, which the page doesn't say.
+    #[test]
+    fn an_events_instructions_are_taken_but_not_listed() {
+        let page = SchemaContent {
+            lists: ChoiceLists::default(),
+        }
+        .render_once()
+        .unwrap();
+        check!(!page.contains(r#"id="event-how_to_join""#));
+        check!(page.contains(r#"id="event-description""#));
+        check!(page.contains(r#"id="project-how_to_join""#));
+        check!(fields::EVENT.sent("how_to_join").is_some());
+    }
+
     #[test]
     fn every_field_is_described_once_per_kind() {
         for schema in SCHEMAS {
@@ -316,6 +331,11 @@ mod tests {
                 check!(
                     schema.sent(key).is_some(),
                     "{} sends {key}",
+                    schema.kind.noun()
+                );
+                check!(
+                    schema.unlisted.iter().all(|field| field.key != key),
+                    "{} sends {key}, which isn't on the page",
                     schema.kind.noun()
                 );
             }

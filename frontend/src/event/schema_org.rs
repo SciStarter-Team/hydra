@@ -37,10 +37,20 @@ fn timed(
     event: &EventDetail,
 ) -> Map<String, Value> {
     let zone = event.zone.as_ref();
-    if let Some(session) = session {
-        base.insert("startDate".into(), json!(iso_time(session.begin, zone)));
-        if let Some(end) = session.given_end() {
-            base.insert("endDate".into(), json!(iso_time(end, zone)));
+    let Some(session) = session else {
+        return base;
+    };
+    match session.days() {
+        // An all-day session's days, as dates.
+        Some(days) => {
+            base.insert("startDate".into(), json!(days.first.to_string()));
+            base.insert("endDate".into(), json!(days.last.to_string()));
+        }
+        None => {
+            base.insert("startDate".into(), json!(iso_time(session.begin, zone)));
+            if let Some(end) = session.given_end() {
+                base.insert("endDate".into(), json!(iso_time(end, zone)));
+            }
         }
     }
     base
@@ -179,23 +189,18 @@ fn locations(event: &EventDetail) -> Vec<Value> {
             }
         }
         Place::Venue {
-            name,
-            street,
-            city,
-            state,
-            zip,
-            country,
+            address: venue,
             point,
             also_online,
         } => {
             let mut address = Map::new();
             address.insert("@type".into(), json!("PostalAddress"));
             for (key, value) in [
-                ("streetAddress", street),
-                ("addressLocality", city),
-                ("addressRegion", state),
-                ("postalCode", zip),
-                ("addressCountry", country),
+                ("streetAddress", &venue.street),
+                ("addressLocality", &venue.city),
+                ("addressRegion", &venue.state),
+                ("postalCode", &venue.zip),
+                ("addressCountry", &venue.country),
             ] {
                 if !value.is_empty() {
                     address.insert(key.into(), json!(value));
@@ -204,10 +209,10 @@ fn locations(event: &EventDetail) -> Vec<Value> {
 
             let mut place = Map::new();
             place.insert("@type".into(), json!("Place"));
-            let name = if name.is_empty() {
-                event.place.locality()
+            let name = if venue.name.is_empty() {
+                venue.locality()
             } else {
-                name.clone()
+                venue.name.clone()
             };
             if !name.is_empty() {
                 place.insert("name".into(), json!(name));
@@ -298,6 +303,16 @@ mod tests {
         check!(described.as_array().map(Vec::len) == Some(2));
         check!(described[1]["startDate"] == "2026-12-02T11:30:00-05:00");
         check!(described[1]["name"] == "Beach Hike: Citizen Science");
+    }
+
+    #[test]
+    fn an_all_day_session_is_dated_by_its_days() {
+        let mut event = beach_hike();
+        event.sessions = vec![session("2026-12-19T05:00:00Z", "2026-12-21T04:59:00Z")];
+        let described = events(&event);
+
+        check!(described["startDate"] == "2026-12-19");
+        check!(described["endDate"] == "2026-12-20");
     }
 
     #[test]

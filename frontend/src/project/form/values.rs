@@ -226,6 +226,33 @@ named! {
     }
 }
 
+/// The ways of taking part the form asks about, under "How people take
+/// part", in its order, as the project's page names them too: each one's
+/// flag, its name, and what it means.
+pub const WAYS: [(Flag, &str, &str); 3] = [
+    (
+        Flag::EntirelyOnline,
+        "Virtual",
+        "Done entirely on the internet: participants don't travel, collect observations, or need instruments. A virtual project may still be limited to an area, given above.",
+    ),
+    (
+        Flag::Indoors,
+        "Indoors",
+        "Most or all of it can be done indoors.",
+    ),
+    (
+        Flag::Outdoors,
+        "Outdoors",
+        "Most or all of it can be done outdoors.",
+    ),
+];
+
+/// Ways of taking part the form asked about once, and no longer does, as
+/// they said nothing the others don't (Daniel, 2026-12-04): "On demand"
+/// and "In person". A project that said either keeps it through an edit,
+/// as a hidden input, and its page doesn't show it.
+pub const RETIRED_WAYS: [Flag; 2] = [Flag::OnDemand, Flag::InPerson];
+
 impl Flag {
     fn of_saved(self, project: &ProjectAll) -> bool {
         match self {

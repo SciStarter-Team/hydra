@@ -1,0 +1,26 @@
+<%# A conversation of a project's or event's message box
+    (`ConversationPage`, crate::message_box), and the reply to it, as
+    orrery's project/message.stpl.html shows a message. %>
+<article class="project-message" aria-labelledby="project-message-subject">
+  <p class="messages-back"><a href="<%= &self.back.0 %>">&larr; <%= self.back.1 %></a></p>
+
+  <h2 id="project-message-subject" class="message-subject"><%= &self.subject %></h2>
+  <dl class="message-head">
+    <dt>With</dt>
+    <dd><% if let Some(link) = &self.correspondent.link { %><a href="<%= link %>"><%= &self.correspondent.name %></a><% } else { %><%= &self.correspondent.name %><% } %></dd>
+  </dl>
+
+  <ol class="message-thread">
+    <% for message in &self.messages { %>
+    <li class="message<% if message.from_box { %> message--sent<% } %>">
+      <p class="message-from"><strong><%= &message.from %></strong> &middot; <time datetime="<%= &message.when %>"><%= date(&message.when) %></time><% if message.pending { %> <span class="messages-review">Awaiting review</span><% } %></p>
+      <div class="message-body detail__prose"><%- &message.body %></div>
+    </li>
+    <% } %>
+  </ol>
+
+  <section class="message-reply" aria-labelledby="project-reply-title">
+    <h3 id="project-reply-title">Reply as the <%= self.noun %></h3>
+    <%+ self.reply %>
+  </section>
+</article>

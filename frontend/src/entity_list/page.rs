@@ -130,7 +130,7 @@ pub async fn page(
     let entries = EntityListEntry::get_published_entries(list.list_id).await?;
     let slugs: Vec<String> = entries.iter().map(|e| e.entity_slug.clone()).collect();
     let summaries = entity_summary::lookup_batch_by_slug(&slugs).await?;
-    let mut next_begins = crate::event::next_begins(
+    let mut next_sessions = crate::event::next_sessions(
         db(),
         summaries
             .iter()
@@ -146,7 +146,8 @@ pub async fn page(
             ListPageEntry {
                 note: entry.note,
                 link: entry.link,
-                next_begin: summary.and_then(|summary| next_begins.remove(&summary.id.to_string())),
+                next_session: summary
+                    .and_then(|summary| next_sessions.remove(&summary.id.to_string())),
                 card: summary.map(EntityCardModel::from_summary),
             }
         })
@@ -224,9 +225,9 @@ pub struct ListPageEntry {
     pub note: String,
     pub link: String,
     pub card: Option<EntityCardModel>,
-    /// When the entry's event next begins ([`crate::event::next_begins`]);
+    /// The entry's event's next session ([`crate::event::next_sessions`]);
     /// none for a project, or an event with no date to come.
-    pub next_begin: Option<TimeString>,
+    pub next_session: Option<crate::event::session::Session>,
 }
 
 #[derive(TemplateOnce)]

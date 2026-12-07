@@ -39,6 +39,7 @@ pub mod permissions;
 pub mod places;
 pub mod primary_since;
 pub mod profile;
+pub mod project_declines;
 pub mod project_joins;
 pub mod project_stats;
 pub mod recipient_search;
@@ -1695,10 +1696,12 @@ async fn userbadges_synchronize() {
 }
 
 /// Mirror orrery's confirmed joins into the `project_joins` operational
-/// store, as [`JoinSource::LegacyOrrery`] copies dated when orrery made
-/// them. Orrery keeps one row per person and project, whose kind moves
-/// between prospective (0, a visit), confirmed (1) and did not participate
-/// (2), so the copy exists exactly while that row is confirmed and active.
+/// store, and its "did not participate" answers into `project_declines`,
+/// as [`JoinSource::LegacyOrrery`] copies dated when orrery made them.
+/// Orrery keeps one row per person and project, whose kind moves between
+/// prospective (0, a visit), confirmed (1) and did not participate (2), so
+/// a join's copy exists exactly while that row is confirmed, a decline's
+/// while it says they didn't, and neither while it's only a visit.
 /// Starting bookmarks at the epoch backfills the full orrery history on
 /// first run.
 ///
@@ -1717,6 +1720,9 @@ async fn joins_synchronize() {
         activity: String,
         kind: i64,
         consented: Option<String>,
+        /// Why someone who didn't join (kind 2) didn't: a code the
+        /// dashboard offered, or their own words.
+        reason: String,
     }
 
     loop {
@@ -1783,23 +1789,46 @@ async fn joins_synchronize() {
         for join in joins {
             // Orrery counts a join confirmed by its kind alone; `active` is
             // only the participant's star.
-            let result = if join.kind == 1 {
-                match TimeString::try_from(join.when.clone()) {
-                    Ok(when) => {
-                        project_joins::store_legacy_join(
-                            db,
-                            &join.user_ulid,
-                            &join.entity_ulid,
-                            &when,
-                            join.active,
-                            join.consented.as_deref(),
-                        )
-                        .await
-                    }
-                    Err(e) => Err(anyhow::anyhow!("unreadable time {:?}: {e}", join.when)),
+            let when = TimeString::try_from(join.when.clone())
+                .map_err(|e| anyhow::anyhow!("unreadable time {:?}: {e}", join.when));
+            let result = match (join.kind, when) {
+                (1, Ok(when)) => {
+                    project_joins::store_legacy_join(
+                        db,
+                        &join.user_ulid,
+                        &join.entity_ulid,
+                        &when,
+                        join.active,
+                        join.consented.as_deref(),
+                    )
+                    .await
                 }
-            } else {
-                project_joins::retract_legacy_join(db, &join.user_ulid, &join.entity_ulid).await
+                (2, Ok(when)) => {
+                    project_declines::store_legacy_decline(
+                        db,
+                        &join.user_ulid,
+                        &join.entity_ulid,
+                        &when,
+                        &join.reason,
+                    )
+                    .await
+                }
+                (1 | 2, Err(e)) => Err(e),
+                _ => {
+                    match project_joins::retract_legacy_join(db, &join.user_ulid, &join.entity_ulid)
+                        .await
+                    {
+                        Ok(()) => {
+                            project_declines::retract_legacy_decline(
+                                db,
+                                &join.user_ulid,
+                                &join.entity_ulid,
+                            )
+                            .await
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
             };
 
             if let Err(e) = result {
@@ -3192,12 +3221,12 @@ async fn signup_tag_grants_synchronize() {
     }
 }
 
-/// Mirror NASA's Solar System Ambassadors roster, which staff keep in
-/// orrery's admin.
+/// Mirror NASA's Solar System Ambassadors rosters, which staff load in
+/// orrery.
 ///
-/// A snapshot, like the signup tag grants: about a thousand addresses, with
-/// nothing to page on, and a row deleted on orrery is deleted here when it is
-/// missing from the set.
+/// A snapshot, like the signup tag grants: a few rosters of about a thousand
+/// addresses each, with nothing to page on, and a roster deleted on orrery
+/// is deleted here when it is missing from the set.
 async fn solar_system_ambassadors_synchronize() {
     // Once hydra keeps the copies, there is no orrery to copy the roster from.
     if !common::primary::CopyKeeper::NOW.orrery_keeps_copies() {
@@ -3207,7 +3236,7 @@ async fn solar_system_ambassadors_synchronize() {
     loop {
         let client = reqwest::Client::new();
         let fetched = match client
-            .get("https://scistarter.org/staff/sync/solar_system_ambassadors")
+            .get("https://scistarter.org/staff/sync/solar_system_ambassador_rosters")
             .bearer_auth(env!("SYNC_TOKEN"))
             .send()
             .await
@@ -3215,16 +3244,16 @@ async fn solar_system_ambassadors_synchronize() {
         {
             Ok(response) => {
                 response
-                    .json::<Vec<solar_system_ambassadors::OrreryRosterEntry>>()
+                    .json::<Vec<solar_system_ambassadors::OrreryRoster>>()
                     .await
             }
             Err(e) => Err(e),
         };
 
         match fetched {
-            Ok(entries) => {
-                if let Err(e) = solar_system_ambassadors::mirror_orrery(&entries).await {
-                    eprintln!("Failed to save the Solar System Ambassadors roster: {}", e);
+            Ok(rosters) => {
+                if let Err(e) = solar_system_ambassadors::mirror_orrery(&rosters).await {
+                    eprintln!("Failed to save the Solar System Ambassadors rosters: {}", e);
                 }
             }
             Err(e) => eprintln!("Solar System Ambassadors roster sync error: {}", e),
@@ -3679,11 +3708,6 @@ async fn main() {
     ));
     toplevel.spawn(handler!(
         joins,
-        "list_by_project_id",
-        project_joins::list_by_project_id
-    ));
-    toplevel.spawn(handler!(
-        joins,
         "count_by_users",
         project_joins::count_by_users
     ));
@@ -3698,6 +3722,15 @@ async fn main() {
     toplevel.spawn(handler!(stats, "joins", project_stats::joins));
     toplevel.spawn(handler!(stats, "saves", project_stats::saves));
     toplevel.spawn(handler!(stats, "people", project_stats::people));
+    toplevel.spawn(handler!(stats, "declines", project_declines::declines));
+    toplevel.spawn(handler!(
+        stats,
+        "written_reasons",
+        project_declines::written_reasons
+    ));
+    let declines = service.group("user.declines");
+    toplevel.spawn(handler!(declines, "create", project_declines::create));
+    toplevel.spawn(handler!(declines, "by_user", project_declines::by_user));
     toplevel.spawn(handler!(
         stats,
         "primary_since",
@@ -3708,7 +3741,8 @@ async fn main() {
     let roster_group = service.group("user.roster");
     toplevel.spawn(handler!(roster_group, "list", roster::list));
     toplevel.spawn(handler!(roster_group, "star", roster::star));
-    toplevel.spawn(handler!(roster_group, "members", roster::members));
+    toplevel.spawn(handler!(roster_group, "matching", roster::matching));
+    toplevel.spawn(handler!(roster_group, "among", roster::among));
 
     let forms_group = service.group("user.forms");
     toplevel.spawn(handler!(forms_group, "get", forms::get));
@@ -3834,12 +3868,17 @@ async fn main() {
     let referrals_group = service.group("user.referrals");
     toplevel.spawn(handler!(referrals_group, "monthly", referrals::monthly));
 
-    // How far NASA's Solar System Ambassadors have got.
+    // How far NASA's Solar System Ambassadors have got, and their rosters.
     let ssa_group = service.group("user.ssa");
     toplevel.spawn(handler!(
         ssa_group,
-        "progress",
-        solar_system_ambassadors::progress
+        "history",
+        solar_system_ambassadors::history
+    ));
+    toplevel.spawn(handler!(
+        ssa_group,
+        "load_roster",
+        solar_system_ambassadors::load_roster
     ));
 
     // The monthly Foundations completions report.

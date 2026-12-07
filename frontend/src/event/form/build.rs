@@ -20,7 +20,7 @@ use ulid::Ulid;
 
 use super::values::EventForm;
 use crate::{
-    choice::{ChoiceList, ChoiceValue, NOTHING_KEPT, OrreryValue},
+    choice::{ChoiceList, ChoiceValue, NOTHING_KEPT},
     component::floating_field::{FormError, FormErrors},
     contact::{Contact, ContactRole},
     event::{
@@ -28,7 +28,8 @@ use crate::{
         admission::{Admission, EventAdmission},
         all::EventAll,
         attendance::{Attendance, EventAttendance},
-        location::{EventLocation, LocationInput, SavedAddress, answered_venue, settle_online},
+        description::whole_description,
+        location::{EventLocation, LocationInput, SavedAddress, answered_venue},
         rules::{self, DateRow, Refusal, RowReading},
     },
     peering::LoadStorePeered,
@@ -59,6 +60,12 @@ pub struct Saved {
 }
 
 impl Saved {
+    /// What it says of itself, how to take part included, which the form
+    /// edits as its description.
+    pub fn description(&self) -> String {
+        whole_description(&self.event.description, &self.event.how_to_join)
+    }
+
     /// The event `event_id`, whose page is at `slug`, as it is saved.
     pub async fn load(
         event_id: Ulid,
@@ -107,13 +114,6 @@ impl Original {
         self.saved().and_then(|saved| saved.event.admission)
     }
 
-    /// Whether the form asks how to participate: only of an event saved with
-    /// instructions.
-    pub fn asks_how_to_join(&self) -> bool {
-        self.saved()
-            .is_some_and(|saved| !saved.event.how_to_join.trim().is_empty())
-    }
-
     /// A saved value of the event, `value` of it, or `None` for a new event:
     /// what each check that's made only of a changed value is given.
     fn stored<'a, T: ?Sized>(&'a self, value: impl FnOnce(&'a EventAll) -> &'a T) -> Option<&'a T> {
@@ -142,15 +142,20 @@ pub fn build(
 ) -> Result<EventAll, FormErrors> {
     let mut errors = FormErrors::new();
 
-    errors.take(rules::name(&form.name).map_err(refused));
+    errors.take(
+        rules::name(&form.name, original.stored(|event| event.name.as_str())).map_err(refused),
+    );
     let name = form.name.trim();
 
     // Read the date/time rows, each with the row it's in, noting whether any
-    // was filled in at all, passing or not. A saved date left as it was is
-    // kept as saved, looked up by the row, never read back from the form.
+    // was filled in at all, passing or not, and whether any among others was
+    // left blank, which is told instead of there being no dates. A saved
+    // date left as it was is kept as saved, looked up by the row, never read
+    // back from the form.
     let now = Zoned::now();
     let mut instances = Vec::new();
     let mut dated = false;
+    let mut blank = false;
     for (row, input) in form.instances.iter().enumerate() {
         let stored = input
             .stored
@@ -175,7 +180,12 @@ pub fn build(
                 .map_err(|refusal| refused_in_row(refusal, row))
         };
         match reading {
-            Ok(RowReading::Blank) => {} // an untouched row
+            Ok(RowReading::Blank) => {
+                if let Err(refusal) = rules::blank_row(form.instances.len()) {
+                    blank = true;
+                    errors.push(refused_in_row(refusal, row));
+                }
+            }
             Ok(RowReading::Dated(base)) => {
                 dated = true;
                 instances.extend(errors.take(repeated(&base)).into_iter().flatten());
@@ -202,7 +212,9 @@ pub fn build(
             }
         }
     }
-    errors.take(rules::some_date(dated).map_err(|refusal| refused_in_row(refusal, 0)));
+    if !blank {
+        errors.take(rules::some_date(dated).map_err(|refusal| refused_in_row(refusal, 0)));
+    }
 
     let mode = errors.take(rules::mode(form.location_mode).map_err(refused));
     if let Some(mode) = mode {
@@ -244,18 +256,12 @@ pub fn build(
         .map_err(refused),
     );
 
-    let how_to_join = form
-        .how_to_join
-        .as_deref()
-        .or(original.stored(|event| event.how_to_join.as_str()))
-        .unwrap_or_default();
     let stored_ticket_url = original.stored(|event| event.ticket_url.as_str());
     let ticket_url =
         rules::settled_ticket_link(&form.ticket_url, form.registration, stored_ticket_url);
     if let Some(mode) = mode {
         errors.take(
-            rules::way_to_join(mode, how_to_join, &form.url, ticket_url, form.registration)
-                .map_err(refused),
+            rules::way_to_join(mode, &form.url, ticket_url, form.registration).map_err(refused),
         );
     }
 
@@ -312,14 +318,15 @@ pub fn build(
     let saved = original.saved().map(|saved| &saved.event);
 
     event.name = name.to_string();
-    event.description = kept_text(&form.description, saved.map(|saved| &*saved.description));
+    // How to take part is part of the description the form shows, so it's
+    // saved there alone.
+    let stored = original.saved().map(Saved::description);
+    event.description = kept_text(&form.description, stored.as_deref());
+    event.how_to_join = String::new();
     event.presenter = form.presenter.trim().to_string();
     event.image = form.image.trim().to_string();
     event.image_credit = form.image_credit.trim().to_string();
     event.url = form.url.trim().to_string();
-    if form.how_to_join.is_some() {
-        event.how_to_join = kept_text(how_to_join, saved.map(|saved| &*saved.how_to_join));
-    }
     event.ticket_url = ticket_url.to_string();
     event.registration = form.registration;
     event.ticketing_begins = kept_opening(
@@ -364,22 +371,13 @@ pub fn build(
 
 /// What `event` picks from each of its lists, as `form` ticks them: only the
 /// values each list knows, with what `original` was saved picking kept
-/// though since deprecated; the value saying an event is held online exactly
-/// when it is; and a new event's ages, when it names none.
+/// though since deprecated; and a new event's ages, when it names none.
 pub async fn pick_choices(
     event: &mut EventAll,
     form: &EventForm,
     original: &Original,
 ) -> Result<(), anyhow::Error> {
-    let online = OrreryValue::EVENT_ONLINE.find().await?;
-    if online.is_none() {
-        tracing::warn!(
-            "No event type has orrery's id for Online, {}; the event is saved without it",
-            OrreryValue::EVENT_ONLINE.id
-        );
-    }
-
-    let mut types = event_type_picks(form, online.as_ref());
+    let mut types = event_type_picks(form);
     for list in ChoiceList::EVENT_TYPES {
         let picked = types.remove(&list).unwrap_or_default();
         let known = ChoiceValue::known(list, picked, original.kept(list)).await?;
@@ -410,15 +408,11 @@ pub async fn pick_choices(
 }
 
 /// What a submission picks from each event-type list: the formats and
-/// programs ticked, the kinds of venue ticked when the event is held at an
-/// address, and `online`, the value saying an event is held online, exactly
-/// when it is, whichever list that value is in.
-pub(super) fn event_type_picks(
-    form: &EventForm,
-    online: Option<&ChoiceValue>,
-) -> BTreeMap<ChoiceList, BTreeSet<String>> {
+/// programs ticked, and the kinds of venue ticked when the event is held at
+/// an address.
+pub(super) fn event_type_picks(form: &EventForm) -> BTreeMap<ChoiceList, BTreeSet<String>> {
     let at_address = form.location_mode.is_some_and(LocationMode::at_address);
-    let mut picks = BTreeMap::from([
+    BTreeMap::from([
         (
             ChoiceList::EventFormat,
             form.formats.iter().cloned().collect(),
@@ -435,24 +429,16 @@ pub(super) fn event_type_picks(
                 BTreeSet::new()
             },
         ),
-    ]);
-
-    if let Some(online) = online {
-        settle_online(
-            picks.entry(online.list).or_default(),
-            online,
-            form.location_mode == Some(LocationMode::Online),
-        );
-    }
-
-    picks
+    ])
 }
 
 /// A rich-text field as submitted, or, left as the form showed it, as it is
-/// `stored`, in whatever form that is ([`crate::rich_text::editable`]).
+/// `stored`, in whatever form that is ([`crate::rich_text::editable`]). How
+/// a browser ends the lines it sends isn't a change.
 fn kept_text(submitted: &str, stored: Option<&str>) -> String {
+    let lines = |text: &str| text.trim().replace("\r\n", "\n");
     match stored {
-        Some(stored) if crate::rich_text::editable(stored).trim() == submitted.trim() => {
+        Some(stored) if lines(&crate::rich_text::editable(stored)) == lines(submitted) => {
             stored.to_string()
         }
         _ => submitted.trim().to_string(),

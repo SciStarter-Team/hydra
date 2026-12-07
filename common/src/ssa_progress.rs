@@ -1,14 +1,19 @@
 //! How far NASA's Solar System Ambassadors have got through SciStarter's
-//! trainings, the report shared with orrery at `/ssa-progress`.
+//! trainings, the report shared with orrery at `/ssa-progress`, and the
+//! staff page that loads NASA's rosters (`/ssa-progress/roster`).
 //!
-//! `report.rs`, `page.rs` and `page.html` are byte-identical to orrery's
+//! Every file under `ssa_progress/` is byte-identical to orrery's
 //! `src/staff/ssa_progress/`, on top of the shared report kit
 //! (`report_kit/`). Change both copies together; a `diff` of the two
-//! directories should always come back empty.
+//! directories should always come back empty. This file is hydra's own.
 //!
-//! The user service, which holds the roster and the accounts, reads each
-//! matching account's milestones (`user.ssa.progress`); the frontend decides
-//! who may look and renders.
+//! The user service holds the rosters and the accounts, and reads the day
+//! each matching account reached each milestone (`user.ssa.history`); the
+//! frontend decides who may look, renders, and takes new rosters
+//! (`user.ssa.load_roster`) once hydra keeps the roster.
 
+pub mod chart;
 pub mod page;
 pub mod report;
+pub mod roster;
+pub mod upload;

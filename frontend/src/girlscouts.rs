@@ -109,7 +109,7 @@ async fn render(
         .prepare(user_info)
         .await?;
     TakeActionPage {
-        head: Head::default().prepare(None).await?,
+        head: Head::default().with_image_upload().prepare(None).await?,
         layout,
     }
     .into_response(None)

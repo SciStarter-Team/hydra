@@ -22,6 +22,11 @@
   The samples use the site's own classes, so that they look exactly like the
   site. Tailwind scans this file, so each class used here is guaranteed to
   exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
 -->
   <style>
     .dg-layout {
@@ -40,6 +45,8 @@
         position: sticky;
         top: 28.8px;
         align-self: start;
+        max-height: calc(100vh - 57.6px);
+        overflow-y: auto;
       }
     }
 
@@ -53,6 +60,39 @@
       margin: 0 0 7.2px;
       max-width: none;
       font-size: 15px;
+    }
+
+    /* Each section's subsections, under it. */
+    .dg-toc ol ol {
+      margin: 3.6px 0 0;
+      padding-left: 14.4px;
+    }
+
+    .dg-toc ol ol li {
+      margin-bottom: 3.6px;
+      font-size: 13.5px;
+    }
+
+    /* A link to a heading, to copy: shown when the heading is pointed at or
+       the link has focus. */
+    .dg-anchor {
+      margin-left: 0.25em;
+      font-weight: 400;
+      color: var(--color-primary-action);
+      text-decoration: none;
+      opacity: 0;
+    }
+
+    h2:hover>.dg-anchor,
+    h3:hover>.dg-anchor,
+    .dg-anchor:focus-visible {
+      opacity: 1;
+    }
+
+    @media print {
+      .dg-anchor {
+        display: none;
+      }
     }
 
     .dg-main {
@@ -314,6 +354,36 @@
       color: var(--color-neutral-dark);
     }
 
+    /* A row of hover copies: shown, but not something to point at or tab to.
+       They take their look at once, with no transition to measure midway. */
+    .dg-hover-row {
+      pointer-events: none;
+    }
+
+    .dg-hover,
+    .dg-hover * {
+      transition: none !important;
+    }
+
+    .dg-sample-label {
+      font-size: 12.5px;
+      color: var(--color-neutral-dark);
+      min-width: 4.5em;
+    }
+
+    /* A layout sample: how buttons sit, in a box of its own. */
+    .dg-layout-sample {
+      border: 1px dashed var(--color-linework);
+      border-radius: 4px;
+      padding: 14.4px;
+      margin-bottom: 14.4px;
+      max-width: 36em;
+    }
+
+    .dg-layout-sample--wide {
+      max-width: none;
+    }
+
     .dg-table td .dg-note {
       margin: 3.6px 0 0;
     }
@@ -483,7 +553,7 @@
             </div>
           </div>
 
-          <h3>Rules for text</h3>
+          <h3 id="rules-for-text">Rules for text</h3>
           <ul class="bullets">
             <li><strong>One Heading 1 per page:</strong> the page title. Sections start at Heading 2. Don't skip levels,
               for example going from Heading 2 straight to Heading 4. Screen readers and search engines use the levels
@@ -511,7 +581,7 @@
           <p>Pick only from these colors. If your editor has a custom palette, add these colors to it and remove the
             others.</p>
 
-          <h3>Blues</h3>
+          <h3 id="blues">Blues</h3>
           <ul class="dg-swatches">
             <li>
               <div class="dg-chip bg-primary" data-swatch="primary" data-name="Aqua"></div>
@@ -552,7 +622,7 @@
             </li>
           </ul>
 
-          <h3>Coral</h3>
+          <h3 id="coral">Coral</h3>
           <ul class="dg-swatches">
             <li>
               <div class="dg-chip bg-accent1" data-swatch="accent1" data-name="Coral"></div>
@@ -575,7 +645,7 @@
             </li>
           </ul>
 
-          <h3>Neutrals</h3>
+          <h3 id="neutrals">Neutrals</h3>
           <ul class="dg-swatches">
             <li>
               <div class="dg-chip bg-white" data-swatch="white" data-name="White"></div>
@@ -615,7 +685,7 @@
             </li>
           </ul>
 
-          <h3>Retired colors</h3>
+          <h3 id="retired-colors">Retired colors</h3>
           <p>Older SciStarter pages still show these colors. Don't copy them into new work.</p>
           <ul class="dg-swatches">
             <li>
@@ -662,7 +732,7 @@
             </table>
           </div>
 
-          <h3>Recommended section styles</h3>
+          <h3 id="section-styles">Recommended section styles</h3>
           <p>These four backgrounds cover nearly every need. Each sample shows the heading, link and button colors that
             work on it. The checks under each sample are measured from the sample itself.</p>
           <div class="dg-panels">
@@ -722,7 +792,7 @@
         <section id="links-buttons">
           <h2>Links and buttons</h2>
 
-          <h3>Text links</h3>
+          <h3 id="text-links">Text links</h3>
           <p>Links are Link Teal <span data-hex="primary-action"></span> with no underline. On hover they turn Deep Teal
             <span data-hex="primary-action-dark"></span> and gain an underline. On tinted and dark backgrounds, follow
             the <a href="#combinations">section styles</a> above.</p>
@@ -732,13 +802,21 @@
             <li>Link a few meaningful words, not a whole sentence or a bare web address.</li>
           </ul>
 
-          <h3>Buttons</h3>
+          <h3 id="buttons">Buttons</h3>
           <p>Use a button for an action (sign up, register, download). Use a text link to go to another page that is
             mentioned in the text.</p>
           <div class="dg-samples">
             <a href="#links-buttons" class="btn btn-primary" id="spec-btn-primary">Primary button</a>
             <a href="#links-buttons" class="btn btn-secondary" id="spec-btn-secondary">Secondary button</a>
             <a href="#links-buttons" class="btn btn-accent" id="spec-btn-attention">Attention button</a>
+            <a href="#links-buttons" class="btn btn-xs btn-secondary" id="spec-btn-small">Small button</a>
+          </div>
+          <div class="dg-samples dg-hover-row" aria-hidden="true">
+            <span class="dg-sample-label">On hover</span>
+            <a href="#links-buttons" tabindex="-1" class="btn btn-primary dg-hover" id="spec-btn-primary-hover">Primary button</a>
+            <a href="#links-buttons" tabindex="-1" class="btn btn-secondary dg-hover" id="spec-btn-secondary-hover">Secondary button</a>
+            <a href="#links-buttons" tabindex="-1" class="btn btn-accent dg-hover" id="spec-btn-attention-hover">Attention button</a>
+            <a href="#links-buttons" tabindex="-1" class="btn btn-xs btn-secondary dg-hover" id="spec-btn-small-hover">Small button</a>
           </div>
           <div class="dg-scroll">
             <table class="dg-table">
@@ -748,6 +826,7 @@
                   <th scope="col">Primary</th>
                   <th scope="col">Secondary</th>
                   <th scope="col">Attention</th>
+                  <th scope="col">Small</th>
                 </tr>
               </thead>
               <tbody>
@@ -755,57 +834,134 @@
                   <th scope="row">Use for</th>
                   <td>The main action in a section</td>
                   <td>A second action beside a primary one</td>
-                  <td>At most one per page, for the one thing that matters most</td>
+                  <td>The one thing that matters most on the page (see below)</td>
+                  <td>Minor actions: Reply, Write a comment, Report a problem, remove a filter, a topic that searches
+                    for itself</td>
                 </tr>
                 <tr>
                   <th scope="row">Background</th>
                   <td><span data-measure="spec-btn-primary" data-prop="backgroundColor"></span></td>
                   <td><span data-measure="spec-btn-secondary" data-prop="backgroundColor"></span></td>
                   <td><span data-measure="spec-btn-attention" data-prop="backgroundColor"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="backgroundColor"></span></td>
                 </tr>
                 <tr>
                   <th scope="row">Text color</th>
                   <td><span data-measure="spec-btn-primary" data-prop="color"></span></td>
                   <td><span data-measure="spec-btn-secondary" data-prop="color"></span></td>
                   <td><span data-measure="spec-btn-attention" data-prop="color"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="color"></span></td>
                 </tr>
                 <tr>
                   <th scope="row">Font weight</th>
                   <td><span data-measure="spec-btn-primary" data-prop="fontWeight"></span></td>
                   <td><span data-measure="spec-btn-secondary" data-prop="fontWeight"></span></td>
                   <td><span data-measure="spec-btn-attention" data-prop="fontWeight"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="fontWeight"></span></td>
                 </tr>
                 <tr>
                   <th scope="row">Border</th>
                   <td><span data-measure="spec-btn-primary" data-prop="border"></span></td>
                   <td><span data-measure="spec-btn-secondary" data-prop="border"></span></td>
                   <td><span data-measure="spec-btn-attention" data-prop="border"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="border"></span></td>
                 </tr>
                 <tr>
                   <th scope="row">On hover</th>
-                  <td>Background Deep Teal <span data-hex="primary-action-dark"></span></td>
-                  <td>Background Deep Teal <span data-hex="primary-action-dark"></span>, text color White <span
-                      data-hex="white"></span></td>
-                  <td>Background Brick <span data-hex="accent1-dark"></span></td>
+                  <td><span data-hover-changes="spec-btn-primary"></span></td>
+                  <td><span data-hover-changes="spec-btn-secondary"></span></td>
+                  <td><span data-hover-changes="spec-btn-attention"></span></td>
+                  <td><span data-hover-changes="spec-btn-small"></span></td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <p>All three share the same shape: font size <span data-measure="spec-btn-primary"
+          <p>Primary, Secondary and Attention share the same size: font size <span data-measure="spec-btn-primary"
               data-prop="fontSize"></span>, padding <span data-measure="spec-btn-primary" data-prop="padding"></span>,
-            corner radius <span data-measure="spec-btn-primary" data-prop="borderRadius"></span>.</p>
+            corner radius <span data-measure="spec-btn-primary" data-prop="borderRadius"></span>. The small button
+            has a Secondary button's colors at font size <span data-measure="spec-btn-small" data-prop="fontSize"></span>,
+            padding <span data-measure="spec-btn-small" data-prop="padding"></span>, with the same corners.</p>
           <ul class="bullets">
             <li>Start labels with a verb and keep them to a few words: “Register now,” “Download the guide.”</li>
             <li>One primary button per section. If there are two choices, make the lesser one secondary.</li>
             <li>Don't put line breaks in button labels. Buttons stay on one line.</li>
+            <li>Coral is rare. The header's Sign up is coral for visitors who haven't signed in. Beyond that, a page's own
+              content may have one coral button, for the one thing that matters most there. Never put a coral button in
+              the footer or anywhere else that repeats on every page; the footer's Donate is a secondary button.</li>
+            <li>A minor action can also be a plain text link with an icon, as the Save, Share and Add to calendar links on
+              the event pages are. Use a small button where the action stands on its own, a text link where several sit
+              in a row.</li>
           </ul>
+
+          <h3 id="shape">Shape</h3>
+          <ul class="bullets">
+            <li>Every button and label with words on it has the same slightly rounded corners: corner radius <span
+                data-measure="spec-btn-primary" data-prop="borderRadius"></span>. Never fully rounded (“pill”) ends.</li>
+            <li>The floating Ask Flower button is the one exception: it's unique, so it keeps its own round shape. Don't
+              copy it.</li>
+            <li>A button with only an icon on it (the ⋮ for more actions, a close ×) is either the bare icon or a circle
+              around it, never a square. It needs a name for screen readers: “More actions,” “Close.”</li>
+            <li>Tags and labels have the same corners as buttons, so the shape doesn't tell a button from a label; the
+              color does (see <a href="#tags-labels">Tags and labels</a>).</li>
+          </ul>
+          <div class="dg-samples">
+            <button type="button" id="spec-icon-btn"
+              class="more-trigger inline-flex items-center justify-center h-8 w-8 rounded-full">
+              <span class="sr-only">More actions</span>
+              <span class="flex flex-col items-center justify-center gap-1" aria-hidden="true">
+                <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+              </span>
+            </button>
+          </div>
+          <p>The icon is Link Teal <span data-hex="primary-action"></span>, and the button answers a click anywhere in
+            a circle <span data-measure="spec-icon-btn" data-prop="width"></span> across.</p>
+
+          <h3 id="where-buttons-go">Where buttons go</h3>
+          <ul class="bullets">
+            <li>Put a button just below the content it acts on, lined up with that content's left edge. Don't center
+              buttons under left-aligned text.</li>
+            <li>Two or more buttons in a row: the main action first (leftmost), lesser ones after it, with a gap of
+              <span data-space="2"></span> between them.</li>
+            <li>In a narrow column or panel, like the side panel on an event page, or on any phone, the main button may
+              fill the column's width. Several buttons across a narrow panel may share its width evenly.</li>
+            <li>On a card, the actions go along the bottom, starting at the left. A ⋮ for more actions goes at the far
+              right of that row.</li>
+          </ul>
+          <div class="dg-layout-sample">
+            <p>A project's page: its main action, then the lesser ones.</p>
+            <div class="flex flex-wrap gap-2">
+              <a href="#links-buttons" class="btn btn-primary">Visit</a>
+              <a href="#links-buttons" class="btn btn-secondary">Save</a>
+              <a href="#links-buttons" class="btn btn-secondary">Share</a>
+            </div>
+          </div>
+          <div class="ss-pc max-w-sm">
+            <div class="ss-pc-content w-full">
+              <h3 class="text-primary-dark">Backyard Bird Count</h3>
+              <p>A card's actions along its bottom.</p>
+              <div class="flex items-center gap-2">
+              <a href="#links-buttons" class="btn btn-primary">Visit</a>
+              <button type="button"
+                class="more-trigger ml-auto inline-flex items-center justify-center h-8 w-8 rounded-full">
+                <span class="sr-only">More actions</span>
+                <span class="flex flex-col items-center justify-center gap-1" aria-hidden="true">
+                  <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                  <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                  <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                </span>
+              </button>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ============================================================ -->
         <section id="spacing">
           <h2>Spacing and layout</h2>
 
-          <h3>Spacing steps</h3>
+          <h3 id="spacing-steps">Spacing steps</h3>
           <p>SciStarter uses four standard spacing sizes, each twice the size of the one before. Use them wherever your
             editor asks for padding, margin, gap or spacing.</p>
           <div class="dg-scroll">
@@ -826,8 +982,8 @@
                 <tr>
                   <td>Half</td>
                   <td><span data-space="4"></span></td>
-                  <td>Between closely related things: a heading and its text, paragraphs, list items. The gap between
-                    cards in a grid. Padding inside cards.</td>
+                  <td>Between closely related things: a heading and its text, paragraphs, list items. Padding inside
+                    cards. (A grid of cards has <a href="#cards-in-a-grid">its own spacing</a>.)</td>
                 </tr>
                 <tr>
                   <td>Standard</td>
@@ -845,7 +1001,7 @@
           <p>If something needs a size in between, use a multiple of <span data-space="1"></span>, the unit all four
             sizes are built from. Do this rarely.</p>
 
-          <h3>Padding</h3>
+          <h3 id="padding">Padding</h3>
           <p>Padding is the space between the edge of a box and what's inside it.</p>
           <div class="dg-scroll">
             <table class="dg-table">
@@ -891,7 +1047,7 @@
           <p>Keep padding the same on all sides of a box unless there's a reason not to. A box with more room at the top
             than the bottom looks unfinished.</p>
 
-          <h3>Page widths</h3>
+          <h3 id="page-widths">Page widths</h3>
           <p>Content uses one of three widths. In WordPress, set the theme's <em>content width</em> to the reading width
             and its <em>wide width</em> to the wide width. Blocks then offer exactly these three choices.</p>
           <div class="dg-scroll">
@@ -935,7 +1091,7 @@
             care of itself. On a screen narrower than the column, the column fills the screen except for the page edges.
           </p>
 
-          <h3>Columns</h3>
+          <h3 id="columns">Columns</h3>
           <p>These are the column layouts the site uses. Set column widths as percentages, not pixels: the same columns
             have to fit every screen from a 768px tablet up to the full wide width, and percentages adjust where fixed
             widths don't. The pixel widths below are what the columns come to at the wide width, as a guide for sizing
@@ -1017,6 +1173,95 @@
               below it.</li>
           </ul>
 
+          <h3 id="cards-in-a-grid">Cards in a grid</h3>
+          <ul class="bullets">
+            <li>Cards in a row are all as tall as the tallest of them, and each part of a card (its picture, credit,
+              title and details) starts level with the same part of the cards beside it.</li>
+            <li>Between a card's title and its details: <span data-measure="spec-card-title"
+                data-prop="marginBottom"></span>.</li>
+            <li>Between rows of cards: <span data-measure="spec-card" data-prop="marginBottom"></span>. Cards without a
+              border need more room between rows than bordered cards do.</li>
+            <li>From the last row of cards to the page numbers below them: <span data-measure="spec-pager-end"
+                data-prop="marginTop"></span>.</li>
+            <li>From the end of the page's content to the footer: <span data-measure="spec-page-end"
+                data-prop="paddingBottom"></span>.</li>
+          </ul>
+
+          <h3 id="pagination">Pagination</h3>
+          <p>A long list of results is split into pages, with the page numbers in a row: ‹ 1 2 3 … 144 ›. The current
+            page is filled: background <span data-measure="spec-pager-current" data-prop="backgroundColor"></span>, text
+            color <span data-measure="spec-pager-current" data-prop="color"></span>. The others are links, text color
+            <span data-measure="spec-pager-link" data-prop="color"></span>; on hover: <span
+              data-hover-changes="spec-pager-link"></span>. Each number is at least <span
+              data-measure="spec-pager-link" data-prop="minWidth"></span> wide and <span data-measure="spec-pager-link"
+              data-prop="minHeight"></span> tall, with corner radius <span data-measure="spec-pager-link"
+              data-prop="borderRadius"></span>.</p>
+          <ul class="bullets">
+            <li>Put the page numbers both above and below the list, at the right edge of the list, on every screen
+              size. Some older designs show one row of page numbers, centered below the results; use two, at the
+              right.</li>
+          </ul>
+          <div id="finder-page" class="dg-layout-sample dg-layout-sample--wide" aria-label="A page of results" role="group">
+            <div class="finder__toolbar">
+              <p class="finder__count">1–3 of 432 projects</p>
+              <nav class="finder__pager" aria-label="Pages of results">
+                <span class="finder__pager-off" aria-hidden="true">&lsaquo;</span>
+                <span aria-current="page" id="spec-pager-current">1</span>
+                <a href="#pagination" id="spec-pager-link">2</a>
+                <a href="#pagination">3</a>
+                <span class="finder__pager-gap" aria-hidden="true">&hellip;</span>
+                <a href="#pagination">144</a>
+                <a href="#pagination" rel="next" aria-label="Next page">&rsaquo;</a>
+              </nav>
+            </div>
+            <div class="finder__grid">
+              <article class="finder-card" id="spec-card">
+                <div class="finder-card__media"></div>
+                <p class="finder-card__credit">Photo: Wildwood State Park</p>
+                <h3 class="finder-card__title" id="spec-card-title"><a href="#cards-in-a-grid">Backyard Bird Count</a></h3>
+                <dl class="finder-card__rows">
+                  <div><dt>Goal</dt><dd><p>Count the birds that visit your yard in one morning.</p></dd></div>
+                  <div><dt>Where</dt><dd><p>North America</p></dd></div>
+                </dl>
+              </article>
+              <article class="finder-card">
+                <div class="finder-card__media"></div>
+                <p class="finder-card__credit"></p>
+                <h3 class="finder-card__title"><a href="#cards-in-a-grid">Monarch Larva Monitoring</a></h3>
+                <dl class="finder-card__rows">
+                  <div><dt>Goal</dt><dd><p>Track monarch eggs and larvae on milkweed.</p></dd></div>
+                </dl>
+              </article>
+              <article class="finder-card">
+                <div class="finder-card__media"></div>
+                <p class="finder-card__credit"></p>
+                <h3 class="finder-card__title"><a href="#cards-in-a-grid">Stream Watch</a></h3>
+                <dl class="finder-card__rows">
+                  <div><dt>Goal</dt><dd><p>Measure water quality in local streams.</p></dd></div>
+                  <div><dt>Where</dt><dd><p>Online</p></dd></div>
+                </dl>
+              </article>
+            </div>
+            <div class="finder__toolbar finder__toolbar--end" id="spec-pager-end">
+              <nav class="finder__pager" aria-label="Pages of results, again">
+                <span class="finder__pager-off" aria-hidden="true">&lsaquo;</span>
+                <span aria-current="page">1</span>
+                <a href="#pagination">2</a>
+                <a href="#pagination">3</a>
+                <span class="finder__pager-gap" aria-hidden="true">&hellip;</span>
+                <a href="#pagination">144</a>
+                <a href="#pagination" rel="next" aria-label="Next page">&rsaquo;</a>
+              </nav>
+            </div>
+            <div class="finder__toolbar finder__toolbar--end dg-hover-row" aria-hidden="true">
+              <span class="dg-sample-label">On hover</span>
+              <nav class="finder__pager">
+                <a href="#pagination" tabindex="-1" class="dg-hover" id="spec-pager-link-hover">2</a>
+              </nav>
+            </div>
+            <div class="finder__wrapper" id="spec-page-end" hidden></div>
+          </div>
+
           <h3 id="screen-sizes">Screen sizes</h3>
           <p>The layout changes at a few fixed screen widths, called <em>breakpoints</em>. Many editors, WordPress
             included, can preview a page at tablet and phone sizes. Check every page at each size before you publish.
@@ -1073,7 +1318,7 @@
         <section id="boxes">
           <h2>Boxes and accents</h2>
 
-          <h3>Cards and boxes</h3>
+          <h3 id="cards-and-boxes">Cards and boxes</h3>
           <div class="ss-pc" id="spec-card">
             <div class="ss-pc-content">
               <p class="mb-0">A card or bordered box looks like this.</p>
@@ -1089,7 +1334,7 @@
               data-prop="borderRadius"></span>, padding <span data-measure="spec-panel" data-prop="padding"></span>, no
             border. Off-White <span data-hex="neutral-xlight"></span> works the same way for a quieter box.</p>
 
-          <h3>Tags and labels</h3>
+          <h3 id="tags-labels">Tags and labels</h3>
           <div class="ss-pc-tag-wrap" aria-hidden="true">
             <div class="ss-pc-tag" id="spec-tag"><span>15 minutes</span></div>
             <div class="ss-pc-tag"><span>Outdoors</span></div>
@@ -1100,9 +1345,39 @@
             background <span data-measure="spec-tag" data-prop="backgroundColor"></span>, border <span
               data-measure="spec-tag" data-prop="border"></span>, corner radius <span data-measure="spec-tag"
               data-prop="borderRadius"></span>, padding <span data-measure="spec-tag" data-prop="padding"></span>, and a
-            gap of <span data-space="2"></span> between tags. They aren't buttons, so don't link them.</p>
+            gap of <span data-space="2"></span> between tags.</p>
+          <ul class="bullets">
+            <li>Information tags, like those above, give facts such as time, place, ages, “Open to everyone.” They are
+              never clickable. If clicking one should do something, it isn't a tag: make it a small button or a text
+              link.</li>
+            <li>Topics and keywords that search for themselves are small buttons in a row, or, within a sentence or a
+              row of details, a list of text links separated by commas.</li>
+            <li>A status (Canceled, Ended, Completed, Finished) is a status label, one at a time. On a page it sits just
+              above the title; on a card it sits over the top-left corner of the picture.</li>
+            <li>Don't make tags in any other color. The green on some earlier designs is Chartreuse, which is <a
+                href="#color">retired</a>.</li>
+          </ul>
+          <div class="dg-samples">
+            <a href="#tags-labels" class="btn btn-xs btn-secondary" id="spec-topic">Insects &amp; Pollinators</a>
+            <a href="#tags-labels" class="btn btn-xs btn-secondary">Water quality</a>
+          </div>
+          <div class="dg-samples dg-hover-row" aria-hidden="true">
+            <span class="dg-sample-label">On hover</span>
+            <a href="#tags-labels" tabindex="-1" class="btn btn-xs btn-secondary dg-hover">Insects &amp; Pollinators</a>
+            <a href="#tags-labels" tabindex="-1" class="btn btn-xs btn-secondary dg-hover">Water quality</a>
+          </div>
+          <p>Topic buttons are small buttons (see <a href="#buttons">Buttons</a>).</p>
+          <div class="dg-samples">
+            <span class="status-label" id="spec-status">Canceled</span>
+          </div>
+          <p>A status label: text color <span data-measure="spec-status" data-prop="color"></span>, font weight <span
+              data-measure="spec-status" data-prop="fontWeight"></span>, font size <span data-measure="spec-status"
+              data-prop="fontSize"></span>, background <span data-measure="spec-status" data-prop="backgroundColor"></span>,
+            border <span data-measure="spec-status" data-prop="border"></span>, corner radius <span
+              data-measure="spec-status" data-prop="borderRadius"></span>, padding <span data-measure="spec-status"
+              data-prop="padding"></span>.</p>
 
-          <h3>Eyebrow labels</h3>
+          <h3 id="eyebrow-labels">Eyebrow labels</h3>
           <div aria-hidden="true">
             <div class="text-sm font-bold uppercase mb-1" id="spec-eyebrow">For educators</div>
             <h3 class="text-primary-dark">Bring citizen science to your classroom</h3>
@@ -1113,14 +1388,16 @@
             Charcoal <span data-hex="neutral-dark"></span> or Aqua <span data-hex="primary"></span>. One to three words.
           </p>
 
-          <h3>Underlined heading</h3>
-          <h3 class="header-underlined" id="spec-underline">Featured projects</h3>
+          <h3 id="underlined-heading">Underlined heading</h3>
+          <div>
+            <h3 class="header-underlined" id="spec-underline">Featured projects</h3>
+          </div>
           <p>A heading can carry a Coral underline, made with a bottom border: <span data-measure="spec-underline"
               data-prop="borderBottom"></span>, with <span data-measure="spec-underline"
               data-prop="paddingBottom"></span> of padding between the text and the border. The underline is only as
             wide as the words. Use it to mark a few key sections, not every heading.</p>
 
-          <h3>Pull quote</h3>
+          <h3 id="pull-quote">Pull quote</h3>
           <p class="pull-quote" id="spec-quote">“I never imagined my backyard observations could help scientists.”</p>
           <p>For quotes from participants: a left border, <span data-measure="spec-quote"
               data-prop="borderLeft"></span>, padding <span data-measure="spec-quote" data-prop="padding"></span> on
@@ -1153,7 +1430,7 @@
             </li>
           </ul>
 
-          <h3>Alt text</h3>
+          <h3 id="alt-text">Alt text</h3>
           <p>Every image needs a short text description (the “alt text”) for people who can't see it.</p>
           <ul class="bullets">
             <li>Describe what the image shows that matters to the page: “Students counting monarch butterflies in a
@@ -1224,6 +1501,39 @@
       function varPx(name) {return lengthPx(rootStyle.getPropertyValue(name));}
 
       var spacing = varPx('--spacing');
+
+      // Hover copies. Every `:hover` rule is repeated, just after itself in the
+      // same layer and the same conditions, with `.dg-hover` in its place, which
+      // weighs the same in the cascade; so an element marked `dg-hover` looks as
+      // it would hovered, by the site's own rules. A condition that only asks
+      // whether the device can hover is left off the copy, so that it shows on
+      // a phone and in print too.
+      function hoverCopy(text) {return text.split(':hover').join('.dg-hover');}
+      function asksOnlyHover(rule) {
+        return !!rule.media &&
+          /^\(\s*hover\s*:\s*hover\s*\)$/.test((rule.conditionText || rule.media.mediaText).trim());
+      }
+      function copyHoverRules(group) {
+        var rules;
+        try {rules = group.cssRules;} catch (e) {return;}
+        if (!rules) return;
+        for (var i = rules.length - 1; i >= 0; i--) {
+          var rule = rules[i];
+          if (rule.styleSheet) {
+            copyHoverRules(rule.styleSheet);
+          } else if (asksOnlyHover(rule)) {
+            var at = i + 1;
+            Array.prototype.forEach.call(rule.cssRules, function (inner) {
+              if (inner.cssText.indexOf(':hover') >= 0) group.insertRule(hoverCopy(inner.cssText), at++);
+            });
+          } else if (rule.selectorText !== undefined) {
+            if (rule.cssText.indexOf(':hover') >= 0) group.insertRule(hoverCopy(rule.cssText), i + 1);
+          } else if (rule.cssRules) {
+            copyHoverRules(rule);
+          }
+        }
+      }
+      Array.prototype.forEach.call(document.styleSheets, copyHoverRules);
 
       // The palette, read from the swatches, which are colored by the site's own
       // classes.
@@ -1349,6 +1659,52 @@
         put(el, target
           ? describe(target, el.dataset.prop, {full: !!el.dataset.full, double: !!el.dataset.double})
           : '?');
+      });
+
+      // The contents: under each section, its subsections (its own headings
+      // with an id), and beside every one of those headings a link to it.
+      function anchorTo(heading, id) {
+        var link = document.createElement('a');
+        link.className = 'dg-anchor';
+        link.href = '#' + id;
+        link.textContent = '#';
+        link.setAttribute('aria-label', 'Link to ' + heading.textContent.trim());
+        heading.appendChild(document.createTextNode(' '));
+        heading.appendChild(link);
+      }
+      document.querySelectorAll('.dg-toc > ol > li > a[href^="#"]').forEach(function (entry) {
+        var section = document.getElementById(entry.getAttribute('href').slice(1));
+        if (!section) return;
+        var title = section.querySelector(':scope > h2');
+        if (title) anchorTo(title, section.id);
+        var subsections = section.querySelectorAll(':scope > h3[id]');
+        if (!subsections.length) return;
+        var list = document.createElement('ol');
+        subsections.forEach(function (heading) {
+          var item = document.createElement('li'), link = document.createElement('a');
+          link.href = '#' + heading.id;
+          link.textContent = heading.textContent.trim();
+          item.appendChild(link);
+          list.appendChild(item);
+          anchorTo(heading, heading.id);
+        });
+        entry.parentNode.appendChild(list);
+      });
+
+      // What hovering changes about a sample, read from its hover copy, the
+      // element of the same id with "-hover" after it.
+      var hoverProps = [['backgroundColor', 'background'], ['color', 'text color'], ['border', 'border']];
+      document.querySelectorAll('[data-hover-changes]').forEach(function (el) {
+        var plain = document.getElementById(el.dataset.hoverChanges);
+        var hovered = document.getElementById(el.dataset.hoverChanges + '-hover');
+        if (!plain || !hovered) {put(el, '?'); return;}
+        var changes = hoverProps.filter(function (p) {
+          return JSON.stringify(describe(plain, p[0], {})) !== JSON.stringify(describe(hovered, p[0], {}));
+        }).map(function (p, i) {
+          var label = i ? p[1] : p[1].charAt(0).toUpperCase() + p[1].slice(1);
+          return [label + ' '].concat(describe(hovered, p[0], {}));
+        });
+        put(el, changes.length ? joined(changes, ', ') : 'No change');
       });
 
       // Layout values that only exist as stylesheet rules, such as a padding that

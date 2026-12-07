@@ -3,8 +3,8 @@
 //! each other -- a virtual event has no address, no kinds of venue and no
 //! location note, and is of the Online type; only an event held at an
 //! address has a venue -- so they are saved together, never one at a time.
-//! How people join a virtual event is the event's own instructions, webpage
-//! or registration link (see [`crate::event::rules::way_to_join`]).
+//! How people join a virtual event is the event's webpage or registration
+//! link (see [`crate::event::rules::way_to_join`]).
 
 use std::collections::BTreeSet;
 
@@ -13,7 +13,7 @@ use common::{message::location::Point, shared::db, transaction::Immediate};
 use ulid::Ulid;
 
 use crate::{
-    choice::{ChoiceList, ChoiceValue, OrreryValue},
+    choice::{ChoiceList, ChoiceValue},
     event::all::EventAll,
     project::location::LocationMode,
 };
@@ -253,12 +253,11 @@ impl EventLocation {
         })
     }
 
-    /// Save the location of the event `event_id`, and its kinds of venue and
-    /// whether it is of the Online type with it, in one transaction. Then
-    /// work out again which regions it falls in.
+    /// Save the location of the event `event_id`, and its kinds of venue
+    /// with it, in one transaction. Then work out again which regions it
+    /// falls in.
     pub async fn save(&self, event_id: Ulid) -> Result<(), Error> {
         let id = event_id.to_string();
-        let online = OrreryValue::EVENT_ONLINE.find().await?;
 
         let mut tx = Immediate::begin_with_retry(db(), None, None).await?;
         sqlx::query!(
@@ -289,11 +288,6 @@ impl EventLocation {
         .await?;
 
         crate::choice::assign(&mut tx, &id, ChoiceList::EventVenue, &self.venues).await?;
-        if let Some(online) = &online {
-            let mut picked = crate::choice::assigned(&mut tx, &id, online.list).await?;
-            settle_online(&mut picked, online, self.entirely_online);
-            crate::choice::assign(&mut tx, &id, online.list, &picked).await?;
-        }
         tx.commit().await?;
 
         // A failure leaves the cache stale until the next rebuild, rather
@@ -302,17 +296,6 @@ impl EventLocation {
             eprintln!("Region refresh for event {event_id} failed: {e}");
         }
         Ok(())
-    }
-}
-
-/// Tick or untick `online`, the type saying an event is held online, among
-/// the `picked` slugs of its list, as the event is or isn't: it comes from
-/// the location question alone.
-pub fn settle_online(picked: &mut BTreeSet<String>, online: &ChoiceValue, entirely_online: bool) {
-    if entirely_online {
-        picked.insert(online.slug.clone());
-    } else {
-        picked.remove(&online.slug);
     }
 }
 

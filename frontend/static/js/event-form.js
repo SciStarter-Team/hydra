@@ -107,7 +107,7 @@
 
     renumber(form);
 
-    // The guidance on how to participate says what a virtual event needs.
+    // The guidance says what a virtual event needs.
     form.addEventListener("ss:location-mode", function (e) {
       form.querySelectorAll("[data-online-only]").forEach(function (part) {
         part.hidden = e.detail.mode !== "online";

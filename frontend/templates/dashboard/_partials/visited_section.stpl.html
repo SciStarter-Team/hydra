@@ -1,0 +1,50 @@
+<%# The projects someone clicked through to and hasn't said whether they
+    joined (crate::dashboard::visited), each asking. An answer replaces
+    its project's question with thanks. %>
+<div id="dash-visited">
+    <% if self.visited.is_empty() { %>
+    <p class="mb-0">You haven't gone to any project's website from SciStarter, or you've told us how each went.</p>
+    <% } else { %>
+    <p class="text-sm opacity-80 mb-3">You went to these projects' websites from SciStarter. Did you join them? Your answer helps each project's leaders.</p>
+    <ul class="visited-list">
+        <% for each in &self.visited { %>
+        <% let id = each.id(); let card = &each.project; %>
+        <li class="visited-card" id="visited-<%= id %>">
+            <% if let Some(image) = &card.image { %>
+            <a href="<%= card.link %>" class="ss-entity-thumb visited-thumb" tabindex="-1" aria-hidden="true"><img src="<%= image %>" alt="" loading="lazy" /></a>
+            <% } %>
+            <div class="visited-body">
+                <span class="visited-when">Visited <%- local_time(&each.first, TimeFormat::Date) %></span>
+                <h4 class="visited-name"><a href="<%= card.link %>"><%= card.name %></a></h4>
+                <form method="post" action="/dashboard/visited/<%= id %>/joined" hx-post="/dashboard/visited/<%= id %>/joined" hx-target="#visited-<%= id %>" hx-swap="outerHTML">
+                    <button type="submit" class="btn btn-primary visited-button">I joined this project</button>
+                </form>
+                <details class="visited-decline">
+                    <summary class="btn visited-button">I decided not to join this project</summary>
+                    <form class="visited-decline-form" method="post" action="/dashboard/visited/<%= id %>/declined" hx-post="/dashboard/visited/<%= id %>/declined" hx-target="#visited-<%= id %>" hx-swap="outerHTML">
+                        <label for="visited-reason-<%= id %>">Why not?</label>
+                        <select id="visited-reason-<%= id %>" name="reason" required>
+                            <option value="">Choose a reason</option>
+                            <% for reason in Reason::ALL { %>
+                            <option value="<%= reason.code() %>"><%= reason.label() %></option>
+                            <% } %>
+                            <option value="<%= OTHER %>">Another reason, in my own words</option>
+                        </select>
+                        <div class="visited-words">
+                            <label for="visited-words-<%= id %>">Tell us why you decided not to join, to help the project's leaders.</label>
+                            <textarea id="visited-words-<%= id %>" name="words" rows="3" maxlength="2000"></textarea>
+                        </div>
+                        <fieldset class="visited-next">
+                            <legend>Then:</legend>
+                            <label><input type="radio" name="next" value="remove" checked /> Remove it from my dashboard</label>
+                            <label><input type="radio" name="next" value="save" /> Move it to my saved projects</label>
+                        </fieldset>
+                        <button type="submit" class="btn btn-primary visited-button">Send</button>
+                    </form>
+                </details>
+            </div>
+        </li>
+        <% } %>
+    </ul>
+    <% } %>
+</div>

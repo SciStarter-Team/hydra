@@ -1,5 +1,5 @@
 <nav class="finder__pager" aria-label="Pages of results">
-  <% if let Some(previous) = &self.links.previous { %><a href="<%= previous %>" rel="prev" aria-label="Previous page">&lsaquo;</a><% } else { %><span class="finder__pager-off" aria-hidden="true">&lsaquo;</span><% } %>
-  <% for item in &self.links.items { match item { PageItem::Page { number, href, current } => { %><% if *current { %><span aria-current="page"><%= number %></span><% } else { %><a href="<%= href %>"><%= number %></a><% } %><% } PageItem::Gap => { %><span class="finder__pager-gap" aria-hidden="true">&hellip;</span><% } } } %>
-  <% if let Some(next) = &self.links.next { %><a href="<%= next %>" rel="next" aria-label="Next page">&rsaquo;</a><% } else { %><span class="finder__pager-off" aria-hidden="true">&rsaquo;</span><% } %>
+  <% if let Some(previous) = &self.links.previous { %><a href="<%= previous %>" hx-get="<%= previous %>" rel="prev" aria-label="Previous page">&lsaquo;</a><% } else { %><span class="finder__pager-off" aria-hidden="true">&lsaquo;</span><% } %>
+  <% for item in &self.links.items { match item { PageItem::Page { number, href, current } => { %><% if *current { %><span aria-current="page"><%= number %></span><% } else { %><a href="<%= href %>" hx-get="<%= href %>"><%= number %></a><% } %><% } PageItem::Gap => { %><span class="finder__pager-gap" aria-hidden="true">&hellip;</span><% } } } %>
+  <% if let Some(next) = &self.links.next { %><a href="<%= next %>" hx-get="<%= next %>" rel="next" aria-label="Next page">&rsaquo;</a><% } else { %><span class="finder__pager-off" aria-hidden="true">&rsaquo;</span><% } %>
 </nav>

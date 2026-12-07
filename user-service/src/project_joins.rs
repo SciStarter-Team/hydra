@@ -161,6 +161,20 @@ async fn upsert_join(
     .execute(&mut *tx)
     .await?;
 
+    // A join replaces their word that they didn't: one hydra recorded
+    // replaces any, and orrery's copy only orrery's.
+    let legacy = source == JoinSource::LegacyOrrery;
+    sqlx::query!(
+        r#"DELETE FROM "project_declines"
+           WHERE "user_id" = ? AND "project_id" = ?
+             AND (NOT ? OR "source" = 'legacy_orrery')"#,
+        user_id,
+        project_id,
+        legacy,
+    )
+    .execute(&mut *tx)
+    .await?;
+
     Ok(!existed)
 }
 
@@ -330,28 +344,6 @@ pub async fn list_by_user_id(req: &Request) -> Result<Vec<String>, Error> {
     Ok(rows)
 }
 
-/// The user_ids of the project's participants, as far as hydra knows them
-/// itself. Serves the entity broadcast composer, which messages all of a
-/// project's participants at once. The request payload is the project_id
-/// string (mirrors `list_by_user_id`).
-///
-/// Orrery's copies are left out: orrery counted following some projects out
-/// to their websites as joining them, so a project's owner messaging its
-/// participants would reach people who only looked.
-pub async fn list_by_project_id(req: &Request) -> Result<Vec<String>, Error> {
-    let project_id: String = flexbuffers::from_slice(&req.message.payload)?;
-
-    let rows = sqlx::query_scalar!(
-        r#"SELECT "user_id" FROM "project_joins"
-           WHERE "project_id" = ? AND "source" <> 'legacy_orrery'"#,
-        project_id
-    )
-    .fetch_all(db())
-    .await?;
-
-    Ok(rows)
-}
-
 pub async fn list_user_joins(req: &Request) -> Result<UserJoinsListResponse, Error> {
     let message: UserJoinsListRequest = decode_structured_message(req.message.clone())?;
 
@@ -415,6 +407,7 @@ mod tests {
         for migration in [
             include_str!("../migrations/20251112172628_project_joins.up.sql"),
             include_str!("../migrations/20261111123511_project_join_when_and_source.up.sql"),
+            include_str!("../migrations/20261207170909_project_declines.up.sql"),
         ] {
             sqlx::raw_sql(migration)
                 .execute(&pool)

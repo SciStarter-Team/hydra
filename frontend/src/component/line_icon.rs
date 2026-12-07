@@ -47,6 +47,12 @@ pub enum LineIcon {
     /// Research.
     Flask,
     Sparkle,
+    /// Being there in person (the Vue set's "person").
+    Person,
+    /// A screen: being there online.
+    Screen,
+    /// A screen and a person: there in person or online.
+    Hybrid,
 }
 
 impl LineIcon {
@@ -119,6 +125,13 @@ impl LineIcon {
             }
             LineIcon::Sparkle => {
                 r#"<path d="M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9z"/><path d="M18.5 3v4M16.5 5h4M18.5 16v4M16.5 18h4"/>"#
+            }
+            LineIcon::Person => r#"<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>"#,
+            LineIcon::Screen => {
+                r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>"#
+            }
+            LineIcon::Hybrid => {
+                r#"<rect x="2" y="3" width="13" height="10" rx="1.5"/><path d="M6 16h5M8.5 13v3"/><circle cx="18" cy="11" r="2.5"/><path d="M13.5 21a4.5 4.5 0 0 1 9 0"/>"#
             }
         }
     }

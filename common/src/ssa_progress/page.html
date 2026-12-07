@@ -9,7 +9,30 @@
 {{style}}
     </style>
     <style>
-     td.addresses { width: 100%; }
+     /* Phones: each row stacks, its label and count on one line and the
+        address list under them. From 768px it is a table again. */
+     table.progress thead { display: none; }
+     table.progress tbody tr {
+         display: grid;
+         grid-template-columns: 1fr auto;
+         border-bottom: 1px solid var(--rule);
+     }
+     table.progress tbody tr:last-child { border-bottom: none; }
+     table.progress tbody th, table.progress tbody td { border-bottom: none; }
+     table.progress tbody th { white-space: normal; }
+     table.progress td.addresses { grid-column: 1 / -1; padding-top: 0; }
+     td.addresses details > summary { padding: 12px 0; }
+     td.addresses .download { min-height: 44px; }
+     @media (min-width: 768px) {
+         table.progress thead { display: table-header-group; }
+         table.progress tbody tr { display: table-row; border-bottom: none; }
+         table.progress tbody th, table.progress tbody td { border-bottom: 1px solid var(--rule); }
+         table.progress tbody tr:last-child th, table.progress tbody tr:last-child td { border-bottom: none; }
+         table.progress tbody th { white-space: nowrap; }
+         table.progress td.addresses { width: 100%; padding-top: 8px; }
+         td.addresses details > summary { padding: 0; }
+         td.addresses .download { min-height: 0; }
+     }
      td.addresses details > summary { margin-bottom: 8px; font-weight: 400; color: var(--ink-2); }
      td.addresses pre {
          font-family: var(--mono);
@@ -26,6 +49,12 @@
      dl.definitions dt { font-weight: 600; }
      dl.definitions dd { margin: 2px 0 12px; color: var(--ink-2); }
      dl.definitions dd:last-child { margin-bottom: 0; }
+     .toolbar input, .toolbar button { min-height: 44px; font-size: 16px; }
+     .toolbar a { display: inline-flex; align-items: center; min-height: 44px; }
+     @media (min-width: 768px) {
+         .toolbar input, .toolbar button { min-height: 0; font-size: inherit; }
+         .toolbar a { min-height: 0; }
+     }
     </style>
   </head>
   <body>
@@ -33,17 +62,21 @@
       <header class="masthead">
         <div class="eyebrow">SciStarter &middot; Solar System Ambassadors</div>
         <h1>Solar System Ambassadors on SciStarter</h1>
-        <p class="standfirst">How far the people on NASA&rsquo;s Solar System Ambassadors roster have got through SciStarter&rsquo;s trainings. Each person is counted once, under the address on the roster, however many SciStarter accounts they have. The figures are read from SciStarter&rsquo;s database each time this page loads.</p>
-        <div class="toolbar">
-          <span>As of {{generated}}</span>
+        <p class="standfirst">How far the people on NASA&rsquo;s Solar System Ambassadors roster have got through SciStarter&rsquo;s trainings, on any day you choose. Each person is counted once, under the address on the roster, however many SciStarter accounts they have. The figures are read from SciStarter&rsquo;s database each time this page loads.</p>
+        <form class="toolbar" method="get" action="{{url}}">
+          <label>As of <input type="date" name="as_of" value="{{as_of}}" max="{{today}}" required></label>
+          <label>Chart from <input type="month" name="from" value="{{from}}" required></label>
+          <label>to <input type="month" name="to" value="{{to}}" required></label>
+          <button type="submit">Show</button>
           <a href="{{csv_url}}">Download CSV</a>
-        </div>
+          {{roster_link}}
+        </form>
       </header>
 
       <section>
-        <h2>Progress <span class="note">{{roster_size}} addresses on the roster</span></h2>
+        <h2>Progress as of {{as_of_label}} <span class="note">{{roster_note}}</span></h2>
         <div class="table-scroll">
-          <table>
+          <table class="progress">
             <thead>
               <tr>
                 <th scope="col"></th>
@@ -58,11 +91,14 @@
         </div>
       </section>
 
+{{chart}}
+
       <section>
         <h2>What each line counts</h2>
         <dl class="card definitions">
 {{definitions}}
         </dl>
+        <p class="prose">A day ends at midnight UTC. A day is counted with the roster in force then, the newest NASA had sent by that day, or the first roster for days before it. Read {{generated}}.</p>
       </section>
     </div>
 
@@ -87,6 +123,9 @@
          }
        );
      });
+    </script>
+    <script>
+{{download_png}}
     </script>
   </body>
 </html>

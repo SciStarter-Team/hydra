@@ -1,0 +1,3 @@
+<%# A search of what's held in person in all locations (`Offer`,
+    src/search/events.rs). %>
+<p class="finder__all"><a href="<%= &self.address %>" hx-get="<%= &self.address %>">See in-person events in all locations (<%= crate::number::thousands(i64::from(self.count)) %>)</a></p>

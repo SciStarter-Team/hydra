@@ -2,8 +2,7 @@ use anyhow::{Error, anyhow};
 use common::message::dashboard::{EntitySummary, UserProfile};
 use common::message::log::{
     UserParticipationBreakdownRequest, UserParticipationBreakdownResponse,
-    UserParticipationRequest, UserParticipationResponse, UserRecentVisitsRequest,
-    UserRecentVisitsResponse,
+    UserParticipationRequest, UserParticipationResponse,
 };
 use common::message::user::JoinCount;
 use common::timestring::TimeString;
@@ -14,6 +13,7 @@ use serde::Deserialize;
 
 use crate::component::{Component, Head, StandardLayout};
 use crate::dashboard::link_tokens::LinkTokensSection;
+use crate::dashboard::visited::{self, JoinedCount, VisitedCount, VisitedSection};
 use crate::dashboard::{
     EntityCardModel, Pager, SECTION_PAGE_SIZE, clamp_page, entity_counts, entity_grid_section,
     entity_summary, fetch_bookmarked, fetch_joined, fetch_owned, join_counts,
@@ -21,8 +21,6 @@ use crate::dashboard::{
 use crate::local_time::{TimeFormat, local_time};
 use crate::middleware::authorization::Authenticated;
 
-const RECENT_VISIT_DAYS: i64 = 30;
-const RECENT_VISIT_LIMIT: i64 = 12;
 const RECENT_CONTRIBUTION_DAYS: i64 = 14;
 const BREAKDOWN_DAYS: i64 = 30;
 
@@ -99,32 +97,7 @@ pub async fn page(
     let joined = fetch_joined(&user_id_str).await?;
     let (bookmarked_projects, bookmarked_events) = fetch_bookmarked(&user_id_str).await?;
 
-    let visits: UserRecentVisitsResponse = common::service::request(
-        "log.user_recent_visits",
-        UserRecentVisitsRequest {
-            user_id,
-            days: RECENT_VISIT_DAYS,
-            limit: RECENT_VISIT_LIMIT,
-        },
-    )
-    .await
-    .unwrap_or(UserRecentVisitsResponse { visits: vec![] });
-
-    let candidate_slugs: Vec<String> = visits
-        .visits
-        .iter()
-        .filter_map(|v| {
-            let trimmed = v.path.trim_start_matches('/');
-            if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('?') {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        })
-        .collect();
-    let visited = entity_summary::lookup_batch_by_slug(&candidate_slugs).await?;
-    let visited_cards: Vec<EntityCardModel> =
-        visited.iter().map(EntityCardModel::from_summary).collect();
+    let visited = visited::load(user_id, &joined).await?;
 
     let (display_name, image) = match &profile {
         Some(profile) if !profile.first_name.is_empty() || !profile.last_name.is_empty() => (
@@ -162,13 +135,20 @@ pub async fn page(
         participant: ParticipantPanel {
             total_contributions: participation.total,
             recent_contributions: participation.recent_count,
-            joined_count: joined.len(),
+            joined_count: JoinedCount {
+                count: joined.len(),
+                oob: false,
+            },
             breakdown_days: BREAKDOWN_DAYS,
             recent_by_project,
             joined: joined_section(&joined, 0),
             saves: saves_section(&bookmarked_projects, 0),
             my_events: my_events_section(&bookmarked_events, 0),
-            visited: visited_cards,
+            visited_count: VisitedCount {
+                count: visited.len(),
+                oob: false,
+            },
+            visited: VisitedSection { visited },
         },
         link_tokens: LinkTokensSection::load(user_id).await,
     };
@@ -233,7 +213,7 @@ pub async fn section(
     Ok(Html(html).into_response())
 }
 
-fn joined_section(
+pub(super) fn joined_section(
     joined: &[EntitySummary],
     page_num: usize,
 ) -> crate::dashboard::EntityGridSection {
@@ -246,7 +226,7 @@ fn joined_section(
     )
 }
 
-fn saves_section(
+pub(super) fn saves_section(
     projects: &[EntitySummary],
     page_num: usize,
 ) -> crate::dashboard::EntityGridSection {
@@ -412,13 +392,14 @@ struct LeaderPanel {
 struct ParticipantPanel {
     total_contributions: i64,
     recent_contributions: i64,
-    joined_count: usize,
+    joined_count: JoinedCount,
     breakdown_days: i64,
     recent_by_project: Vec<AffiliateParticipationRow>,
     joined: crate::dashboard::EntityGridSection,
     saves: crate::dashboard::EntityGridSection,
     my_events: crate::dashboard::EntityGridSection,
-    visited: Vec<EntityCardModel>,
+    visited_count: VisitedCount,
+    visited: VisitedSection,
 }
 
 #[derive(TemplateOnce)]

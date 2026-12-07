@@ -1,0 +1,32 @@
+<%#
+  The rows of details under a project's description
+  (`ProjectDetail::rows`, src/project/rows.rs), which its Markdown writes
+  too. Included in the project's page, with `project`, `self.is_staff` and
+  `target_id` set.
+%>
+<dl class="detail__rows">
+  <% for row in project.rows() { %>
+  <div>
+    <dt><%= row.label %></dt>
+    <% match &row.value { Shown::Text(text) => { %>
+    <dd><%= text %></dd>
+    <% } Shown::Prose { html, .. } => { %>
+    <dd class="detail__prose"><%- html %></dd>
+    <% } Shown::Links(links) => { %>
+    <dd><% for (index, link) in links.iter().enumerate() { %><% if index > 0 { %>, <% } %><% include!("./project_row_link.stpl.html"); %><% } %></dd>
+    <% } Shown::List(links) => { %>
+    <dd><ul><% for link in links.iter() { %><li><% include!("./project_row_link.stpl.html"); %></li><% } %></ul></dd>
+    <% } Shown::Address(url) => { %>
+    <dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd>
+    <% } Shown::LastChanged(day) => { %>
+    <dd><%= day %>
+      <% if self.is_staff { %>
+      <div id="edit-log" hx-get="/-detail/<%= &target_id %>/edit-log" hx-trigger="click" hx-swap="innerHTML">
+        <button type="button" class="detail__link-action">Show edit history</button>
+      </div>
+      <% } %>
+    </dd>
+    <% } } %>
+  </div>
+  <% } %>
+</dl>

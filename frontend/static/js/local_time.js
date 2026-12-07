@@ -28,12 +28,21 @@
   }
   window.LocalTime = { zoneName: zoneName };
 
-  // The options a format writes with on a node's clocks: a place's, named
-  // by `data-zone`, or the viewer's own.
+  // The clocks a node is told on: a place's, named by `data-zone`, or the
+  // viewer's own (none). A `datetime` that's a date alone ("2026-12-20"),
+  // an all-day session's (`local_days`), names a day rather than a moment,
+  // the same day wherever it's read: it's parsed as midnight UTC, and told
+  // on UTC's clocks.
+  function zoneOf(node) {
+    if (node.getAttribute('datetime').indexOf('T') < 0) return 'UTC';
+    return node.getAttribute('data-zone');
+  }
+
+  // The options a format writes with on a node's clocks.
   function optionsFor(node, base) {
     var options = {};
     for (var key in base) options[key] = base[key];
-    var zone = node.getAttribute('data-zone');
+    var zone = zoneOf(node);
     if (zone) options.timeZone = zone;
     return options;
   }
@@ -51,7 +60,7 @@
 
   // The year, month (1-12) and day of `d` on the node's clocks.
   function calendar(node, d) {
-    var zone = node.getAttribute('data-zone');
+    var zone = zoneOf(node);
     if (!zone) return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
     var parts = {};
     new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' })

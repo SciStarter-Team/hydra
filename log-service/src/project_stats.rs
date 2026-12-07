@@ -12,25 +12,24 @@ pub mod snapshot;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use common::{
-    message::participants::{ContributionsRequest, ParticipantContributions},
+    message::participants::{ContributionsRequest, ContributorsRequest, ParticipantContributions},
     message::project_stats::{
-        AgeGroup, Audience, Comparison, DayCounts, Feedback, Gender, Measure, MeasureStats,
-        ProjectStats, ProjectStatsRequest, ProjectStatsResponse, ShareStats, Window,
+        AgeGroup, Audience, ClickedThrough, Comparison, DayCounts, Feedback, FirstClick, Gender,
+        Measure, MeasureStats, ProjectStats, ProjectStatsRequest, ProjectStatsResponse, ShareStats,
+        Window,
     },
     service::decode_structured_message,
     shared::db,
 };
+use datafusion::{arrow::array::Array, prelude::SessionContext};
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use log_service::Database;
 use tokio_util::sync::CancellationToken;
 use ulid::Ulid;
 
-use snapshot::{
-    DAYS_KEPT, FEEDBACK_JOINS, FEEDBACK_JOINS_PERCENT, FEEDBACK_UNKNOWN, FEEDBACK_UNKNOWN_PERCENT,
-    Series,
-};
+use snapshot::{DAYS_KEPT, Outcomes, Series};
 
 /// The UTC hour the snapshot is rebuilt at, once the day before has ended
 /// and the hourly syncs have had time to bring in the end of it.
@@ -219,27 +218,23 @@ pub async fn handle_project_stats(
         })
         .collect();
 
-    let feedback = {
-        let (joined, unknown) = sqlx::query!(
-            r#"SELECT "joined", "unknown" FROM "project_stats_feedback"
-               WHERE "project_id" = ?"#,
-            project_id,
-        )
-        .fetch_optional(db())
-        .await?
-        .map(|row| (row.joined as f64, row.unknown as f64))
-        .unwrap_or_default();
-
-        let all = joined + unknown;
-        let percent = |part: f64| if all > 0.0 { 100.0 * part / all } else { 0.0 };
-
-        Feedback {
-            joins: compare(FEEDBACK_JOINS, Window::AllTime, joined),
-            joins_percent: compare(FEEDBACK_JOINS_PERCENT, Window::AllTime, percent(joined)),
-            unknown: compare(FEEDBACK_UNKNOWN, Window::AllTime, unknown),
-            unknown_percent: compare(FEEDBACK_UNKNOWN_PERCENT, Window::AllTime, percent(unknown)),
-        }
-    };
+    let feedback = sqlx::query!(
+        r#"SELECT "joined", "did_not_join", "unsaid", "reasons" FROM "project_stats_feedback"
+           WHERE "project_id" = ?"#,
+        project_id,
+    )
+    .fetch_optional(db())
+    .await?
+    .map(|row| Feedback {
+        joined: row.joined,
+        did_not_join: row.did_not_join,
+        unsaid: row.unsaid,
+        reasons: Outcomes::reasons_of(&row.reasons),
+    })
+    .unwrap_or_else(|| Feedback {
+        reasons: Outcomes::reasons_of("{}"),
+        ..Feedback::default()
+    });
 
     Ok(ProjectStatsResponse::Ready(Box::new(ProjectStats {
         updated: snapshot.built,
@@ -284,6 +279,122 @@ pub async fn handle_project_participants(
     Ok(found)
 }
 
+/// The most contributors a page of `log.project_contributors` holds.
+const MOST_CONTRIBUTORS: u32 = 5000;
+
+/// `log.user_clickthroughs`: the projects an account has clicked through
+/// to, and when it first did, by the rule [`snapshot`] counts visits by.
+pub async fn handle_user_clickthroughs(
+    req: &async_nats::service::Request,
+) -> Result<ClickedThrough> {
+    let user_id: Ulid = decode_structured_message(req.message.clone())?;
+    let database = crate::DATABASE
+        .read()
+        .as_ref()
+        .context("the database is not open")?
+        .clone();
+    let native = snapshot::native_since().await?;
+    clickthroughs_of(&database.context(), user_id, native.as_deref()).await
+}
+
+async fn clickthroughs_of(
+    ctx: &SessionContext,
+    user_id: Ulid,
+    native: Option<&str>,
+) -> Result<ClickedThrough> {
+    const CLICKS_REALTIME: &str = log_service::database::tables::ClickthroughRow::CLICKS_REALTIME;
+
+    let clicks = snapshot::visit_clicks(native);
+    let from_pages = first_clicks(
+        ctx,
+        &format!(
+            r#"SELECT "from_path", MIN("when") FROM {CLICKS_REALTIME}
+               WHERE "user_id" = '{user_id}' AND {clicks}
+               GROUP BY "from_path""#
+        ),
+    )
+    .await?;
+
+    let from_exchanges = match snapshot::exchange_visits(native) {
+        Some(exchange) => {
+            first_clicks(
+                ctx,
+                &format!(
+                    r#"SELECT "page_id", MIN("when") FROM exchange_events_realtime
+                       WHERE "user_id" = '{user_id}' AND {exchange}
+                       GROUP BY "page_id""#
+                ),
+            )
+            .await?
+        }
+        None => Vec::new(),
+    };
+
+    Ok(ClickedThrough {
+        from_pages,
+        from_exchanges,
+    })
+}
+
+/// The rows of `sql`, which selects a place and a time.
+async fn first_clicks(ctx: &SessionContext, sql: &str) -> Result<Vec<FirstClick>> {
+    let mut clicks = Vec::new();
+    for batch in snapshot::query(ctx, sql).await? {
+        let (places, whens) = (snapshot::strings(&batch, 0)?, snapshot::strings(&batch, 1)?);
+        for row in 0..batch.num_rows() {
+            if !places.is_null(row) && !whens.is_null(row) {
+                clicks.push(FirstClick {
+                    at: places.value(row).to_string(),
+                    when: whens.value(row).to_string(),
+                });
+            }
+        }
+    }
+    Ok(clicks)
+}
+
+/// `log.project_contributors`: a page of everyone who has contributed to
+/// the project, as of the snapshot, by user.
+pub async fn handle_project_contributors(
+    req: &async_nats::service::Request,
+) -> Result<Vec<ParticipantContributions>> {
+    let request: ContributorsRequest = decode_structured_message(req.message.clone())?;
+    contributors(db(), request).await
+}
+
+async fn contributors(
+    pool: &sqlx::SqlitePool,
+    request: ContributorsRequest,
+) -> Result<Vec<ParticipantContributions>> {
+    let project_id = request.project_id.to_string();
+    let after = request.after.map(|after| after.to_string());
+    let limit = request.limit.min(MOST_CONTRIBUTORS);
+
+    let rows = sqlx::query!(
+        r#"SELECT "user_id" AS "user_id!: String", "contributions", "last_contribution"
+           FROM "project_stats_participants"
+           WHERE "project_id" = ?1 AND (?2 IS NULL OR "user_id" > ?2)
+           ORDER BY "user_id"
+           LIMIT ?3"#,
+        project_id,
+        after,
+        limit,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            Some(ParticipantContributions {
+                user_id: row.user_id.parse().ok()?,
+                contributions: row.contributions,
+                last: row.last_contribution,
+            })
+        })
+        .collect())
+}
+
 /// The project's counts for each of the last [`DAYS_KEPT`] days through
 /// `through`, oldest first, days with nothing to count included.
 async fn days(project_id: &str, through: Date) -> Result<Vec<DayCounts>> {
@@ -318,12 +429,12 @@ async fn days(project_id: &str, through: Date) -> Result<Vec<DayCounts>> {
     Ok(days)
 }
 
-/// Who views the project, and what else they view.
+/// Who views the project, and what else they view, counted as people.
 async fn audience(project_id: &str, through: Date) -> Result<Audience> {
     let on = through.to_string();
 
     let viewers = sqlx::query!(
-        r#"SELECT v."views", p."gender" AS "gender?", p."birthday"
+        r#"SELECT p."gender" AS "gender?", p."birthday"
            FROM "project_stats_viewers" v
            LEFT JOIN "project_stats_people" p ON p."user_id" = v."user_id"
            WHERE v."project_id" = ?"#,
@@ -334,7 +445,7 @@ async fn audience(project_id: &str, through: Date) -> Result<Audience> {
 
     let mut by_gender: HashMap<Gender, i64> = HashMap::new();
     let mut by_age: HashMap<AgeGroup, i64> = HashMap::new();
-    let mut views = 0;
+    let mut members = 0;
 
     for viewer in viewers {
         let gender = viewer
@@ -344,13 +455,13 @@ async fn audience(project_id: &str, through: Date) -> Result<Audience> {
             .unwrap_or(Gender::Unknown);
         let age = AgeGroup::of(viewer.birthday.as_deref(), &on);
 
-        views += viewer.views;
-        *by_gender.entry(gender).or_default() += viewer.views;
-        *by_age.entry(age).or_default() += viewer.views;
+        members += 1;
+        *by_gender.entry(gender).or_default() += 1;
+        *by_age.entry(age).or_default() += 1;
     }
 
     let also_viewed = sqlx::query!(
-        r#"SELECT o."project_id", SUM(o."views") AS "views!: i64"
+        r#"SELECT o."project_id", COUNT(*) AS "members!: i64"
            FROM "project_stats_viewers" v
            JOIN "project_stats_viewers" o
              ON o."user_id" = v."user_id" AND o."project_id" <> v."project_id"
@@ -366,11 +477,11 @@ async fn audience(project_id: &str, through: Date) -> Result<Audience> {
     .fetch_all(db())
     .await?
     .into_iter()
-    .filter_map(|row| Some((row.project_id.parse::<Ulid>().ok()?, row.views)))
+    .filter_map(|row| Some((row.project_id.parse::<Ulid>().ok()?, row.members)))
     .collect();
 
     Ok(Audience {
-        views,
+        members,
         by_gender: Gender::ALL
             .into_iter()
             .map(|gender| (gender, by_gender.get(&gender).copied().unwrap_or(0)))
@@ -395,5 +506,53 @@ mod tests {
 
         check!(until_next_build(before) == Duration::from_secs(60 * 60));
         check!(until_next_build(after) == Duration::from_secs(23 * 60 * 60));
+    }
+
+    #[tokio::test]
+    async fn a_projects_contributors_come_in_pages_by_user() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!().run(&pool).await.unwrap();
+
+        let project = "01HQ3Z8Y6V2N4J5K7M8P9R0P01";
+        let users = [
+            "01HQ3Z8Y6V2N4J5K7M8P9R0S1A",
+            "01HQ3Z8Y6V2N4J5K7M8P9R0S1B",
+            "01HQ3Z8Y6V2N4J5K7M8P9R0S1C",
+        ];
+        for (n, user) in users.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO project_stats_participants VALUES (?, ?, ?, '2026-11-01T00:00:00Z')",
+            )
+            .bind(project)
+            .bind(user)
+            .bind(n as i64 + 1)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO project_stats_participants VALUES \
+             ('01HQ3Z8Y6V2N4J5K7M8P9R0P02', ?, 9, '2026-11-01T00:00:00Z')",
+        )
+        .bind(users[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let page = |after: Option<&str>| ContributorsRequest {
+            project_id: project.parse().unwrap(),
+            after: after.map(|after| after.parse().unwrap()),
+            limit: 2,
+        };
+        let first = contributors(&pool, page(None)).await.unwrap();
+        check!(first.iter().map(|c| c.contributions).collect::<Vec<_>>() == [1, 2]);
+
+        let rest = contributors(&pool, page(Some(users[1]))).await.unwrap();
+        check!(rest.len() == 1);
+        check!(rest[0].user_id.to_string() == users[2]);
     }
 }

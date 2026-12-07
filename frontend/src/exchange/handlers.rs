@@ -14,7 +14,7 @@ use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 pub(super) use crate::catalogue::{Catalogue, EVENTS, PROJECTS};
-use crate::local_time::{Clocks, TimeFormat, local_time, zoned_time_range};
+use crate::local_time::{Clocks, TimeFormat, local_time};
 use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
 use crate::page_change::last_changes;
@@ -830,15 +830,14 @@ pub struct ExchangeEventDetail {
     pub image: String,
     pub image_credit: String,
     pub url: Option<String>,
-    /// Rendered, sanitized HTML.
+    /// The description, how to take part included, as rendered, sanitized
+    /// HTML.
     pub description: String,
-    /// Rendered, sanitized HTML.
-    pub how_to_join: String,
     /// The names of the event's types that visitors see (its formats and
     /// kinds of venue), in that order, each in list order.
     pub event_types: Vec<String>,
     /// When it happens, earliest first.
-    pub instances: Vec<super::events::Session>,
+    pub instances: Vec<crate::event::session::Session>,
     /// The venue's time zone, which `instances` are told in; `None` for an
     /// event with no venue, told in the viewer's.
     pub zone: Option<jiff::tz::TimeZone>,
@@ -864,7 +863,7 @@ struct ExchangeEventPage {
 
     /// When the page was made, which tells the sessions that are over from
     /// the rest.
-    now: String,
+    now: jiff::Timestamp,
 }
 
 impl ExchangeEventPage {
@@ -897,10 +896,7 @@ async fn load_exchange_event_detail(id: Ulid, slug: &str) -> Result<ExchangeEven
     .fetch_all(db())
     .await?
     .into_iter()
-    .map(|row| super::events::Session {
-        begin: row.begin,
-        end: row.end,
-    })
+    .filter_map(|row| crate::event::session::Session::parse(&row.begin, &row.end))
     .collect();
 
     let tags = sqlx::query_scalar!(
@@ -941,7 +937,7 @@ async fn load_exchange_event_detail(id: Ulid, slug: &str) -> Result<ExchangeEven
             ChoiceValue::picked_by(list, &id_str)
                 .await?
                 .iter()
-                .map(|value| value.shown_name().to_owned()),
+                .map(|value| value.name.clone()),
         );
     }
 
@@ -953,8 +949,7 @@ async fn load_exchange_event_detail(id: Ulid, slug: &str) -> Result<ExchangeEven
         image: row.image,
         image_credit: row.image_credit,
         url: (!row.url.is_empty()).then_some(row.url),
-        description: crate::rich_text::html(&row.description),
-        how_to_join: crate::rich_text::html(&row.how_to_join),
+        description: crate::event::description::whole_html(&row.description, &row.how_to_join),
         event_types,
         instances,
         zone: crate::event::zone::of_event(&id_str).await?,
@@ -1026,7 +1021,7 @@ pub async fn exchange_event(
             event,
             csrftoken,
             squelch,
-            now: TimeString::now().to_string(),
+            now: jiff::Timestamp::now(),
         }
         .render_once()?,
     )

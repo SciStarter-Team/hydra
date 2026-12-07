@@ -74,6 +74,10 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
             iso_time(session.begin, zone)
         )
     };
+    // How to attend, which the page says over the name.
+    if let Some(attendance) = event.attendance() {
+        writeln!(page, "- **How to attend:** {}", attendance.label())?;
+    }
     match event.listed_sessions(now).as_slice() {
         [] => {}
         [session] => writeln!(page, "- **When:** {}", session_line(session))?,
@@ -109,11 +113,7 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
         )?;
     }
 
-    if event.limited_to.is_empty() {
-        writeln!(page, "- **Who:** Open to everyone")?;
-    } else {
-        writeln!(page, "- **Who:** {}", inline(&event.limited_to))?;
-    }
+    writeln!(page, "- **Who:** {}", inline(event.who()))?;
     if !event.ages.is_empty() {
         writeln!(
             page,
@@ -156,7 +156,7 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
                 writeln!(
                     page,
                     "  - [{}]({site}{}) (iCalendar file)",
-                    long_date_text(session.begin, zone),
+                    session.first_day_text(zone),
                     calendar_path(&event.slug, *index)
                 )?;
             }
@@ -164,19 +164,12 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
     }
 
     // What it is.
-    let description = crate::rich_text::markdown(&event.description);
+    let description = event.description_markdown.trim();
     if !description.is_empty() {
         writeln!(page)?;
         writeln!(page, "## Details")?;
         writeln!(page)?;
         writeln!(page, "{description}")?;
-    }
-    let how_to_join = crate::rich_text::markdown(&event.how_to_join);
-    if !how_to_join.is_empty() {
-        writeln!(page)?;
-        writeln!(page, "## How to participate")?;
-        writeln!(page)?;
-        writeln!(page, "{how_to_join}")?;
     }
 
     let mut rows: Vec<String> = Vec::new();
@@ -244,6 +237,7 @@ pub(crate) mod tests {
     use jiff::tz::TimeZone;
 
     use super::*;
+    use crate::component::detail_page::address::Address;
     use crate::event::{
         admission::Admission,
         detail::{Point, tests::hike},
@@ -261,14 +255,16 @@ pub(crate) mod tests {
         event.zone = Some(TimeZone::get("America/New_York").unwrap());
         event.presenter = "NYS Parks Long Island Environmental Education".into();
         event.description = "Join a beach hike.\n\nThe program is *free*.".into();
-        event.how_to_join = "- Reserve a ticket.\n- Arrive early.".into();
+        event.description_markdown = event.description.clone();
         event.place = Place::Venue {
-            name: "Wildwood State Park".into(),
-            street: "1368 Sound Avenue".into(),
-            city: "Calverton".into(),
-            state: "New York".into(),
-            zip: "11933".into(),
-            country: "United States".into(),
+            address: Address {
+                name: "Wildwood State Park".into(),
+                street: "1368 Sound Avenue".into(),
+                city: "Calverton".into(),
+                state: "New York".into(),
+                zip: "11933".into(),
+                country: "United States".into(),
+            },
             point: Some(Point {
                 latitude: 40.96,
                 longitude: -72.8,
@@ -303,6 +299,7 @@ Presented by NYS Parks Long Island Environmental Education
 
 ![](<https://media.scistarter.org/hike.jpg>)
 
+- **How to attend:** In person
 - **When:** Wednesday, November 25, 2026, 11:30 AM – 12:30 PM EST (2026-11-25T11:30:00-05:00 to 2026-11-25T12:30:00-05:00)
 - **Where:** Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States
 - **Location notes:** Be prepared to walk two miles on sand.
@@ -318,11 +315,6 @@ Presented by NYS Parks Long Island Environmental Education
 Join a beach hike.
 
 The program is *free*.
-
-## How to participate
-
-- Reserve a ticket.
-- Arrive early.
 
 ## More about the event
 

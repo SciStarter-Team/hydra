@@ -7,13 +7,12 @@ use super::types::lookup_user_email;
 use crate::component::{AdminLayout, Component, admin_layout::AdminLayoutPrepared};
 use crate::entity::{Entity, EntityKind};
 use crate::event::form::{FormContent, build::Saved};
-use crate::local_time::{Clocks, TimeFormat, zoned_time};
+use crate::local_time::Clocks;
 use crate::middleware::authorization::Authenticated;
 use crate::peering::LoadStorePeered;
 use common::message::log::Housekeeping;
 use common::message::user::BasicInfo;
 use common::shared::db;
-use common::timestring::TimeString;
 use poem::handler;
 use poem::web::{Form, Path, Query};
 use poem::{Route, get, put};
@@ -37,7 +36,7 @@ pub struct AdminEvent {
     pub title: String,
     pub instances: u32, // Number of scheduled instances
     pub is_ongoing: bool,
-    pub next_instance: Option<TimeString>,
+    pub next_instance: Option<crate::event::session::Session>,
     /// The venue's time zone, which `next_instance` is told in.
     pub zone: Option<jiff::tz::TimeZone>,
     pub location: String,
@@ -132,6 +131,7 @@ async fn fetch_events_page(
         event_types: Option<String>,
         entirely_online: bool,
         next_instance_begin: Option<String>,
+        next_instance_end: Option<String>,
         instance_count: i64,
         is_currently_ongoing: i32,
     }
@@ -143,9 +143,10 @@ async fn fetch_events_page(
             "SELECT e.event_id, e.name, e.created, e.location_name,
                     (SELECT group_concat(n.name, ', ' ORDER BY n.rank, n.position, n.name) FROM event_type_names n WHERE n.target = e.event_id) as event_types,
                     e.entirely_online,
-                    MIN(CASE WHEN ei.begin > datetime('now') THEN ei.begin END) as next_instance_begin,
+                    MIN(CASE WHEN ei.begin > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') THEN ei.begin END) as next_instance_begin,
+                    (SELECT ei3.end FROM event_instances ei3 WHERE ei3.event_id = e.event_id AND ei3.begin > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ORDER BY ei3.begin LIMIT 1) as next_instance_end,
                     COUNT(ei.begin) as instance_count,
-                    CASE WHEN EXISTS(SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.begin <= datetime('now') AND ei2.end > datetime('now')) THEN 1 ELSE 0 END as is_currently_ongoing
+                    CASE WHEN EXISTS(SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.begin <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now') AND ei2.end > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) THEN 1 ELSE 0 END as is_currently_ongoing
              FROM events e
              JOIN events_fts f ON e.event_id = f.event_id
              LEFT JOIN event_instances ei ON e.event_id = ei.event_id
@@ -157,9 +158,10 @@ async fn fetch_events_page(
             "SELECT e.event_id, e.name, e.created, e.location_name,
                     (SELECT group_concat(n.name, ', ' ORDER BY n.rank, n.position, n.name) FROM event_type_names n WHERE n.target = e.event_id) as event_types,
                     e.entirely_online,
-                    MIN(CASE WHEN ei.begin > datetime('now') THEN ei.begin END) as next_instance_begin,
+                    MIN(CASE WHEN ei.begin > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') THEN ei.begin END) as next_instance_begin,
+                    (SELECT ei3.end FROM event_instances ei3 WHERE ei3.event_id = e.event_id AND ei3.begin > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ORDER BY ei3.begin LIMIT 1) as next_instance_end,
                     COUNT(ei.begin) as instance_count,
-                    CASE WHEN EXISTS(SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.begin <= datetime('now') AND ei2.end > datetime('now')) THEN 1 ELSE 0 END as is_currently_ongoing
+                    CASE WHEN EXISTS(SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.begin <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now') AND ei2.end > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) THEN 1 ELSE 0 END as is_currently_ongoing
              FROM events e
              LEFT JOIN event_instances ei ON e.event_id = ei.event_id
              WHERE 1=1"
@@ -169,10 +171,10 @@ async fn fetch_events_page(
     if let Some(status) = status_filter.filter(|s| !s.is_empty()) {
         match status {
             "Upcoming" => {
-                query.push(" AND EXISTS (SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.end > datetime('now'))");
+                query.push(" AND EXISTS (SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.end > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))");
             }
             "Past" => {
-                query.push(" AND NOT EXISTS (SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.end > datetime('now'))");
+                query.push(" AND NOT EXISTS (SELECT 1 FROM event_instances ei2 WHERE ei2.event_id = e.event_id AND ei2.end > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))");
             }
             _ => {
                 // "All Status" or any other value - no additional filtering
@@ -196,7 +198,7 @@ async fn fetch_events_page(
         .map(|row| {
             let zone = zones.remove(&row.event_id);
             let location = if row.entirely_online {
-                "Online".to_string()
+                crate::event::detail::Place::VIRTUAL.to_string()
             } else {
                 row.location_name
             };
@@ -204,7 +206,8 @@ async fn fetch_events_page(
             let is_ongoing = row.is_currently_ongoing != 0;
             let next_instance = row
                 .next_instance_begin
-                .and_then(|s| TimeString::try_from(s).ok());
+                .zip(row.next_instance_end)
+                .and_then(|(begin, end)| crate::event::session::Session::parse(&begin, &end));
 
             AdminEvent {
                 id: row.event_id,
@@ -244,10 +247,10 @@ async fn count_events(
     if let Some(status) = status_filter.filter(|s| !s.is_empty()) {
         match status {
             "Upcoming" => {
-                query.push(" AND EXISTS (SELECT 1 FROM event_instances ei WHERE ei.event_id = e.event_id AND ei.end > datetime('now'))");
+                query.push(" AND EXISTS (SELECT 1 FROM event_instances ei WHERE ei.event_id = e.event_id AND ei.end > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))");
             }
             "Past" => {
-                query.push(" AND NOT EXISTS (SELECT 1 FROM event_instances ei WHERE ei.event_id = e.event_id AND ei.end > datetime('now'))");
+                query.push(" AND NOT EXISTS (SELECT 1 FROM event_instances ei WHERE ei.event_id = e.event_id AND ei.end > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))");
             }
             _ => {
                 // "All Status" or any other value - no additional filtering

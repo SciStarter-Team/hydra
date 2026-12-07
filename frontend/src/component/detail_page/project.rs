@@ -667,6 +667,7 @@ mod tests {
     use assert2::check;
 
     use super::*;
+    use crate::component::detail_page::{PublishStatus, address::Address};
     use crate::project::{
         detail::tests::{hosted_form, inspector},
         visitor::{Standing, TOOK_PART},
@@ -772,7 +773,49 @@ mod tests {
         let html = page.render_once().unwrap();
 
         check!(html.contains(r#"href="/projects/artifact-inspector/edit""#));
-        check!(html.contains("Published &middot; Active"));
+        check!(html.contains(r#"<p class="project__state">Project status: Active</p>"#));
+        check!(!html.contains("status-label"));
+    }
+
+    #[test]
+    fn an_unpublished_page_says_so_above_its_title() {
+        let mut project = inspector();
+        project.publish_status = PublishStatus::NotYetPublished;
+        let html = content(project.clone(), visitor(Standing::NotJoined))
+            .render_once()
+            .unwrap();
+        check!(html.contains(r#"<p class="detail__status status-label">Not yet published</p>"#));
+
+        project.publish_status = PublishStatus::Unpublished;
+        let html = content(project, visitor(Standing::NotJoined))
+            .render_once()
+            .unwrap();
+        check!(html.contains(r#"<p class="detail__status status-label">Not published</p>"#));
+    }
+
+    #[test]
+    fn a_place_at_an_address_is_a_line_to_each_part_with_its_notes() {
+        let mut project = inspector();
+        project.location = crate::project::location::Where::At {
+            address: "Leiden".into(),
+        };
+        project.address = Address {
+            name: "Hortus Botanicus".into(),
+            street: "Rapenburg 73".into(),
+            city: "Leiden".into(),
+            country: "The Netherlands".into(),
+            ..Default::default()
+        };
+        project.location_note = "Meet at the gate.".into();
+
+        let html = content(project, visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+
+        check!(
+            html.contains("<p>Hortus Botanicus<br>Rapenburg 73<br>Leiden<br>The Netherlands</p>")
+        );
+        check!(html.contains(r#"<p class="detail__note">Meet at the gate.</p>"#));
     }
 
     #[test]
@@ -807,8 +850,17 @@ mod tests {
             .unwrap();
 
         check!(html.contains(r#"href="/finder?topic=astronomy-space""#));
-        check!(html.contains("Ideal age group"));
-        check!(html.contains("Last updated"));
+        check!(html.contains("<dt>Who should take part</dt>"));
+        check!(html.contains("<dd>September 30, 2026"));
+        check!(html.contains(
+            r#"<a href="https://www.zooniverse.org/projects/inspector" target="_blank" rel="noopener" data-visit>Artifact InSPECtor</a>"#
+        ));
+        check!(!html.contains("Ideal age group"));
+        check!(!html.contains("Show edit history"));
+
+        let mut page = content(inspector(), visitor(Standing::SignedOut));
+        page.is_staff = true;
+        check!(page.render_once().unwrap().contains("Show edit history"));
     }
 
     #[test]

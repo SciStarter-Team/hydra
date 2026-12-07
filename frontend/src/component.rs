@@ -1,4 +1,5 @@
 pub mod admin_layout;
+pub mod compose;
 pub mod coverage_map;
 pub mod date_row;
 pub mod detail_page;

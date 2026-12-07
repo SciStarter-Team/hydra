@@ -1,13 +1,14 @@
 <%#
   One result's card (`FinderCard`, src/search/card.rs), on either finder, as
   orrery's (templates/finder/card.stpl.html there). A project shows its
-  goal, task and where; an event its session from `from` on, and where.
-  Only the Project Finder's event cards carry the date banner.
+  goal, task and where; an event its session from `from` on, where, and
+  who may come. Only the Project Finder's event cards carry the date
+  banner.
 
-  Cards line up in rows of the same height (static/css/pages/finder.css):
-  the picture, its credit and the title each take the same room on every
-  card, the affiliate note lies over the picture, and what follows the
-  title has room for nearly every card's.
+  Every card has the same five parts, how people attend an event (empty on
+  a project's card), its picture, credit, title and details, which line up
+  with those of the cards beside it (static/css/pages/finder.css); the
+  affiliate note lies over the picture.
 %>
 <%
   use crate::component::line_icon::LineIcon;
@@ -20,6 +21,8 @@
   let session = card.event().and_then(|event| event.session_from(self.from));
 %>
 <article class="finder-card">
+  <% let attendance = card.attendance(); %>
+  <p class="finder-card__attendance"><% if let Some(attendance) = attendance { %><%+ attendance.icon().with_class("finder-card__icon") %><span><%= attendance.label() %></span><% } %></p>
   <div class="finder-card__media">
   <a class="finder-card__picture<% if card.picture.is_none() { %> finder-card__picture--none<% } %>" href="<%= &link %>" tabindex="-1" aria-hidden="true">
     <img src="<%= card.shown_picture() %>" alt="" loading="lazy">
@@ -32,7 +35,7 @@
   </details>
   <% } %>
   </div>
-  <%# Its line is kept with or without a credit. %>
+  <%# Present with or without a credit, as one of the card's five parts. %>
   <p class="finder-card__credit"<% if !card.credit().is_empty() { %> title="<%= card.credit() %>"<% } %>><%= card.credit() %></p>
   <h3 class="finder-card__title"><a href="<%= &link %>" title="<%= &card.name %>"><%= &card.name %></a></h3>
   <div class="finder-card__body">
@@ -43,21 +46,16 @@
     <% if !project.place.label().is_empty() { %><div><dt>Where</dt><dd><p class="finder-card__place" title="<%= project.place.label() %>"><%= project.place.label() %></p><%- coverage_opener(card, self.index) %></dd></div><% } %>
   </dl>
   <% } CardKind::Event(event) => { %>
-  <% if !self.in_event_finder && !event.limited_to.is_empty() { %>
-  <dl class="finder-card__rows">
-    <div><dt>Who can participate</dt><dd><strong><%= &event.limited_to %></strong></dd></div>
-  </dl>
-  <% } %>
   <ul class="finder-card__facts">
     <% if let Some(session) = session { %>
     <li>
       <%+ LineIcon::Calendar.with_class("finder-card__icon finder-card__icon--date") %>
-      <span><% if session.spans_days() { %><%- event.span(session.begin, session.end, TimeFormat::LongDate) %><% } else { %><%- event.time(session.begin, TimeFormat::LongDate) %><% } %></span>
+      <span><%- session.dates(TimeFormat::LongDate, event.clocks()) %></span>
     </li>
-    <% if !session.spans_days() { %>
+    <% if let Some(hours) = session.hours(event.clocks()) { %>
     <li>
       <%+ LineIcon::Clock.with_class("finder-card__icon") %>
-      <span><% if let Some(end) = session.given_end() { %><%- event.span(session.begin, end, TimeFormat::Time) %><% } else { %><%- event.time(session.begin, TimeFormat::Time) %><% } %></span>
+      <span><%- hours %></span>
     </li>
     <% } %>
     <% } %>
@@ -68,6 +66,10 @@
       <div><p class="finder-card__place" title="<%= lines.join(", ") %>"><% for (number, line) in lines.iter().enumerate() { %><% if number > 0 { %><br><% } %><%= line %><% } %><% if let Place::Venue { also_online: true, .. } = &event.place { %><br>Also virtual<% } %></p><%- coverage_opener(card, self.index) %></div>
     </li>
     <% } %>
+    <li>
+      <%+ LineIcon::People.with_class("finder-card__icon") %>
+      <span class="finder-card__who"><%= event.who() %></span>
+    </li>
   </ul>
   <% } } %>
   </div>

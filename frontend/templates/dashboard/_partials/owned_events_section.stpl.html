@@ -16,7 +16,8 @@
             <h3 class="font-semibold text-lg mb-1"><a href="<%= row.card.link %>" class="hover:text-primary"><%= row.card.name %></a></h3>
             <% if let Some(begin) = &row.card.begin { %>
             <p class="text-sm opacity-70 mb-2">
-                <%- crate::local_time::zoned_time_range(begin, row.card.end.as_deref().unwrap_or(begin), TimeFormat::DateTime, crate::local_time::Clocks::of(row.card.zone.as_ref())) %>
+                <% let clocks = crate::local_time::Clocks::of(row.card.zone.as_ref()); %>
+                <% match crate::event::session::Session::parse(begin, row.card.end.as_deref().unwrap_or(begin)).filter(|session| session.days().is_some()) { Some(session) => { %><%- session.line(clocks) %><% } None => { %><%- crate::local_time::zoned_time_range(begin, row.card.end.as_deref().unwrap_or(begin), TimeFormat::DateTime, clocks) %><% } } %>
             </p>
             <% } %>
             <div class="flex gap-8 mb-3">
@@ -24,7 +25,7 @@
             </div>
             <ul class="flex flex-wrap gap-x-6 gap-y-1 text-sm list-none m-0 p-0">
                 <li><a href="<%= row.card.link %>" class="text-primary-action hover:underline">View/Edit Event</a></li>
-                <li><a href="<%= crate::dashboard::entity_messages::inbox_path(&row.card.id) %>" class="text-primary-action hover:underline">View Event Inbox</a></li>
+                <li><a href="<%= crate::message_box::inbox_from_page(&row.card.link) %>" class="text-primary-action hover:underline">View Event Inbox</a></li>
             </ul>
         </div>
     </div>

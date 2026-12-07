@@ -13,6 +13,12 @@ use super::month::Range;
 
 const SHELL: &str = include_str!("shell.html");
 
+/// The script behind each chart's "Download PNG" button, for a page's
+/// `<script>` element: it rasterizes the chart in `#report-chart` — whose SVG
+/// carries its own styles — to a PNG at twice its size, for pasting into
+/// email. Reports with their own document use it too.
+pub const DOWNLOAD_PNG: &str = include_str!("download_png.js");
+
 /// The report pages' stylesheet, for a page's `<style>` element. Reports
 /// that are not monthly, and so have their own document rather than
 /// [`page`]'s, use it too, so that every report looks the same.
@@ -40,6 +46,7 @@ pub fn page(page: &Page<'_>, range: Range) -> String {
 
     SHELL
         .replace("{{style}}", STYLE)
+        .replace("{{download_png}}", DOWNLOAD_PNG)
         .replace("{{title}}", &escape(page.title))
         .replace("{{standfirst}}", &escape(page.standfirst))
         .replace("{{links}}", &links.join("\n          "))

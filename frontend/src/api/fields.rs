@@ -1114,33 +1114,6 @@ mod tests {
     }
 
     #[test]
-    fn a_renamed_value_is_picked_by_its_former_name() {
-        let lists = ChoiceLists::of([value(
-            ChoiceList::Activity,
-            "exclusively-online",
-            "Exclusively virtual",
-            Some(34),
-        )]);
-        let activities = Listing::Choice(ChoiceList::Activity);
-        for given in [
-            "Exclusively virtual",
-            "Exclusively online",
-            "exclusively Online",
-        ] {
-            let mut notes = Notes::default();
-            let picked = listed(
-                "activities",
-                &json!([given]),
-                activities,
-                &lists,
-                &mut notes,
-            );
-            check!(picked.len() == 1, "{given}");
-            check!(notes.left_out.is_empty(), "{given}");
-        }
-    }
-
-    #[test]
     fn one_value_of_a_list_is_one() {
         let lists = ChoiceLists::default();
         let mut notes = Notes::default();

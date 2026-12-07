@@ -10,8 +10,7 @@
 <%
   use crate::component::detail_page::project::{LikeButton, ListsControl, PanelActions, ReviewsSection};
   use crate::project::editor_nav::{EditorNav, EditorPage};
-  use crate::project::{detail::Opening, markdown::iso_date};
-  use crate::search::link::FinderLinks;
+  use crate::project::{detail::Opening, rows::{Shown, To}};
 
   let project = &self.project;
   let visitor = &self.visitor;
@@ -28,7 +27,7 @@
 <div class="detail project" id="detail-page">
   <div class="detail__wrapper">
     <% if self.can_edit { %>
-    <%+ EditorNav::new(&project.slug, &target_id, EditorPage::Project, project.data_form) %>
+    <%+ EditorNav::new(&project.slug, EditorPage::Project, project.data_form) %>
     <% } else { %>
     <nav class="detail__crumbs" aria-label="Breadcrumb">
       <a href="/finder"><span aria-hidden="true">&larr;</span> Find more projects</a>
@@ -38,12 +37,15 @@
     <%# Straight after a project is submitted for review, its submitter, who
         sees it before anyone else can, is thanked for it. %>
     <% if self.new_submission { %>
-    <p class="detail__thanks" role="status">Thank you for your submission. Editors will review this and either publish it or send you questions. Either way, you&rsquo;ll be notified shortly. Please consider completing the additional fields so we can match you with the best volunteers for your project and check your email for next steps.</p>
+    <p class="detail__thanks" role="status">Thank you for submitting your project. SciStarter staff will review it before publishing it, and will contact you if they have questions.</p>
     <% } %>
 
     <header class="detail__header">
+      <% if !project.publish_status.is_published() { %>
+      <p class="detail__status status-label"><%= project.publish_status.label() %></p>
+      <% } %>
       <% if self.can_edit { %>
-      <p class="project__state"><%= project.publish_status.label() %> &middot; <%= project.status.label() %></p>
+      <p class="project__state">Project status: <%= project.status.label() %></p>
       <% } %>
       <h1 class="detail__title"><%= &project.name %></h1>
       <% if !project.presenter.is_empty() { %>
@@ -55,7 +57,7 @@
       <div class="project__primary">
         <div class="project__intro">
           <figure class="project__image">
-            <div class="project__frame">
+            <div class="detail__frame">
               <img src="<%= project.shown_image() %>" alt="">
               <% if ended { %>
               <span class="project__ended">This project has ended</span>
@@ -80,11 +82,16 @@
             <% if !project.task.is_empty() { %>
             <div><dt>Task</dt><dd><%= &project.task %></dd></div>
             <% } %>
-            <% if !project.location.label().is_empty() { %>
+            <% let place = project.place_lines(); %>
+            <% if !place.is_empty() { %>
             <div>
               <dt>Where</dt>
               <dd>
-                <%= project.location.label() %>
+                <p><% for (index, line) in place.iter().enumerate() { %><% if index > 0 { %><br><% } %><%= line %><% } %></p>
+                <% let note = project.separate_location_note(); %>
+                <% if !note.is_empty() { %>
+                <p class="detail__note"><%= note %></p>
+                <% } %>
                 <% if let Some(geojson) = &project.coverage { %>
                 <div class="detail__map" id="detail-region-map" data-region="<%= geojson %>"></div>
                 <% } %>
@@ -132,111 +139,7 @@
           </section>
           <% } %>
 
-          <dl class="detail__rows">
-            <% if let Some((label, link)) = &project.outcomes { %>
-            <div><dt>Outcomes</dt><dd><a href="<%= link %>" target="_blank" rel="noopener"><%= label %></a></dd></div>
-            <% } %>
-            <% if !project.resources.is_empty() { %>
-            <div>
-              <dt>Resources</dt>
-              <dd><ul><% for file in project.resources.iter() { %><li><a href="<%= &file.url %>" download><%= &file.name %></a></li><% } %></ul></dd>
-            </div>
-            <% } %>
-            <% if let (Some((_, url)), Some(text)) = (&project.video, project.video_text()) { %>
-            <div><dt>How-to video</dt><dd><a href="<%= url %>" target="_blank" rel="noopener"><%= &text %></a></dd></div>
-            <% } %>
-            <% if !project.social.is_empty() { %>
-            <div>
-              <dt>Social media</dt>
-              <dd><% for (i, social) in project.social.iter().enumerate() { %><% if i > 0 { %>, <% } %><a href="<%= &social.url %>" target="_blank" rel="noopener"><%= social.network %></a><% } %></dd>
-            </div>
-            <% } %>
-            <% if let Some(parent) = &project.part_of { %>
-            <div><dt>Part of</dt><dd><a href="<%= &parent.path %>"><%= &parent.name %></a></dd></div>
-            <% } %>
-            <% if let Some(expense) = project.total_expense { %>
-            <div><dt>Total expense</dt><dd>$<%= format!("{expense:.2}") %></dd></div>
-            <% } %>
-            <% if let Some(url) = &project.android_app { %>
-            <div><dt>Android app</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
-            <% } %>
-            <% if let Some(url) = &project.ios_app { %>
-            <div><dt>iOS app</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
-            <% } %>
-            <% if let Some(url) = &project.other_app { %>
-            <div><dt>App</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
-            <% } %>
-            <% if !project.materials_html.trim().is_empty() { %>
-            <div><dt>Materials</dt><dd class="detail__prose"><%- &project.materials_html %></dd></div>
-            <% } %>
-            <% if !project.special_skills.is_empty() { %>
-            <div><dt>Special skills</dt><dd><%= &project.special_skills %></dd></div>
-            <% } %>
-            <% if !project.audience.is_empty() { %>
-            <div>
-              <dt>Ideal age group</dt>
-              <dd><%+ FinderLinks { links: &project.audience } %></dd>
-            </div>
-            <% } %>
-            <% if !project.settings.is_empty() { %>
-            <div><dt>Spend the time</dt><dd><%+ FinderLinks { links: &project.settings } %></dd></div>
-            <% } %>
-            <% if !project.frequency.is_empty() { %>
-            <div><dt>Ideal frequency</dt><dd><%= &project.frequency %></dd></div>
-            <% } %>
-            <% if let Some(time) = project.average_time { %>
-            <div><dt>Average time</dt><dd><%= time %></dd></div>
-            <% } %>
-            <% if !project.activities.is_empty() { %>
-            <div>
-              <dt>Type of activity</dt>
-              <dd><%+ FinderLinks { links: &project.activities } %></dd>
-            </div>
-            <% } %>
-            <% if !project.topics.is_empty() { %>
-            <div>
-              <dt>Topics</dt>
-              <dd><%+ FinderLinks { links: &project.topics } %></dd>
-            </div>
-            <% } %>
-            <% if let Some(url) = &project.training_materials { %>
-            <div><dt>Training materials</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
-            <% } %>
-            <% if let Some(url) = &project.classroom_materials { %>
-            <div><dt>Classroom materials</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
-            <% } %>
-            <% if !project.references.is_empty() { %>
-            <div>
-              <dt>Media mentions &amp; publications</dt>
-              <dd><ul><% for reference in project.references.iter() { %><li><% if let Some(url) = &reference.url { %><a href="<%= url %>" target="_blank" rel="noopener"><%= &reference.label %></a><% } else { %><%= &reference.label %><% } %></li><% } %></ul></dd>
-            </div>
-            <% } %>
-            <% if !project.tags.is_empty() { %>
-            <div>
-              <dt>Tags</dt>
-              <dd><%= project.tags.join(", ") %></dd>
-            </div>
-            <% } %>
-            <% if let Some(url) = &project.url { %>
-            <div><dt>Website</dt><dd><a href="<%= url %>" target="_blank" rel="noopener" data-visit><%= &project.name %></a></dd></div>
-            <% } %>
-            <% if let Some(updated) = project.updated { %>
-            <div>
-              <dt>Last updated</dt>
-              <dd>
-                <%= iso_date(updated) %>
-                <% if self.is_staff { %>
-                <div id="edit-log" hx-get="/-detail/<%= &target_id %>/edit-log" hx-trigger="click" hx-swap="innerHTML">
-                  <button type="button" class="detail__link-action">Show edit history</button>
-                </div>
-                <% } %>
-              </dd>
-            </div>
-            <% } %>
-            <% if let Some(provider) = &project.provided_by { %>
-            <div><dt>Provided to SciStarter by</dt><dd><%= provider %></dd></div>
-            <% } %>
-          </dl>
+          <% include!("./project_rows.stpl.html"); %>
 
           <%+ ReviewsSection { target_id: &target_id, path: &page_path, reviews: &self.reviews.reviews, count: self.reviews.count, signed_in, outcome: None } %>
         </div>
@@ -261,7 +164,7 @@
         </aside>
 
         <aside class="project__related" aria-labelledby="project-related-title">
-          <h2 id="project-related-title">Projects You May Like</h2>
+          <h2 id="project-related-title">Projects you may like</h2>
           <% if !self.featured.is_empty() { %>
           <ul>
             <% for item in self.featured.iter() { %>
