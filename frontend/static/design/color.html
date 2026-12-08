@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Color: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  A design guide for people who build SciStarter pages in WordPress or another
+  visual editor, where nothing of ours applies and the look has to be rebuilt
+  from plain values.
+
+  Every value this page states (hex codes, sizes, line heights, spacing,
+  contrast ratios) is read by guide-measure.js from the site stylesheet and
+  from the live samples on the page, so the guide cannot drift from the CSS.
+  The "Build it" panels (guide-build.js) read their HTML and CSS from the
+  samples too; only their WordPress steps are written here, and the colors
+  and sizes in those are worked out against WordPress's own settings. The
+  prose names colors and roles; the numbers come from the stylesheet. A value
+  written here as literal text would be a second copy, so don't add one: give
+  the element a data attribute the script fills instead.
+
+  The samples use the site's own classes, so that they look exactly like the
+  site. Tailwind scans this file, so each class used here is guaranteed to
+  exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
+-->
+  <link rel="stylesheet" href="guide.css">
+  </head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#color">Colors</a></li>
+          <li><a href="#combinations">Color combinations</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Color</h1>
+        <p class="intro">The colors to pick from, and which of them can go together.</p>
+
+
+        <!-- ============================================================ -->
+        <section id="color">
+          <h2>Colors</h2>
+          <p>Pick only from these colors. If your editor has a custom palette, add these colors to it and remove the
+            others.</p>
+          <div class="dg-build" data-summary="How to pick a color in WordPress">
+            <ol>
+              <li>Select the block, and in its Styles open <strong>Color</strong>.</li>
+              <li>Click what to color: <strong>Text</strong>, <strong>Background</strong>, <strong>Link</strong> or,
+                on a <span data-wp-block="Group"></span>, <strong>Heading</strong>.</li>
+              <li>Where a color below is one of “the palette’s”, click that swatch; hovering over a swatch shows its
+                name. Where it’s a “custom color”, click <strong>Custom color</strong> (the rainbow swatch) and type
+                the hex code.</li>
+            </ol>
+          </div>
+
+          <h3 id="blues">Blues</h3>
+          <ul class="dg-swatches">
+            <li>
+              <div class="dg-chip bg-primary"></div>
+              <div class="dg-swatch-text"><strong data-color-name="primary"></strong><span data-hex="primary"></span> <span
+                  class="dg-token">primary</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="primary"></span></span><br>
+                The SciStarter blue: logo, headings, decorative shapes and backgrounds. As text, only at heading sizes.
+              </div>
+            </li>
+            <li>
+              <div class="dg-chip bg-primary-dark"></div>
+              <div class="dg-swatch-text"><strong data-color-name="primary-dark"></strong><span data-hex="primary-dark"></span> <span
+                  class="dg-token">primary-dark</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="primary-dark"></span></span><br>
+                Dark backgrounds and banners. Headings on tinted backgrounds.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-primary-action"></div>
+              <div class="dg-swatch-text"><strong data-color-name="primary-action"></strong><span data-hex="primary-action"></span> <span
+                  class="dg-token">primary-action</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="primary-action"></span></span><br>
+                Links and buttons <em>only</em>, so that teal always means “you can click this.”</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-primary-action-dark"></div>
+              <div class="dg-swatch-text"><strong data-color-name="primary-action-dark"></strong><span data-hex="primary-action-dark"></span> <span
+                  class="dg-token">primary-action-dark</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="primary-action-dark"></span></span><br>
+                Hover color for links and buttons. Links on tinted backgrounds.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-primary-light"></div>
+              <div class="dg-swatch-text"><strong data-color-name="primary-light"></strong><span data-hex="primary-light"></span> <span
+                  class="dg-token">primary-light</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="primary-light"></span></span><br>
+                Background for highlighted sections and callout boxes. Never use it for text.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-linework"></div>
+              <div class="dg-swatch-text"><strong data-color-name="linework"></strong><span data-hex="linework"></span> <span
+                  class="dg-token">linework</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="linework"></span></span><br>
+                1px borders around cards and boxes, and divider lines.</div>
+            </li>
+          </ul>
+
+          <h3 id="coral">Coral</h3>
+          <ul class="dg-swatches">
+            <li>
+              <div class="dg-chip bg-accent1"></div>
+              <div class="dg-swatch-text"><strong data-color-name="accent1"></strong><span data-hex="accent1"></span> <span
+                  class="dg-token">accent1</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="accent1"></span></span><br>
+                The accent: logo, underlines, icons, and the second color when a chart or diagram needs two. Never for
+                text, and never behind white text.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-accent1-action"></div>
+              <div class="dg-swatch-text"><strong data-color-name="accent1-action"></strong><span data-hex="accent1-action"></span> <span
+                  class="dg-token">accent1-action</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="accent1-action"></span></span><br>
+                Coral darkened just enough to carry white text. Background for a single attention-grabbing button.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-accent1-dark"></div>
+              <div class="dg-swatch-text"><strong data-color-name="accent1-dark"></strong><span data-hex="accent1-dark"></span> <span
+                  class="dg-token">accent1-dark</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="accent1-dark"></span></span><br>
+                Coral as text on white, error messages, and hover for Coral Action buttons.</div>
+            </li>
+          </ul>
+
+          <h3 id="neutrals">Neutrals</h3>
+          <ul class="dg-swatches">
+            <li>
+              <div class="dg-chip bg-white"></div>
+              <div class="dg-swatch-text"><strong data-color-name="white"></strong><span data-hex="white"></span> <span
+                  class="dg-token">white</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="white"></span></span><br>
+                The page background. Text on Indigo and on buttons.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-neutral-xlight"></div>
+              <div class="dg-swatch-text"><strong data-color-name="neutral-xlight"></strong><span data-hex="neutral-xlight"></span> <span
+                  class="dg-token">neutral-xlight</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="neutral-xlight"></span></span><br>
+                Background for quiet, alternating sections.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-neutral-light"></div>
+              <div class="dg-swatch-text"><strong data-color-name="neutral-light"></strong><span data-hex="neutral-light"></span> <span
+                  class="dg-token">neutral-light</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="neutral-light"></span></span><br>
+                Dividers and inactive or disabled things.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-neutral-mid"></div>
+              <div class="dg-swatch-text"><strong data-color-name="neutral-mid"></strong><span data-hex="neutral-mid"></span> <span
+                  class="dg-token">neutral-mid</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="neutral-mid"></span></span><br>
+                The lightest gray that can be used for text (captions, secondary details), and only on white.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-neutral-dark"></div>
+              <div class="dg-swatch-text"><strong data-color-name="neutral-dark"></strong><span data-hex="neutral-dark"></span> <span
+                  class="dg-token">neutral-dark</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="neutral-dark"></span></span><br>
+                Body text. Softer than black and still easy to read.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-black"></div>
+              <div class="dg-swatch-text"><strong data-color-name="black"></strong><span data-hex="black"></span> <span
+                  class="dg-token">black</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="black"></span></span><br>
+                Rarely needed. Prefer Charcoal for text.</div>
+            </li>
+          </ul>
+
+          <h3 id="retired-colors">Retired colors</h3>
+          <p>Older SciStarter pages still show these colors. Don’t copy them into new work.</p>
+          <ul class="dg-swatches">
+            <li>
+              <div class="dg-chip bg-accent2"></div>
+              <div class="dg-swatch-text"><strong data-color-name="accent2"></strong><span data-hex="accent2"></span><br>Retired. Use
+                Coral as the second color.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-accent2-dark"></div>
+              <div class="dg-swatch-text"><strong data-color-name="accent2-dark"></strong><span data-hex="accent2-dark"></span><br>Retired along
+                with Chartreuse.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-orange"></div>
+              <div class="dg-swatch-text"><strong data-color-name="orange"></strong><span data-hex="orange"></span><br>From the
+                previous design. Use Coral.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-action-blue"></div>
+              <div class="dg-swatch-text"><strong data-color-name="action-blue"></strong><span data-hex="action-blue"></span><br>From the
+                previous design. Use Link Teal.</div>
+            </li>
+          </ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="combinations">
+          <h2>Color combinations</h2>
+          <p>Text must stand out clearly from its background, or many readers can’t read it: people with low vision,
+            people with color blindness, and anyone reading a phone outdoors. The measure is the <em>contrast
+              ratio</em>, from 1:1 (invisible) to 21:1 (black on white).</p>
+          <ul class="bullets">
+            <li><strong>Any text</strong> (4.5:1 or more): fine for everything, including body text.</li>
+            <li><strong>Large text</strong> (3:1 or more): only for text at least 24px, or bold text at least 18.7px. On
+              this site that means headings, not paragraphs or buttons.</li>
+            <li><strong>Avoid</strong> (under 3:1): don’t use this pair for text at all.</li>
+          </ul>
+          <p>Rows are text colors, columns are background colors. Ratios are worked out from the live colors.</p>
+          <div class="dg-scroll">
+            <table class="dg-table dg-matrix" id="contrast-matrix"
+              data-fg="neutral-dark black primary-dark primary primary-action primary-action-dark accent1-dark neutral-mid white"
+              data-bg="white neutral-xlight primary-light neutral-light primary primary-action primary-dark accent1 accent1-action">
+              <caption class="dg-status">Contrast between each text color and each background color</caption>
+            </table>
+          </div>
+
+          <h3 id="section-styles">Recommended section styles</h3>
+          <p>These four backgrounds cover nearly every need. Each sample shows the heading, link and button colors that
+            work on it. The checks under each sample are measured from the sample itself.</p>
+          <div class="dg-panels">
+            <div class="dg-panel-wrap">
+              <p>Standard (White)</p>
+              <div id="spec-section-white" class="dg-panel bg-white border border-linework rounded p-8">
+                <h3 id="spec-section-white-heading" data-check="Heading">Join a project</h3>
+                <p id="spec-section-white-text" data-check="Body text">Thousands of projects need volunteers. <a id="spec-section-white-link" href="#combinations"
+                    data-check="Link">Browse projects</a></p>
+                <a href="#combinations" class="btn btn-primary" data-check="Button" data-check-own-bg="1">Get
+                  started</a>
+              </div>
+            </div>
+            <div class="dg-panel-wrap">
+              <p>Highlight (Sky Blue)</p>
+              <div id="spec-section-highlight" class="dg-panel bg-primary-light rounded p-8">
+                <h3 id="spec-section-highlight-heading" class="text-primary-dark" data-check="Heading">Join a project</h3>
+                <p id="spec-section-highlight-text" data-check="Body text">Thousands of projects need volunteers. <a id="spec-section-highlight-link" href="#combinations"
+                    class="text-primary-action-dark" data-check="Link">Browse projects</a></p>
+                <a href="#combinations" class="btn btn-primary" data-check="Button" data-check-own-bg="1">Get
+                  started</a>
+              </div>
+            </div>
+            <div class="dg-panel-wrap">
+              <p>Quiet (Off-White)</p>
+              <div id="spec-section-quiet" class="dg-panel bg-neutral-xlight rounded p-8">
+                <h3 id="spec-section-quiet-heading" class="text-primary-dark" data-check="Heading">Join a project</h3>
+                <p id="spec-section-quiet-text" data-check="Body text">Thousands of projects need volunteers. <a id="spec-section-quiet-link" href="#combinations"
+                    class="text-primary-action-dark" data-check="Link">Browse projects</a></p>
+                <a href="#combinations" class="btn btn-primary" data-check="Button" data-check-own-bg="1">Get
+                  started</a>
+              </div>
+            </div>
+            <div class="dg-panel-wrap">
+              <p>Bold (Indigo)</p>
+              <div id="spec-section-bold" class="dg-panel bg-primary-dark text-white rounded p-8">
+                <h3 id="spec-section-bold-heading" data-check="Heading">Join a project</h3>
+                <p id="spec-section-bold-text" data-check="Body text">Thousands of projects need volunteers. <a id="spec-section-bold-link" href="#combinations"
+                    class="text-white underline" data-check="Link">Browse projects</a></p>
+                <a href="#combinations" class="btn btn-primary" data-check="Button" data-check-own-bg="1">Get
+                  started</a>
+              </div>
+            </div>
+          </div>
+          <ul class="bullets">
+            <li>On <strong>White</strong>, use the defaults: Charcoal text, Aqua headings, Link Teal links.</li>
+            <li>On <strong>Sky Blue or Off-White</strong>, use Indigo headings and Deep Teal links. Aqua and Link Teal
+              are too pale on a tint.</li>
+            <li>On <strong>Indigo</strong>, use white text and underline links in white. Teal links disappear on Indigo.
+              Aqua headings and Link Teal buttons are fine.</li>
+            <li><strong>Coral</strong> is for shapes, lines and icons, not for areas with text in them. For a coral
+              button, use Coral Action with white text.</li>
+          </ul>
+          <div class="dg-build" data-sample="spec-section-white" data-css-name=".section-standard"
+            data-css-parts="h3=spec-section-white-heading;p=spec-section-white-text;a=spec-section-white-link"
+            data-what="a standard section" data-block="core/group">
+            <ol>
+              <li>Put the section’s blocks in a <span data-wp-block="Group"></span> (select them, then Group from the
+                toolbar’s ⋮ menu).</li>
+              <li data-wp="background" data-of="spec-section-white"></li>
+              <li data-wp="text-color" data-of="spec-section-white-text"></li>
+              <li data-wp="heading-color" data-of="spec-section-white-heading"></li>
+              <li data-wp="link-color" data-of="spec-section-white-link"></li>
+              <li data-wp="border" data-of="spec-section-white"></li>
+              <li data-wp="radius" data-of="spec-section-white"></li>
+              <li data-wp="padding" data-of="spec-section-white"></li>
+              <li>Buttons inside it stay ordinary primary buttons (see <a href="buttons.html#buttons">Buttons</a>).</li>
+            </ol>
+          </div>
+          <div class="dg-build" data-sample="spec-section-highlight" data-css-name=".section-highlight"
+            data-css-parts="h3=spec-section-highlight-heading;p=spec-section-highlight-text;a=spec-section-highlight-link"
+            data-what="a highlight section" data-block="core/group">
+            <ol>
+              <li>Put the section’s blocks in a <span data-wp-block="Group"></span> (select them, then Group from the
+                toolbar’s ⋮ menu).</li>
+              <li data-wp="background" data-of="spec-section-highlight"></li>
+              <li data-wp="text-color" data-of="spec-section-highlight-text"></li>
+              <li data-wp="heading-color" data-of="spec-section-highlight-heading"></li>
+              <li data-wp="link-color" data-of="spec-section-highlight-link"></li>
+              <li data-wp="radius" data-of="spec-section-highlight"></li>
+              <li data-wp="padding" data-of="spec-section-highlight"></li>
+              <li>Buttons inside it stay ordinary primary buttons (see <a href="buttons.html#buttons">Buttons</a>).</li>
+            </ol>
+          </div>
+          <div class="dg-build" data-sample="spec-section-quiet" data-css-name=".section-quiet"
+            data-css-parts="h3=spec-section-quiet-heading;p=spec-section-quiet-text;a=spec-section-quiet-link"
+            data-what="a quiet section" data-block="core/group">
+            <ol>
+              <li>Put the section’s blocks in a <span data-wp-block="Group"></span> (select them, then Group from the
+                toolbar’s ⋮ menu).</li>
+              <li data-wp="background" data-of="spec-section-quiet"></li>
+              <li data-wp="text-color" data-of="spec-section-quiet-text"></li>
+              <li data-wp="heading-color" data-of="spec-section-quiet-heading"></li>
+              <li data-wp="link-color" data-of="spec-section-quiet-link"></li>
+              <li data-wp="radius" data-of="spec-section-quiet"></li>
+              <li data-wp="padding" data-of="spec-section-quiet"></li>
+              <li>Buttons inside it stay ordinary primary buttons (see <a href="buttons.html#buttons">Buttons</a>).</li>
+            </ol>
+          </div>
+          <div class="dg-build" data-sample="spec-section-bold" data-css-name=".section-bold"
+            data-css-parts="h3=spec-section-bold-heading;p=spec-section-bold-text;a=spec-section-bold-link"
+            data-what="a bold section" data-block="core/group">
+            <ol>
+              <li>Put the section’s blocks in a <span data-wp-block="Group"></span> (select them, then Group from the
+                toolbar’s ⋮ menu).</li>
+              <li data-wp="background" data-of="spec-section-bold"></li>
+              <li data-wp="text-color" data-of="spec-section-bold-text"></li>
+              <li data-wp="heading-color" data-of="spec-section-bold-heading"></li>
+              <li data-wp="link-color" data-of="spec-section-bold-link"></li>
+              <li data-wp="radius" data-of="spec-section-bold"></li>
+              <li data-wp="padding" data-of="spec-section-bold"></li>
+              <li>Buttons inside it stay ordinary primary buttons (see <a href="buttons.html#buttons">Buttons</a>).</li>
+            </ol>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Images: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  A design guide for people who build SciStarter pages in WordPress or another
+  visual editor, where nothing of ours applies and the look has to be rebuilt
+  from plain values.
+
+  Every value this page states (hex codes, sizes, line heights, spacing,
+  contrast ratios) is read by guide-measure.js from the site stylesheet and
+  from the live samples on the page, so the guide cannot drift from the CSS.
+  The "Build it" panels (guide-build.js) read their HTML and CSS from the
+  samples too; only their WordPress steps are written here, and the colors
+  and sizes in those are worked out against WordPress's own settings. The
+  prose names colors and roles; the numbers come from the stylesheet. A value
+  written here as literal text would be a second copy, so don't add one: give
+  the element a data attribute the script fills instead.
+
+  The samples use the site's own classes, so that they look exactly like the
+  site. Tailwind scans this file, so each class used here is guaranteed to
+  exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
+-->
+  <link rel="stylesheet" href="guide.css">
+  </head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#alt-text">Alt text</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Images</h1>
+        <p class="intro">The shapes and sizes of pictures, and the words that stand in for them.</p>
+
+          <ul class="bullets">
+            <li><strong>Upload images at twice the size they appear</strong>, so they stay sharp on high-resolution
+              screens. An image at wide width appears up to <span data-layout="wide"></span> wide, so make it <span
+                data-layout="wide" data-double="1"></span> wide. A full-width banner can be wider still on big screens,
+              so make it at least that. An image in a column of text appears up to <span data-measure="probe-reading"
+                data-prop="maxWidth"></span>, so make it <span data-measure="probe-reading" data-prop="maxWidth"
+                data-double="1"></span> wide.</li>
+            <li><strong>Banners</strong> work best about three times wider than tall (for example <span
+                data-literal>2400px</span> × <span data-literal>800px</span>). Keep faces and key details away from the
+              edges, which get cropped or become tiny on phones.</li>
+            <li><strong>Card images</strong> are landscape, <span
+                data-measure-like="div#finder-page div.finder__grid article.finder-card div.finder-card__media div.finder-card__picture"
+                data-prop="aspectRatio"></span> (width to height), the shape the <a href="page-parts.html#finder-card">finder
+                card</a> gives them. Anything else is cropped to fit.</li>
+            <li><strong>Photos</strong> as JPEG or WebP, compressed. A banner should rarely be more than about 500 KB.
+              <strong>Logos and graphics</strong> as SVG or PNG with a transparent background.</li>
+            <li><strong>Don’t put text in images.</strong> It can’t be read on phones, by screen readers or by search
+              engines. Write it as real text next to the image.</li>
+            <li><strong>Corners</strong> are square, except images at the top of a card, which follow the card’s <span
+                data-measure-like="div.ss-pc" data-prop="borderRadius"></span> corner radius.</li>
+            <li><strong>Logos:</strong> use the official files from the <a href="design-system.html">Design System</a>
+              (Elements → Logos). Use the white or dark-background version on Indigo. Never stretch or recolor a logo.
+            </li>
+          </ul>
+          <div class="dg-build" data-summary="How to place an image in WordPress">
+            <ol>
+              <li>Add an <span data-wp-block="Image"></span> block and upload the image, at twice the size it
+                appears.</li>
+              <li>Write its alt text in its Settings › <strong>Alternative text</strong> (see <a href="#alt-text">Alt
+                  text</a>). For a purely decorative image, turn on “Mark as decorative” instead.</li>
+              <li>Pick its width in the toolbar’s Align menu: none for the reading width, <strong>Wide width</strong>
+                or <strong>Full width</strong> (see <a href="layout.html#page-widths">Page widths</a>).</li>
+              <li>Leave its corners square, unless it heads a card: then <ul>
+                  <li data-wp="radius" data-of-like="div.ss-pc" data-block="core/image"></li>
+                </ul></li>
+              <li>A banner with words over it is a <span data-wp-block="Cover"></span> block, with the words as real
+                text in it, never written into the picture.</li>
+            </ol>
+          </div>
+
+        <!-- ============================================================ -->
+        <section id="alt-text">
+          <h2>Alt text</h2>
+          <p>Every image needs a short text description (the “alt text”) for people who can’t see it.</p>
+          <ul class="bullets">
+            <li>Describe what the image shows that matters to the page: “Students counting monarch butterflies in a
+              school garden.”</li>
+            <li>Don’t start with “Image of” or “Photo of.” Screen readers already announce that it’s an image.</li>
+            <li>For a logo, the alt text is the organization’s name. For a linked image, describe where the link goes.
+            </li>
+            <li>For a purely decorative image, leave the alt text empty, so that screen readers skip it.</li>
+          </ul>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

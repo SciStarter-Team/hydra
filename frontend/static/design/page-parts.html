@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Page parts: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  A design guide for people who build SciStarter pages in WordPress or another
+  visual editor, where nothing of ours applies and the look has to be rebuilt
+  from plain values.
+
+  Every value this page states (hex codes, sizes, line heights, spacing,
+  contrast ratios) is read by guide-measure.js from the site stylesheet and
+  from the live samples on the page, so the guide cannot drift from the CSS.
+  The "Build it" panels (guide-build.js) read their HTML and CSS from the
+  samples too; only their WordPress steps are written here, and the colors
+  and sizes in those are worked out against WordPress's own settings. The
+  prose names colors and roles; the numbers come from the stylesheet. A value
+  written here as literal text would be a second copy, so don't add one: give
+  the element a data attribute the script fills instead.
+
+  The samples use the site's own classes, so that they look exactly like the
+  site. Tailwind scans this file, so each class used here is guaranteed to
+  exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
+-->
+  <link rel="stylesheet" href="guide.css">
+  </head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#event-panel">Event information panel</a></li>
+          <li><a href="#finder-card">Finder card</a></li>
+          <li><a href="#share-dialog">Share dialog</a></li>
+          <li><a href="#action-bar">Action bar on phones</a></li>
+          <li><a href="#feature-boxes">Feature boxes</a></li>
+          <li><a href="#more-components">Tabs, accordions and other components</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Page parts</h1>
+        <p class="intro">The event information panel, the finder card, the share dialog and the action bar.</p>
+
+          <p>Parts of SciStarter’s own pages that a new page should repeat rather than reinvent. Each is shown as the
+            site draws it, from the site’s own stylesheet and icons.</p>
+
+        <!-- ============================================================ -->
+        <section id="event-panel">
+          <h2>Event information panel</h2>
+          <p>On an event’s page, everything a visitor needs to decide whether to go sits in one panel beside the
+            description: when, where, who can take part, what it costs and how to register, then the event’s button,
+            then Save, Share and Calendar.</p>
+          <div id="detail-page" class="dg-detail-sample">
+            <aside class="detail__panel" id="spec-event-panel" aria-label="When and where (sample)">
+              <ul class="event__sessions">
+                <li class="event__session">
+                  <div class="detail__fact" id="spec-fact">
+                    <span data-line-icon="Calendar" data-icon-class="detail__icon event__icon--date"
+                      data-icon-id="spec-date-icon"></span>
+                    <span><span class="event__date" id="spec-event-date">Saturday, April 18, 2026</span></span>
+                  </div>
+                  <div class="detail__fact">
+                    <span data-line-icon="Clock" data-icon-class="detail__icon" data-icon-id="spec-fact-icon"></span>
+                    <span>9:00 – 11:00 a.m. MST</span>
+                  </div>
+                </li>
+              </ul>
+              <div class="detail__fact">
+                <span data-line-icon="Pin" data-icon-class="detail__icon"></span>
+                <div>
+                  <p><strong>Tempe Public Library</strong><br>3500 South Rural Road<br>Tempe, AZ 85282</p>
+                </div>
+              </div>
+              <div class="detail__fact">
+                <span data-line-icon="People" data-icon-class="detail__icon"></span>
+                <div>
+                  <p>All ages</p>
+                  <p class="detail__note" id="spec-fact-note">Children under 12 come with an adult</p>
+                </div>
+              </div>
+              <div class="detail__fact">
+                <span data-line-icon="Ticket" data-icon-class="detail__icon"></span>
+                <span>Free</span>
+              </div>
+              <div class="detail__fact">
+                <span data-line-icon="Clipboard" data-icon-class="detail__icon"></span>
+                <div>
+                  <p>Registration required</p>
+                </div>
+              </div>
+              <a class="detail__primary" href="#event-panel" id="spec-event-button">Register <span
+                  data-line-icon="ExternalLink" data-icon-class="detail__icon detail__icon--inline"></span><span
+                  class="sr-only">(opens in a new tab)</span></a>
+              <div class="detail__actions">
+                <a class="detail__link-action" href="#event-panel" id="spec-link-action"><span data-line-icon="Bookmark"
+                    data-icon-class="detail__icon"></span>Save</a>
+                <a class="detail__link-action" href="#share-dialog"><span data-line-icon="Share"
+                    data-icon-class="detail__icon"></span>Share</a>
+                <a class="detail__link-action" href="#event-panel"><span data-line-icon="CalendarAdd"
+                    data-icon-class="detail__icon"></span>Calendar</a>
+              </div>
+            </aside>
+
+            <p class="dg-sample-label" id="spec-bar-label">The action bar along a phone’s screen (see <a
+                href="#action-bar">below</a>)</p>
+            <div class="dg-bar-sample">
+              <div class="detail__bar" id="spec-bar">
+                <div class="detail__bar-inner">
+                  <div class="detail__bar-info">
+                    <p class="detail__bar-title" id="spec-bar-title">Backyard Bird Count at the Library</p>
+                    <p class="detail__bar-line" id="spec-bar-line">Free &middot; Sat, Apr 18, 9:00 a.m.</p>
+                  </div>
+                  <a class="detail__primary" href="#action-bar">Register <span data-line-icon="ExternalLink"
+                      data-icon-class="detail__icon detail__icon--inline"></span><span class="sr-only">(opens in a new
+                      tab)</span></a>
+                </div>
+              </div>
+            </div>
+          </div>
+          <ul class="bullets">
+            <li><strong>The panel:</strong> background <span data-measure="spec-event-panel"
+                data-prop="backgroundColor"></span>, no border, corner radius <span data-measure="spec-event-panel"
+                data-prop="borderRadius"></span>, padding <span data-measure="spec-event-panel"
+                data-prop="padding"></span>, text at font size <span data-measure="spec-event-panel"
+                data-prop="fontSize"></span>.</li>
+            <li><strong>Each fact is a row:</strong> its icon, <span data-measure="spec-fact-icon"
+                data-prop="width"></span> square in <span data-measure="spec-fact-icon" data-prop="stroke"></span>, in
+              a column of its own, then the words, <span data-measure="spec-fact" data-prop="columnGap"></span> away.
+              Rows are <span data-measure="spec-fact" data-prop="marginBottom"></span> apart. A detail under a fact is
+              smaller, in text color <span data-measure="spec-fact-note" data-prop="color"></span>.</li>
+            <li><strong>The date</strong> is the panel’s one bold line, in <span data-measure="spec-event-date"
+                data-prop="color"></span>, and its calendar icon is the panel’s one coral mark: <span
+                data-measure="spec-date-icon" data-prop="stroke"></span>. Every other icon is Aqua.</li>
+            <li><strong>The button</strong> fills the panel’s width: background <span data-measure="spec-event-button"
+                data-prop="backgroundColor"></span>, at least <span data-measure="spec-event-button"
+                data-prop="minHeight"></span> tall, font size <span data-measure="spec-event-button"
+                data-prop="fontSize"></span>, weight <span data-measure="spec-event-button"
+                data-prop="fontWeight"></span>. One button only; it’s the one thing to do.</li>
+            <li><strong>Save, Share and Calendar</strong> are text links with an icon, in <span
+                data-measure="spec-link-action" data-prop="color"></span>, below a line across the panel. They are
+              links, not buttons, because three sit in a row (see <a href="buttons.html#buttons">Buttons</a>). They show only once
+              the event is published.</li>
+            <li>On phones the panel comes right after the picture, before the description.</li>
+          </ul>
+          <div class="dg-build" data-sample="spec-event-panel" data-css-name=".event-panel"
+            data-css-parts=".fact=spec-fact;.fact svg=spec-fact-icon;.date=spec-event-date;.note=spec-fact-note;.button=spec-event-button;.actions a=spec-link-action"
+            data-css-size="spec-fact-icon" data-component="the event page template (templates/pages/event_page_content.stpl.html)"
+            data-what="an event information panel" data-block="core/group">
+            <ol>
+              <li>Put the panel’s blocks in a <span data-wp-block="Group"></span>, in the narrower of two <span
+                  data-wp-block="Columns"></span> (66 / 33), beside the description.</li>
+              <li data-wp="background" data-of="spec-event-panel"></li>
+              <li data-wp="radius" data-of="spec-event-panel"></li>
+              <li data-wp="padding" data-of="spec-event-panel"></li>
+              <li>For each fact, a <span data-wp-block="Paragraph"></span> with its icon before its words, made as the
+                <a href="icons.html#wordpress">Icon guide</a> says (the copied icon carries its own color and size).
+                Beside the date, use the Calendar icon’s coral copy; every other icon is Aqua.</li>
+              <li>The date’s Paragraph: <ul data-block="core/paragraph">
+                  <li data-wp="appearance" data-of="spec-event-date"></li>
+                  <li data-wp="text-color" data-of="spec-event-date"></li>
+                </ul></li>
+              <li>A detail under a fact, in its own Paragraph: <ul data-block="core/paragraph">
+                  <li data-wp="size" data-of="spec-fact-note"></li>
+                  <li data-wp="text-color" data-of="spec-fact-note"></li>
+                </ul></li>
+              <li>The button: a <span data-wp-block="Buttons"></span> block with one primary button (see <a
+                  href="buttons.html#buttons">Buttons</a>). In the Button’s Settings, set Width to
+                <strong>100%</strong>.</li>
+              <li>Below it, a <span data-wp-block="Separator"></span>, then Save, Share and Calendar as links with
+                their icons in one Paragraph. For Share, a <span data-wp-block="Shortcode"></span> block with
+                <code>[scistarter_share]</code> (see <a href="#share-dialog">Share dialog</a>).</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="finder-card">
+          <h2>Finder card</h2>
+          <p>The cards in the project and event finders, shown under <a href="layout.html#cards-in-a-grid">Cards in a grid</a>:
+            a picture, the photo credit, the title as a link, then a few facts as rows of a label and its words. Use
+            this card for any list of projects or events.</p>
+          <ul class="bullets">
+            <li>No border and no padding: the picture’s edges are the card’s edges, and the white space between cards
+              sets them apart.</li>
+            <li>Title: font size <span data-measure-like="div#finder-page div.finder__grid article.finder-card h3.finder-card__title" data-prop="fontSize"></span>, weight <span
+                data-measure-like="div#finder-page div.finder__grid article.finder-card h3.finder-card__title" data-prop="fontWeight"></span>, as a link, at most three lines.</li>
+            <li>The card’s facts are labeled in words (Goal, Where), not with tags or chips.</li>
+          </ul>
+          <div class="dg-build" data-summary="How to build a finder card">
+            <ul>
+              <li>The steps, with the HTML and CSS, are beside the sample, under <a
+                  href="layout.html#cards-in-a-grid">Cards in a grid</a>.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="share-dialog">
+          <h2>Share dialog</h2>
+          <p>A page has one Share control, which opens SciStarter’s share dialog. The dialog is the share widget, a
+            single script that SciStarter’s pages, WordPress pages and other sites all load. It suggests a message, offers the networks, and
+            copies the message and the link. Try it:</p>
+          <div class="dg-layout-sample">
+            <scistarter-share kind="event" url="https://scistarter.org/events/backyard-bird-count"
+              name="Backyard Bird Count at the Library"
+              description="Count the birds that visit the library garden, and learn to tell them apart. Binoculars are provided."
+              image="/-static/img/fpo/dialog-fpo.jpg" when="Jan 9" state="upcoming"
+              handles='{"x":"springfieldlib","instagram":"springfieldlib"}'></scistarter-share>
+          </div>
+          <ul class="bullets">
+            <li>On SciStarter’s own pages, it is drawn by the share control
+              (<code>templates/component/share_control.stpl.html</code>); use that rather than the widget’s code.</li>
+            <li>The dialog: its heading names what’s shared (“Share this event”); a small picture with the title and
+              the site’s address; the suggested message, which the visitor may rewrite; a button for each network,
+              by its logo and name (see the <a href="icons.html#social">Icon guide</a>); and, in the Sky Blue
+              footer, <em>Copy message and link</em> (primary) and <em>Copy link</em> (secondary). Screen readers
+              announce each copy.</li>
+            <li>The message is built by fixed rules, never written by AI: the description’s first sentence; “Join
+              <em>name</em> on <em>date</em>.” for an upcoming event (“Join <em>name</em>.” for a project, the name
+              alone for an event that’s over or canceled); who to mention; then
+              <code>#citizenscience #actsofscience</code>.</li>
+            <li>Mentions are the organizer’s account on that network and SciStarter’s, on X and Instagram only:
+              an “@name” pasted into Facebook or LinkedIn tags no one. Accounts come only from what the organizer
+              entered under <em>Social media</em> on the event or project form, or what a WordPress page’s editor
+              gave its shortcode, never guessed.</li>
+            <li>X opens its post page with the message, cut to fit. Facebook and LinkedIn take no message, so their
+              buttons copy it to paste before opening the network’s share page. Nothing loads from a network until a
+              visitor picks it.</li>
+            <li>Instagram is offered only on phones and tablets that can hand a picture to the Instagram app, never on
+              a desktop. There it copies the message and the address, ready to paste, and hands the page’s picture
+              to the phone’s share sheet.</li>
+            <li>On a WordPress page, add a Shortcode block containing <code>[scistarter_share]</code>. It fills in
+              the page’s address, title, description and picture from the page itself, and it adds a marker to the address
+              that changes with each edit, so that Facebook shows the page as it is now, not an old copy. Give <code>name="…"</code> when the page’s
+              WordPress title isn’t what it should be called when shared (the NASA page’s title is
+              “/NASA-LIVE”), and <code>description="…"</code> when the page has no meta description in Yoast. To
+              mention a partner as well as SciStarter, add <code>x="@partner"</code> or
+              <code>instagram="@partner"</code>; for Facebook and LinkedIn, give the address of
+              the partner’s page, as <code>facebook="…"</code> and <code>linkedin="…"</code>. An account the widget
+              can’t make sense of is left out.
+              Use one per page:
+              <pre class="dg-snippet"><code>[scistarter_share name="Do NASA Science LIVE!" description="A virtual event series presented by SciStarter in partnership with NASA Citizen Science." instagram="@yourpartner"]</code></pre>
+              <button type="button" class="dg-copy" data-copy="[scistarter_share name=&quot;Do NASA Science LIVE!&quot; description=&quot;A virtual event series presented by SciStarter in partnership with NASA Citizen Science.&quot; instagram=&quot;@yourpartner&quot;]" aria-label="Copy the share shortcode for WordPress">Copy for WordPress</button></li>
+            <li>On any other site, load the script and put the widget where its Share button belongs. With nothing
+              inside it, it draws its own Share button, as above; put the page’s own button inside it to open it from
+              that instead. The attributes are <code>url</code>, <code>name</code>, <code>description</code>,
+              <code>image</code>, <code>kind</code> (event, project or page), and for an event, <code>when</code> and
+              <code>state</code> (upcoming, past or cancelled); and <code>handles</code>, the accounts to mention
+              besides SciStarter’s: JSON with <code>x</code> and <code>instagram</code> as bare names and
+              <code>facebook</code> and <code>linkedin</code> as the pages’ addresses.
+              <pre class="dg-snippet"><code>&lt;script src="https://scistarter.org/-widget/share.js" defer&gt;&lt;/script&gt;
+&lt;scistarter-share kind="page" url="https://example.org/your-page" name="Your page's title" description="One sentence about it." image="https://example.org/your-picture.jpg" handles='{"x":"yourpartner"}'&gt;&lt;/scistarter-share&gt;</code></pre>
+              <button type="button" class="dg-copy" data-copy="&lt;script src=&quot;https://scistarter.org/-widget/share.js&quot; defer&gt;&lt;/script&gt;
+&lt;scistarter-share kind=&quot;page&quot; url=&quot;https://example.org/your-page&quot; name=&quot;Your page&#x27;s title&quot; description=&quot;One sentence about it.&quot; image=&quot;https://example.org/your-picture.jpg&quot; handles=&#x27;{&quot;x&quot;:&quot;yourpartner&quot;}&#x27;&gt;&lt;/scistarter-share&gt;" aria-label="Copy the share widget’s code for other sites">Copy for other sites</button></li>
+          </ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="action-bar">
+          <h2>Action bar on phones</h2>
+          <p>An event’s page keeps its button within reach: a bar along the bottom of the window (shown with the panel
+            above) carries the event’s name, its cost and next date, and the same button as the panel.</p>
+          <ul class="bullets">
+            <li>On phones (screens under 768px) the bar is always there. On larger screens it slides up only once the
+              panel’s own button has scrolled out of sight.</li>
+            <li>White, with a <span data-measure="spec-bar" data-prop="borderTop"></span> line along its top. The
+              name, in <span data-measure="spec-bar-title" data-prop="color"></span>, and the line under it, in
+              <span data-measure="spec-bar-line" data-prop="color"></span>, are cut short with “…” rather than wrapped.
+              Put the cost first: it decides a sign-up, and a phone cuts off the end of the line.</li>
+            <li>The button is the panel’s button: same words, same place it leads.</li>
+            <li>Nothing else fixed to the bottom of the window may cover it.</li>
+          </ul>
+          <div class="dg-build" data-summary="The action bar in WordPress">
+            <ul>
+              <li>WordPress pages have no action bar, and can’t make one. Put a page’s main button where a visitor
+                meets it without scrolling, near the top, and again at the end of the page if the page is long.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="feature-boxes">
+          <h2>Feature boxes</h2>
+          <p>A box that features one event or project, with a picture, a few sentences and a button, in a page or in a
+            dialog. Its three layouts are on <a href="feature-boxes.html">Feature boxes</a>.</p>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="more-components">
+          <h2>Tabs, accordions and other components</h2>
+          <p>The <a href="design-system.html">Design System</a> shows the site’s tabs, accordions, media objects and
+            older project and event cards. Use them as they are shown there. Its colors, type, buttons, spacing and
+            fields are this guide’s; where the two differ, follow this guide.</p>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

@@ -376,7 +376,7 @@ struct LoginPageParameters {
 }
 
 /// The site the `page=` return parameter can send a visitor back to.
-const PAGES_ORIGIN: &str = "https://pages.scistarter.org";
+use crate::wordpress::PAGES_ORIGIN;
 
 /// Build the post-auth return URL for a `page=` value, or None if unusable.
 ///

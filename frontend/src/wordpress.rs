@@ -33,6 +33,9 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use url::Url;
 
+/// SciStarter's WordPress site, pages.scistarter.org.
+pub const PAGES_ORIGIN: &str = "https://pages.scistarter.org";
+
 /// The class name the embedded markup, its CSS and its scripts are confined to.
 pub const CONTAINER_CLASS: &str = "wordpress-content";
 

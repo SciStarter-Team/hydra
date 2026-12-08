@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Text: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  A design guide for people who build SciStarter pages in WordPress or another
+  visual editor, where nothing of ours applies and the look has to be rebuilt
+  from plain values.
+
+  Every value this page states (hex codes, sizes, line heights, spacing,
+  contrast ratios) is read by guide-measure.js from the site stylesheet and
+  from the live samples on the page, so the guide cannot drift from the CSS.
+  The "Build it" panels (guide-build.js) read their HTML and CSS from the
+  samples too; only their WordPress steps are written here, and the colors
+  and sizes in those are worked out against WordPress's own settings. The
+  prose names colors and roles; the numbers come from the stylesheet. A value
+  written here as literal text would be a second copy, so don't add one: give
+  the element a data attribute the script fills instead.
+
+  The samples use the site's own classes, so that they look exactly like the
+  site. Tailwind scans this file, so each class used here is guaranteed to
+  exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
+-->
+  <link rel="stylesheet" href="guide.css">
+  </head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#fonts">Fonts</a></li>
+          <li><a href="#type">Text styles</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Text</h1>
+        <p class="intro">The two fonts, and the settings for each kind of text, from headings to small print.</p>
+
+
+        <!-- ============================================================ -->
+        <section id="fonts">
+          <h2>Fonts</h2>
+          <p>SciStarter uses two typefaces, both free from Google Fonts.</p>
+          <div class="dg-scroll">
+            <table class="dg-table">
+              <thead>
+                <tr>
+                  <th scope="col">Font</th>
+                  <th scope="col">Used for</th>
+                  <th scope="col">Weights</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><a href="https://fonts.google.com/specimen/Inter">Inter</a></td>
+                  <td>Everything except large headings: paragraphs, H3 and H4, buttons, labels, captions.</td>
+                  <td>Regular (400) for text, Bold (700) for headings and emphasis. Italic for titles of works.</td>
+                </tr>
+                <tr>
+                  <td><a href="https://fonts.google.com/specimen/Barlow">Barlow</a></td>
+                  <td>H1, H2 and large display headlines only. It is narrower than Inter, which suits big type but makes
+                    body text harder to read.</td>
+                  <td>Bold (700).</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>If your editor can’t load these fonts, use the next font in the site’s own list. Browsers try these fonts
+            in order:</p>
+          <p class="dg-note"><span data-measure="spec-body" data-prop="fontFamily" data-full="1"></span></p>
+          <p>In practice, Arial is the safe fallback everywhere.</p>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="type">
+          <h2>Text styles</h2>
+          <p>These are all the text styles. Headings are the same on every page. The phone sizes are for screens
+            narrower than 768px, which covers phones and some small tablets (see <a href="layout.html#screen-sizes">screen
+              sizes</a>). If your editor lets you set separate sizes for mobile (Stackable and many page builders do),
+            use them.</p>
+          <p>Line heights are given as multiples of the font size, which is what most editors expect. If yours asks for
+            pixels instead, multiply: body text at <span data-var-px="--text-base"></span> with a line height of <span
+              data-measure="spec-body" data-prop="lineHeight"></span> is <span data-measure="spec-body"
+              data-prop="lineHeightPx"></span>. The bottom margin is the space between the text and whatever comes next.
+          </p>
+
+          <div class="dg-specimen" data-size="--text-4xl" data-size-mobile="--text-4xl-mobile"
+            data-label="Display (hero headline)" data-css-name=".display">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <p class="text-4xl text-primary-dark">Discover citizen science</p>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-3xl" data-size-mobile="--text-3xl-mobile"
+            data-label="Heading 1 (page title)">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <h1>Find a project near you</h1>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-2xl" data-size-mobile="--text-2xl-mobile"
+            data-label="Heading 2 (section)">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <h2>Projects for families</h2>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-xl" data-size-mobile="--text-xl-mobile"
+            data-label="Heading 3 (subsection)">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <h3>What you’ll need</h3>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-lg" data-size-mobile="--text-lg-mobile" data-label="Heading 4">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <h4>Before you start</h4>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-lg" data-size-mobile="--text-lg-mobile"
+            data-label="Intro paragraph">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <p class="intro">One or two sentences under the page title that tell readers what the page offers.</p>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-base" data-label="Body text">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <p id="spec-body">Citizen science lets anyone contribute to real research by observing, measuring and
+                sharing what they find.</p>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-sm" data-label="Small text (secondary details)" data-css-name=".small-text">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <p class="text-sm">Dates, locations and other supporting details.</p>
+            </div>
+          </div>
+          <div class="dg-specimen" data-size="--text-xs" data-label="Fine print (credits, legal)" data-css-name="small">
+            <div class="dg-specimen-sample" aria-hidden="true">
+              <p><small>Photo courtesy of the project team.</small></p>
+            </div>
+          </div>
+
+          <h3 id="rules-for-text">Rules for text</h3>
+          <ul class="bullets">
+            <li><strong>One Heading 1 per page:</strong> the page title. Sections start at Heading 2. Don’t skip levels,
+              for example going from Heading 2 straight to Heading 4. Screen readers and search engines use the levels
+              as the page outline.</li>
+            <li><strong>Choose a heading level for its place in the outline, not its size.</strong> To make text stand
+              out, use bold, not a heading.</li>
+            <li><strong>Aqua headings only on white or Indigo.</strong> On any tinted background (Sky Blue, Off-White,
+              gray), use Indigo for headings. Aqua is too light there (see <a href="color.html#combinations">combinations</a>).
+            </li>
+            <li><strong>Left-align paragraphs.</strong> Center only headings and short intros of one or two lines. Never
+              justify text.</li>
+            <li><strong>Don’t underline text that isn’t a link,</strong> and don’t color it teal. Readers will try to
+              click it.</li>
+            <li><strong>Use capitals only for short labels</strong> above a heading (see <a href="boxes.html#eyebrow-labels">eyebrow
+                labels</a>). Never write sentences in capitals.</li>
+            <li><strong>Body text is <span data-var-px="--text-base"></span>.</strong> Don’t set reading text smaller
+              than <span data-var-px="--text-sm"></span>. Use <span data-var-px="--text-xs"></span> only for credits and
+              fine print.</li>
+          </ul>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

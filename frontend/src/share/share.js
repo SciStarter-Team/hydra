@@ -322,10 +322,14 @@ textarea {
   flex: none;
 }
 .status {
-  min-height: 1.5em;
   margin: 12px 0 0;
   color: var(--color-primary-dark);
   font-size: 15px;
+}
+/* Until there's something to say, the line takes no room. It stays in
+   place, so that what it says is still announced. */
+.status:empty {
+  margin: 0;
 }
 .footer {
   display: flex;
@@ -437,15 +441,19 @@ class ScistarterShare extends HTMLElement {
 
   // What's shared, as the attributes say now.
   subject() {
-    const kind = ["event", "project", "page"].includes(this.getAttribute("kind")) ? this.getAttribute("kind") : "page";
+    // Each attribute as its words alone: a host's spaces and line breaks
+    // (a name saved with a space after it, text pasted into WordPress) would
+    // otherwise end up in the message.
+    const words = (name) => (this.getAttribute(name) || "").replace(/\s+/g, " ").trim();
+    const kind = ["event", "project", "page"].includes(words("kind")) ? words("kind") : "page";
     return {
-      url: this.getAttribute("url") || location.href,
-      name: this.getAttribute("name") || document.title,
-      description: this.getAttribute("description") || "",
-      image: this.getAttribute("image") || "",
+      url: words("url") || location.href,
+      name: words("name") || document.title.trim(),
+      description: words("description"),
+      image: words("image"),
       kind,
-      when: this.getAttribute("when") || "",
-      state: this.getAttribute("state") || "",
+      when: words("when"),
+      state: words("state"),
       handles: readHandles(this.getAttribute("handles")),
     };
   }

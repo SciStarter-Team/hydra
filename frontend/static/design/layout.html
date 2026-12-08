@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spacing and layout: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  A design guide for people who build SciStarter pages in WordPress or another
+  visual editor, where nothing of ours applies and the look has to be rebuilt
+  from plain values.
+
+  Every value this page states (hex codes, sizes, line heights, spacing,
+  contrast ratios) is read by guide-measure.js from the site stylesheet and
+  from the live samples on the page, so the guide cannot drift from the CSS.
+  The "Build it" panels (guide-build.js) read their HTML and CSS from the
+  samples too; only their WordPress steps are written here, and the colors
+  and sizes in those are worked out against WordPress's own settings. The
+  prose names colors and roles; the numbers come from the stylesheet. A value
+  written here as literal text would be a second copy, so don't add one: give
+  the element a data attribute the script fills instead.
+
+  The samples use the site's own classes, so that they look exactly like the
+  site. Tailwind scans this file, so each class used here is guaranteed to
+  exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
+-->
+  <link rel="stylesheet" href="guide.css">
+  </head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#spacing-steps">Spacing steps</a></li>
+          <li><a href="#padding">Padding</a></li>
+          <li><a href="#page-widths">Page widths</a></li>
+          <li><a href="#columns">Columns</a></li>
+          <li><a href="#cards-in-a-grid">Cards in a grid</a></li>
+          <li><a href="#pagination">Pagination</a></li>
+          <li><a href="#screen-sizes">Screen sizes</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Spacing and layout</h1>
+        <p class="intro">The spacing steps, padding, page widths, columns, pagination and screen sizes.</p>
+
+
+        <!-- ============================================================ -->
+        <section id="spacing-steps">
+          <h2>Spacing steps</h2>
+          <p>SciStarter uses four standard spacing sizes, each twice the size of the one before. Use them wherever your
+            editor asks for padding, margin, gap or spacing.</p>
+          <div class="dg-scroll">
+            <table class="dg-table">
+              <thead>
+                <tr>
+                  <th scope="col">Step</th>
+                  <th scope="col">Size</th>
+                  <th scope="col">Use it for</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Small</td>
+                  <td><span data-space="2"></span></td>
+                  <td>Inside small things: the space above and below button text, around tags and labels.</td>
+                </tr>
+                <tr>
+                  <td>Half</td>
+                  <td><span data-space="4"></span></td>
+                  <td>Between closely related things: a heading and its text, paragraphs, list items. Padding inside
+                    cards. (A grid of cards has <a href="#cards-in-a-grid">its own spacing</a>.)</td>
+                </tr>
+                <tr>
+                  <td>Standard</td>
+                  <td><span data-space="8"></span></td>
+                  <td>Padding inside panels and colored sections. The gap between columns of text.</td>
+                </tr>
+                <tr>
+                  <td>Double</td>
+                  <td><span data-space="16"></span></td>
+                  <td>Between the major sections of a page, and above a heading that follows text.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>If something needs a size in between, use a multiple of <span data-space="1"></span>, the unit all four
+            sizes are built from. Do this rarely.</p>
+          <div class="dg-build" data-summary="How to type a spacing size in WordPress">
+            <ul>
+              <li>Padding, Margin and Block spacing start as a slider of WordPress’s own steps, which aren’t these.
+                To type a size from this table instead, click the sliders icon beside the control (<strong>Set
+                custom size</strong>).</li>
+              <li>Each block’s spacing is in its Styles, under <strong>Dimensions</strong>. If Dimensions shows
+                only some of them, open its ⋮ menu to add the rest.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="padding">
+          <h2>Padding</h2>
+          <p>Padding is the space between the edge of a box and what’s inside it.</p>
+          <div class="dg-scroll">
+            <table class="dg-table">
+              <thead>
+                <tr>
+                  <th scope="col">Where</th>
+                  <th scope="col">Padding</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Page edges: the least space allowed between content and the side of the screen</td>
+                  <td><span data-rule-selector=".ss-container" data-rule-prop="padding-left"
+                      data-rule-at="first"></span> on phones. <span data-rule-selector=".ss-container"
+                      data-rule-prop="padding-left" data-rule-at="last"></span> on tablets and anything larger, meaning
+                    any screen at least <span data-rule-selector=".ss-container" data-rule-prop="padding-left"
+                      data-rule-at="last-min"></span> wide (see <a href="#screen-sizes">screen sizes</a>).</td>
+                </tr>
+                <tr>
+                  <td>Colored band across the page (top and bottom)</td>
+                  <td><span data-space="8"></span>, or <span data-space="16"></span> for a spacious banner. Left and
+                    right follow the page edges.</td>
+                </tr>
+                <tr>
+                  <td>Panel or highlighted box</td>
+                  <td><span data-measure-like="div.bg-primary-light.rounded.p-8.mb-4" data-prop="padding"></span> on every side</td>
+                </tr>
+                <tr>
+                  <td>Bordered box</td>
+                  <td><span data-measure-like="div.ss-pc" data-prop="padding"></span> on every side</td>
+                </tr>
+                <tr>
+                  <td>Button</td>
+                  <td><span data-measure-like="a.btn.btn-primary" data-prop="padding"></span></td>
+                </tr>
+                <tr>
+                  <td>Status label</td>
+                  <td><span data-measure-like="span.status-label" data-prop="padding"></span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Keep padding the same on all sides of a box unless there’s a reason not to. A box with more room at the top
+            than the bottom looks unfinished.</p>
+          <div class="dg-build" data-what="a colored band across the page" data-block="core/group">
+            <ol>
+              <li>Put the band’s blocks in a <span data-wp-block="Group"></span>, and in the toolbar’s Align menu pick
+                <strong>Full width</strong>.</li>
+              <li>Give it its background (see <a href="color.html#section-styles">section styles</a>).</li>
+              <li data-wp="padding-block" data-units="8">For a spacious banner, <span data-space="16"></span>. Leave
+                left and right to the theme, which keeps a page edge inside a full-width block.</li>
+              <li>In its Settings › Layout, turn on “Inner blocks use content width”, so that the text inside stays at
+                the reading width.</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="page-widths">
+          <h2>Page widths</h2>
+          <p>Content uses one of three widths. In WordPress, set the theme’s <em>content width</em> to the reading width
+            and its <em>wide width</em> to the wide width. Blocks then offer exactly these three choices.</p>
+          <div class="dg-scroll">
+            <table class="dg-table">
+              <thead>
+                <tr>
+                  <th scope="col">Width</th>
+                  <th scope="col">Size</th>
+                  <th scope="col">Use it for</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Reading width</td>
+                  <td><span data-measure="probe-reading" data-prop="maxWidth"></span></td>
+                  <td>Paragraphs, lists, and images that go with the text. Wider lines are tiring to read.</td>
+                </tr>
+                <tr>
+                  <td>Wide width</td>
+                  <td><span data-layout="wide"></span></td>
+                  <td>Grids of cards, columns, wide images: anything that isn’t running text.</td>
+                </tr>
+                <tr>
+                  <td>Full width</td>
+                  <td>The whole screen</td>
+                  <td>Background colors and banner images only. Keep the text and buttons inside such a band within the
+                    wide width.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>The wide width is the page’s widest content, <span data-measure="probe-page" data-prop="maxWidth"></span>,
+            less a <span data-rule-selector=".ss-container" data-rule-prop="padding-left" data-rule-at="last"></span>
+            page edge on each side.</p>
+          <p><strong>The space beside a column.</strong> A reading-width or wide-width column sits in the middle of the
+            screen. The space on each side of it, which many people call the margin, isn’t something you set: it’s
+            whatever the screen has left over, so it changes from one screen to the next. <span
+              id="dg-side-space"></span></p>
+          <p>So don’t make a column narrower by giving it left and right margins or padding. Those only look right at
+            the screen width you set them on. Choose the column’s width and center it, and the space on each side takes
+            care of itself. On a screen narrower than the column, the column fills the screen except for the page edges.
+          </p>
+          <div class="dg-build" data-what="a column at each width" data-block="core/group">
+            <ul>
+              <li>Reading width: blocks with no alignment are at WordPress’s content width. <ul>
+                  <li data-wp="content-width" data-of="probe-reading"></li>
+                </ul></li>
+              <li>Wide width: select the block, and in the toolbar’s Align menu pick <strong>Wide width</strong>. <ul>
+                  <li data-wp="wide-width" data-guide="wideWidth"></li>
+                </ul></li>
+              <li>Full width: the same menu, <strong>Full width</strong>. Only for a background color or a banner
+                image: keep the text inside it at one of the other widths.</li>
+              <li>Never narrow a column with margins or padding; pick one of these widths.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="columns">
+          <h2>Columns</h2>
+          <p>These are the column layouts the site uses. Set column widths as percentages, not pixels: the same columns
+            have to fit every screen from a 768px tablet up to the full wide width, and percentages adjust where fixed
+            widths don’t. The pixel widths below are what the columns come to at the wide width, as a guide for sizing
+            images to put in them.</p>
+          <div class="dg-scroll">
+            <table class="dg-table" id="column-layouts">
+              <thead>
+                <tr>
+                  <th scope="col">Layout</th>
+                  <th scope="col">Column widths</th>
+                  <th scope="col">Gap</th>
+                  <th scope="col">At wide width</th>
+                  <th scope="col">On smaller screens (see <a href="#screen-sizes">screen sizes</a>)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-parts="1 1" data-gap="8">
+                  <td>Two equal columns<p class="dg-note">Text beside text, or text beside an image.</p>
+                  </td>
+                  <td class="dg-col-pct"></td>
+                  <td class="dg-col-gap"></td>
+                  <td class="dg-col-px"></td>
+                  <td>One column on phones</td>
+                </tr>
+                <tr data-parts="2 1" data-gap="8">
+                  <td>Main and sidebar<p class="dg-note">An article with related links, key facts or a sign-up box
+                      beside it.</p>
+                  </td>
+                  <td class="dg-col-pct"></td>
+                  <td class="dg-col-gap"></td>
+                  <td class="dg-col-px"></td>
+                  <td>On tablets and phones, the sidebar moves under the main column</td>
+                </tr>
+                <tr data-parts="1 3" data-gap="8">
+                  <td>Menu and content<p class="dg-note">In-page navigation or filters beside the content they control.
+                    </p>
+                  </td>
+                  <td class="dg-col-pct"></td>
+                  <td class="dg-col-gap"></td>
+                  <td class="dg-col-px"></td>
+                  <td>On tablets and phones, the menu moves above the content</td>
+                </tr>
+                <tr data-parts="1 2" data-gap="8">
+                  <td>Image beside text<p class="dg-note">A photo, logo or video next to a description.</p>
+                  </td>
+                  <td class="dg-col-pct"></td>
+                  <td class="dg-col-gap"></td>
+                  <td class="dg-col-px"></td>
+                  <td>On phones, the image moves above the text</td>
+                </tr>
+                <tr data-parts="1 1 1" data-gap="4">
+                  <td>Three cards<p class="dg-note">Projects, events, resources, people.</p>
+                  </td>
+                  <td class="dg-col-pct"></td>
+                  <td class="dg-col-gap"></td>
+                  <td class="dg-col-px"></td>
+                  <td>Two across on tablets and large phones, one on phones</td>
+                </tr>
+                <tr data-parts="1 1 1 1" data-gap="4">
+                  <td>Four small items<p class="dg-note">Statistics, logos, short links.</p>
+                  </td>
+                  <td class="dg-col-pct"></td>
+                  <td class="dg-col-gap"></td>
+                  <td class="dg-col-px"></td>
+                  <td>Two across on tablets and large phones, one on phones</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ul class="bullets">
+            <li><strong>No more than four columns.</strong> On phones, every layout becomes a single column.</li>
+            <li><strong>Order matters.</strong> When columns stack, the left column goes on top. Put the main content on
+              the left and the supporting material on the right. A menu that controls the content is the one exception.
+            </li>
+            <li><strong>Line up the tops</strong> of columns and cards in a row, and give cards in the same row the same
+              height.</li>
+            <li><strong>Space columns apart with your editor’s gap setting, not with margins on the columns.</strong>
+              The gap goes only between columns, so the outer edges of the row still line up with the text above and
+              below it.</li>
+          </ul>
+          <div class="dg-build" data-what="columns" data-block="core/columns">
+            <ol>
+              <li>Add a <span data-wp-block="Columns"></span> block. Pick the layout that matches the table: 50 / 50,
+                66 / 33, 33 / 66 or 33 / 33 / 33. For the others, pick any with the right number of columns and set
+                each <span data-wp-block="Column"></span>’s Settings › Width to the percentage in the table.</li>
+              <li data-typed>Select the Columns block. In its Styles › Dimensions › Block spacing, set the first of
+                the two values, the gap between columns, to the table’s gap: <span data-space="8"></span> for text,
+                <span data-space="4"></span> for cards and small items.</li>
+              <li>Leave “Stack on mobile” on. WordPress stacks columns on screens narrower than 782px, a little wider
+                than the site’s 768px; that’s close enough, and it can’t be changed.</li>
+              <li>Line up the tops: in the Columns block’s toolbar, Change vertical alignment, <strong>Align
+                  top</strong>.</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="cards-in-a-grid">
+          <h2>Cards in a grid</h2>
+          <ul class="bullets">
+            <li>Cards in a row are all as tall as the tallest of them, and each part of a card (its picture, credit,
+              title and details) starts level with the same part of the cards beside it.</li>
+            <li>Between a card’s title and its details: <span data-measure="spec-card-title"
+                data-prop="marginBottom"></span>.</li>
+            <li>Between rows of cards: <span data-measure="spec-finder-card" data-prop="marginBottom"></span>. Cards without a
+              border need more room between rows than bordered cards do.</li>
+            <li>From the last row of cards to the page numbers below them: <span data-measure="spec-pager-end"
+                data-prop="marginTop"></span>.</li>
+            <li>From the end of the page’s content to the footer: <span data-measure="spec-page-end"
+                data-prop="paddingBottom"></span>.</li>
+          </ul>
+          <div class="dg-build" data-sample="spec-finder-card" data-css-name=".card"
+            data-css-parts=".card-picture=spec-card-picture;.card-credit=spec-card-credit;h3=spec-card-title;dl=spec-card-rows"
+            data-what="a finder card" data-block="core/group">
+            <ol>
+              <li>A <span data-wp-block="Group"></span> with no border, background or padding, holding, in order:
+                an <span data-wp-block="Image"></span>, the photo credit in a Paragraph, the title in a Heading, and
+                the facts.</li>
+              <li>The Image, so that every card’s picture is the same shape: <ul>
+                  <li data-wp="aspect-ratio" data-of="spec-card-picture"></li>
+                  <li data-wp="radius" data-of="spec-card-picture" data-block="core/image"></li>
+                </ul></li>
+              <li>The credit’s Paragraph: <ul>
+                  <li data-wp="size" data-of="spec-card-credit"></li>
+                  <li data-wp="text-color" data-of="spec-card-credit"></li>
+                </ul></li>
+              <li>The title: a <span data-wp-block="Heading"></span> at level H3, its words linked to the project or
+                event. <ul>
+                  <li data-wp="size" data-of="spec-card-title" data-block="core/heading"></li>
+                  <li data-wp="appearance" data-of="spec-card-title" data-block="core/heading"></li>
+                  <li data-wp="margin-bottom" data-of="spec-card-title" data-block="core/heading"></li>
+                </ul></li>
+              <li>Each fact: a Paragraph that starts with its label in bold (Goal, Where).</li>
+            </ol>
+          </div>
+          <div class="dg-build" data-sample="spec-finder-grid" data-html="none" data-css-name=".card-grid"
+            data-what="a grid of cards" data-block="core/group">
+            <ol>
+              <li>Add a <span data-wp-block="Grid"></span> block (the Group block’s Grid variation), and put one
+                <span data-wp-block="Group"></span> in it for each card, built as the <a
+                  href="page-parts.html#finder-card">finder card</a> is.</li>
+              <li>In the Grid’s Settings › Layout, switch to <strong>Manual</strong> and set <strong>Columns</strong>
+                to 3. WordPress makes it fewer columns on narrower screens by itself.</li>
+              <li data-wp="block-spacing" data-of="spec-finder-grid">That’s the space between cards side by side. Between
+                rows the site leaves <span data-measure="spec-finder-card" data-prop="marginBottom"></span>: if Block
+                spacing shows two values, the second is the space between rows.</li>
+              <li>Cards in a Grid’s row stretch to the tallest by themselves.</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="pagination">
+          <h2>Pagination</h2>
+          <p>A long list of results is split into pages, with the page numbers in a row: ‹ 1 2 3 … 144 ›. The current
+            page is filled: background <span data-measure="spec-pager-current" data-prop="backgroundColor"></span>, text
+            color <span data-measure="spec-pager-current" data-prop="color"></span>. The others are links, text color
+            <span data-measure="spec-pager-link" data-prop="color"></span>; on hover: <span
+              data-hover-changes="spec-pager-link"></span>. Each number is at least <span
+              data-measure="spec-pager-link" data-prop="minWidth"></span> wide and <span data-measure="spec-pager-link"
+              data-prop="minHeight"></span> tall, with corner radius <span data-measure="spec-pager-link"
+              data-prop="borderRadius"></span>.</p>
+          <ul class="bullets">
+            <li>Put the page numbers both above and below the list, at the right edge of the list, on every screen
+              size. Some older designs show one row of page numbers, centered below the results; use two, at the
+              right.</li>
+          </ul>
+          <div id="finder-page" class="dg-layout-sample dg-layout-sample--wide" aria-label="A page of results" role="group">
+            <div class="finder__toolbar">
+              <p class="finder__count">1–3 of 432 projects</p>
+              <nav class="finder__pager" aria-label="Pages of results" id="spec-pager">
+                <span class="finder__pager-off" aria-hidden="true">&lsaquo;</span>
+                <span aria-current="page" id="spec-pager-current">1</span>
+                <a href="#pagination" id="spec-pager-link">2</a>
+                <a href="#pagination">3</a>
+                <span class="finder__pager-gap" aria-hidden="true">&hellip;</span>
+                <a href="#pagination">144</a>
+                <a href="#pagination" rel="next" aria-label="Next page">&rsaquo;</a>
+              </nav>
+            </div>
+            <div class="finder__grid" id="spec-finder-grid">
+              <article class="finder-card" id="spec-finder-card">
+                <div class="finder-card__media"><div class="finder-card__picture" id="spec-card-picture"></div></div>
+                <p class="finder-card__credit" id="spec-card-credit">Photo: Wildwood State Park</p>
+                <h3 class="finder-card__title" id="spec-card-title"><a href="#cards-in-a-grid">Backyard Bird Count</a></h3>
+                <dl class="finder-card__rows" id="spec-card-rows">
+                  <div><dt>Goal</dt><dd><p>Count the birds that visit your yard in one morning.</p></dd></div>
+                  <div><dt>Where</dt><dd><p>North America</p></dd></div>
+                </dl>
+              </article>
+              <article class="finder-card">
+                <div class="finder-card__media"></div>
+                <p class="finder-card__credit"></p>
+                <h3 class="finder-card__title"><a href="#cards-in-a-grid">Monarch Larva Monitoring</a></h3>
+                <dl class="finder-card__rows">
+                  <div><dt>Goal</dt><dd><p>Track monarch eggs and larvae on milkweed.</p></dd></div>
+                </dl>
+              </article>
+              <article class="finder-card">
+                <div class="finder-card__media"></div>
+                <p class="finder-card__credit"></p>
+                <h3 class="finder-card__title"><a href="#cards-in-a-grid">Stream Watch</a></h3>
+                <dl class="finder-card__rows">
+                  <div><dt>Goal</dt><dd><p>Measure water quality in local streams.</p></dd></div>
+                  <div><dt>Where</dt><dd><p>Online</p></dd></div>
+                </dl>
+              </article>
+            </div>
+            <div class="finder__toolbar finder__toolbar--end" id="spec-pager-end">
+              <nav class="finder__pager" aria-label="Pages of results, again">
+                <span class="finder__pager-off" aria-hidden="true">&lsaquo;</span>
+                <span aria-current="page">1</span>
+                <a href="#pagination">2</a>
+                <a href="#pagination">3</a>
+                <span class="finder__pager-gap" aria-hidden="true">&hellip;</span>
+                <a href="#pagination">144</a>
+                <a href="#pagination" rel="next" aria-label="Next page">&rsaquo;</a>
+              </nav>
+            </div>
+            <div class="finder__toolbar finder__toolbar--end dg-hover-row" aria-hidden="true">
+              <span class="dg-sample-label">On hover</span>
+              <nav class="finder__pager">
+                <a href="#pagination" tabindex="-1" class="dg-hover" id="spec-pager-link-hover">2</a>
+              </nav>
+            </div>
+            <div class="finder__wrapper" id="spec-page-end" hidden></div>
+          </div>
+          <div class="dg-build" data-sample="spec-pager" data-css-name=".pager"
+            data-css-parts="a=spec-pager-link;[aria-current]=spec-pager-current" data-what="page numbers">
+            <ul>
+              <li>A WordPress page seldom splits a list into pages. Where one does, it’s a <span
+                  data-wp-block="Query Loop"></span>: put its <span data-wp-block="Pagination"></span> block both
+                above and below the list, and in each, Settings › Justification, <strong>right</strong>.</li>
+              <li>The Pagination block’s numbers take their colors from its Styles › Color › Link: <span
+                  data-wp-color="primary-action"></span>. The theme decides how the current page’s number looks; no block can change that.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="screen-sizes">
+          <h2>Screen sizes</h2>
+          <p>The layout changes at a few fixed screen widths, called <em>breakpoints</em>. Many editors, WordPress
+            included, can preview a page at tablet and phone sizes. Check every page at each size before you publish.
+            Many visitors arrive on a phone.</p>
+          <p class="dg-note" id="dg-viewport" aria-live="polite"></p>
+          <div class="dg-scroll">
+            <table class="dg-table" id="breakpoints">
+              <thead>
+                <tr>
+                  <th scope="col">Screen width</th>
+                  <th scope="col">Typically</th>
+                  <th scope="col">What changes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-from="0" data-to="639">
+                  <td>Under 640px</td>
+                  <td>Phone</td>
+                  <td>Everything is one column. Headings use their smaller phone sizes. Page edges are <span
+                      data-rule-selector=".ss-container" data-rule-prop="padding-left" data-rule-at="first"></span>. The
+                    menu folds into a menu button.</td>
+                </tr>
+                <tr data-from="640" data-to="767" data-bp="640">
+                  <td>640 to 767px</td>
+                  <td>Large phone, small tablet</td>
+                  <td>Card grids can go two across, and cards with an image start to put it beside their text.</td>
+                </tr>
+                <tr data-from="768" data-to="1023" data-bp="768">
+                  <td>768 to 1023px</td>
+                  <td>Tablet</td>
+                  <td>The main change. Columns sit side by side, headings reach full size, page edges grow to <span
+                      data-rule-selector=".ss-container" data-rule-prop="padding-left" data-rule-at="last"></span>, and
+                    the full menu bar appears.</td>
+                </tr>
+                <tr data-from="1024" data-to="1279" data-bp="1024">
+                  <td>1024 to 1279px</td>
+                  <td>Laptop</td>
+                  <td>Sidebars and menus move beside the main content. Card grids go three across.</td>
+                </tr>
+                <tr data-from="1280" data-bp="1280">
+                  <td>1280px and up</td>
+                  <td>Desktop</td>
+                  <td>Nothing new: the page widens until it reaches its widest content, <span data-measure="probe-page"
+                      data-prop="maxWidth"></span>, and then stays centered.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Images fill the width of their column on phones, so anything at the edges of a wide banner becomes very
+            small there.</p>
+          <div class="dg-build" data-summary="How to check the screen sizes in WordPress">
+            <ul>
+              <li>In the editor’s top bar, the Preview menu (the laptop icon) shows the page at
+                <strong>Desktop</strong>, <strong>Tablet</strong> and <strong>Mobile</strong> sizes. Check all three
+                before you publish.</li>
+              <li>WordPress’s blocks can’t be given separate sizes for phones; Stackable’s can, in the device buttons
+                beside each of their settings.</li>
+            </ul>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

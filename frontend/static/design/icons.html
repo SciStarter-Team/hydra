@@ -95,14 +95,15 @@
           <li><a href="#line-icons">Line icons</a></li>
           <li><a href="#social">Social networks</a></li>
           <li><a href="#wordpress">In WordPress</a></li>
+          <li><a href="#elsewhere">In HTML and CSS</a></li>
         </ol>
       </nav>
 
       <main class="dg-main">
         <h1>SciStarter Icon Guide</h1>
-        <p class="intro">The icons SciStarter's pages use, what each one means, and how to use them on any page.</p>
-        <p>Every icon here is drawn by the site itself, so it's always the icon the pages show. Each has a button that
-          copies it ready to paste into a WordPress Custom HTML block. Colors, text and buttons are in the <a
+        <p class="intro">The icons SciStarter’s pages use, what each one means, and how to use them on any page.</p>
+        <p>Every icon here is drawn by the site itself, so it’s always the icon the pages show. Each has a button that
+          copies it ready to paste into a WordPress Custom HTML block, or into any page’s HTML. Colors, text and buttons are in the <a
             href="design-guide.html">Design Guide</a>.</p>
 
         <!-- ============================================================ -->
@@ -131,20 +132,20 @@
               on it (a close ×, the ⋮ for more actions) needs a name for screen readers instead: “Close,” “More
               actions.”</li>
             <li><strong>One meaning each.</strong> Use an icon only for the meaning given below, and use the same icon
-              every time you mean that. Don't borrow an icon because it looks right.</li>
+              every time you mean that. Don’t borrow an icon because it looks right.</li>
             <li><strong>Color:</strong> Aqua <span data-measure-icon="ig-fact-icon"></span>, the same color whatever
               the background. The one exception is the calendar beside a date, which is Coral <span
                 data-measure-icon="ig-date-icon"></span>, and is the only coral on its panel or card. An icon inside a
               button or a link takes the color of the words beside it.</li>
             <li><strong>Size:</strong> a little larger than the text it sits with: <span
                 data-icon-size="ig-fact-icon"></span> beside text at <span data-icon-text="ig-fact-text"></span>,
-              which is <span data-icon-ratio="1"></span> times the text's size. In a list of facts the icons sit in a
+              which is <span data-icon-ratio="1"></span> times the text’s size. In a list of facts the icons sit in a
               column of their own, <span data-icon-gap="ig-fact"></span> from their words, so that the words line up
               too.</li>
             <li><strong>Drawing:</strong> lines on a 24 by 24 grid, <span data-icon-stroke></span> thick, with round
               ends and round corners. Locate, the arrow for “use my location,” is the one solid icon.</li>
-            <li><strong>Never mix sets.</strong> Don't add icons from Font Awesome, emoji or elsewhere beside these. If
-              you need a meaning that isn't here, ask for an icon to be added.</li>
+            <li><strong>Never mix sets.</strong> Don’t add icons from Font Awesome, emoji or elsewhere beside these. If
+              you need a meaning that isn’t here, ask for an icon to be added.</li>
           </ul>
         </section>
 
@@ -154,7 +155,7 @@
           <p class="dg-note" id="ig-status" aria-live="polite"></p>
           <dl hidden id="ig-meanings">
             <dt>Calendar</dt>
-            <dd>A date. Beside a date, it's the one coral icon.</dd>
+            <dd>A date. Beside a date, it’s the one coral icon.</dd>
             <dt>CalendarAdd</dt>
             <dd>Add to calendar.</dd>
             <dt>Clock</dt>
@@ -190,7 +191,7 @@
             <dt>Share</dt>
             <dd>Share with others.</dd>
             <dt>Close</dt>
-            <dd>Close the dialog or panel it sits in. Its button is named "Close", since the icon has no words beside it.</dd>
+            <dd>Close the dialog or panel it sits in. Its button is named “Close,” since the icon has no words beside it.</dd>
             <dt>Locate</dt>
             <dd>Use my location. The one solid icon.</dd>
             <dt>Document</dt>
@@ -218,10 +219,10 @@
         <!-- ============================================================ -->
         <section id="social">
           <h2>Social networks</h2>
-          <p>For a network, use its own logo, never a drawing of ours. These are the networks' official marks, as Font
-            Awesome draws them. On SciStarter they're Link Teal <span data-hex-var="--color-primary-action"></span>,
+          <p>For a network, use its own logo, never a drawing of ours. These are the networks’ official marks, as Font
+            Awesome draws them. On SciStarter they’re Link Teal <span data-hex-var="--color-primary-action"></span>,
             since each is a link, and each link has a name for screen readers: “SciStarter on Instagram,” “Share on
-            Facebook.” X's mark is the X; the Twitter bird is retired.</p>
+            Facebook.” X’s mark is the X; the Twitter bird is retired.</p>
           <ul class="ig-grid" id="ig-social"></ul>
         </section>
 
@@ -231,15 +232,29 @@
           <ol class="bullets">
             <li>Add a <em>Custom HTML</em> block where the icon goes, or switch a paragraph to <em>Edit as HTML</em>
               to put an icon inside a line of text.</li>
-            <li>Click an icon's <em>Copy for WordPress</em> button above and paste.</li>
+            <li>Click an icon’s <em>Copy for WordPress</em> button above and paste.</li>
             <li>Write the words that go with it right after it, in the same block.</li>
           </ol>
           <p>The copied icon carries its color and size with it, so it needs nothing from the theme. It is sized in
-            <code>em</code>, so it grows and shrinks with the text it sits with, and it's hidden from screen readers.
+            <code>em</code>, so it grows and shrinks with the text it sits with, and it’s hidden from screen readers.
             This is what one looks like:</p>
           <pre class="ig-snippet" id="ig-example"></pre>
           <p>For a fact on its own line, such as a date or a place, put the icon and its words in a row:</p>
           <pre class="ig-snippet" id="ig-row-example"></pre>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="elsewhere">
+          <h2>In HTML and CSS</h2>
+          <ul class="bullets">
+            <li><strong>On SciStarter’s own pages</strong>, a template draws an icon by name, never by pasting it:
+              <code>&lt;%+ LineIcon::Calendar.with_class("detail__icon") %&gt;</code> for a line icon, and
+              <code>&lt;%+ SocialMark::Instagram.with_class("…") %&gt;</code> for a network’s mark. The class gives
+              its size and color from the site’s stylesheet, as the facts above have them.</li>
+            <li><strong>On any other site</strong>, an icon’s <em>Copy for WordPress</em> copy works as it is: it is
+              plain SVG that carries its own color and size, so it needs no stylesheet. Paste it into the HTML before
+              the words that go with it, as in the examples above.</li>
+          </ul>
         </section>
 
       </main>

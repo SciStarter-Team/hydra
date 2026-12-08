@@ -759,6 +759,7 @@ async fn main() -> Result<(), Error> {
         // Static HTML pages (the design mockups) embed videos too.
         .nest("/-static", StaticFiles::new().with(video::VideoPreviews))
         .at("/-design/icons.json", get(design::icons))
+        .at("/-design/wordpress.json", get(design::wordpress))
         .at("/-widget/share.js", get(share::script::serve))
         .nest("/-video", video::routes())
         .at(social_feed::IMAGE_PATH, social_feed::image_route())

@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Links and buttons: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  A design guide for people who build SciStarter pages in WordPress or another
+  visual editor, where nothing of ours applies and the look has to be rebuilt
+  from plain values.
+
+  Every value this page states (hex codes, sizes, line heights, spacing,
+  contrast ratios) is read by guide-measure.js from the site stylesheet and
+  from the live samples on the page, so the guide cannot drift from the CSS.
+  The "Build it" panels (guide-build.js) read their HTML and CSS from the
+  samples too; only their WordPress steps are written here, and the colors
+  and sizes in those are worked out against WordPress's own settings. The
+  prose names colors and roles; the numbers come from the stylesheet. A value
+  written here as literal text would be a second copy, so don't add one: give
+  the element a data attribute the script fills instead.
+
+  The samples use the site's own classes, so that they look exactly like the
+  site. Tailwind scans this file, so each class used here is guaranteed to
+  exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
+-->
+  <link rel="stylesheet" href="guide.css">
+  </head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#text-links">Text links</a></li>
+          <li><a href="#buttons">Buttons</a></li>
+          <li><a href="#states">Interaction states</a></li>
+          <li><a href="#shape">Shape</a></li>
+          <li><a href="#where-buttons-go">Where buttons go</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Links and buttons</h1>
+        <p class="intro">Text links, the four buttons, how controls look in each state, and where buttons go.</p>
+
+
+        <!-- ============================================================ -->
+        <section id="text-links">
+          <h2>Text links</h2>
+          <p>Links are Link Teal <span data-hex="primary-action"></span> with no underline. On hover they turn Deep Teal
+            <span data-hex="primary-action-dark"></span> and gain an underline. On tinted and dark backgrounds, follow
+            the <a href="color.html#section-styles">section styles</a> on the Color page.</p>
+          <ul class="bullets">
+            <li>Link text should say where the link goes: “Read the volunteer guide,” not “click here” or “learn more.”
+              Many people skim the links alone.</li>
+            <li>Link a few meaningful words, not a whole sentence or a bare web address.</li>
+          </ul>
+          <div class="dg-build" data-sample="spec-state-link" data-css-name="a" data-what="a text link">
+            <ol>
+              <li>Select the block the link is in: a <span data-wp-block="Paragraph"></span>, or a <span
+                  data-wp-block="Group"></span> to set every link inside it at once.</li>
+              <li data-wp="link-color" data-of="spec-state-link"></li>
+              <li data-wp="link-hover" data-of="spec-state-link-hover"></li>
+              <li>The theme decides whether links are underlined; no block can change that.</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="buttons">
+          <h2>Buttons</h2>
+          <p>Use a button for an action (sign up, register, download). Use a text link to go to another page that is
+            mentioned in the text.</p>
+          <div class="dg-samples">
+            <a href="#buttons" class="btn btn-primary" id="spec-btn-primary">Primary button</a>
+            <a href="#buttons" class="btn btn-secondary" id="spec-btn-secondary">Secondary button</a>
+            <a href="#buttons" class="btn btn-accent" id="spec-btn-attention">Attention button</a>
+            <a href="#buttons" class="btn btn-xs btn-secondary" id="spec-btn-small">Small button</a>
+          </div>
+          <div class="dg-samples dg-hover-row" aria-hidden="true">
+            <span class="dg-sample-label">On hover</span>
+            <a href="#buttons" tabindex="-1" class="btn btn-primary dg-hover" id="spec-btn-primary-hover">Primary button</a>
+            <a href="#buttons" tabindex="-1" class="btn btn-secondary dg-hover" id="spec-btn-secondary-hover">Secondary button</a>
+            <a href="#buttons" tabindex="-1" class="btn btn-accent dg-hover" id="spec-btn-attention-hover">Attention button</a>
+            <a href="#buttons" tabindex="-1" class="btn btn-xs btn-secondary dg-hover" id="spec-btn-small-hover">Small button</a>
+          </div>
+          <div class="dg-scroll">
+            <table class="dg-table">
+              <thead>
+                <tr>
+                  <th scope="col"></th>
+                  <th scope="col">Primary</th>
+                  <th scope="col">Secondary</th>
+                  <th scope="col">Attention</th>
+                  <th scope="col">Small</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Use for</th>
+                  <td>The main action in a section</td>
+                  <td>A second action beside a primary one</td>
+                  <td>The one thing that matters most on the page (see below)</td>
+                  <td>Minor actions: Reply, Write a comment, Report a problem, remove a filter, a topic that searches
+                    for itself</td>
+                </tr>
+                <tr>
+                  <th scope="row">Background</th>
+                  <td><span data-measure="spec-btn-primary" data-prop="backgroundColor"></span></td>
+                  <td><span data-measure="spec-btn-secondary" data-prop="backgroundColor"></span></td>
+                  <td><span data-measure="spec-btn-attention" data-prop="backgroundColor"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="backgroundColor"></span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Text color</th>
+                  <td><span data-measure="spec-btn-primary" data-prop="color"></span></td>
+                  <td><span data-measure="spec-btn-secondary" data-prop="color"></span></td>
+                  <td><span data-measure="spec-btn-attention" data-prop="color"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="color"></span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Font weight</th>
+                  <td><span data-measure="spec-btn-primary" data-prop="fontWeight"></span></td>
+                  <td><span data-measure="spec-btn-secondary" data-prop="fontWeight"></span></td>
+                  <td><span data-measure="spec-btn-attention" data-prop="fontWeight"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="fontWeight"></span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Border</th>
+                  <td><span data-measure="spec-btn-primary" data-prop="border"></span></td>
+                  <td><span data-measure="spec-btn-secondary" data-prop="border"></span></td>
+                  <td><span data-measure="spec-btn-attention" data-prop="border"></span></td>
+                  <td><span data-measure="spec-btn-small" data-prop="border"></span></td>
+                </tr>
+                <tr>
+                  <th scope="row">On hover</th>
+                  <td><span data-hover-changes="spec-btn-primary"></span></td>
+                  <td><span data-hover-changes="spec-btn-secondary"></span></td>
+                  <td><span data-hover-changes="spec-btn-attention"></span></td>
+                  <td><span data-hover-changes="spec-btn-small"></span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Primary, Secondary and Attention share the same size: font size <span data-measure="spec-btn-primary"
+              data-prop="fontSize"></span>, padding <span data-measure="spec-btn-primary" data-prop="padding"></span>,
+            corner radius <span data-measure="spec-btn-primary" data-prop="borderRadius"></span>. The small button
+            has a Secondary button’s colors at font size <span data-measure="spec-btn-small" data-prop="fontSize"></span>,
+            padding <span data-measure="spec-btn-small" data-prop="padding"></span>, with the same corners.</p>
+          <ul class="bullets">
+            <li>Start labels with a verb and keep them to a few words: “Register now,” “Download the guide.”</li>
+            <li>One primary button per section. If there are two choices, make the lesser one secondary.</li>
+            <li>Don’t put line breaks in button labels. Buttons stay on one line.</li>
+            <li>Coral is rare. The header’s Sign up is coral for visitors who haven’t signed in. Beyond that, a page’s own
+              content may have one coral button, for the one thing that matters most there. Never put a coral button in
+              the footer or anywhere else that repeats on every page; the footer’s Donate is a secondary button.</li>
+            <li>A minor action can also be a plain text link with an icon, as the Save, Share and Add to calendar links on
+              the event pages are. Use a small button where the action stands on its own, a text link where several sit
+              in a row.</li>
+          </ul>
+          <div class="dg-build" data-sample="spec-btn-primary" data-css-name=".button" data-what="a primary button"
+            data-block="core/button">
+            <ol>
+              <li>Add a <span data-wp-block="Buttons"></span> block and type the label into its <span
+                  data-wp-block="Button"></span>. Select the Button, not the Buttons around it, for the rest.</li>
+              <li>At the top of its Styles, pick <strong>Fill</strong>.</li>
+              <li data-wp="background" data-of="spec-btn-primary"></li>
+              <li data-wp="text-color" data-of="spec-btn-primary"></li>
+              <li data-wp="border" data-of="spec-btn-primary"></li>
+              <li data-wp="radius" data-of="spec-btn-primary"></li>
+              <li data-wp="padding" data-of="spec-btn-primary"></li>
+              <li data-wp="size" data-of="spec-btn-primary"></li>
+              <li data-wp="appearance" data-of="spec-btn-primary"></li>
+              <li data-wp="hover-background" data-of="spec-btn-primary-hover"></li>
+              <li data-wp="hover-text" data-of="spec-btn-primary-hover"></li>
+            </ol>
+          </div>
+          <div class="dg-build" data-sample="spec-btn-secondary" data-css-name=".button" data-what="a secondary button"
+            data-block="core/button">
+            <ol>
+              <li>Add a <span data-wp-block="Buttons"></span> block and type the label into its <span
+                  data-wp-block="Button"></span>. Select the Button, not the Buttons around it, for the rest.</li>
+              <li>At the top of its Styles, pick <strong>Fill</strong>.</li>
+              <li data-wp="background" data-of="spec-btn-secondary"></li>
+              <li data-wp="text-color" data-of="spec-btn-secondary"></li>
+              <li data-wp="border" data-of="spec-btn-secondary"></li>
+              <li data-wp="radius" data-of="spec-btn-secondary"></li>
+              <li data-wp="padding" data-of="spec-btn-secondary"></li>
+              <li data-wp="size" data-of="spec-btn-secondary"></li>
+              <li data-wp="appearance" data-of="spec-btn-secondary"></li>
+              <li data-wp="hover-background" data-of="spec-btn-secondary-hover"></li>
+              <li data-wp="hover-text" data-of="spec-btn-secondary-hover"></li>
+            </ol>
+          </div>
+          <div class="dg-build" data-sample="spec-btn-attention" data-css-name=".button" data-what="an attention button"
+            data-block="core/button">
+            <ol>
+              <li>Add a <span data-wp-block="Buttons"></span> block and type the label into its <span
+                  data-wp-block="Button"></span>. Select the Button, not the Buttons around it, for the rest.</li>
+              <li>At the top of its Styles, pick <strong>Fill</strong>.</li>
+              <li data-wp="background" data-of="spec-btn-attention"></li>
+              <li data-wp="text-color" data-of="spec-btn-attention"></li>
+              <li data-wp="border" data-of="spec-btn-attention"></li>
+              <li data-wp="radius" data-of="spec-btn-attention"></li>
+              <li data-wp="padding" data-of="spec-btn-attention"></li>
+              <li data-wp="size" data-of="spec-btn-attention"></li>
+              <li data-wp="appearance" data-of="spec-btn-attention"></li>
+              <li data-wp="hover-background" data-of="spec-btn-attention-hover"></li>
+              <li data-wp="hover-text" data-of="spec-btn-attention-hover"></li>
+            </ol>
+          </div>
+          <div class="dg-build" data-sample="spec-btn-small" data-css-name=".button" data-what="a small button"
+            data-block="core/button">
+            <ol>
+              <li>Add a <span data-wp-block="Buttons"></span> block and type the label into its <span
+                  data-wp-block="Button"></span>. Select the Button, not the Buttons around it, for the rest.</li>
+              <li>At the top of its Styles, pick <strong>Fill</strong>.</li>
+              <li data-wp="background" data-of="spec-btn-small"></li>
+              <li data-wp="text-color" data-of="spec-btn-small"></li>
+              <li data-wp="border" data-of="spec-btn-small"></li>
+              <li data-wp="radius" data-of="spec-btn-small"></li>
+              <li data-wp="padding" data-of="spec-btn-small"></li>
+              <li data-wp="size" data-of="spec-btn-small"></li>
+              <li data-wp="appearance" data-of="spec-btn-small"></li>
+              <li data-wp="hover-background" data-of="spec-btn-small-hover"></li>
+              <li data-wp="hover-text" data-of="spec-btn-small-hover"></li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="states">
+          <h2>Interaction states</h2>
+          <p>Every control has the same few states, and each state looks the same on every control and every page.
+            Build all of them, not only the resting look.</p>
+          <div class="dg-scroll">
+            <table class="dg-table dg-states">
+              <thead>
+                <tr>
+                  <th scope="col">State</th>
+                  <th scope="col">Primary</th>
+                  <th scope="col">Secondary</th>
+                  <th scope="col">Small</th>
+                  <th scope="col">Text link</th>
+                  <th scope="col">Suggestion in a list</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Resting</th>
+                  <td><a href="#states" class="btn btn-primary" id="spec-state-primary">Register</a></td>
+                  <td><a href="#states" class="btn btn-secondary" id="spec-state-secondary">Save</a></td>
+                  <td><a href="#states" class="btn btn-xs btn-secondary" id="spec-state-small">Reply</a></td>
+                  <td><a href="#states" id="spec-state-link">Read the guide</a></td>
+                  <td>
+                    <div class="place-search-results"><ul role="listbox" aria-label="Places (sample)">
+                        <li role="option" aria-selected="false" id="spec-state-option"><span class="place-name">Tempe
+                            Public Library</span><span class="place-context">Tempe, AZ</span></li>
+                      </ul></div>
+                  </td>
+                </tr>
+                <tr class="dg-hover-row">
+                  <th scope="row">Hover, or pressed</th>
+                  <td><a href="#states" tabindex="-1" class="btn btn-primary dg-hover" id="spec-state-primary-hover">Register</a></td>
+                  <td><a href="#states" tabindex="-1" class="btn btn-secondary dg-hover" id="spec-state-secondary-hover">Save</a></td>
+                  <td><a href="#states" tabindex="-1" class="btn btn-xs btn-secondary dg-hover" id="spec-state-small-hover">Reply</a></td>
+                  <td><a href="#states" tabindex="-1" class="dg-hover" id="spec-state-link-hover">Read the guide</a></td>
+                  <td>
+                    <div class="place-search-results"><ul role="presentation">
+                        <li class="dg-hover" role="option" aria-selected="false" id="spec-state-option-hover"><span
+                            class="place-name">Tempe Public Library</span><span class="place-context">Tempe, AZ</span></li>
+                      </ul></div>
+                  </td>
+                </tr>
+                <tr class="dg-hover-row">
+                  <th scope="row">Keyboard focus</th>
+                  <td><a href="#states" tabindex="-1" class="btn btn-primary dg-focus" id="spec-state-primary-focus">Register</a></td>
+                  <td><a href="#states" tabindex="-1" class="btn btn-secondary dg-focus">Save</a></td>
+                  <td><a href="#states" tabindex="-1" class="btn btn-xs btn-secondary dg-focus">Reply</a></td>
+                  <td><a href="#states" tabindex="-1" class="dg-focus">Read the guide</a></td>
+                  <td>The list keeps the focus in its search box, and marks the suggestion the arrow keys reach as
+                    selected (below).</td>
+                </tr>
+                <tr>
+                  <th scope="row">Disabled</th>
+                  <td><button type="button" class="btn btn-primary" disabled id="spec-state-disabled">Register</button></td>
+                  <td><button type="button" class="btn btn-secondary" disabled>Save</button></td>
+                  <td><button type="button" class="btn btn-xs btn-secondary" disabled>Reply</button></td>
+                  <td>Never. Leave out a link that goes nowhere.</td>
+                  <td>Never. Leave it out.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Selected</th>
+                  <td colspan="4">Buttons have no selected color. A button that stays on says so in its words and
+                    its icon: Save becomes Saved, with the bookmark filled in. A page number has its own selected look
+                    (see <a href="layout.html#pagination">Pagination</a>).</td>
+                  <td>
+                    <div class="place-search-results"><ul role="listbox" aria-label="Places (sample)">
+                        <li role="option" aria-selected="true" id="spec-state-option-selected"><span
+                            class="place-name">Tempe Public Library</span><span class="place-context">Tempe, AZ</span></li>
+                      </ul></div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ul class="bullets">
+            <li><strong>Hover</strong> shows only where there’s a pointer to hover with: a mouse or a trackpad. Phones
+              and tablets have none, so never hide anything until hover, and never make hover the only way to find
+              something out. What changes on hover: for a primary button, <span
+                data-hover-changes="spec-state-primary"></span>; for a secondary or small button, <span
+                data-hover-changes="spec-state-secondary"></span>; for a text link, <span
+                data-hover-changes="spec-state-link"></span>; for a suggestion, <span
+                data-hover-changes="spec-state-option"></span>. (In CSS: put hover rules inside a
+              <code>@media (hover: hover)</code> block, so that a tap on a phone doesn’t leave the control stuck in its
+              hover look.)</li>
+            <li><strong>Pressed</strong> looks the same as hover, on every device, while a finger or a click holds the
+              control down. That’s how a phone shows a tap has landed. (In CSS: the same look on
+              <code>:active</code>.)</li>
+            <li><strong>Keyboard focus</strong> is an outline around the control and nothing else: <span
+                data-measure="spec-state-primary-focus" data-prop="outline"></span>. Never show focus with the hover
+              look: someone using the keyboard must be able to tell where they are from where the pointer happens to
+              be. On an Indigo background the outline is Aqua <span data-hex="primary"></span>. (In CSS:
+              <code>:focus-visible</code>, never <code>:focus</code>, so that a click doesn’t leave a ring.)</li>
+            <li><strong>Disabled</strong>: background <span data-measure="spec-state-disabled"
+                data-prop="backgroundColor"></span>, text color <span data-measure="spec-state-disabled"
+                data-prop="color"></span>, whatever the button’s kind, and nothing happens on hover. Prefer leaving
+              a control out to disabling it. Disable one only where the reason is plain to see beside it, such as a
+              form that isn’t filled in yet.</li>
+            <li><strong>Selected</strong>, in a list of suggestions (the place search on the add forms): background
+              <span data-measure="spec-state-option-selected" data-prop="backgroundColor"></span> and a bar of <span
+                data-measure="spec-state-option-selected" data-prop="insetEdge"></span> along its left edge. The bar
+              is what tells selected from hovered.</li>
+          </ul>
+          <div class="dg-build" data-sample="spec-state-primary" data-css-name=".button" data-block="core/button"
+            data-what="every state of a button">
+            <ul>
+              <li>Set each button’s resting look as <a href="#buttons">Buttons</a> says. Its hover, pressed and
+                focus looks come from WordPress’s theme, the same for every button; no block has a setting for
+                them.</li>
+              <li data-wp="hover-background" data-of="spec-state-primary-hover"></li>
+              <li>A WordPress button can’t be disabled. Leave out a button that would do nothing.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="shape">
+          <h2>Shape</h2>
+          <ul class="bullets">
+            <li>Every button and label with words on it has the same slightly rounded corners: corner radius <span
+                data-measure="spec-btn-primary" data-prop="borderRadius"></span>. Never fully rounded (“pill”) ends.</li>
+            <li>The floating Ask Flower button is the one exception: it’s unique, so it keeps its own round shape. Don’t
+              copy it.</li>
+            <li>A button with only an icon on it (the ⋮ for more actions, a close ×) is either the bare icon or a circle
+              around it, never a square. It needs a name for screen readers: “More actions,” “Close.”</li>
+            <li>Status labels and filter chips have the same corners as buttons, so the shape doesn’t tell a button from
+              a label; the color does (see <a href="boxes.html#tags-labels">Facts and labels</a>).</li>
+          </ul>
+          <div class="dg-samples">
+            <button type="button" id="spec-icon-btn"
+              class="more-trigger inline-flex items-center justify-center h-8 w-8 rounded-full">
+              <span class="sr-only">More actions</span>
+              <span class="flex flex-col items-center justify-center gap-1" aria-hidden="true" id="spec-icon-dots">
+                <span class="h-1 w-1 rounded-full bg-primary-action" id="spec-icon-dot"></span>
+                <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+              </span>
+            </button>
+          </div>
+          <p>The icon is Link Teal <span data-hex="primary-action"></span>. The whole circle, <span
+              data-measure="spec-icon-btn" data-prop="width"></span> across, can be clicked, not just the dots.</p>
+          <div class="dg-build" data-sample="spec-icon-btn" data-css-name=".icon-button"
+            data-css-parts="span[aria-hidden]=spec-icon-dots;span[aria-hidden] span=spec-icon-dot"
+            data-css-size="spec-icon-btn spec-icon-dot"
+            data-css-note="Hide its name (“More actions”) the way your site hides words meant only for screen readers."
+            data-what="a button with only an icon">
+            <ul>
+              <li>WordPress’s core blocks have no button with only an icon on it, and a WordPress page seldom needs
+                one: give the button words instead, as <a href="#buttons">Buttons</a> says.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="where-buttons-go">
+          <h2>Where buttons go</h2>
+          <ul class="bullets">
+            <li>Put a button just below the content it acts on, lined up with that content’s left edge. Don’t center
+              buttons under left-aligned text.</li>
+            <li>Two or more buttons in a row: the main action first (leftmost), lesser ones after it, with a gap of
+              <span data-space="2"></span> between them.</li>
+            <li>In a narrow column or panel, like the side panel on an event page, or on any phone, the main button may
+              fill the column’s width. Several buttons across a narrow panel may share its width evenly.</li>
+            <li>On a card, the actions go along the bottom, starting at the left. A ⋮ for more actions goes at the far
+              right of that row.</li>
+          </ul>
+          <div class="dg-layout-sample">
+            <p>A project’s page: its main action, then the lesser ones.</p>
+            <div class="flex flex-wrap gap-2" id="spec-button-row">
+              <a href="#buttons" class="btn btn-primary">Visit</a>
+              <a href="#buttons" class="btn btn-secondary">Save</a>
+              <a href="#buttons" class="btn btn-secondary">Share</a>
+            </div>
+          </div>
+          <div class="ss-pc max-w-sm">
+            <div class="ss-pc-content w-full">
+              <h3 class="text-primary-dark">Backyard Bird Count</h3>
+              <p>A card’s actions along its bottom.</p>
+              <div class="flex items-center gap-2">
+              <a href="#buttons" class="btn btn-primary">Visit</a>
+              <button type="button"
+                class="more-trigger ml-auto inline-flex items-center justify-center h-8 w-8 rounded-full">
+                <span class="sr-only">More actions</span>
+                <span class="flex flex-col items-center justify-center gap-1" aria-hidden="true">
+                  <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                  <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                  <span class="h-1 w-1 rounded-full bg-primary-action"></span>
+                </span>
+              </button>
+              </div>
+            </div>
+          </div>
+          <div class="dg-build" data-sample="spec-button-row" data-css-name=".buttons" data-what="a row of buttons">
+            <ol>
+              <li>Put the buttons together in one <span data-wp-block="Buttons"></span> block, the main one
+                first.</li>
+              <li>In the Buttons block’s Settings › Layout: Justification <strong>left</strong>, Orientation
+                <strong>horizontal</strong>, and “Allow to wrap to multiple lines” on.</li>
+              <li data-wp="block-spacing" data-units="2"></li>
+              <li>In a narrow column, or for phones, a lone main button may fill the column: select the <span
+                  data-wp-block="Button"></span>, and in its Settings set Width to <strong>100%</strong>.</li>
+            </ol>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

@@ -3465,7 +3465,6 @@ dependencies = [
  "anyhow",
  "assert2",
  "async-nats",
- "aws-config",
  "aws-sdk-bedrockruntime",
  "aws-smithy-types",
  "badgebuilder",
@@ -8352,9 +8351,10 @@ dependencies = [
 
 [[package]]
 name = "thumbnail-service"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
+ "assert2",
  "image",
  "object_store",
  "poem",

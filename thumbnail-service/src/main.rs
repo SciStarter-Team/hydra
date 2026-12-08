@@ -8,12 +8,13 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as ObjectPath;
-use poem::http::StatusCode;
+use poem::http::{StatusCode, header};
 use poem::listener::TcpListener;
 #[cfg(not(debug_assertions))]
 use poem::listener::{Listener, RustlsCertificate, RustlsConfig};
+use poem::middleware::SetHeader;
 use poem::web::{Data, Query, RealIp};
-use poem::{EndpointExt, Route, Server, get, handler};
+use poem::{Endpoint, EndpointExt, Route, Server, get, handler};
 use serde::Deserialize;
 
 const MEDIA_BASE: &str = "https://media.scistarter.org";
@@ -289,6 +290,18 @@ async fn save_to_cache(path: &Path, data: &[u8]) -> Result<(), Error> {
     }
 }
 
+/// The service's routes, thumbnails read from `uploads` first.
+fn app(uploads: Arc<dyn ObjectStore>) -> impl Endpoint {
+    Route::new()
+        .at("/favicon.ico", get(favicon))
+        .at("/*path", get(thumbnail))
+        .data(uploads)
+        // The pictures are public, and pages on other sites (the share
+        // widget on a WordPress page above all) fetch them by script, as
+        // media.scistarter.org lets them.
+        .with(SetHeader::new().overriding(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let default_addr = if cfg!(debug_assertions) {
@@ -308,10 +321,7 @@ async fn main() -> Result<(), Error> {
             .build()?,
     );
 
-    let app = Route::new()
-        .at("/favicon.ico", get(favicon))
-        .at("/*path", get(thumbnail))
-        .data(uploads);
+    let app = app(uploads);
 
     #[cfg(not(debug_assertions))]
     {
@@ -336,4 +346,36 @@ async fn main() -> Result<(), Error> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+    use object_store::memory::InMemory;
+    use poem::test::TestClient;
+
+    use super::*;
+
+    /// Any site's scripts may fetch what the service serves, a refusal
+    /// included.
+    #[tokio::test]
+    async fn any_site_may_fetch_by_script() {
+        let client = TestClient::new(app(Arc::new(InMemory::new())));
+        for path in ["/favicon.ico", "/not-a-picture.txt"] {
+            let response = client
+                .get(path)
+                .header("Origin", "https://example.org")
+                .send()
+                .await;
+            check!(
+                response
+                    .0
+                    .headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .map(|v| v.to_str().unwrap())
+                    == Some("*"),
+                "{path}"
+            );
+        }
+    }
 }

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Boxes and accents: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  A design guide for people who build SciStarter pages in WordPress or another
+  visual editor, where nothing of ours applies and the look has to be rebuilt
+  from plain values.
+
+  Every value this page states (hex codes, sizes, line heights, spacing,
+  contrast ratios) is read by guide-measure.js from the site stylesheet and
+  from the live samples on the page, so the guide cannot drift from the CSS.
+  The "Build it" panels (guide-build.js) read their HTML and CSS from the
+  samples too; only their WordPress steps are written here, and the colors
+  and sizes in those are worked out against WordPress's own settings. The
+  prose names colors and roles; the numbers come from the stylesheet. A value
+  written here as literal text would be a second copy, so don't add one: give
+  the element a data attribute the script fills instead.
+
+  The samples use the site's own classes, so that they look exactly like the
+  site. Tailwind scans this file, so each class used here is guaranteed to
+  exist in the compiled stylesheet.
+
+  A sample marked `dg-hover` stays in its hover look, for a screenshot or a
+  printout. The script repeats every `:hover` rule in the stylesheet with
+  `.dg-hover` in its place, so that look comes from the site's own hover
+  rules; never style a hover copy here.
+-->
+  <link rel="stylesheet" href="guide.css">
+  </head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#cards-and-boxes">Cards and boxes</a></li>
+          <li><a href="#tags-labels">Facts and labels</a></li>
+          <li><a href="#eyebrow-labels">Eyebrow labels</a></li>
+          <li><a href="#underlined-heading">Underlined heading</a></li>
+          <li><a href="#pull-quote">Pull quote</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Boxes and accents</h1>
+        <p class="intro">Cards and boxes, facts and labels, eyebrow labels, underlined headings and pull quotes.</p>
+
+
+        <!-- ============================================================ -->
+        <section id="cards-and-boxes">
+          <h2>Cards and boxes</h2>
+          <div class="ss-pc" id="spec-box">
+            <div class="ss-pc-content">
+              <p class="mb-0">A card or bordered box looks like this.</p>
+            </div>
+          </div>
+          <p>Border <span data-measure="spec-box" data-prop="border"></span>, corner radius <span
+              data-measure="spec-box" data-prop="borderRadius"></span>, padding <span data-measure="spec-box"
+              data-prop="padding"></span>, white background. Prefer a border to a shadow.</p>
+          <div class="dg-build" data-sample="spec-box" data-css-name=".box" data-what="a bordered box"
+            data-block="core/group">
+            <ol>
+              <li>Put the box’s blocks in a <span data-wp-block="Group"></span>.</li>
+              <li data-wp="background" data-of="spec-box"></li>
+              <li data-wp="border" data-of="spec-box"></li>
+              <li data-wp="radius" data-of="spec-box"></li>
+              <li data-wp="padding" data-of="spec-box"></li>
+            </ol>
+          </div>
+          <div class="bg-primary-light rounded p-8 mb-4" id="spec-panel">
+            <p class="mb-0">A panel or highlighted box looks like this.</p>
+          </div>
+          <p>Background Sky Blue <span data-hex="primary-light"></span>, corner radius <span data-measure="spec-panel"
+              data-prop="borderRadius"></span>, padding <span data-measure="spec-panel" data-prop="padding"></span>, no
+            border. Off-White <span data-hex="neutral-xlight"></span> works the same way for a quieter box.</p>
+          <div class="dg-build" data-sample="spec-panel" data-css-name=".panel" data-what="a highlighted panel"
+            data-block="core/group">
+            <ol>
+              <li>Put the box’s blocks in a <span data-wp-block="Group"></span>.</li>
+              <li data-wp="background" data-of="spec-panel"></li>
+              <li data-wp="radius" data-of="spec-panel"></li>
+              <li data-wp="padding" data-of="spec-panel"></li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="tags-labels">
+          <h2>Facts and labels</h2>
+          <p>Four kinds of small things sit near a title or on a card. Each has one look, and none looks like another,
+            so a reader can tell at a glance what can be clicked and what can’t.</p>
+          <ul class="bullets">
+            <li><strong>Facts</strong> (when, where, who can take part, cost, registration) are plain text with an icon
+              before them: no box, no border, no background, never a pill or a button shape. In a list of facts the
+              icons line up in a column of their own, as in the <a href="page-parts.html#event-panel">event information panel</a>.
+              Which icon means what is in the <a href="icons.html">Icon guide</a>. A fact is never clickable; if it
+              should lead somewhere, put a text link inside its words.</li>
+            <li><strong>Topics</strong> and keywords, each linking to a search for it, are small buttons in a row. Within
+              a sentence or a row of details, they are text links separated by commas.</li>
+            <li><strong>Filters in use</strong> are the one kind of removable chip: a small button holding the filter’s
+              name and a ×, which removes that filter from the results. With two or more, a “Clear filters” link
+              follows them. Chips are only for filters applied to a list of results, never for facts or topics.</li>
+            <li><strong>Status</strong> (Canceled, Ended, Completed, Finished) is a status label, one at a time. On a
+              page it sits just above the title; on a card it sits over the top-left corner of the picture.</li>
+          </ul>
+          <p>Older cards on the signed-in home page show facts as small boxed tags. Don’t copy them into new work: write
+            facts as text with an icon. Don’t make labels in any other color either; the green on some earlier designs
+            is Chartreuse, which is <a href="color.html#retired-colors">retired</a>.</p>
+          <div class="dg-samples">
+            <span class="dg-sample-label">Topics</span>
+            <a href="#tags-labels" class="btn btn-xs btn-secondary" id="spec-topic">Insects &amp; Pollinators</a>
+            <a href="#tags-labels" class="btn btn-xs btn-secondary">Water quality</a>
+          </div>
+          <div class="dg-samples dg-hover-row" aria-hidden="true">
+            <span class="dg-sample-label">On hover</span>
+            <a href="#tags-labels" tabindex="-1" class="btn btn-xs btn-secondary dg-hover">Insects &amp; Pollinators</a>
+            <a href="#tags-labels" tabindex="-1" class="btn btn-xs btn-secondary dg-hover">Water quality</a>
+          </div>
+          <p>Topic buttons are small buttons (see <a href="buttons.html#buttons">Buttons</a>).</p>
+          <div class="dg-build" data-summary="How to build topics and facts in WordPress">
+            <ul>
+              <li>A topic is a small button: build each as <a href="buttons.html#buttons">Buttons</a> says for a
+                small button, and put them in one <span data-wp-block="Buttons"></span> block.</li>
+              <li>A fact is a line of text with an icon before it: see the <a
+                  href="page-parts.html#event-panel">event information panel</a>.</li>
+              <li>Filters in use appear only on pages that filter a list of results, which WordPress pages don’t.</li>
+            </ul>
+          </div>
+          <div class="dg-samples" role="group" aria-label="Filters in use (sample)">
+            <span class="dg-sample-label">Filters in use</span>
+            <a href="#tags-labels" class="btn btn-xs btn-secondary" aria-label="Remove Insects &amp; Pollinators filter">Insects
+              &amp; Pollinators <span aria-hidden="true">&times;</span></a>
+            <a href="#tags-labels" class="btn btn-xs btn-secondary" aria-label="Remove Tempe, AZ filter">Tempe, AZ <span
+                aria-hidden="true">&times;</span></a>
+            <a href="#tags-labels" class="underline">Clear filters</a>
+          </div>
+          <p>A chip is a small button too, with the filter’s name and a × after it, and a name for screen readers that
+            says what pressing it does: “Remove Tempe, AZ filter.”</p>
+          <div class="dg-samples">
+            <span class="status-label" id="spec-status">Canceled</span>
+          </div>
+          <p>A status label: text color <span data-measure="spec-status" data-prop="color"></span>, font weight <span
+              data-measure="spec-status" data-prop="fontWeight"></span>, font size <span data-measure="spec-status"
+              data-prop="fontSize"></span>, background <span data-measure="spec-status" data-prop="backgroundColor"></span>,
+            border <span data-measure="spec-status" data-prop="border"></span>, corner radius <span
+              data-measure="spec-status" data-prop="borderRadius"></span>, padding <span data-measure="spec-status"
+              data-prop="padding"></span>.</p>
+          <div class="dg-build" data-sample="spec-status" data-css-name=".status-label" data-what="a status label"
+            data-block="core/paragraph">
+            <ol>
+              <li>Add a <span data-wp-block="Row"></span> block (the Group block’s Row variation), so that the label
+                is only as wide as its word, and type the word in a <span data-wp-block="Paragraph"></span> in it.
+                Style the Paragraph:</li>
+              <li data-wp="text-color" data-of="spec-status"></li>
+              <li data-wp="background" data-of="spec-status"></li>
+              <li data-wp="border" data-of="spec-status"></li>
+              <li data-wp="radius" data-of="spec-status"></li>
+              <li data-wp="padding" data-of="spec-status"></li>
+              <li data-wp="size" data-of="spec-status"></li>
+              <li data-wp="appearance" data-of="spec-status"></li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="eyebrow-labels">
+          <h2>Eyebrow labels</h2>
+          <div aria-hidden="true" id="spec-eyebrow-pair">
+            <div class="text-sm font-bold uppercase mb-1" id="spec-eyebrow">For educators</div>
+            <h3 class="text-primary-dark" id="spec-eyebrow-heading">Bring citizen science to your classroom</h3>
+          </div>
+          <p>A short label above a heading, naming the audience or category: font size <span data-measure="spec-eyebrow"
+              data-prop="fontSize"></span>, weight <span data-measure="spec-eyebrow" data-prop="fontWeight"></span>, all
+            capitals, letter spacing <span data-measure="spec-eyebrow" data-prop="letterSpacing"></span>, text color
+            Charcoal <span data-hex="neutral-dark"></span> or Aqua <span data-hex="primary"></span>. One to three words.
+          </p>
+          <div class="dg-build" data-sample="spec-eyebrow-pair" data-css-name=".eyebrow-pair"
+            data-css-parts=".eyebrow=spec-eyebrow;h3=spec-eyebrow-heading" data-what="an eyebrow label"
+            data-block="core/paragraph">
+            <ol>
+              <li>Type the label in a <span data-wp-block="Paragraph"></span> just above the <span
+                  data-wp-block="Heading"></span>, in ordinary sentence case. The letter case setting below turns it into
+                capitals.</li>
+              <li data-wp="size" data-of="spec-eyebrow"></li>
+              <li data-wp="appearance" data-of="spec-eyebrow"></li>
+              <li data-wp="letter-case" data-of="spec-eyebrow"></li>
+              <li data-wp="letter-spacing" data-of="spec-eyebrow"></li>
+              <li data-wp="text-color" data-of="spec-eyebrow">Or Aqua, <span data-wp-pick="primary"></span>.</li>
+              <li data-wp="margin-bottom" data-of="spec-eyebrow"></li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="underlined-heading">
+          <h2>Underlined heading</h2>
+          <div>
+            <h3 class="header-underlined" id="spec-underline">Featured projects</h3>
+          </div>
+          <p>A heading can carry a Coral underline, made with a bottom border: <span data-measure="spec-underline"
+              data-prop="borderBottom"></span>, with <span data-measure="spec-underline"
+              data-prop="paddingBottom"></span> of padding between the text and the border. The underline is only as
+            wide as the words. Use it to mark a few key sections, not every heading.</p>
+          <div class="dg-build" data-sample="spec-underline" data-css-name=".underlined" data-what="an underlined heading"
+            data-block="core/heading">
+            <ol>
+              <li>Put the <span data-wp-block="Heading"></span> in a <span data-wp-block="Row"></span> block, so that
+                it, and its underline, are only as wide as its words.</li>
+              <li data-wp="border-bottom" data-of="spec-underline"></li>
+              <li data-wp="padding" data-of="spec-underline"></li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="pull-quote">
+          <h2>Pull quote</h2>
+          <p class="pull-quote" id="spec-quote">“I never imagined my backyard observations could help scientists.”</p>
+          <p>For quotes from participants: a left border, <span data-measure="spec-quote"
+              data-prop="borderLeft"></span>, padding <span data-measure="spec-quote" data-prop="padding"></span> on
+            every side, and italic text at font size <span data-measure="spec-quote" data-prop="fontSize"></span>.</p>
+          <div class="dg-build" data-sample="spec-quote" data-css-name=".pull-quote" data-what="a pull quote"
+            data-block="core/paragraph">
+            <ol>
+              <li>Type the quote, with its quotation marks, in a <span data-wp-block="Paragraph"></span>. (Not WordPress’s
+                Quote or Pullquote block: those bring the theme’s own styling.)</li>
+              <li data-wp="border-left" data-of="spec-quote"></li>
+              <li data-wp="padding" data-of="spec-quote"></li>
+              <li data-wp="size" data-of="spec-quote"></li>
+              <li data-wp="appearance" data-of="spec-quote"></li>
+              <li data-wp="text-color" data-of="spec-quote"></li>
+            </ol>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

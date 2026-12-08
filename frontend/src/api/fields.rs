@@ -439,14 +439,15 @@ impl Kind {
     }
 }
 
+/// `value` as text, without the spaces around it, as the forms save it.
 fn text(field: &str, value: &Value, limit: Option<usize>) -> Result<String, Refused> {
     let text = match value {
         Value::Null => String::new(),
-        Value::String(text) => text.clone(),
+        Value::String(text) => text.trim().to_string(),
         _ => return Err(Refused::new(field, format!("{field} must be text."))),
     };
     if let Some(limit) = limit
-        && text.trim().chars().count() > limit
+        && text.chars().count() > limit
     {
         return Err(Refused::new(
             field,
@@ -457,7 +458,7 @@ fn text(field: &str, value: &Value, limit: Option<usize>) -> Result<String, Refu
 }
 
 fn link(field: &str, value: &Value) -> Result<String, Refused> {
-    let link = text(field, value, None)?.trim().to_string();
+    let link = text(field, value, None)?;
     if !link.is_empty() && !crate::web_address::is_web_address(&link) {
         return Err(Refused::new(
             field,
@@ -468,7 +469,7 @@ fn link(field: &str, value: &Value) -> Result<String, Refused> {
 }
 
 fn email(field: &str, value: &Value) -> Result<String, Refused> {
-    let email = text(field, value, None)?.trim().to_string();
+    let email = text(field, value, None)?;
     if !email.is_empty() && !crate::contact::plausible_email(&email) {
         return Err(Refused::new(
             field,
@@ -982,7 +983,8 @@ mod tests {
         check!(text("goal", &json!("Map bees"), None) == Ok("Map bees".into()));
         check!(text("goal", &json!(null), None) == Ok(String::new()));
         check!(text("goal", &json!(7), None).is_err());
-        check!(text("limited_to", &json!(" abc "), Some(3)).is_ok());
+        check!(text("limited_to", &json!(" abc "), Some(3)) == Ok("abc".into()));
+        check!(text("name", &json!("Monarch Blitz \n"), None) == Ok("Monarch Blitz".into()));
         check!(text("limited_to", &json!("abcd"), Some(3)).is_err());
     }
 

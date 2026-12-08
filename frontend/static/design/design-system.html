@@ -6,6 +6,7 @@
     <title>SciStarter Design System</title>
      <link rel="stylesheet" href="/-static/fonts/fonts.css">
 <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+<link rel="stylesheet" href="guide.css">
 </head>
 <body>
     <div class="flex flex-col md:flex-row min-h-screen">
@@ -59,11 +60,11 @@
     </section>
     <section id="element-colors" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Element: Colors</h2>
-      <p>The colors, with their hex codes and where each may be used, are in the Design Guide: <a href="design-guide.html#color">Colors</a> and <a href="design-guide.html#combinations">Color combinations</a>.</p>
+      <p>The colors, with their hex codes and where each may be used, are in the Design Guide: <a href="color.html#color">Colors</a> and <a href="color.html#combinations">Color combinations</a>.</p>
     </section>
     <section id="element-typography" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Element: Typography</h2>
-      <p>Fonts and every text style are in the Design Guide: <a href="design-guide.html#fonts">Fonts</a> and <a href="design-guide.html#type">Text styles</a>.</p>
+      <p>Fonts and every text style are in the Design Guide: <a href="type.html#fonts">Fonts</a> and <a href="type.html#type">Text styles</a>.</p>
     </section>
     <section id="element-logo" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Element: Logo</h2>
@@ -989,7 +990,7 @@
     </section>
      <section id="element-space" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Element: Space</h2>
-      <p>Spacing, padding, page widths and columns are in the Design Guide: <a href="design-guide.html#spacing">Spacing and layout</a>.</p>
+      <p>Spacing, padding, page widths and columns are in the Design Guide: <a href="layout.html">Spacing and layout</a>.</p>
     </section>
     <section id="element-lists" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Element: Lists</h2>
@@ -998,21 +999,33 @@
 
 <h3>Bulleted list</h3>
 <p>Note: add class of "bullets"</p>
-<ul class="bullets mb-8">
+<ul class="bullets mb-8" id="ds-bullets">
   <li>Nam imperdiet tincidunt metus, vitae varius nunc efficitur vel. Donec ut lorem at enim pretium pretium a sed massa.</li>
   <li>Nam imperdiet tincidunt metus, vitae varius nunc efficitur vel. Donec ut lorem at enim pretium pretium a sed massa.</li>
   <li>Nam imperdiet tincidunt metus, vitae varius nunc efficitur vel. Donec ut lorem at enim pretium pretium a sed massa.</li>
 </ul>
 
+<div class="dg-build" data-sample="ds-bullets" data-css="rules" data-what="a bulleted list">
+  <ol>
+    <li>Add a <span data-wp-block="List"></span> block. The theme gives its bullets.</li>
+  </ol>
+</div>
+
 <h3>Ordered list</h3>
-<ol class="mb-8">
+<ol class="mb-8" id="ds-numbered">
     <li>Nam imperdiet tincidunt metus, vitae varius nunc efficitur vel. Donec ut lorem at enim pretium pretium a sed massa.</li>
   <li>Nam imperdiet tincidunt metus, vitae varius nunc efficitur vel. Donec ut lorem at enim pretium pretium a sed massa.</li>
   <li>Nam imperdiet tincidunt metus, vitae varius nunc efficitur vel. Donec ut lorem at enim pretium pretium a sed massa.</li>
 </ol>
 
+<div class="dg-build" data-sample="ds-numbered" data-css="rules" data-what="a numbered list">
+  <ol>
+    <li>Add a <span data-wp-block="List"></span> block, and in its toolbar pick <strong>Ordered</strong>.</li>
+  </ol>
+</div>
+
 <h3>Icon list</h3>
-<ul class="icon-list mb-8">
+<ul class="icon-list mb-8" id="ds-icon-list">
     <li>
     <svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 24 24">
       <path d="M8.3,20.6c-.5,0-1-.2-1.4-.6L.6,13.6c-.8-.8-.7-2,0-2.8.8-.8,2-.7,2.8,0l5,5.1L20.7,3.9c.8-.7,2-.7,2.8,0s.7,2,0,2.8l-13.7,13.3c-.4.4-.9.5-1.4.5h0Z"/>
@@ -1056,15 +1069,22 @@
 <div>For <b>linked videos</b>. Nam imperdiet tincidunt metus, vitae varius nunc efficitur vel. Donec ut lorem at enim pretium pretium a sed massa.</div>
 </li>
 </ul>
+<div class="dg-build" data-sample="ds-icon-list" data-css="rules" data-what="a list with icons">
+  <ol>
+    <li>WordPress's List block can't put an icon on each item. Make each item a <span
+        data-wp-block="Paragraph"></span> with its icon before its words, as the <a href="icons.html#wordpress">Icon
+        guide</a> says, using the site's icons rather than these older ones.</li>
+  </ol>
+</div>
       </div>
     </section>
     <section id="element-buttons" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Element: Buttons</h2>
-      <p>Links and buttons, their kinds, sizes and every state (hover, pressed, keyboard focus, disabled), are in the Design Guide: <a href="design-guide.html#links-buttons">Links and buttons</a> and <a href="design-guide.html#states">Interaction states</a>. Icons are in the <a href="icons.html">Icon guide</a>.</p>
+      <p>Links and buttons, their kinds, sizes and every state (hover, pressed, keyboard focus, disabled), are in the Design Guide: <a href="buttons.html">Links and buttons</a> and <a href="buttons.html#states">Interaction states</a>. Icons are in the <a href="icons.html">Icon guide</a>.</p>
     </section>
     <section id="element-inputs" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Element: Inputs</h2>
-      <p>Form fields follow the add forms on the site. Their colors, type and states are those in the Design Guide: <a href="design-guide.html#states">Interaction states</a>.</p>
+      <p>Form fields follow the add forms on the site. Their colors, type and states are those in the Design Guide: <a href="buttons.html#states">Interaction states</a>.</p>
     </section>
 
     <!-- COMPONENTS -->
@@ -1074,11 +1094,11 @@
     </section>
     <section id="component-input-group" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Input Group</h2>
-      <p>A field with its button follows the Design Guide's <a href="design-guide.html#buttons">Buttons</a>: the button beside the field is a primary button.</p>
+      <p>A field with its button follows the Design Guide's <a href="buttons.html#buttons">Buttons</a>: the button beside the field is a primary button.</p>
     </section>
     <section id="component-card" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Card</h2>
-      <p>Cards and bordered boxes are in the Design Guide: <a href="design-guide.html#cards-and-boxes">Cards and boxes</a>, and for lists of projects and events, the <a href="design-guide.html#finder-card">Finder card</a>.</p>
+      <p>Cards and bordered boxes are in the Design Guide: <a href="boxes.html#cards-and-boxes">Cards and boxes</a>, and for lists of projects and events, the <a href="page-parts.html#finder-card">Finder card</a>.</p>
     </section>
         <section id="component-media-object" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Media Object</h2>
@@ -1087,7 +1107,7 @@
 
 <h2>Constrained Image - Borderless (default)</h2>
 <!-- BEGIN PATTERN -->
-<div class="ss-mo ss-mo-borderless">
+<div class="ss-mo ss-mo-borderless" id="ds-mo-borderless">
   <div class="ss-mo-img">
     <!-- note image can be any size -->
      <img src="/-static/img/home/home_slides/slide1-425@2x.jpg" alt="description" />
@@ -1104,14 +1124,23 @@
 
 
 
+<div class="dg-build" data-sample="ds-mo-borderless" data-css="rules" data-what="a media object" data-block="core/media-text">
+  <ol>
+    <li>Add a <span data-wp-block="Media &amp; Text"></span> block, with the picture in its media side and the heading,
+      words and button in its text side. Leave the media on the left, <strong>Crop image to fill</strong> off and
+      <strong>Stack on mobile</strong> on.</li>
+    <li>The button is a primary button (see <a href="buttons.html#buttons">Buttons</a>).</li>
+  </ol>
+</div>
+
 <h2>Constrained Image - Primary Light</h2>
 <!-- BEGIN PATTERN -->
-<div class="ss-mo ss-mo-light">
+<div class="ss-mo ss-mo-light" id="ds-mo-light">
   <div class="ss-mo-img">
     <!-- note image can be any size -->
      <img src="/-static/img/home/home_slides/slide2-425@2x.jpg" alt="description" />
   </div>
-  <div class="ss-mo-content">
+  <div class="ss-mo-content" id="ds-mo-light-content">
       <h3>Headline or Title</h3>
       <h4>Optional Subheadline</h4>
       <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed in viverra magna. Etiam eget elit at ipsum pellentesque pharetra vel non quam. Donec vehicula nec dui non blandit. Sed laoreet turpis sed bibendum feugiat. Mauris hendrerit justo nec lacus feugiat rhoncus. Nulla libero tortor, tincidunt non lobortis et, ultricies eu libero. Pellentesque feugiat purus dolor, a vulputate orci congue a. Duis luctus elit elit, sed pellentesque nibh sollicitudin ac. Proin feugiat lectus iaculis nunc ultricies convallis. Fusce volutpat dignissim imperdiet. In eget nisi leo.</p>
@@ -1123,6 +1152,21 @@
 
 
 
+
+<div class="dg-build" data-sample="ds-mo-light" data-css="rules" data-what="a media object on Sky Blue" data-block="core/media-text">
+  <ol>
+    <li>Add a <span data-wp-block="Media &amp; Text"></span> block, with the picture in its media side and the heading,
+      words and button in its text side. Leave the media on the left, <strong>Crop image to fill</strong> off and
+      <strong>Stack on mobile</strong> on.</li>
+    <li data-wp="border" data-of="ds-mo-light"></li>
+    <li>Only the text side is colored, which a Media &amp; Text's one background can't do: put the text side's blocks
+      in a <span data-wp-block="Group"></span>. <ul data-block="core/group">
+        <li data-wp="background" data-of="ds-mo-light-content"></li>
+        <li data-wp="padding" data-of="ds-mo-light-content"></li>
+      </ul></li>
+    <li>The button is a primary button (see <a href="buttons.html#buttons">Buttons</a>).</li>
+  </ol>
+</div>
 
 <h2>Old patterns below?</h2>
 
@@ -1210,8 +1254,8 @@
     <section id="component-project-card" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Project Card</h2>
       <p class="mb-8">An older card, still used on the signed-in home page. Its facts are boxed tags, which new work
-        doesn't copy: for a list of projects or events use the <a href="design-guide.html#finder-card">Finder
-        card</a>, and write facts as text with an icon (<a href="design-guide.html#tags-labels">Facts and
+        doesn't copy: for a list of projects or events use the <a href="page-parts.html#finder-card">Finder
+        card</a>, and write facts as text with an icon (<a href="boxes.html#tags-labels">Facts and
         labels</a>).</p>
       <div>
             <div class="mb-16">
@@ -1463,8 +1507,8 @@
     <section id="component-event-card" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Event Card</h2>
       <p class="mb-8">An older card, still used on the signed-in home page. Its facts are boxed tags, which new work
-        doesn't copy: for a list of projects or events use the <a href="design-guide.html#finder-card">Finder
-        card</a>, and write facts as text with an icon (<a href="design-guide.html#tags-labels">Facts and
+        doesn't copy: for a list of projects or events use the <a href="page-parts.html#finder-card">Finder
+        card</a>, and write facts as text with an icon (<a href="boxes.html#tags-labels">Facts and
         labels</a>).</p>
       <div>
             
@@ -1540,7 +1584,7 @@
     <section id="component-tabs" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Tabs</h2>
       <div>
-            <div class="tabs tabs-bar-wrapper">
+            <div class="tabs tabs-bar-wrapper" id="ds-tabs">
 
     <nav class="tabs-wrapper" aria-label="Primary">
         <!-- scrollable tab row -->
@@ -1615,6 +1659,16 @@
 
 </div>
 
+<div class="dg-build" data-sample="ds-tabs" data-css="rules" data-what="tabs"
+  data-css-note="Switching between the tabs takes the script that follows them on this page as well.">
+  <ul>
+    <li>WordPress's core blocks have no tabs. Stackable's <span data-wp-block="Tabs"></span> block makes them; give
+      its tabs the colors and sizes above, and put each tab's content in its panel.</li>
+    <li>Where a page needs only two or three short sections, headings one after another serve readers better than
+      tabs, and need nothing special.</li>
+  </ul>
+</div>
+
 <script>
 (function(){
   const tabRow = document.getElementById('tabRow');
@@ -1651,13 +1705,13 @@
     </section>
     <section id="component-pagination" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Pagination</h2>
-      <p>Page numbers are in the Design Guide: <a href="design-guide.html#pagination">Pagination</a>.</p>
+      <p>Page numbers are in the Design Guide: <a href="layout.html#pagination">Pagination</a>.</p>
     </section>
     <section id="component-accordion" class="category-section hidden">
       <h2 class="text-xl font-bold mb-4">Component: Accordion</h2>
       <div>
             
-    <div class="ss-accordion2 w-full mx-auto border border-linework shadow mb-8 max-w-[1024px]">
+    <div class="ss-accordion2 w-full mx-auto border border-linework shadow mb-8 max-w-[1024px]" id="ds-accordion">
         <button
           type="button"
           class="w-full flex justify-between items-center px-4 py-3 text-left font-semibold focus:outline-none focus-visible:ring focus-visible:ring-primary-action"
@@ -1665,7 +1719,7 @@
           aria-controls="accordion-panel-1"
           id="accordion-header-1"
         >
-          <h2 class="text-lg mb-0 text-primary">Accordion Title 1</h2>
+          <h2 class="text-lg mb-0 text-primary" id="ds-accordion-title">Accordion Title 1</h2>
           <svg class="w-5 h-5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
           </svg>
@@ -1718,6 +1772,21 @@
     </div>
 
 
+
+<div class="dg-build" data-sample="ds-accordion" data-css="rules" data-what="an accordion" data-block="core/details"
+  data-css-note="Opening and closing it takes the script that follows it on this page as well.">
+  <ol>
+    <li>Add a <span data-wp-block="Details"></span> block for each section: its summary is the title, and what you
+      put under it opens and closes.</li>
+    <li data-wp="border" data-of="ds-accordion"></li>
+    <li data-wp="padding" data-of-like="div.px-4.py-3"></li>
+    <li>The title: <ul>
+        <li data-wp="size" data-of="ds-accordion-title"></li>
+        <li data-wp="appearance" data-of="ds-accordion-title"></li>
+        <li data-wp="text-color" data-of="ds-accordion-title"></li>
+      </ul></li>
+  </ol>
+</div>
 
 <script>
   document.querySelectorAll('.ss-accordion2 button').forEach(btn => {
@@ -1785,6 +1854,13 @@
   });
   window.addEventListener('hashchange', () => showCategory(location.hash.slice(1)));
   if (location.hash) showCategory(location.hash.slice(1));
+</script>
+<p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+<script src="guide.js"></script>
+<script src="guide-measure.js"></script>
+<script src="guide-build.js"></script>
+<script>
+  window.designGuide.start();
 </script>
 </body>
 </html>

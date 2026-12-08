@@ -54,57 +54,127 @@
           <h3 id="float">Picture beside the words</h3>
           <p>The picture is shown whole, so use it for a logo, a poster or a picture that mustn’t be cropped.</p>
           <div class="fb-sample">
-    <div class="ss-feature ss-feature--float">
+    <div class="ss-feature ss-feature--float" id="fb-float">
           <div class="ss-feature__body">
-            <div class="ss-feature__content">
-              <h4 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
+            <div class="ss-feature__content" id="fb-float-content">
+              <h4 class="mb-1 text-lg text-primary-dark" id="fb-float-heading">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
               <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
               <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
                 questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
                 and interact throughout the universe.</p>
               <p>Register to attend or receive a recording!</p>
             </div>
-            <div class="ss-feature__img">
+            <div class="ss-feature__img" id="fb-float-img">
               <img src="/-static/img/fpo/dialog-fpo.jpg" alt="Galaxies photographed by a space telescope" />
             </div>
           </div>
-          <div class="ss-feature__footer">
+          <div class="ss-feature__footer" id="fb-float-footer">
             <a href="#" class="btn btn-primary">Register</a>
           </div>
         </div>
+          </div>
+          <div class="dg-build" data-sample="fb-float" data-css="rules" data-what="a box with its picture beside the words"
+            data-block="core/group">
+            <ol>
+              <li>Add a <span data-wp-block="Group"></span> for the box. <ul>
+                  <li data-wp="background" data-of="fb-float"></li>
+                  <li data-wp="border" data-of="fb-float"></li>
+                  <li data-wp="radius" data-of="fb-float"></li>
+                  <li data-wp="padding" data-of="fb-float"></li>
+                </ul></li>
+              <li>In the box, a <span data-wp-block="Media &amp; Text"></span> block, with the picture in its media
+                side and the words in its text side. <ul>
+                  <li>In its toolbar, <strong>Show media on right</strong>.</li>
+                  <li>In its Settings: Media width <strong>50</strong>, <strong>Stack on mobile</strong> on (the
+                    picture then goes above the words on a phone, as on the site), and <strong>Crop image to fill</strong>
+                    off.</li>
+                  <li>In its toolbar, Change vertical alignment, <strong>Align middle</strong>.</li>
+                  <li>WordPress puts its own space around the words, so give them no padding. (The
+                    site gives them <span data-measure="fb-float-content" data-prop="padding"></span>.)</li>
+                  <li>The site shows the picture on <span data-measure="fb-float-img" data-prop="backgroundColor"></span>.
+                    WordPress gives a Media &amp; Text one background for both sides, so leave it white.</li>
+                </ul></li>
+              <li>The heading: a <span data-wp-block="Heading"></span>, at the level <a href="#rules">the rules</a>
+                call for. <ul data-block="core/heading">
+                  <li data-wp="size" data-of="fb-float-heading"></li>
+                  <li data-wp="text-color" data-of="fb-float-heading"></li>
+                  <li data-wp="margin-bottom" data-of="fb-float-heading"></li>
+                </ul></li>
+              <li>Under the words, inside the box, a <span data-wp-block="Group"></span> for the footer band, holding
+                a <span data-wp-block="Buttons"></span> block with one primary button (see <a
+                  href="buttons.html#buttons">Buttons</a>). <ul>
+                  <li data-wp="background" data-of="fb-float-footer"></li>
+                  <li data-wp="border-top" data-of="fb-float-footer"></li>
+                  <li data-wp="padding" data-of="fb-float-footer"></li>
+                </ul></li>
+            </ol>
           </div>
 
           <h3 id="full">Picture filling its half</h3>
           <p>The picture fills its half of the box and is cropped to fit, so use a photo whose subject sits in the middle. On a phone it becomes a band across the top.</p>
           <div class="fb-sample">
-    <div class="ss-feature ss-feature--full">
+    <div class="ss-feature ss-feature--full" id="fb-full">
           <div class="ss-feature__body">
-            <div class="ss-feature__content">
-              <h4 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
+            <div class="ss-feature__content" id="fb-full-content">
+              <h4 class="mb-1 text-lg text-primary-dark" id="fb-full-heading">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
               <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
               <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
                 questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
                 and interact throughout the universe.</p>
               <p>Register to attend or receive a recording!</p>
             </div>
-            <div class="ss-feature__img">
+            <div class="ss-feature__img" id="fb-full-img">
               <img src="/-static/img/fpo/dialog-fpo.jpg" class="md:hidden" alt="Galaxies photographed by a space telescope" />
               <img src="/-static/img/fpo/dialog-fpo2.jpg" class="hidden md:block" alt="Galaxies photographed by a space telescope" />
             </div>
           </div>
-          <div class="ss-feature__footer">
+          <div class="ss-feature__footer" id="fb-full-footer">
             <a href="#" class="btn btn-primary">Register</a>
           </div>
         </div>
+          </div>
+          <div class="dg-build" data-sample="fb-full" data-css="rules" data-what="a box with its picture filling its half"
+            data-block="core/group">
+            <ol>
+              <li>Add a <span data-wp-block="Group"></span> for the box. <ul>
+                  <li data-wp="background" data-of="fb-full"></li>
+                  <li data-wp="border" data-of="fb-full"></li>
+                  <li data-wp="radius" data-of="fb-full"></li>
+                  <li data-wp="padding" data-of="fb-full"></li>
+                </ul></li>
+              <li>In the box, a <span data-wp-block="Media &amp; Text"></span> block, with the picture in its media
+                side and the words in its text side. <ul>
+                  <li>In its toolbar, <strong>Show media on right</strong>.</li>
+                  <li>In its Settings: Media width <strong>50</strong>, <strong>Stack on mobile</strong> on (the
+                    picture then goes above the words on a phone, as on the site), and <strong>Crop image to fill</strong>
+                    on.</li>
+                  <li>In its toolbar, Change vertical alignment, <strong>Align top</strong>.</li>
+                  <li>WordPress puts its own space around the words, so give them no padding. (The
+                    site gives them <span data-measure="fb-full-content" data-prop="padding"></span>.)</li>
+                </ul></li>
+              <li>The heading: a <span data-wp-block="Heading"></span>, at the level <a href="#rules">the rules</a>
+                call for. <ul data-block="core/heading">
+                  <li data-wp="size" data-of="fb-full-heading"></li>
+                  <li data-wp="text-color" data-of="fb-full-heading"></li>
+                  <li data-wp="margin-bottom" data-of="fb-full-heading"></li>
+                </ul></li>
+              <li>Under the words, inside the box, a <span data-wp-block="Group"></span> for the footer band, holding
+                a <span data-wp-block="Buttons"></span> block with one primary button (see <a
+                  href="buttons.html#buttons">Buttons</a>). <ul>
+                  <li data-wp="background" data-of="fb-full-footer"></li>
+                  <li data-wp="border-top" data-of="fb-full-footer"></li>
+                  <li data-wp="padding" data-of="fb-full-footer"></li>
+                </ul></li>
+            </ol>
           </div>
 
           <h3 id="none">No picture</h3>
           <p>For an announcement with nothing to show, or a picture that would only decorate.</p>
           <div class="fb-sample">
-    <div class="ss-feature ss-feature--none">
+    <div class="ss-feature ss-feature--none" id="fb-none">
           <div class="ss-feature__body">
-            <div class="ss-feature__content">
-              <h4 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
+            <div class="ss-feature__content" id="fb-none-content">
+              <h4 class="mb-1 text-lg text-primary-dark" id="fb-none-heading">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
               <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
               <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
                 questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
@@ -112,10 +182,37 @@
               <p>Register to attend or receive a recording!</p>
             </div>
           </div>
-          <div class="ss-feature__footer">
+          <div class="ss-feature__footer" id="fb-none-footer">
             <a href="#" class="btn btn-primary">Register</a>
           </div>
         </div>
+          </div>
+          <div class="dg-build" data-sample="fb-none" data-css="rules" data-what="a box with no picture"
+            data-block="core/group">
+            <ol>
+              <li>Add a <span data-wp-block="Group"></span> for the box. <ul>
+                  <li data-wp="background" data-of="fb-none"></li>
+                  <li data-wp="border" data-of="fb-none"></li>
+                  <li data-wp="radius" data-of="fb-none"></li>
+                  <li data-wp="padding" data-of="fb-none"></li>
+                </ul></li>
+              <li>In the box, a <span data-wp-block="Group"></span> for the words. <ul>
+                  <li data-wp="padding" data-of="fb-none-content"></li>
+                </ul></li>
+              <li>The heading: a <span data-wp-block="Heading"></span>, at the level <a href="#rules">the rules</a>
+                call for. <ul data-block="core/heading">
+                  <li data-wp="size" data-of="fb-none-heading"></li>
+                  <li data-wp="text-color" data-of="fb-none-heading"></li>
+                  <li data-wp="margin-bottom" data-of="fb-none-heading"></li>
+                </ul></li>
+              <li>Under the words, inside the box, a <span data-wp-block="Group"></span> for the footer band, holding
+                a <span data-wp-block="Buttons"></span> block with one primary button (see <a
+                  href="buttons.html#buttons">Buttons</a>). <ul>
+                  <li data-wp="background" data-of="fb-none-footer"></li>
+                  <li data-wp="border-top" data-of="fb-none-footer"></li>
+                  <li data-wp="padding" data-of="fb-none-footer"></li>
+                </ul></li>
+            </ol>
           </div>
         </section>
 
@@ -123,6 +220,12 @@
           <h2>In a dialog</h2>
           <p>In a dialog, the box fills the dialog, which has a shadow instead of a border, over a dimmed page. A
             dialog adds a Close button beside the main one, and closes too with the Escape key or a click outside it.</p>
+          <div class="dg-build" data-summary="Dialogs in WordPress">
+            <ul>
+              <li>WordPress’s blocks can’t open a dialog. On a WordPress page, show the box in the page instead, as
+                above.</li>
+            </ul>
+          </div>
           <div class="fb-openers">
             <button type="button" class="btn btn-secondary" data-open-dialog="dialog-float">Open: picture beside the
               words</button>
@@ -139,11 +242,11 @@
               Close follows it as a secondary button.</li>
             <li>Keep the words short: a heading of one line or two, and three short paragraphs at most. A box that
               needs more is a page.</li>
-            <li>The heading level follows the page's outline: in a page, the level of a section there (usually Heading
+            <li>The heading level follows the page’s outline: in a page, the level of a section there (usually Heading
               2); in a dialog, Heading 2.</li>
             <li>The footer band is Sky Blue, with the button at its left, under the words.</li>
-            <li>Every picture needs alt text that says what it shows (see the Design Guide's <a
-                href="design-guide.html#alt-text">Alt text</a>).</li>
+            <li>Every picture needs alt text that says what it shows (see the Design Guide’s <a
+                href="images.html#alt-text">Alt text</a>).</li>
             <li>Open a dialog only because someone asked to: a click on a button or a link that says what it opens.
               Never open one by itself when a page loads.</li>
           </ul>
@@ -217,8 +320,10 @@
   </dialog>
 
   <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
   <script>
-    window.designGuide.contents();
+    window.designGuide.start();
 
     // Each opener shows its dialog; a dialog's Close button, or a click on the
     // dimmed page around it, closes it. Escape closes it by itself.

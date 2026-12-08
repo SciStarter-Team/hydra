@@ -424,3 +424,90 @@ h3:hover>.dg-anchor,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Build panels (guide-build.js): how to build a sample in WordPress, in
+   HTML, in CSS. Closed until asked for, so the design reads first. */
+.dg-build {
+  margin: 10.8px 0 21.6px;
+}
+
+.dg-build-details {
+  border: 1px solid var(--color-linework);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.dg-build-details > summary {
+  min-height: 44px;
+  padding: 10.8px 14.4px;
+  color: var(--color-primary-action);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dg-build-details[open] > summary {
+  border-bottom: 1px solid var(--color-linework);
+}
+
+.dg-build-way {
+  padding: 10.8px 14.4px 14.4px;
+}
+
+.dg-build-way + .dg-build-way {
+  border-top: 1px solid var(--color-linework);
+}
+
+.dg-build-way h4 {
+  margin: 0 0 7.2px;
+  font-size: 16px;
+}
+
+.dg-build-way ol,
+.dg-build-way ul {
+  margin: 0 0 7.2px;
+  padding-left: 1.5em;
+  list-style: decimal;
+}
+
+.dg-build-way ul {
+  list-style: disc;
+}
+
+.dg-build-way li + li {
+  margin-top: 5.4px;
+}
+
+/* A block's or a setting's name, as WordPress shows it. */
+.dg-block-name,
+.dg-setting {
+  font-weight: 600;
+}
+
+/* The report of where WordPress's theme and the site differ. */
+.dg-wp-report caption {
+  padding: 7.2px 0;
+  text-align: left;
+  font-weight: 600;
+}
+
+.dg-wp-report tr[data-same="no"] th,
+.dg-wp-report tr[data-same="no"] .dg-wp-verdict {
+  color: var(--color-accent1-dark);
+}
+
+.dg-wp-verdict {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Under each color: how an editor picks it in WordPress. */
+.dg-wp-line {
+  font-size: 14.4px;
+}
+
+/* A file path or a template call in running text breaks where it must,
+   rather than pushing a phone's page sideways. */
+.dg-main p code,
+.dg-main li code {
+  overflow-wrap: anywhere;
+}
