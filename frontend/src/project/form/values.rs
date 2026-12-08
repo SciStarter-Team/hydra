@@ -15,12 +15,14 @@ use serde::Deserialize;
 
 use crate::{
     api::fields::{Fixed, Listing, posted_answer},
+    audience::{AgeBands, form::AudienceAnswers},
     contact::FlatContacts,
     project::{ProjectStatus, all::ProjectAll, record, reference::ReferenceType},
     schema::fields::{
         PROJECT, PROJECT_DIFFICULTIES, PROJECT_LOCATION_TYPES, PROJECT_PROMOTION_TIMES,
         PROJECT_STATUSES,
     },
+    social_accounts::Accounts,
 };
 
 /// How a text field is entered and checked.
@@ -89,8 +91,9 @@ texts! {
     ImageCredit = "image_credit": Line,
     Url = "url": Url,
     TwitterName = "twitter_name": Line,
-    FacebookPage = "facebook_page": Url,
-    InstagramPage = "instagram_page": Url,
+    FacebookPage = "facebook_page": Line,
+    InstagramPage = "instagram_page": Line,
+    LinkedinPage = "linkedin_page": Line,
     BlogUrl = "blog_url": Url,
     VideoUrl = "video_url": Url,
     VideoLabel = "video_label": Line,
@@ -148,6 +151,7 @@ impl Text {
             Text::TwitterName => &project.twitter_name,
             Text::FacebookPage => &project.facebook_page,
             Text::InstagramPage => &project.instagram_page,
+            Text::LinkedinPage => &project.linkedin_page,
             Text::BlogUrl => &project.blog_url,
             Text::VideoUrl => &project.video_url,
             Text::VideoLabel => &project.video_label,
@@ -273,7 +277,6 @@ named! {
         Topics = "topics",
         Activities = "activities",
         Practices = "practices",
-        Audience = "audience",
         ParticipationTasks = "participation_tasks",
         DataAggregation = "data_aggregation",
         DataAccess = "data_access",
@@ -302,7 +305,6 @@ impl List {
         match self {
             List::Topics => slugs(&project.topics),
             List::Activities => slugs(&project.activities),
-            List::Audience => slugs(&project.audience),
             List::Practices => names(&project.practices),
             List::ParticipationTasks => names(&project.participation_tasks),
             List::DataAggregation => names(&project.data_aggregation),
@@ -390,6 +392,9 @@ pub struct FormValues {
     pub flags: BTreeSet<Flag>,
     pub lists: BTreeMap<List, Vec<String>>,
 
+    /// Who it's for ([`crate::audience::form`]).
+    pub audience: AudienceAnswers,
+
     /// Whether the contact person is the project manager; `None` until it's
     /// answered.
     pub contact_is_manager: Option<bool>,
@@ -411,6 +416,16 @@ pub struct FormValues {
     pub time_per_participation: String,
 
     pub location_type: Option<Fixed>,
+
+    /// Where the place is, for one at a place: where a place picked in the
+    /// place search is, or where it was saved pinned; blank for an address
+    /// typed by hand, which the save looks up
+    /// ([`crate::event::location::pinned_point`]).
+    pub latitude: String,
+    pub longitude: String,
+
+    /// What was left typed in the place search, never picked or used.
+    pub place_query: String,
 
     /// The area, as GeoJSON.
     pub regions: String,
@@ -486,6 +501,12 @@ struct ResourceSubmission {
 struct Submission {
     exchange: String,
     name: String,
+    /// Who it's for, as [`AudienceAnswers::submitted`] reads it.
+    limited: String,
+    audience_groups: Vec<String>,
+    ages: String,
+    audience: Vec<String>,
+    limited_to: String,
     contact_is_manager: String,
     managers: String,
     image: String,
@@ -494,6 +515,9 @@ struct Submission {
     status: String,
     time_per_participation: String,
     location_type: String,
+    latitude: String,
+    longitude: String,
+    place_query: String,
     regions: String,
     begin: String,
     end: String,
@@ -534,6 +558,16 @@ impl FormValues {
 
     pub fn text(&self, text: Text) -> &str {
         self.texts.get(&text).map(String::as_str).unwrap_or("")
+    }
+
+    /// Its social media accounts, as typed or saved.
+    pub fn accounts(&self) -> Accounts<'_> {
+        Accounts {
+            facebook: self.text(Text::FacebookPage),
+            instagram: self.text(Text::InstagramPage),
+            linkedin: self.text(Text::LinkedinPage),
+            x: self.text(Text::TwitterName),
+        }
     }
 
     pub fn flag(&self, flag: Flag) -> bool {
@@ -594,6 +628,13 @@ impl FormValues {
             texts,
             flags,
             lists,
+            audience: AudienceAnswers::submitted(
+                &submission.limited,
+                submission.audience_groups,
+                &submission.ages,
+                submission.audience,
+                submission.limited_to,
+            ),
             contact_is_manager: match submission.contact_is_manager.as_str() {
                 "yes" => Some(true),
                 "no" => Some(false),
@@ -606,6 +647,9 @@ impl FormValues {
             status: posted_answer(PROJECT_STATUSES, &submission.status),
             time_per_participation: submission.time_per_participation.trim().to_string(),
             location_type: posted_answer(PROJECT_LOCATION_TYPES, &submission.location_type),
+            latitude: submission.latitude.trim().to_string(),
+            longitude: submission.longitude.trim().to_string(),
+            place_query: submission.place_query.trim().to_string(),
             regions: submission.regions.trim().to_string(),
             begin: submission.begin.trim().to_string(),
             end: submission.end.trim().to_string(),
@@ -659,8 +703,8 @@ impl FormValues {
     }
 
     /// The form filled in from `saved`, as someone, staff or not
-    /// (`is_staff`), is shown it.
-    pub fn of_saved(saved: &super::build::Saved, is_staff: bool) -> FormValues {
+    /// (`is_staff`), is shown it, its ages asked of `bands`.
+    pub fn of_saved(saved: &super::build::Saved, is_staff: bool, bands: &AgeBands) -> FormValues {
         let project = &saved.project;
         let contacts = FlatContacts::of(&project.contacts);
         let date = |at: &Option<common::timestring::TimeString>| {
@@ -703,6 +747,7 @@ impl FormValues {
                 .iter()
                 .map(|list| (*list, list.of_saved(project)))
                 .collect(),
+            audience: AudienceAnswers::saved(&project.saved_audience(), bands),
             // A project saved with no contacts at all was never asked.
             contact_is_manager: (!project.contacts.is_empty())
                 .then_some(contacts.contact_is_manager),
@@ -713,6 +758,17 @@ impl FormValues {
             status: project.status.orrery_code().map(Fixed::Code),
             time_per_participation: project.time_per_participation.clone(),
             location_type: record::location_answer(&project.location_type),
+            latitude: saved
+                .address
+                .coordinates
+                .map(|(latitude, _)| latitude.to_string())
+                .unwrap_or_default(),
+            longitude: saved
+                .address
+                .coordinates
+                .map(|(_, longitude)| longitude.to_string())
+                .unwrap_or_default(),
+            place_query: String::new(),
             regions: project.regions.clone().unwrap_or_default(),
             begin: date(&project.begin),
             end: date(&project.end),

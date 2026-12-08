@@ -147,7 +147,8 @@ mod tests {
             is_self,
             is_ambassador,
             visible: true,
-            target_user_id: (!is_self).then(|| Ulid::from_string("01HQ3Z8Y6V2N4J5K7M8P9R0S1B").unwrap()),
+            target_user_id: (!is_self)
+                .then(|| Ulid::from_string("01HQ3Z8Y6V2N4J5K7M8P9R0S1B").unwrap()),
         }
     }
 

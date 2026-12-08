@@ -1,4 +1,4 @@
-<% let base = format!("/-admin/choice-lists/{}", self.list.path()); let event_type = crate::choice::ChoiceList::EVENT_TYPES.contains(&self.list); %>
+<% let base = format!("/-admin/choice-lists/{}", self.list.path()); let event_type = crate::choice::ChoiceList::EVENT_TYPES.contains(&self.list); let ages = self.list == crate::choice::ChoiceList::Audience; let groups = self.list == crate::choice::ChoiceList::AudienceGroup; let field = "rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"; %>
 <div id="choice-list" class="space-y-6">
     <nav aria-label="Choice lists" class="flex flex-wrap gap-2">
         <% for list in crate::choice::ChoiceList::ALL { %>
@@ -27,6 +27,20 @@
                 picked it until each of those is next copied; and a value orrery deletes is deleted
                 here. A value added here and unknown to orrery is kept as it is.
             </p>
+            <% if ages { %>
+                <p class="mt-1 text-sm text-gray-500">
+                    The ages are age groups: each says the age it starts at, and runs to the next
+                    one&rsquo;s start, the oldest without end. A value without a starting age is not
+                    an age group, and the forms don&rsquo;t offer it.
+                </p>
+            <% } %>
+            <% if groups { %>
+                <p class="mt-1 text-sm text-gray-500">
+                    The forms ask for audiences under the kind each is. The one marked
+                    &ldquo;Other&rdquo; stands for an audience the list lacks, which whoever picks it is
+                    asked to name.
+                </p>
+            <% } %>
             <% if event_type { %>
                 <p class="mt-1 text-sm text-gray-500">
                     Orrery keeps formats, programs and campaigns, and venues as one list of event types,
@@ -56,6 +70,24 @@
                     >
                     <p class="mt-1 text-xs text-gray-500">Added at the end of the list.</p>
                 </div>
+                <% if ages { %>
+                    <div>
+                        <label for="choice-value-age-from" class="block text-sm font-medium text-gray-700">Starting age</label>
+                        <input type="number" id="choice-value-age-from" name="age_from" min="0" max="120" class="mt-1 block w-24 <%= field %>">
+                        <p class="mt-1 text-xs text-gray-500">&nbsp;</p>
+                    </div>
+                <% } %>
+                <% if groups { %>
+                    <div>
+                        <label for="choice-value-audience-kind" class="block text-sm font-medium text-gray-700">Kind</label>
+                        <select id="choice-value-audience-kind" name="audience_kind" required class="mt-1 block <%= field %>">
+                            <% for kind in crate::audience::AudienceKind::ALL { %>
+                                <option value="<%= kind.key() %>"><%= kind.label() %></option>
+                            <% } %>
+                        </select>
+                        <label class="mt-1 flex items-center gap-1 text-xs text-gray-500"><input type="checkbox" name="other"> Stands for &ldquo;Other&rdquo;</label>
+                    </div>
+                <% } %>
                 <div>
                     <button type="submit" class="inline-flex items-center justify-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
                         Add Value
@@ -94,6 +126,20 @@
                                         value="<%= value.name %>"
                                         class="block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                                     >
+                                    <% if ages { %>
+                                        <label class="sr-only" for="choice-value-<%= value.slug %>-age-from">Starting age of <%= value.name %></label>
+                                        <input type="number" id="choice-value-<%= value.slug %>-age-from" name="age_from" min="0" max="120" placeholder="Age" value="<% if let Some(age) = value.age_from { %><%= age %><% } %>" class="block w-20 <%= field %>">
+                                    <% } %>
+                                    <% if groups { %>
+                                        <label class="sr-only" for="choice-value-<%= value.slug %>-kind">Kind of <%= value.name %></label>
+                                        <select id="choice-value-<%= value.slug %>-kind" name="audience_kind" required class="block <%= field %>">
+                                            <% if value.audience_kind.is_none() { %><option value="" selected>Choose a kind</option><% } %>
+                                            <% for kind in crate::audience::AudienceKind::ALL { %>
+                                                <option value="<%= kind.key() %>"<% if value.audience_kind == Some(kind) { %> selected<% } %>><%= kind.label() %></option>
+                                            <% } %>
+                                        </select>
+                                        <label class="flex items-center gap-1 text-xs text-gray-600 whitespace-nowrap"><input type="checkbox" name="other"<% if value.other { %> checked<% } %>> Other</label>
+                                    <% } %>
                                     <button type="submit" class="text-sm font-medium text-indigo-600 hover:text-indigo-900">
                                         Save<span class="sr-only">, <%= value.name %></span>
                                     </button>

@@ -1,92 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
-
-               <link rel="stylesheet" href="/-static/fonts/fonts.css">
-
-    <link rel="stylesheet" href="/-static/css/style.css">
+  <meta charset="UTF-8">
+  <title>Feature boxes</title>
+  <!-- This page is now feature-boxes.html; the address stays for bookmarks. -->
+  <meta http-equiv="refresh" content="0; url=feature-boxes.html">
+  <link rel="canonical" href="feature-boxes.html">
 </head>
+
 <body>
-
-<button class="button btn-primary">Open Dialog with Floating Image</button>
-<button class="button btn-primary">Open Dialog with Full Image</button>
-<button class="button btn-primary">Open Dialog with No Image</button>
-
-<!-- dialog with floating image -->
-<dialog class="ss-dialog ss-dialog__img-float">
-        <div class="ss-dialog__body">
-            <div class="ss-dialog__content">
-                <h2 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h2>
-                <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p> 
-                <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own questions, and explore how we can read the light from distant galaxies to understand how they form, grow, and interact throughout the universe.</p> 
-                <p>Register to attend or receive a recording!</p>
-            </div>
-            <div class="ss-dialog__img">
-                <img src="/-static/img/fpo/dialog-fpo.jpg" alt="project image" />
-            </div>
-        </div>
-        <div class="ss-dialog__footer">
-            <button type="button" class="btn btn-primary">Register</button>
-        </div>
-</dialog>
-
-<!-- dialog with full image -->
-<dialog class="ss-dialog ss-dialog__img-full">
-    <div class="ss-dialog__body">
-        <div class="ss-dialog__content">
-            <h2 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h2>
-            <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p> 
-            <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own questions, and explore how we can read the light from distant galaxies to understand how they form, grow, and interact throughout the universe.</p> 
-            <p>Register to attend or receive a recording!</p>
-        </div>
-        <div class="ss-dialog__img">
-            <img src="/-static/img/fpo/dialog-fpo.jpg" class="md:hidden" alt="project image" />
-          <img src="/-static/img/fpo/dialog-fpo2.jpg" class="hidden md:block" alt="project image" />
-        </div>
-    </div>
-    <div class="ss-dialog__footer">
-        <button type="button" class="btn btn-primary">Register</button>
-    </div>
-</dialog>
-
-<!-- dialog with no image -->
-<dialog class="ss-dialog ss-dialog__img-none">
-    <div class="ss-dialog__body">
-        <div class="ss-dialog__content">
-            <h2 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h2>
-            <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p> 
-            <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own questions, and explore how we can read the light from distant galaxies to understand how they form, grow, and interact throughout the universe.</p> 
-            <p>Register to attend or receive a recording!</p>
-        </div>
-    </div>
-    <div class="ss-dialog__footer">
-        <button type="button" class="btn btn-primary">Register</button>
-    </div>
-</dialog>
-
-
-
-
-
-<script>
-  document.addEventListener("DOMContentLoaded", () => {
-    const buttons = document.querySelectorAll(".button.btn-primary");
-    const dialogs = document.querySelectorAll("dialog.ss-dialog");
-
-    buttons.forEach((btn, i) => {
-      btn.addEventListener("click", () => {
-        dialogs[i].showModal();
-      });
-      // Optional: close dialog when clicking outside or pressing Escape
-      dialogs[i].addEventListener("click", (e) => {
-        if (e.target === dialogs[i]) dialogs[i].close();
-      });
-    });
-  });
-</script>
-
+  <p>This page has moved to <a href="feature-boxes.html">Feature boxes</a>.</p>
 </body>
+
 </html>

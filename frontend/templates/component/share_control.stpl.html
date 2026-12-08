@@ -1,0 +1,7 @@
+<%# A detail page's Share control (crate::share::ShareControl): the share
+    widget, js /-widget/share.js, which the page's own Share button opens. %>
+<scistarter-share kind="<%= <&'static str>::from(self.kind) %>" url="<%= self.url %>" name="<%= self.name %>" description="<%= self.description %>"<% if !self.image.is_empty() { %> image="<%= self.image %>"<% } %><% if let Some(when) = &self.when { %> when="<%= when %>"<% } %><% if let Some(state) = self.state { %> state="<%= <&'static str>::from(state) %>"<% } %><% if !self.handles.is_empty() { %> handles="<%= self.handles.json() %>"<% } %> data-share-target="<%= self.target.to_string() %>">
+  <button type="button" class="detail__link-action" aria-haspopup="dialog">
+    <%+ crate::component::line_icon::LineIcon::Share.with_class("detail__icon") %>Share
+  </button>
+</scistarter-share>

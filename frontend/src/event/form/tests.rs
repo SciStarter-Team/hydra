@@ -17,6 +17,11 @@ use super::{
 };
 use crate::{
     add::TagInput,
+    audience::{
+        DETAILS_LIMIT,
+        form::AudienceChoices,
+        tests::{bands, groups},
+    },
     choice::{ChoiceList, ChoiceValue},
     component::{
         detail_page::{PublishStatus, name::NAME_LIMIT},
@@ -29,12 +34,10 @@ use crate::{
         EventInstance,
         admission::Admission,
         all::EventAll,
-        attendance::Attendance,
         choice_checkboxes,
         location::SavedAddress,
         registration::Registration,
         repeat::{RepeatFrequency, Repetition},
-        rules,
     },
     project::location::{ANYWHERE, AT_AN_ADDRESS, IN_A_RANGE, LocationMode},
     rewrite::{Described, RewriteOffer},
@@ -296,33 +299,79 @@ fn hybrid_is_no_longer_a_mode() {
     check!(form.is_err());
 }
 
-#[test]
-fn everyone_is_welcome_unless_the_event_is_for_a_specific_audience() {
-    let event = submit_event(&[("limited_to", "Library cardholders")]).unwrap();
-    check!(event.limited_to.is_empty());
-
-    let event = submit_event(&[
-        ("attendance", "limited"),
-        ("limited_to", "  Library cardholders "),
-    ])
-    .unwrap();
-    check!(event.limited_to == "Library cardholders");
+/// The lists who an event is for is chosen from.
+fn audience() -> AudienceChoices {
+    AudienceChoices {
+        bands: bands(),
+        groups: groups(),
+    }
 }
 
 #[test]
-fn a_specific_audience_is_named_briefly() {
-    let refused = submit_event(&[("attendance", "limited"), ("limited_to", " ")]).unwrap_err();
-    check!(refused.is_about("limited_to"));
-    check!(refused.message == "Say who the event is for.");
+fn more_about_who_its_for_is_kept_whoever_its_for() {
+    let event = submit_event(&[("limited_to", "  Members only, others welcome ")]).unwrap();
+    check!(!event.specific_audience);
+    check!(event.limited_to == "Members only, others welcome");
+    check!(event.audience.len() == 7);
+    check!(event.audience_groups.is_empty());
 
-    let at_limit = "é".repeat(rules::LIMITED_TO_LIMIT);
-    let event = submit_event(&[("attendance", "limited"), ("limited_to", &at_limit)]).unwrap();
+    let event = submit_event(&[
+        ("limited", "limited"),
+        ("audience_groups[]", "girl-scouts"),
+        ("ages", "chosen"),
+        ("audience[]", "ages-6-9"),
+    ])
+    .unwrap();
+    check!(event.specific_audience);
+    check!(event.audience_groups == BTreeSet::from(["girl-scouts".to_string()]));
+    check!(event.audience == BTreeSet::from(["ages-6-9".to_string()]));
+}
+
+#[test]
+fn the_audiences_are_kept_only_for_an_event_for_them() {
+    let event = submit_event(&[("audience_groups[]", "girl-scouts")]).unwrap();
+    check!(!event.specific_audience);
+    check!(event.audience_groups.is_empty());
+}
+
+#[test]
+fn specific_audiences_are_chosen_or_described_briefly() {
+    let refused = submit_event(&[("limited", "limited")]).unwrap_err();
+    check!(refused.is_about("limited_to"));
+    check!(refused.message == "Choose who the event is for, or describe them here.");
+
+    let event = submit_event(&[
+        ("limited", "limited"),
+        ("limited_to", "Library cardholders"),
+    ])
+    .unwrap();
+    check!(event.specific_audience);
+
+    let at_limit = "é".repeat(DETAILS_LIMIT);
+    let event = submit_event(&[("limited_to", &at_limit)]).unwrap();
     check!(event.limited_to == at_limit);
 
     let over = format!("{at_limit}!");
-    let refused = submit_event(&[("attendance", "limited"), ("limited_to", &over)]).unwrap_err();
+    let refused = submit_event(&[("limited_to", &over)]).unwrap_err();
     check!(refused.is_about("limited_to"));
     check!(refused.message == "Shorten this to 140 characters or fewer.");
+}
+
+#[test]
+fn ages_are_asked_whoever_its_for() {
+    let refused = submit_event(&[("ages", "chosen")]).unwrap_err();
+    check!(refused.is_about("audience"));
+    check!(refused.message == "Choose the ages your event is suitable for.");
+
+    for limited in ["everyone", "limited"] {
+        let event = submit_event(&[
+            ("limited", limited),
+            ("limited_to", "Teens and adults"),
+            ("ages", "13"),
+        ])
+        .unwrap();
+        check!(event.audience == bands().from(13).into_iter().collect::<BTreeSet<_>>());
+    }
 }
 
 /// What a new event's form shows: one date, not repeating.
@@ -361,17 +410,8 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
             value: String::new(),
             help: TagInput::EVENT_HELP,
         },
-        audience: choice_checkboxes(
-            "audience",
-            ChoiceList::Audience,
-            vec![ChoiceValue::sample(
-                ChoiceList::Audience,
-                "families",
-                "Families",
-                None,
-            )],
-            &[],
-        ),
+        audience: audience(),
+        saved_audience: None,
         location: LocationPicker::build("online", "", "", "", "", "", "", "", "", "", "", "")
             .for_events()
             .errors(&errors),
@@ -444,47 +484,28 @@ fn each_section_heading_leads_with_its_icon() {
 }
 
 #[test]
-fn the_ages_are_asked_only_of_a_specific_audience() {
-    let html = event_form(FormValues::default(), None);
-    check!(html.contains(r#"name="attendance" value="open" checked>"#));
-    check!(html.contains("<span>Everyone is welcome</span>"));
-    check!(html.contains("<span>This event is intended for a specific audience</span>"));
-
-    let specific = html.find(r#"<div data-limited-only hidden>"#).unwrap();
-    let ages = html
-        .find("<legend>What ages is this event suitable for?</legend>")
-        .unwrap();
-    let section_end = specific + html[specific..].find("</section>").unwrap();
-    check!(specific < ages && ages < section_end);
-    check!(html[ages..].contains(r#"<div class="choice-checkboxes stacked-options">"#));
+fn the_audiences_are_asked_only_of_an_event_for_them() {
+    let html = event_form(fresh_event(), None);
+    check!(html.contains(r#"name="limited" value="everyone" checked>"#));
+    check!(html.contains("<span>Open to everyone</span>"));
+    check!(html.contains("<span>Specific audiences</span>"));
+    check!(html.contains(r#"data-when="limited""#));
+    check!(html.contains("Which audiences?"));
+    check!(html.contains("<legend class=\"audience-groups-title\">Partner communities</legend>"));
+    // Ages are asked whoever it's for, all ages to begin with.
+    check!(html.contains(r#"<option value="all" selected>All ages</option>"#));
+    check!(html.contains(r#"data-when="chosen-ages""#));
+    check!(html.contains("Additional audience details"));
+    check!(html.contains(r#"<p id="limited-to-help" class="field-help">"#));
 }
 
 #[test]
-fn the_audience_is_asked_under_its_answer() {
-    let html = event_form(FormValues::default(), None);
-    let specific = html
-        .find("<span>This event is intended for a specific audience</span>")
-        .unwrap();
-    let field = html
-        .find(r#"<div class="radio-option-field" data-limited-only hidden>"#)
-        .unwrap();
-    let answers_end = specific + html[specific..].find("</fieldset>").unwrap();
-    check!(specific < field && field < answers_end);
-    check!(html.contains("Who is this event for?"));
-    check!(html.contains(
-        r#"<p id="limited-to-help" class="field-help">Such as educators, library cardholders, Girl Scouts, or registered volunteers.</p>"#
-    ));
-    check!(html.contains(r#"aria-describedby="limited-to-help limited-to-count""#));
-    check!(!html.contains(r#"name="limited_to" placeholder"#));
-
-    let refused = submit_event(&[("attendance", "limited"), ("limited_to", "")]).unwrap_err();
-    let values = FormValues {
-        attendance: Attendance::Limited,
-        ..FormValues::default()
-    };
+fn a_problem_with_who_its_for_is_told_under_it() {
+    let refused = submit_event(&[("limited", "limited")]).unwrap_err();
+    let mut values = fresh_event();
+    values.audience.specific = true;
     let html = event_form(values, Some(refused));
-    check!(html.contains(r#"name="attendance" value="limited" checked>"#));
-    check!(html.contains(r#"<div class="radio-option-field" data-limited-only >"#));
+    check!(html.contains(r#"name="limited" value="limited" checked>"#));
     let field = &html[html.find(r#"id="limited-to""#).unwrap()..];
     let field = &field[..field.find('>').unwrap()];
     check!(field.contains(r#"aria-invalid="true""#), "{field}");
@@ -652,7 +673,12 @@ fn submit_event(changes: &[(&str, &str)]) -> Result<EventAll, FormError> {
 
 /// [`submit_event`], refused for every problem the changes make.
 fn submit_event_with_problems(changes: &[(&str, &str)]) -> Result<EventAll, FormErrors> {
-    build(&event_form_submitted(changes), &Original::New, false)
+    build(
+        &event_form_submitted(changes),
+        &Original::New,
+        false,
+        &audience(),
+    )
 }
 
 /// As orrery's event form does, every problem is told, in the order of
@@ -696,6 +722,7 @@ fn event_form_submitted(changes: &[(&str, &str)]) -> EventForm {
         ("url", "https://example.org/bioblitz".to_string()),
         ("admission", "free".to_string()),
         ("topics[]", "birds".to_string()),
+        ("ages", "all".to_string()),
         ("instances[0][begin_date]", "2099-11-01".to_string()),
         ("instances[0][begin_time]", "10:00".to_string()),
         ("instances[0][timezone]", "America/Chicago".to_string()),
@@ -715,28 +742,6 @@ fn event_form_submitted(changes: &[(&str, &str)]) -> EventForm {
     serde_qs::Config::new(10, false)
         .deserialize_bytes(body.as_bytes())
         .unwrap()
-}
-
-#[test]
-fn only_a_specific_audience_has_ages() {
-    let ages = |changes: &[(&str, &str)]| {
-        submit_event(changes)
-            .unwrap()
-            .audience
-            .into_iter()
-            .collect::<Vec<_>>()
-    };
-    let families = ("audience[]", "families");
-
-    check!(ages(&[families]).is_empty());
-    check!(ages(&[("attendance", "open"), families]).is_empty());
-    check!(
-        ages(&[
-            ("attendance", "limited"),
-            ("limited_to", "Girl Scouts"),
-            families
-        ]) == ["families"]
-    );
 }
 
 #[test]
@@ -779,7 +784,7 @@ fn checks_come_in_orrerys_order() {
     // shape, then admission, then the topics, then when registration
     // opens.
     let changes = [
-        ("attendance", "limited"),
+        ("limited", "limited"),
         ("ticketing_date", "2099-10-01"),
         ("topics[]", ""),
         ("admission", ""),
@@ -813,7 +818,7 @@ fn a_new_event_picks_at_least_one_topic_and_at_most_three() {
 
     let mut form = event_form_submitted(&[]);
     form.topics = ["a", "b", "c", "d"].map(String::from).to_vec();
-    let refused = build(&form, &Original::New, false).unwrap_err();
+    let refused = build(&form, &Original::New, false, &audience()).unwrap_err();
     check!(refused.is_about("topics"));
     check!(refused.first().unwrap().message == "Choose no more than 3 topics.");
 }
@@ -998,27 +1003,6 @@ fn the_types_are_what_was_ticked_and_a_venue_only_with_an_address() {
 
 #[test]
 fn the_event_choices_say_how_many_may_be_picked() {
-    let audience = choice_checkboxes(
-        "audience",
-        ChoiceList::Audience,
-        vec![ChoiceValue::sample(
-            ChoiceList::Audience,
-            "families",
-            "Families",
-            None,
-        )],
-        &[],
-    )
-    .render_once()
-    .unwrap();
-    check!(audience.contains(
-        r#"<fieldset class="choice-group choice-category" aria-describedby="audience-help">
-  <legend>What ages is this event suitable for?</legend>"#
-    ));
-    check!(
-        audience.contains(r#"<p id="audience-help" class="field-help">Select all that apply.</p>"#)
-    );
-
     let topics = choice_checkboxes(
         "topics",
         ChoiceList::Topic,
@@ -1073,7 +1057,12 @@ fn submit_edit(original: &Original, changes: &[(String, &str)]) -> Result<EventA
         .iter()
         .map(|(name, value)| (name.as_str(), *value))
         .collect::<Vec<_>>();
-    build(&event_form_submitted(&changes), original, false)
+    build(
+        &event_form_submitted(&changes),
+        original,
+        false,
+        &audience(),
+    )
 }
 
 /// The first row showing the saved date `index`, which began at 10:00 on
@@ -1187,14 +1176,14 @@ fn only_a_published_event_is_offered_the_switch() {
 #[tokio::test]
 async fn the_check_tells_everything_wrong() {
     let form = event_form_submitted(&[("name", " "), ("description", "")]);
-    let reply = check_reply(&form, &Original::New)
+    let reply = check_reply(&form, &Original::New, &audience())
         .unwrap()
         .into_body()
         .into_string()
         .await
         .unwrap();
 
-    let errors = build(&form, &Original::New, false).unwrap_err();
+    let errors = build(&form, &Original::New, false, &audience()).unwrap_err();
     check!(errors.missing() > 1);
     check!(reply.contains(&CheckAnswer::new(&errors).render_once().unwrap()));
     check!(reply.contains(r#"data-for="name""#));
@@ -1235,13 +1224,13 @@ fn how_to_take_part_is_saved_in_the_description() {
     check!(saved.description() == whole);
 
     let mut form = event_form_submitted(&[("description", &whole.replace('\n', "\r\n"))]);
-    let kept = build(&form, &instructed, false).unwrap();
+    let kept = build(&form, &instructed, false, &audience()).unwrap();
     check!(kept.description == whole);
     check!(kept.how_to_join == "");
 
     form.url.clear();
     form.ticket_url.clear();
-    check!(build(&form, &instructed, false).is_err());
+    check!(build(&form, &instructed, false, &audience()).is_err());
 }
 
 /// Rich text left as the form showed it stays rich text, however the browser
@@ -1258,7 +1247,7 @@ fn a_rich_description_left_alone_is_kept() {
     check!(shown.contains('\n'));
     for sent in [shown.clone(), shown.replace('\n', "\r\n")] {
         let form = event_form_submitted(&[("description", &sent)]);
-        check!(build(&form, &rich, false).unwrap().description == delta);
+        check!(build(&form, &rich, false, &audience()).unwrap().description == delta);
     }
 }
 
@@ -1280,7 +1269,6 @@ fn every_problem_is_told_under_its_field() {
         Field::TicketUrl,
         Field::Admission,
         Field::Cost,
-        Field::LimitedTo,
         Field::LocationMode,
         Field::Address,
         Field::Regions,
@@ -1353,4 +1341,44 @@ fn a_date_added_and_left_empty_is_to_be_filled_in_or_removed() {
     .unwrap_err();
     check!(refused.is_about("instances[0][begin_date]"));
     check!(refused.message == "Add at least one date and start time.");
+}
+
+/// Social media accounts are saved in one form whichever way they were
+/// typed; one that can't be read is refused once it's changed, and kept as
+/// it was saved until then, as orrery's form does.
+#[test]
+fn social_accounts_are_saved_as_handles_or_addresses_and_old_ones_kept() {
+    let event = submit_event(&[
+        ("instagram_page", "@scistarter"),
+        ("twitter_name", "https://x.com/SciStarter"),
+        ("facebook_page", "facebook.com/SciStarter"),
+    ])
+    .unwrap();
+    check!(event.instagram_page == "https://www.instagram.com/scistarter/");
+    check!(event.twitter_name == "SciStarter");
+    check!(event.facebook_page == "https://facebook.com/SciStarter");
+    check!(event.linkedin_page == "");
+
+    let refused = submit_event(&[("linkedin_page", "scistarter")]).unwrap_err();
+    check!(refused.is_about("linkedin_page"));
+
+    let original = match saved_event(&[], &["2099-11-01T16:00:00Z"]) {
+        Original::Saved(mut saved) => {
+            saved.event.twitter_name = "an old name with spaces".into();
+            Original::Saved(saved)
+        }
+        Original::New => unreachable!(),
+    };
+    let kept = submit_edit(
+        &original,
+        &[("twitter_name".to_string(), "an old name with spaces")],
+    )
+    .unwrap();
+    check!(kept.twitter_name == "an old name with spaces");
+    let changed = submit_edit(
+        &original,
+        &[("twitter_name".to_string(), "@also not a name")],
+    )
+    .unwrap_err();
+    check!(changed.is_about("twitter_name"));
 }

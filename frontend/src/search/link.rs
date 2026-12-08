@@ -49,6 +49,9 @@ pub fn choice_param(list: ChoiceList) -> &'static str {
         ChoiceList::Topic => "topic",
         ChoiceList::Activity => "activity",
         ChoiceList::Audience => "audience",
+        // Which audiences something is for is in no finder's filters; it's
+        // asked for only as being for specific audiences at all.
+        ChoiceList::AudienceGroup => "audience_group",
     }
 }
 
@@ -73,6 +76,9 @@ pub(crate) mod tests {
             position: 1,
             orrery_id: None,
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         }
     }
 

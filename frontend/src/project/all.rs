@@ -9,6 +9,7 @@ use common::{
 use ulid::Ulid;
 
 use crate::{
+    audience::SavedAudience,
     choice::{ChoiceList, ChoiceValue},
     contact::{Contact, ContactRole},
     exchange::SubmissionExchange,
@@ -117,6 +118,7 @@ pub struct ProjectAll {
     pub twitter_name: String,
     pub facebook_page: String,
     pub instagram_page: String,
+    pub linkedin_page: String,
 
     // section Categorization
     /// The slugs of the project's topics, from the list [`crate::choice`]
@@ -130,8 +132,18 @@ pub struct ProjectAll {
     pub diy: bool,
 
     // section Joining
-    /// The slugs of the project's audiences, likewise.
+    /// Whether it's for specific audiences, rather than open to everyone
+    /// ([`crate::audience`]).
+    #[serde(default)]
+    pub specific_audience: bool,
+    /// The slugs of the audiences it's for, from their list.
+    #[serde(default)]
+    pub audience_groups: BTreeSet<String>,
+    /// The slugs of the age bands it suits, from the Audience list.
     pub audience: BTreeSet<String>,
+    /// More about who it's for, in the organizer's words.
+    #[serde(default)]
+    pub limited_to: String,
     pub signup_url: String,
     pub prefix_how_to_logged_in: String,
     pub prefix_how_to_logged_out: String,
@@ -229,6 +241,24 @@ pub struct ProjectAll {
 }
 
 impl ProjectAll {
+    /// Who the project is for, as it's saved.
+    pub fn saved_audience(&self) -> SavedAudience {
+        SavedAudience {
+            specific: self.specific_audience,
+            groups: self.audience_groups.clone(),
+            ages: self.audience.clone(),
+            details: self.limited_to.clone(),
+        }
+    }
+
+    /// Save `audience` as who the project is for.
+    pub fn set_audience(&mut self, audience: SavedAudience) {
+        self.specific_audience = audience.specific;
+        self.audience_groups = audience.groups;
+        self.audience = audience.ages;
+        self.limited_to = audience.details;
+    }
+
     /// This project with what does not tell one version of it from another
     /// set aside, so that two versions are the same project exactly when
     /// their canonical forms are equal: the order of the fields that are
@@ -486,6 +516,9 @@ impl ProjectAll {
           "circuit_id",
           "sustainable_development_goals",
           "published_at",
+          "specific_audience",
+          "limited_to",
+          "linkedin_page",
           "regions",
           "point"
         ) values (
@@ -597,6 +630,9 @@ impl ProjectAll {
           ?105,
           ?106,
           ?110,
+          ?111,
+          ?112,
+          ?113,
           case
             when ?107 is null then
               null
@@ -722,6 +758,9 @@ impl ProjectAll {
           "university_affiliation" = excluded."university_affiliation",
           "circuit_id" = excluded."circuit_id",
           "sustainable_development_goals" = excluded."sustainable_development_goals",
+          "specific_audience" = excluded."specific_audience",
+          "limited_to" = excluded."limited_to",
+          "linkedin_page" = excluded."linkedin_page",
           "regions" = excluded."regions",
           "point" = excluded."point"
         "#,
@@ -835,6 +874,9 @@ impl ProjectAll {
             self.point,
             self.legacy_id,
             self.published_at,
+            self.specific_audience,
+            self.limited_to,
+            self.linkedin_page,
         )
         .execute(&mut tx)
         .await?;
@@ -982,10 +1024,11 @@ impl ProjectAll {
             .await?;
         }
 
-        // "topics", "audience" and "activities",
+        // "topics", "audience", "audience_groups" and "activities",
         for (list, slugs) in [
             (ChoiceList::Topic, &self.topics),
             (ChoiceList::Audience, &self.audience),
+            (ChoiceList::AudienceGroup, &self.audience_groups),
             (ChoiceList::Activity, &self.activities),
         ] {
             crate::choice::assign(&mut tx, &project_id, list, slugs).await?;
@@ -1384,6 +1427,7 @@ impl ProjectAll {
             twitter_name: merge_field!(twitter_name, TwitterName),
             facebook_page: merge_field!(facebook_page, FacebookPage),
             instagram_page: merge_field!(instagram_page, InstagramPage),
+            linkedin_page: merge_field!(linkedin_page, LinkedinPage),
 
             // Categorization section
             topics: merge_field!(topics, Topics),
@@ -1393,7 +1437,10 @@ impl ProjectAll {
             search_terms: merge_field!(search_terms, SearchTerms),
             difficulty: merge_field!(difficulty, Difficulty),
             diy: merge_field!(diy, Diy, copy),
+            specific_audience: merge_field!(specific_audience, SpecificAudience, copy),
+            audience_groups: merge_field!(audience_groups, AudienceGroups),
             audience: merge_field!(audience, Audience),
+            limited_to: merge_field!(limited_to, LimitedTo),
 
             // Joining section
             signup_url: merge_field!(signup_url, SignupUrl),
@@ -1546,7 +1593,7 @@ impl LoadStorePeered for ProjectAll {
                 us_federally_funded, presenter, goal, task, description,
                 image, image_credit, connect_opaque_url, connect_opaque_url1,
                 connect_opaque_url2, url, video_url, video_label, blog_url, twitter_name,
-                facebook_page, instagram_page, practices_how, search_terms,
+                facebook_page, instagram_page, linkedin_page, practices_how, search_terms,
                 difficulty, diy, signup_url, prefix_how_to_logged_in,
                 prefix_how_to_logged_out, how_to_join,
                 outcomes_label, outcomes_link, time_required, training_materials,
@@ -1563,6 +1610,7 @@ impl LoadStorePeered for ProjectAll {
                 metadata_publication_url, data_publication_url, data_license,
                 outcome_other, university_affiliation, circuit_id,
                 sustainable_development_goals,
+                specific_audience as "specific_audience: bool", limited_to,
                 AsGeoJSON(regions) as "regions: Option<String>", AsGeoJSON(point) as "point: Option<String>"
             FROM projects WHERE project_id = ?"#,
             project_id_str
@@ -1596,6 +1644,8 @@ impl LoadStorePeered for ProjectAll {
         .into_boxed_slice();
 
         let audience = ChoiceValue::of_target(ChoiceList::Audience, &project_id_str).await?;
+        let audience_groups =
+            ChoiceValue::of_target(ChoiceList::AudienceGroup, &project_id_str).await?;
 
         // Read contacts
         let contact_rows = sqlx::query!(
@@ -1781,6 +1831,7 @@ impl LoadStorePeered for ProjectAll {
             twitter_name: project_row.twitter_name,
             facebook_page: project_row.facebook_page,
             instagram_page: project_row.instagram_page,
+            linkedin_page: project_row.linkedin_page,
 
             // Categorization section
             topics,
@@ -1792,7 +1843,10 @@ impl LoadStorePeered for ProjectAll {
             diy: project_row.diy,
 
             // Joining section
+            specific_audience: project_row.specific_audience,
+            audience_groups,
             audience,
+            limited_to: project_row.limited_to,
             signup_url: project_row.signup_url,
             prefix_how_to_logged_in: project_row.prefix_how_to_logged_in,
             prefix_how_to_logged_out: project_row.prefix_how_to_logged_out,

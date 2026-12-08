@@ -21,6 +21,7 @@ use super::{
     query::{Hit, HitKind, Located, measurable_footprint, push_search_point},
 };
 use crate::{
+    audience::{AgeBands, Audience},
     event::{
         CardDate, EventInstance,
         detail::{Attendance, Place, StoredPlace},
@@ -90,8 +91,8 @@ pub struct ProjectCard {
 /// What an event's card holds.
 #[derive(Debug, Clone)]
 pub struct EventCard {
-    /// The group it's limited to, or "" when it's open to everyone.
-    pub limited_to: String,
+    /// Who it's for, as a card says it ([`Audience::line`]).
+    pub who: String,
 
     /// The zone of its venue, whose clocks its times are told on; None
     /// tells them on the reader's.
@@ -104,11 +105,6 @@ pub struct EventCard {
 }
 
 impl EventCard {
-    /// Who may come ([`crate::event::attendance::who_may_come`]).
-    pub fn who(&self) -> &str {
-        crate::event::attendance::who_may_come(&self.limited_to)
-    }
-
     /// The session a listing searched from `from` is about: the first that
     /// hasn't ended by then, else the last it held. None for an event that
     /// never gave its dates.
@@ -378,6 +374,7 @@ async fn event_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
     let rows = sqlx::query!(
         r#"SELECT ev.event_id AS "event_id!", ev.name, e.slug,
                   ev.image, ev.image_credit, ev.description, ev.limited_to,
+                  ev.specific_audience AS "specific_audience: bool",
                   ev.location_type, ev.entirely_online AS "entirely_online: bool",
                   ev.also_online AS "also_online: bool",
                   ev.location_name, ev.location_description,
@@ -413,6 +410,20 @@ async fn event_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
         }
     }
 
+    let bands = AgeBands::load().await?;
+    let mut audiences = Audience::read_each(
+        rows.iter()
+            .map(|row| {
+                (
+                    row.event_id.clone(),
+                    row.specific_audience,
+                    row.limited_to.clone(),
+                )
+            })
+            .collect(),
+    )
+    .await?;
+
     let pictures = join_all(rows.iter().map(|row| card_picture(&row.image))).await;
 
     Ok(rows
@@ -444,6 +455,10 @@ async fn event_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
             });
 
             let event_sessions = sessions.remove(&row.event_id).unwrap_or_default();
+            let who = audiences
+                .remove(&row.event_id)
+                .unwrap_or_default()
+                .line(&bands);
             (
                 row.event_id,
                 Card {
@@ -454,7 +469,7 @@ async fn event_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
                     summary: description_excerpt(&row.description, SUMMARY_LENGTH),
                     distance_km: None,
                     kind: CardKind::Event(Box::new(EventCard {
-                        limited_to: row.limited_to.trim().to_owned(),
+                        who,
                         zone,
                         place,
                         sessions: event_sessions,
@@ -484,7 +499,7 @@ mod tests {
         }
     }
 
-    fn event_card(limited_to: &str) -> Card {
+    fn event_card(who: &str) -> Card {
         Card {
             name: "Bioblitz".into(),
             slug: "bioblitz".into(),
@@ -493,7 +508,7 @@ mod tests {
             summary: String::new(),
             distance_km: None,
             kind: CardKind::Event(Box::new(EventCard {
-                limited_to: limited_to.into(),
+                who: who.into(),
                 zone: None,
                 place: crate::event::detail::Place::Unstated,
                 sessions: Vec::new(),
@@ -516,11 +531,14 @@ mod tests {
         };
         for in_event_finder in [true, false] {
             check!(
-                shown(&event_card(""), in_event_finder)
+                shown(&event_card("Open to everyone"), in_event_finder)
                     .contains(r#"<span class="finder-card__who">Open to everyone</span>"#)
             );
-            let limited = shown(&event_card("Scouts"), in_event_finder);
-            check!(limited.contains(r#"<span class="finder-card__who">Scouts</span>"#));
+            let limited = shown(&event_card("Girl Scouts · Ages 6–12"), in_event_finder);
+            check!(
+                limited
+                    .contains(r#"<span class="finder-card__who">Girl Scouts · Ages 6–12</span>"#)
+            );
             check!(!limited.contains("Who can participate"));
         }
     }
@@ -539,7 +557,7 @@ mod tests {
             .render_once()
             .unwrap()
         };
-        let mut card = event_card("");
+        let mut card = event_card("Open to everyone");
         if let CardKind::Event(event) = &mut card.kind {
             event.place = Place::Virtual;
         }
@@ -550,7 +568,7 @@ mod tests {
             "first"
         );
 
-        let unstated = shown(&event_card(""));
+        let unstated = shown(&event_card("Open to everyone"));
         check!(unstated.contains(r#"<p class="finder-card__attendance"></p>"#));
     }
 

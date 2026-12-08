@@ -325,6 +325,7 @@ pub enum ProjectFieldValue {
     TwitterName(String),
     FacebookPage(String),
     InstagramPage(String),
+    LinkedinPage(String),
     /// The slugs of the project's topics, from the list [`crate::choice`]
     /// keeps.
     Topics(std::collections::BTreeSet<String>),
@@ -334,8 +335,15 @@ pub enum ProjectFieldValue {
     SearchTerms(String),
     Difficulty(String),
     Diy(bool),
-    /// The slugs of the project's audiences, likewise.
+    /// Whether it's for specific audiences, rather than open to everyone
+    /// ([`crate::audience`]).
+    SpecificAudience(bool),
+    /// The slugs of the audiences it's for, from their list.
+    AudienceGroups(std::collections::BTreeSet<String>),
+    /// The slugs of the age bands it suits, from the Audience list.
     Audience(std::collections::BTreeSet<String>),
+    /// More about who it's for, in the organizer's words.
+    LimitedTo(String),
     SignupUrl(String),
     PrefixHowToLoggedIn(String),
     PrefixHowToLoggedOut(String),
@@ -415,6 +423,7 @@ impl TryFrom<&str> for ProjectFieldType {
             "fields_of_science" => Ok(ProjectFieldType::FieldsOfScience),
             "practices" => Ok(ProjectFieldType::Practices),
             "audience" => Ok(ProjectFieldType::Audience),
+            "audience_groups" => Ok(ProjectFieldType::AudienceGroups),
             "geographic_scope" => Ok(ProjectFieldType::GeographicScope),
             "participation_tasks" => Ok(ProjectFieldType::ParticipationTasks),
             "activities" => Ok(ProjectFieldType::Activities),
@@ -458,6 +467,7 @@ impl TryFrom<&ProjectField> for Vec<String> {
             ProjectFieldValue::FieldsOfScience(arr) => Ok(arr.to_vec()),
             ProjectFieldValue::Practices(arr) => Ok(arr.to_vec()),
             ProjectFieldValue::Audience(set) => Ok(set.iter().cloned().collect()),
+            ProjectFieldValue::AudienceGroups(set) => Ok(set.iter().cloned().collect()),
             ProjectFieldValue::GeographicScope(arr) => Ok(arr.to_vec()),
             ProjectFieldValue::ParticipationTasks(arr) => Ok(arr.to_vec()),
             ProjectFieldValue::Activities(set) => Ok(set.iter().cloned().collect()),
@@ -505,6 +515,9 @@ impl ProjectFieldValue {
             ProjectFieldType::Practices => ProjectFieldValue::Practices(boxed_items),
             ProjectFieldType::Audience => {
                 ProjectFieldValue::Audience(boxed_items.into_iter().collect())
+            }
+            ProjectFieldType::AudienceGroups => {
+                ProjectFieldValue::AudienceGroups(boxed_items.into_iter().collect())
             }
             ProjectFieldType::GeographicScope => ProjectFieldValue::GeographicScope(boxed_items),
             ProjectFieldType::ParticipationTasks => {
@@ -637,6 +650,7 @@ impl ProjectField {
             ProjectFieldValue::TwitterName(_) => ProjectFieldType::TwitterName,
             ProjectFieldValue::FacebookPage(_) => ProjectFieldType::FacebookPage,
             ProjectFieldValue::InstagramPage(_) => ProjectFieldType::InstagramPage,
+            ProjectFieldValue::LinkedinPage(_) => ProjectFieldType::LinkedinPage,
             ProjectFieldValue::Topics(_) => ProjectFieldType::Topics,
             ProjectFieldValue::FieldsOfScience(_) => ProjectFieldType::FieldsOfScience,
             ProjectFieldValue::Practices(_) => ProjectFieldType::Practices,
@@ -644,6 +658,9 @@ impl ProjectField {
             ProjectFieldValue::SearchTerms(_) => ProjectFieldType::SearchTerms,
             ProjectFieldValue::Difficulty(_) => ProjectFieldType::Difficulty,
             ProjectFieldValue::Diy(_) => ProjectFieldType::Diy,
+            ProjectFieldValue::SpecificAudience(_) => ProjectFieldType::SpecificAudience,
+            ProjectFieldValue::AudienceGroups(_) => ProjectFieldType::AudienceGroups,
+            ProjectFieldValue::LimitedTo(_) => ProjectFieldType::LimitedTo,
             ProjectFieldValue::Audience(_) => ProjectFieldType::Audience,
             ProjectFieldValue::SignupUrl(_) => ProjectFieldType::SignupUrl,
             ProjectFieldValue::PrefixHowToLoggedIn(_) => ProjectFieldType::PrefixHowToLoggedIn,
@@ -1687,6 +1704,20 @@ impl ProjectField {
         ))
     }
 
+    async fn read_linkedin_page(project_id: Ulid) -> Result<Self, Error> {
+        let project_id_str = project_id.to_string();
+        let linkedin_page = sqlx::query_scalar!(
+            "SELECT linkedin_page FROM projects WHERE project_id = ?",
+            project_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(ProjectField::new(
+            project_id,
+            ProjectFieldValue::LinkedinPage(linkedin_page),
+        ))
+    }
+
     async fn read_practices_how(project_id: Ulid) -> Result<Self, Error> {
         let project_id_str = project_id.to_string();
         let practices_how = sqlx::query_scalar!(
@@ -1726,6 +1757,34 @@ impl ProjectField {
         Ok(ProjectField::new(
             project_id,
             ProjectFieldValue::Difficulty(difficulty),
+        ))
+    }
+
+    async fn read_specific_audience(project_id: Ulid) -> Result<Self, Error> {
+        let project_id_str = project_id.to_string();
+        let specific = sqlx::query_scalar!(
+            r#"SELECT specific_audience AS "specific: bool" FROM projects WHERE project_id = ?"#,
+            project_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(ProjectField::new(
+            project_id,
+            ProjectFieldValue::SpecificAudience(specific),
+        ))
+    }
+
+    async fn read_limited_to(project_id: Ulid) -> Result<Self, Error> {
+        let project_id_str = project_id.to_string();
+        let limited_to = sqlx::query_scalar!(
+            "SELECT limited_to FROM projects WHERE project_id = ?",
+            project_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(ProjectField::new(
+            project_id,
+            ProjectFieldValue::LimitedTo(limited_to),
         ))
     }
 
@@ -3002,6 +3061,18 @@ impl ProjectField {
         Ok(())
     }
 
+    async fn save_linkedin_page(&self, linkedin_page: &str) -> Result<(), Error> {
+        let project_id_str = self.project_id.to_string();
+        sqlx::query!(
+            "UPDATE projects SET linkedin_page = ? WHERE project_id = ?",
+            linkedin_page,
+            project_id_str
+        )
+        .execute(db())
+        .await?;
+        Ok(())
+    }
+
     async fn save_practices_how(&self, practices_how: &str) -> Result<(), Error> {
         let project_id_str = self.project_id.to_string();
         sqlx::query!(
@@ -3031,6 +3102,30 @@ impl ProjectField {
         sqlx::query!(
             "UPDATE projects SET difficulty = ? WHERE project_id = ?",
             difficulty,
+            project_id_str
+        )
+        .execute(db())
+        .await?;
+        Ok(())
+    }
+
+    async fn save_specific_audience(&self, specific: bool) -> Result<(), Error> {
+        let project_id_str = self.project_id.to_string();
+        sqlx::query!(
+            "UPDATE projects SET specific_audience = ? WHERE project_id = ?",
+            specific,
+            project_id_str
+        )
+        .execute(db())
+        .await?;
+        Ok(())
+    }
+
+    async fn save_limited_to(&self, limited_to: &str) -> Result<(), Error> {
+        let project_id_str = self.project_id.to_string();
+        sqlx::query!(
+            "UPDATE projects SET limited_to = ? WHERE project_id = ?",
+            limited_to,
             project_id_str
         )
         .execute(db())
@@ -3898,6 +3993,9 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldValue::InstagramPage(instagram_page) => {
                 self.save_instagram_page(instagram_page).await
             }
+            ProjectFieldValue::LinkedinPage(linkedin_page) => {
+                self.save_linkedin_page(linkedin_page).await
+            }
             ProjectFieldValue::PracticesHow(practices_how) => {
                 self.save_practices_how(practices_how).await
             }
@@ -3906,6 +4004,10 @@ impl LoadStorePeered for ProjectField {
             }
             ProjectFieldValue::Difficulty(difficulty) => self.save_difficulty(difficulty).await,
             ProjectFieldValue::Diy(diy) => self.save_diy(*diy).await,
+            ProjectFieldValue::SpecificAudience(specific) => {
+                self.save_specific_audience(*specific).await
+            }
+            ProjectFieldValue::LimitedTo(limited_to) => self.save_limited_to(limited_to).await,
             ProjectFieldValue::LegacyId(legacy_id) => self.save_legacy_id(legacy_id).await,
             ProjectFieldValue::LegacyV1ProjectId(legacy_v1_project_id) => {
                 self.save_legacy_v1_project_id(legacy_v1_project_id).await
@@ -4052,6 +4154,9 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldValue::Topics(slugs) => self.save_choices(ChoiceList::Topic, slugs).await,
             ProjectFieldValue::FieldsOfScience(fields) => self.save_fields_of_science(fields).await,
             ProjectFieldValue::Practices(practices) => self.save_practices(practices).await,
+            ProjectFieldValue::AudienceGroups(slugs) => {
+                self.save_choices(ChoiceList::AudienceGroup, slugs).await
+            }
             ProjectFieldValue::Audience(slugs) => {
                 self.save_choices(ChoiceList::Audience, slugs).await
             }
@@ -4159,10 +4264,13 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldType::TwitterName => Self::read_twitter_name(project_id).await,
             ProjectFieldType::FacebookPage => Self::read_facebook_page(project_id).await,
             ProjectFieldType::InstagramPage => Self::read_instagram_page(project_id).await,
+            ProjectFieldType::LinkedinPage => Self::read_linkedin_page(project_id).await,
             ProjectFieldType::PracticesHow => Self::read_practices_how(project_id).await,
             ProjectFieldType::SearchTerms => Self::read_search_terms(project_id).await,
             ProjectFieldType::Difficulty => Self::read_difficulty(project_id).await,
             ProjectFieldType::Diy => Self::read_diy(project_id).await,
+            ProjectFieldType::SpecificAudience => Self::read_specific_audience(project_id).await,
+            ProjectFieldType::LimitedTo => Self::read_limited_to(project_id).await,
             ProjectFieldType::LegacyId => Self::read_legacy_id(project_id).await,
             ProjectFieldType::LegacyV1ProjectId => {
                 Self::read_legacy_v1_project_id(project_id).await
@@ -4260,6 +4368,14 @@ impl LoadStorePeered for ProjectField {
                     project_id,
                     ChoiceList::Audience,
                     ProjectFieldValue::Audience,
+                )
+                .await
+            }
+            ProjectFieldType::AudienceGroups => {
+                Self::read_choices(
+                    project_id,
+                    ChoiceList::AudienceGroup,
+                    ProjectFieldValue::AudienceGroups,
                 )
                 .await
             }

@@ -24,12 +24,14 @@ use crate::{
     component::Head,
     entity::{Entity, EntityKind},
     event::{
+        EventStatus,
         calendar::CalendarEntry,
         detail::{Action, EventDetail, Place},
         session::Session,
     },
     local_time::{Clocks, TimeFormat, zoned_time},
     middleware::authorization::Authenticated,
+    share::{EventState, ShareControl, ShareKind, shared_url},
 };
 
 /// How many of an event's dates its page lists outright; the rest are a
@@ -212,6 +214,38 @@ impl EventPageContent {
         Clocks::of(self.event.zone.as_ref())
     }
 
+    /// Where the event stands now, for a post about it.
+    fn state(&self) -> EventState {
+        match self.event.status {
+            EventStatus::Cancelled => EventState::Cancelled,
+            _ if self.event.upcoming_sessions(self.now).next().is_none() => EventState::Past,
+            _ => EventState::Upcoming,
+        }
+    }
+
+    /// The page's Share control.
+    fn share(&self) -> ShareControl<'_> {
+        let event = &self.event;
+        let state = self.state();
+        ShareControl {
+            kind: ShareKind::Event,
+            url: shared_url(&event.page_url(), event.updated),
+            name: &event.name,
+            description: meta_description(event),
+            image: &event.image,
+            when: match state {
+                EventState::Upcoming => event
+                    .upcoming_sessions(self.now)
+                    .next()
+                    .map(|(_, session)| session.first_day_short(event.zone.as_ref())),
+                EventState::Past | EventState::Cancelled => None,
+            },
+            state: Some(state),
+            handles: event.handles.clone(),
+            target: event.event_id,
+        }
+    }
+
     /// Session `session` as a calendar entry.
     fn calendar_entry<'a>(
         &'a self,
@@ -235,7 +269,7 @@ mod tests {
     use super::*;
     use crate::{
         component::detail_page::{PublishStatus, address::Address},
-        event::detail::tests::hike,
+        event::{admission::Admission, detail::tests::hike, registration::Registration},
     };
 
     fn content(event: EventDetail) -> EventPageContent {
@@ -246,6 +280,35 @@ mod tests {
             saved: Saved::SignedOut,
             now: "2026-11-24T12:00:00Z".parse().unwrap(),
         }
+    }
+
+    /// A post about an upcoming event invites people on its next day; one
+    /// about an event that's over, or cancelled, doesn't.
+    #[test]
+    fn the_share_control_says_where_the_event_stands() {
+        let mut event = hike();
+        event.updated = Some(Timestamp::from_second(36).unwrap());
+        let page = content(event.clone());
+        let share = page.share();
+        check!(share.url == format!("{}?v=10", page.event.page_url()));
+        check!(share.state == Some(EventState::Upcoming));
+        check!(share.when.as_deref() == Some("Nov 25"));
+
+        let over = EventPageContent {
+            now: "2026-11-26T12:00:00Z".parse().unwrap(),
+            ..content(event.clone())
+        };
+        check!(over.share().state == Some(EventState::Past));
+        check!(over.share().when == None);
+
+        event.status = EventStatus::Cancelled;
+        let cancelled = content(event);
+        check!(cancelled.share().state == Some(EventState::Cancelled));
+        check!(cancelled.share().when == None);
+
+        let html = page.render_once().unwrap();
+        check!(html.contains(r#"<scistarter-share kind="event""#));
+        check!(!html.contains("/share\""));
     }
 
     /// An event's calendar files and form are at addresses under its page's,
@@ -293,7 +356,19 @@ mod tests {
         let mut event = hike();
         event.url = Some("https://parks.ny.gov/hike".into());
         event.registration.ticket_url = "https://tickets.example/hike".into();
-        event.limited_to = "Girl Scouts".into();
+        event.who = crate::audience::Who {
+            audience: crate::audience::Audience {
+                specific: true,
+                groups: vec![crate::audience::tests::group(
+                    "girl-scouts",
+                    "Girl Scouts",
+                    crate::audience::AudienceKind::Partner,
+                )],
+                ages: Vec::new(),
+                details: String::new(),
+            },
+            bands: crate::audience::tests::bands(),
+        };
 
         let html = content(event).render_once().unwrap();
 
@@ -307,6 +382,34 @@ mod tests {
         check!(!html.contains("<dt>Event webpage"));
         check!(!html.contains("Registration link"));
         check!(!html.contains("Edit this event"));
+    }
+
+    /// Where the bar along the window's foot begins.
+    const BAR: &str = r#"<div class="detail__bar""#;
+
+    #[test]
+    fn the_bar_offers_the_panels_button_with_what_it_costs_and_when() {
+        let mut event = hike();
+        event.registration.ticket_url = "https://tickets.example/hike".into();
+        event.registration.registration = Some(Registration::Required);
+        event.admission.admission = Some(Admission::Free);
+        let html = content(event).render_once().unwrap();
+
+        check!(html.contains(BAR));
+        check!(
+            html.matches(r#"class="detail__primary" href="https://tickets.example/hike""#)
+                .count()
+                == 2
+        );
+        let bar = &html[html.find(BAR).unwrap()..];
+        check!(bar.contains(r#"<p class="detail__bar-title">Beach Hike</p>"#));
+        // What it costs first, then when it next is.
+        check!(bar.contains(r#"<p class="detail__bar-line">Free &middot; <time"#));
+    }
+
+    #[test]
+    fn an_event_with_nowhere_to_go_has_no_bar() {
+        check!(!content(hike()).render_once().unwrap().contains(BAR));
     }
 
     #[test]
@@ -353,6 +456,16 @@ mod tests {
         let html = content(event).render_once().unwrap();
 
         check!(html.contains("Not yet published"));
+        // Nobody else can see it yet, so it's neither saved, shared nor
+        // put on a calendar.
+        check!(!html.contains(r#"<div class="detail__actions">"#));
+        check!(!html.contains("/share"));
+        check!(
+            content(hike())
+                .render_once()
+                .unwrap()
+                .contains(r#"<div class="detail__actions">"#)
+        );
     }
 
     #[test]

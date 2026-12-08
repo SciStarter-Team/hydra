@@ -41,6 +41,7 @@ use self::{
 };
 use crate::{
     add::{AddQuery, TagInput, published_on_arrival, session_exchange},
+    audience::form::{AudienceAnswers, AudienceChoices},
     choice::{ChoiceCheckboxes, ChoiceList, ChoiceValue},
     component::{
         Component, Head, StandardLayout,
@@ -110,8 +111,10 @@ pub struct FormShell {
     /// event": its topics, formats, and programs or campaigns.
     discover: Vec<ChoiceCheckboxes>,
     tags: TagInput,
-    /// The ages the event suits, asked of an event for a specific audience.
-    audience: ChoiceCheckboxes,
+    /// The lists who the event is for is chosen from, and who it was saved
+    /// for.
+    audience: AudienceChoices,
+    saved_audience: Option<AudienceAnswers>,
     location: LocationPicker,
     image: ImageField,
     /// Whether the last submission saved the edit, until the next change.
@@ -167,15 +170,11 @@ impl FormShell {
             help: None,
         };
         // Whether the event is online, and the kind of venue it's held at,
-        // are asked with its location, and the ages it suits with who can
-        // participate; the rest of what it picks is under "Help people
-        // discover your event".
-        let audience = choice_checkboxes(
-            "audience",
-            ChoiceList::Audience,
-            ChoiceValue::offered(ChoiceList::Audience, kept(ChoiceList::Audience)).await?,
-            &values.audience,
-        );
+        // are asked with its location, and who it's for in a section of its
+        // own; the rest of what it picks is under "Help people discover your
+        // event".
+        let audience = AudienceChoices::load().await?;
+        let saved_audience = original.saved_audience(&audience);
         let discover = vec![
             choice_checkboxes(
                 "topics",
@@ -242,6 +241,7 @@ impl FormShell {
             discover,
             tags,
             audience,
+            saved_audience,
             location,
             image,
             just_saved: false,
@@ -387,7 +387,8 @@ pub async fn add_submit(
     };
     let original = Original::New;
 
-    let event = match build(&form, &original, Editor::from(&*user).is_staff) {
+    let audience = AudienceChoices::load().await?;
+    let event = match build(&form, &original, Editor::from(&*user).is_staff, &audience) {
         Ok(event) => event,
         Err(errors) => {
             let values = FormValues::submitted(&form, None);
@@ -500,7 +501,8 @@ pub async fn edit_submit(
     let path = edit_path(&saved.slug);
     let original = Original::Saved(Box::new(saved));
 
-    let mut event = match build(&form, &original, is_staff) {
+    let audience = AudienceChoices::load().await?;
+    let mut event = match build(&form, &original, is_staff, &audience) {
         Ok(event) => event,
         Err(errors) => {
             let values = FormValues::submitted(&form, original.saved());
@@ -585,9 +587,15 @@ pub async fn save(
 }
 
 /// What's wrong with the form as it stands, for the page's script
-/// ([`CheckAnswer`]).
-fn check_reply(form: &EventForm, original: &Original) -> Result<Response, anyhow::Error> {
-    let errors = build(form, original, false).err().unwrap_or_default();
+/// ([`CheckAnswer`]), who it's for chosen from `audience`.
+fn check_reply(
+    form: &EventForm,
+    original: &Original,
+    audience: &AudienceChoices,
+) -> Result<Response, anyhow::Error> {
+    let errors = build(form, original, false, audience)
+        .err()
+        .unwrap_or_default();
     Ok(Html(CheckAnswer::new(&errors).render_once()?).into_response())
 }
 
@@ -596,7 +604,7 @@ fn check_reply(form: &EventForm, original: &Original) -> Result<Response, anyhow
 #[handler]
 #[tracing::instrument(skip(form))]
 pub async fn add_check(QsForm(form): QsForm<EventForm>) -> Result<Response, anyhow::Error> {
-    check_reply(&form, &Original::New)
+    check_reply(&form, &Original::New, &AudienceChoices::load().await?)
 }
 
 /// POST `/events/:slug/edit/check` -- what's wrong with an edit's form as it
@@ -611,7 +619,11 @@ pub async fn edit_check(
 ) -> poem::Result<Response> {
     let saved = editable(&slug, user_info.as_deref()).await?;
     let original = Original::Saved(Box::new(saved));
-    Ok(check_reply(&form, &original)?)
+    Ok(check_reply(
+        &form,
+        &original,
+        &AudienceChoices::load().await?,
+    )?)
 }
 
 #[cfg(test)]

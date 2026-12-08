@@ -187,6 +187,16 @@ impl Session {
         }
     }
 
+    /// The day it begins, short, on the clocks of the event's `zone` (UTC's
+    /// for an event with none), as a shared post names it: "Dec 20".
+    pub fn first_day_short(&self, zone: Option<&TimeZone>) -> String {
+        let day = match self.days() {
+            Some(days) => days.first,
+            None => zoned(self.begin, zone).date(),
+        };
+        day.strftime("%b %-d").to_string()
+    }
+
     /// Its hours, as the line under [`Session::dates`] says them: "All day"
     /// for an all-day session of one day; when it begins, and ends if it was
     /// given an end, on `clocks`, for one within a day; nothing for one over
@@ -448,6 +458,11 @@ pub(crate) mod tests {
         // A day in Sydney began on the day before in UTC.
         let sydney = session("2026-12-19T13:00:00Z", "2026-12-20T12:59:00Z");
         check!(sydney.first_day_text(None) == "Sunday, December 20, 2026");
+        check!(sydney.first_day_short(None) == "Dec 20");
+        // A session of hours is on its zone's day.
+        let evening = session("2026-12-20T03:00:00Z", "2026-12-20T04:00:00Z");
+        check!(evening.first_day_short(Some(&new_york)) == "Dec 19");
+        check!(evening.first_day_short(None) == "Dec 20");
         check!(!sunday.spans_days());
 
         let weekend = session("2026-12-19T05:00:00Z", "2026-12-21T04:59:00Z");

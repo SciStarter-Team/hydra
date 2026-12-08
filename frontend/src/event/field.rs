@@ -34,6 +34,10 @@ pub enum EventFieldValue {
     Url(String),
     Image(String),
     ImageCredit(String),
+    TwitterName(String),
+    FacebookPage(String),
+    InstagramPage(String),
+    LinkedinPage(String),
     HowToJoin(String),
     PartOf(Option<Ulid>),
     LocationType(String),
@@ -55,6 +59,12 @@ pub enum EventFieldValue {
     Venues(std::collections::BTreeSet<String>),
     Topics(std::collections::BTreeSet<String>),
     Audience(std::collections::BTreeSet<String>),
+    /// The slugs of the audiences an event for specific audiences is for;
+    /// see `crate::audience`.
+    AudienceGroups(std::collections::BTreeSet<String>),
+    /// Whether the event is for specific audiences, rather than open to
+    /// everyone.
+    SpecificAudience(bool),
     TicketingBegins(Option<TimeString>),
     TicketUrl(String),
     Cost(String),
@@ -69,8 +79,7 @@ pub enum EventFieldValue {
     /// When the event was first made public; see `crate::submission`.
     PublishedAt(Option<TimeString>),
     FacebookEvent(FacebookEvent),
-    /// The group the event is limited to, in the organizer's words; empty
-    /// when it's open to everyone.
+    /// More about who the event is for, in the organizer's words.
     LimitedTo(String),
     /// The event's dates, replaced all together.
     Instances(Box<[crate::event::EventInstance]>),
@@ -85,9 +94,6 @@ pub enum EventFieldValue {
     /// Whether people must register, where, and when registration opens,
     /// saved together; see `crate::event::registration`.
     Registration(crate::event::registration::EventRegistration),
-    /// Who can participate, with the audience and the ages, saved
-    /// together; see `crate::event::attendance`.
-    Attendance(crate::event::attendance::EventAttendance),
 }
 
 impl EventFieldValue {
@@ -104,8 +110,8 @@ impl EventFieldValue {
         )
     }
 
-    /// The group an editor gave the event as limited to, as it is kept:
-    /// without the space around it.
+    /// More about who the event is for, as an editor gave it, as it is
+    /// kept: without the space around it.
     pub fn limited_to(group: &str) -> Self {
         EventFieldValue::LimitedTo(group.trim().to_string())
     }
@@ -124,6 +130,7 @@ impl EventFieldValue {
             ChoiceList::EventVenue => EventFieldValue::Venues(slugs),
             ChoiceList::Topic => EventFieldValue::Topics(slugs),
             ChoiceList::Audience => EventFieldValue::Audience(slugs),
+            ChoiceList::AudienceGroup => EventFieldValue::AudienceGroups(slugs),
             ChoiceList::Activity => return None,
         })
     }
@@ -152,6 +159,10 @@ impl EventField {
             EventFieldValue::Url(_) => EventFieldType::Url,
             EventFieldValue::Image(_) => EventFieldType::Image,
             EventFieldValue::ImageCredit(_) => EventFieldType::ImageCredit,
+            EventFieldValue::TwitterName(_) => EventFieldType::TwitterName,
+            EventFieldValue::FacebookPage(_) => EventFieldType::FacebookPage,
+            EventFieldValue::InstagramPage(_) => EventFieldType::InstagramPage,
+            EventFieldValue::LinkedinPage(_) => EventFieldType::LinkedinPage,
             EventFieldValue::HowToJoin(_) => EventFieldType::HowToJoin,
             EventFieldValue::PartOf(_) => EventFieldType::PartOf,
             EventFieldValue::LocationType(_) => EventFieldType::LocationType,
@@ -169,6 +180,8 @@ impl EventField {
             EventFieldValue::Venues(_) => EventFieldType::Venues,
             EventFieldValue::Topics(_) => EventFieldType::Topics,
             EventFieldValue::Audience(_) => EventFieldType::Audience,
+            EventFieldValue::AudienceGroups(_) => EventFieldType::AudienceGroups,
+            EventFieldValue::SpecificAudience(_) => EventFieldType::SpecificAudience,
             EventFieldValue::TicketingBegins(_) => EventFieldType::TicketingBegins,
             EventFieldValue::TicketUrl(_) => EventFieldType::TicketUrl,
             EventFieldValue::Cost(_) => EventFieldType::Cost,
@@ -178,7 +191,6 @@ impl EventField {
             EventFieldValue::Location(_) => EventFieldType::Location,
             EventFieldValue::Admission(_) => EventFieldType::Admission,
             EventFieldValue::Registration(_) => EventFieldType::Registration,
-            EventFieldValue::Attendance(_) => EventFieldType::Attendance,
             EventFieldValue::OutcomesLabel(_) => EventFieldType::OutcomesLabel,
             EventFieldValue::OutcomesLink(_) => EventFieldType::OutcomesLink,
             EventFieldValue::CircuitId(_) => EventFieldType::CircuitId,
@@ -572,6 +584,66 @@ impl EventField {
         Ok(())
     }
 
+    async fn save_twitter_name(&self, twitter_name: &str) -> Result<(), Error> {
+        use common::shared::db;
+
+        let event_id_str = self.event_id.to_string();
+        sqlx::query!(
+            "UPDATE events SET twitter_name = ? WHERE event_id = ?",
+            twitter_name,
+            event_id_str
+        )
+        .execute(db())
+        .await?;
+
+        Ok(())
+    }
+
+    async fn save_facebook_page(&self, facebook_page: &str) -> Result<(), Error> {
+        use common::shared::db;
+
+        let event_id_str = self.event_id.to_string();
+        sqlx::query!(
+            "UPDATE events SET facebook_page = ? WHERE event_id = ?",
+            facebook_page,
+            event_id_str
+        )
+        .execute(db())
+        .await?;
+
+        Ok(())
+    }
+
+    async fn save_instagram_page(&self, instagram_page: &str) -> Result<(), Error> {
+        use common::shared::db;
+
+        let event_id_str = self.event_id.to_string();
+        sqlx::query!(
+            "UPDATE events SET instagram_page = ? WHERE event_id = ?",
+            instagram_page,
+            event_id_str
+        )
+        .execute(db())
+        .await?;
+
+        Ok(())
+    }
+
+    async fn save_linkedin_page(&self, linkedin_page: &str) -> Result<(), Error> {
+        use common::shared::db;
+
+        let event_id_str = self.event_id.to_string();
+        sqlx::query!(
+            "UPDATE events SET linkedin_page = ? WHERE event_id = ?",
+            linkedin_page,
+            event_id_str
+        )
+        .execute(db())
+        .await?;
+
+        Ok(())
+    }
+
     async fn save_image_credit(&self, image_credit: &str) -> Result<(), Error> {
         use common::shared::db;
 
@@ -719,6 +791,21 @@ impl EventField {
         let mut tx = Immediate::begin_with_retry(db(), None, None).await?;
         crate::event::write_tags(&mut tx, &self.event_id.to_string(), tags).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save_specific_audience(&self, specific: bool) -> Result<(), Error> {
+        use common::shared::db;
+
+        let event_id_str = self.event_id.to_string();
+        sqlx::query!(
+            "UPDATE events SET specific_audience = ? WHERE event_id = ?",
+            specific,
+            event_id_str
+        )
+        .execute(db())
+        .await?;
+
         Ok(())
     }
 
@@ -1154,6 +1241,66 @@ impl EventField {
         Ok(EventField::new(event_id, EventFieldValue::Image(image)))
     }
 
+    async fn read_twitter_name(event_id: Ulid) -> Result<Self, Error> {
+        use common::shared::db;
+        let event_id_str = event_id.to_string();
+        let twitter_name = sqlx::query_scalar!(
+            "SELECT twitter_name FROM events WHERE event_id = ?",
+            event_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(EventField::new(
+            event_id,
+            EventFieldValue::TwitterName(twitter_name),
+        ))
+    }
+
+    async fn read_facebook_page(event_id: Ulid) -> Result<Self, Error> {
+        use common::shared::db;
+        let event_id_str = event_id.to_string();
+        let facebook_page = sqlx::query_scalar!(
+            "SELECT facebook_page FROM events WHERE event_id = ?",
+            event_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(EventField::new(
+            event_id,
+            EventFieldValue::FacebookPage(facebook_page),
+        ))
+    }
+
+    async fn read_instagram_page(event_id: Ulid) -> Result<Self, Error> {
+        use common::shared::db;
+        let event_id_str = event_id.to_string();
+        let instagram_page = sqlx::query_scalar!(
+            "SELECT instagram_page FROM events WHERE event_id = ?",
+            event_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(EventField::new(
+            event_id,
+            EventFieldValue::InstagramPage(instagram_page),
+        ))
+    }
+
+    async fn read_linkedin_page(event_id: Ulid) -> Result<Self, Error> {
+        use common::shared::db;
+        let event_id_str = event_id.to_string();
+        let linkedin_page = sqlx::query_scalar!(
+            "SELECT linkedin_page FROM events WHERE event_id = ?",
+            event_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(EventField::new(
+            event_id,
+            EventFieldValue::LinkedinPage(linkedin_page),
+        ))
+    }
+
     async fn read_image_credit(event_id: Ulid) -> Result<Self, Error> {
         use common::shared::db;
         let event_id_str = event_id.to_string();
@@ -1265,6 +1412,21 @@ impl EventField {
             .fetch_one(db())
             .await?;
         Ok(EventField::new(event_id, EventFieldValue::Cost(cost)))
+    }
+
+    async fn read_specific_audience(event_id: Ulid) -> Result<Self, Error> {
+        use common::shared::db;
+        let event_id_str = event_id.to_string();
+        let specific = sqlx::query_scalar!(
+            r#"SELECT specific_audience AS "specific: bool" FROM events WHERE event_id = ?"#,
+            event_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(EventField::new(
+            event_id,
+            EventFieldValue::SpecificAudience(specific),
+        ))
     }
 
     async fn read_limited_to(event_id: Ulid) -> Result<Self, Error> {
@@ -1485,6 +1647,18 @@ impl LoadStorePeered for EventField {
             EventFieldValue::ImageCredit(image_credit) => {
                 self.save_image_credit(image_credit).await
             }
+            EventFieldValue::TwitterName(twitter_name) => {
+                self.save_twitter_name(twitter_name).await
+            }
+            EventFieldValue::FacebookPage(facebook_page) => {
+                self.save_facebook_page(facebook_page).await
+            }
+            EventFieldValue::InstagramPage(instagram_page) => {
+                self.save_instagram_page(instagram_page).await
+            }
+            EventFieldValue::LinkedinPage(linkedin_page) => {
+                self.save_linkedin_page(linkedin_page).await
+            }
             EventFieldValue::HowToJoin(how_to_join) => self.save_how_to_join(how_to_join).await,
             EventFieldValue::PartOf(part_of) => self.save_part_of(part_of).await,
             EventFieldValue::LocationType(location_type) => {
@@ -1525,6 +1699,13 @@ impl LoadStorePeered for EventField {
                 self.save_choices(crate::choice::ChoiceList::Audience, slugs)
                     .await
             }
+            EventFieldValue::AudienceGroups(slugs) => {
+                self.save_choices(crate::choice::ChoiceList::AudienceGroup, slugs)
+                    .await
+            }
+            EventFieldValue::SpecificAudience(specific) => {
+                self.save_specific_audience(*specific).await
+            }
             EventFieldValue::TicketingBegins(ticketing_begins) => {
                 self.save_ticketing_begins(ticketing_begins).await
             }
@@ -1536,7 +1717,6 @@ impl LoadStorePeered for EventField {
             EventFieldValue::Location(location) => location.save(self.event_id).await,
             EventFieldValue::Admission(admission) => admission.save(self.event_id).await,
             EventFieldValue::Registration(registration) => registration.save(self.event_id).await,
-            EventFieldValue::Attendance(attendance) => attendance.save(self.event_id).await,
             EventFieldValue::OutcomesLabel(outcomes_label) => {
                 self.save_outcomes_label(outcomes_label).await
             }
@@ -1584,6 +1764,10 @@ impl LoadStorePeered for EventField {
             EventFieldType::Url => Self::read_url(event_id).await,
             EventFieldType::Image => Self::read_image(event_id).await,
             EventFieldType::ImageCredit => Self::read_image_credit(event_id).await,
+            EventFieldType::TwitterName => Self::read_twitter_name(event_id).await,
+            EventFieldType::FacebookPage => Self::read_facebook_page(event_id).await,
+            EventFieldType::InstagramPage => Self::read_instagram_page(event_id).await,
+            EventFieldType::LinkedinPage => Self::read_linkedin_page(event_id).await,
             EventFieldType::HowToJoin => Self::read_how_to_join(event_id).await,
             EventFieldType::PartOf => Self::read_part_of(event_id).await,
             EventFieldType::LocationType => Self::read_location_type(event_id).await,
@@ -1636,6 +1820,15 @@ impl LoadStorePeered for EventField {
                 )
                 .await
             }
+            EventFieldType::AudienceGroups => {
+                Self::read_choices(
+                    event_id,
+                    crate::choice::ChoiceList::AudienceGroup,
+                    EventFieldValue::AudienceGroups,
+                )
+                .await
+            }
+            EventFieldType::SpecificAudience => Self::read_specific_audience(event_id).await,
             EventFieldType::TicketingBegins => Self::read_ticketing_begins(event_id).await,
             EventFieldType::TicketUrl => Self::read_ticket_url(event_id).await,
             EventFieldType::Cost => Self::read_cost(event_id).await,
@@ -1656,12 +1849,6 @@ impl LoadStorePeered for EventField {
                 event_id,
                 EventFieldValue::Registration(
                     crate::event::registration::EventRegistration::read(event_id).await?,
-                ),
-            )),
-            EventFieldType::Attendance => Ok(EventField::new(
-                event_id,
-                EventFieldValue::Attendance(
-                    crate::event::attendance::EventAttendance::read(event_id).await?,
                 ),
             )),
             EventFieldType::Tags => Ok(EventField::new(

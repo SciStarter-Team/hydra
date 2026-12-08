@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SciStarter Feature Boxes</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <link rel="stylesheet" href="guide.css">
+  <!--
+  Feature boxes (components/dialog.css): the one box design that features an
+  event or a project, shown in a page and in a dialog. This page was
+  dialog.html, which now sends its visitors here.
+-->
+  <style>
+    .fb-sample {
+      margin-bottom: 28.8px;
+    }
+
+    .fb-openers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7.2px;
+      margin-bottom: 14.4px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="index.html">← All design pages</a>
+        <ol>
+          <li><a href="#in-a-page">In a page</a></li>
+          <li><a href="#in-a-dialog">In a dialog</a></li>
+          <li><a href="#rules">Rules</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+        <h1>Feature boxes</h1>
+        <p class="intro">A box that features one event or project: a picture, a heading, a few sentences and a button.</p>
+        <p>The same box works inline, as a section of a page, or inside a dialog that opens over the page. It has three
+          layouts. Colors, type and buttons follow the <a href="design-guide.html">Design Guide</a>.</p>
+
+        <section id="in-a-page">
+          <h2>In a page</h2>
+          <p>Inline, the box has a border, like any other box on a page.</p>
+
+          <h3 id="float">Picture beside the words</h3>
+          <p>The picture is shown whole, so use it for a logo, a poster or a picture that mustn’t be cropped.</p>
+          <div class="fb-sample">
+    <div class="ss-feature ss-feature--float">
+          <div class="ss-feature__body">
+            <div class="ss-feature__content">
+              <h4 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
+              <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
+              <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
+                questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
+                and interact throughout the universe.</p>
+              <p>Register to attend or receive a recording!</p>
+            </div>
+            <div class="ss-feature__img">
+              <img src="/-static/img/fpo/dialog-fpo.jpg" alt="Galaxies photographed by a space telescope" />
+            </div>
+          </div>
+          <div class="ss-feature__footer">
+            <a href="#" class="btn btn-primary">Register</a>
+          </div>
+        </div>
+          </div>
+
+          <h3 id="full">Picture filling its half</h3>
+          <p>The picture fills its half of the box and is cropped to fit, so use a photo whose subject sits in the middle. On a phone it becomes a band across the top.</p>
+          <div class="fb-sample">
+    <div class="ss-feature ss-feature--full">
+          <div class="ss-feature__body">
+            <div class="ss-feature__content">
+              <h4 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
+              <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
+              <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
+                questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
+                and interact throughout the universe.</p>
+              <p>Register to attend or receive a recording!</p>
+            </div>
+            <div class="ss-feature__img">
+              <img src="/-static/img/fpo/dialog-fpo.jpg" class="md:hidden" alt="Galaxies photographed by a space telescope" />
+              <img src="/-static/img/fpo/dialog-fpo2.jpg" class="hidden md:block" alt="Galaxies photographed by a space telescope" />
+            </div>
+          </div>
+          <div class="ss-feature__footer">
+            <a href="#" class="btn btn-primary">Register</a>
+          </div>
+        </div>
+          </div>
+
+          <h3 id="none">No picture</h3>
+          <p>For an announcement with nothing to show, or a picture that would only decorate.</p>
+          <div class="fb-sample">
+    <div class="ss-feature ss-feature--none">
+          <div class="ss-feature__body">
+            <div class="ss-feature__content">
+              <h4 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h4>
+              <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
+              <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
+                questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
+                and interact throughout the universe.</p>
+              <p>Register to attend or receive a recording!</p>
+            </div>
+          </div>
+          <div class="ss-feature__footer">
+            <a href="#" class="btn btn-primary">Register</a>
+          </div>
+        </div>
+          </div>
+        </section>
+
+        <section id="in-a-dialog">
+          <h2>In a dialog</h2>
+          <p>In a dialog, the box fills the dialog, which has a shadow instead of a border, over a dimmed page. A
+            dialog adds a Close button beside the main one, and closes too with the Escape key or a click outside it.</p>
+          <div class="fb-openers">
+            <button type="button" class="btn btn-secondary" data-open-dialog="dialog-float">Open: picture beside the
+              words</button>
+            <button type="button" class="btn btn-secondary" data-open-dialog="dialog-full">Open: picture filling its
+              half</button>
+            <button type="button" class="btn btn-secondary" data-open-dialog="dialog-none">Open: no picture</button>
+          </div>
+        </section>
+
+        <section id="rules">
+          <h2>Rules</h2>
+          <ul class="bullets">
+            <li>Feature one thing per box, with one main button: the thing to do (Register, Join, Watch). In a dialog,
+              Close follows it as a secondary button.</li>
+            <li>Keep the words short: a heading of one line or two, and three short paragraphs at most. A box that
+              needs more is a page.</li>
+            <li>The heading level follows the page's outline: in a page, the level of a section there (usually Heading
+              2); in a dialog, Heading 2.</li>
+            <li>The footer band is Sky Blue, with the button at its left, under the words.</li>
+            <li>Every picture needs alt text that says what it shows (see the Design Guide's <a
+                href="design-guide.html#alt-text">Alt text</a>).</li>
+            <li>Open a dialog only because someone asked to: a click on a button or a link that says what it opens.
+              Never open one by itself when a page loads.</li>
+          </ul>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog class="ss-feature-dialog" id="dialog-float" aria-label="Picture beside the words, in a dialog">
+    <div class="ss-feature ss-feature--float">
+        <div class="ss-feature__body">
+          <div class="ss-feature__content">
+            <h2 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h2>
+            <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
+            <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
+              questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
+              and interact throughout the universe.</p>
+            <p>Register to attend or receive a recording!</p>
+          </div>
+          <div class="ss-feature__img">
+            <img src="/-static/img/fpo/dialog-fpo.jpg" alt="Galaxies photographed by a space telescope" />
+          </div>
+        </div>
+        <div class="ss-feature__footer">
+          <a href="#" class="btn btn-primary">Register</a>
+          <button type="button" class="btn btn-secondary" data-close-dialog>Close</button>
+        </div>
+      </div>
+  </dialog>
+
+  <dialog class="ss-feature-dialog" id="dialog-full" aria-label="Picture filling its half, in a dialog">
+    <div class="ss-feature ss-feature--full">
+        <div class="ss-feature__body">
+          <div class="ss-feature__content">
+            <h2 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h2>
+            <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
+            <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
+              questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
+              and interact throughout the universe.</p>
+            <p>Register to attend or receive a recording!</p>
+          </div>
+          <div class="ss-feature__img">
+            <img src="/-static/img/fpo/dialog-fpo.jpg" class="md:hidden" alt="Galaxies photographed by a space telescope" />
+            <img src="/-static/img/fpo/dialog-fpo2.jpg" class="hidden md:block" alt="Galaxies photographed by a space telescope" />
+          </div>
+        </div>
+        <div class="ss-feature__footer">
+          <a href="#" class="btn btn-primary">Register</a>
+          <button type="button" class="btn btn-secondary" data-close-dialog>Close</button>
+        </div>
+      </div>
+  </dialog>
+
+  <dialog class="ss-feature-dialog" id="dialog-none" aria-label="No picture, in a dialog">
+    <div class="ss-feature ss-feature--none">
+        <div class="ss-feature__body">
+          <div class="ss-feature__content">
+            <h2 class="mb-1 text-lg text-primary-dark">Wrangling the Cosmos: Help Decode Galaxy Light with Redshift Wrangler</h2>
+            <p>Tuesday, October 8th, we are celebrating SPACE WEEK with our friends from Redshift Wrangler.</p>
+            <p>Join us for SciStarter LIVE at 2pm Eastern and meet the expert team behind Redshift Wrangler, ask your own
+              questions, and explore how we can read the light from distant galaxies to understand how they form, grow,
+              and interact throughout the universe.</p>
+            <p>Register to attend or receive a recording!</p>
+          </div>
+        </div>
+        <div class="ss-feature__footer">
+          <a href="#" class="btn btn-primary">Register</a>
+          <button type="button" class="btn btn-secondary" data-close-dialog>Close</button>
+        </div>
+      </div>
+  </dialog>
+
+  <script src="guide.js"></script>
+  <script>
+    window.designGuide.contents();
+
+    // Each opener shows its dialog; a dialog's Close button, or a click on the
+    // dimmed page around it, closes it. Escape closes it by itself.
+    document.addEventListener('click', function (event) {
+      var opener = event.target.closest('[data-open-dialog]');
+      if (opener) {
+        document.getElementById(opener.dataset.openDialog).showModal();
+        return;
+      }
+      var dialog = event.target.closest('dialog');
+      if (event.target.closest('[data-close-dialog]') || event.target === dialog) dialog.close();
+    });
+  </script>
+</body>
+
+</html>

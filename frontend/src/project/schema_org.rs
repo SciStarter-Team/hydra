@@ -63,12 +63,8 @@ pub fn project(project: &ProjectDetail, reviews: &[ReviewForDisplay]) -> Value {
         set("sameAs", json!(same_as));
     }
 
-    if !project.audience.is_empty() {
-        let audiences: Vec<Value> = project
-            .audience
-            .iter()
-            .map(|ages| json!({"@type": "Audience", "audienceType": ages.name}))
-            .collect();
+    let audiences = project.who.schema_org();
+    if !audiences.is_empty() {
         set("audience", Value::Array(audiences));
     }
     if !project.topics.is_empty() {
@@ -151,7 +147,7 @@ mod tests {
                     "parentOrganization": {"@type": "Organization", "name": "NASA"},
                     "areaServed": "Global, anywhere on the planet",
                     "sameAs": ["https://www.zooniverse.org/projects/inspector"],
-                    "audience": [{"@type": "Audience", "audienceType": "Adults"}],
+                    "audience": [{"@type": "PeopleAudience", "suggestedMinAge": 18}],
                     "knowsAbout": [
                         {"@type": "Thing", "name": "Physics"},
                         {"@type": "Thing", "name": "Astronomy & Space"},

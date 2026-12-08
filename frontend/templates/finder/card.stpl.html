@@ -68,7 +68,7 @@
     <% } %>
     <li>
       <%+ LineIcon::People.with_class("finder-card__icon") %>
-      <span class="finder-card__who"><%= event.who() %></span>
+      <span class="finder-card__who"><%= &event.who %></span>
     </li>
   </ul>
   <% } } %>

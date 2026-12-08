@@ -7,6 +7,7 @@ use common::{
 use ulid::Ulid;
 
 use crate::{
+    audience::SavedAudience,
     choice::{ChoiceList, ChoiceValue},
     contact::Contact,
     peering::LoadStorePeered,
@@ -65,6 +66,14 @@ pub struct EventAll {
     pub contacts: Box<[Contact]>,
     pub presenter: String,
     pub url: String,
+
+    /// Its social media accounts, as the forms save them
+    /// ([`crate::social_accounts`]).
+    pub twitter_name: String,
+    pub facebook_page: String,
+    pub instagram_page: String,
+    pub linkedin_page: String,
+
     pub image: String,
     pub image_credit: String,
     pub how_to_join: String,
@@ -85,12 +94,17 @@ pub struct EventAll {
     pub point: Option<String>,
 
     /// The slugs of the event's formats, programs or campaigns, kinds of
-    /// venue, topics and audiences, from the lists [`crate::choice`] keeps.
+    /// venue, topics, ages (`audience`) and audiences, from the lists
+    /// [`crate::choice`] keeps. Who it's for is [`crate::audience`]'s.
     pub formats: BTreeSet<String>,
     pub programs: BTreeSet<String>,
     pub venues: BTreeSet<String>,
     pub topics: BTreeSet<String>,
     pub audience: BTreeSet<String>,
+    pub audience_groups: BTreeSet<String>,
+
+    /// Whether it's for specific audiences, rather than open to everyone.
+    pub specific_audience: bool,
 
     /// When registration opens; never set for an event nobody registers
     /// for. See [`crate::event::registration`].
@@ -106,8 +120,8 @@ pub struct EventAll {
     /// The price or the suggested donation, once `admission` is answered;
     /// before, what it costs to attend, in the organizer's words.
     pub cost: String,
-    /// The group the event is limited to, in the organizer's words ("Library
-    /// cardholders"); empty when it's open to everyone.
+    /// More about who the event is for, in the organizer's words ("Members
+    /// only, others welcome"), which one open to everyone may have too.
     pub limited_to: String,
     pub outcomes_label: Option<String>,
     pub outcomes_link: Option<String>,
@@ -191,6 +205,16 @@ pub async fn persist_new_event(
 }
 
 impl EventAll {
+    /// Its social media accounts, as saved.
+    pub fn accounts(&self) -> crate::social_accounts::Accounts<'_> {
+        crate::social_accounts::Accounts {
+            facebook: &self.facebook_page,
+            instagram: &self.instagram_page,
+            linkedin: &self.linkedin_page,
+            x: &self.twitter_name,
+        }
+    }
+
     /// This event with what does not tell one version of it from another set
     /// aside, so that two versions are the same event exactly when their
     /// canonical forms are equal: the order of its editors, which orrery does
@@ -224,13 +248,32 @@ impl EventAll {
         }
     }
 
+    /// Who the event is for, as it's saved.
+    pub fn saved_audience(&self) -> SavedAudience {
+        SavedAudience {
+            specific: self.specific_audience,
+            groups: self.audience_groups.clone(),
+            ages: self.audience.clone(),
+            details: self.limited_to.clone(),
+        }
+    }
+
+    /// Save `audience` as who the event is for.
+    pub fn set_audience(&mut self, audience: SavedAudience) {
+        self.specific_audience = audience.specific;
+        self.audience_groups = audience.groups;
+        self.audience = audience.ages;
+        self.limited_to = audience.details;
+    }
+
     /// The lists an event picks from.
-    pub const LISTS: [ChoiceList; 5] = [
+    pub const LISTS: [ChoiceList; 6] = [
         ChoiceList::EventFormat,
         ChoiceList::EventProgram,
         ChoiceList::EventVenue,
         ChoiceList::Topic,
         ChoiceList::Audience,
+        ChoiceList::AudienceGroup,
     ];
 
     /// What the event picks from `list`, or `None` for a list events pick
@@ -242,6 +285,7 @@ impl EventAll {
             ChoiceList::EventVenue => Some(&self.venues),
             ChoiceList::Topic => Some(&self.topics),
             ChoiceList::Audience => Some(&self.audience),
+            ChoiceList::AudienceGroup => Some(&self.audience_groups),
             ChoiceList::Activity => None,
         }
     }
@@ -255,6 +299,7 @@ impl EventAll {
             ChoiceList::EventVenue => Some(&mut self.venues),
             ChoiceList::Topic => Some(&mut self.topics),
             ChoiceList::Audience => Some(&mut self.audience),
+            ChoiceList::AudienceGroup => Some(&mut self.audience_groups),
             ChoiceList::Activity => None,
         }
     }
@@ -325,7 +370,12 @@ impl LoadStorePeered for EventAll {
               "published_at",
               "admission",
               "registration",
-              "guid"
+              "guid",
+              "specific_audience",
+              "twitter_name",
+              "facebook_page",
+              "instagram_page",
+              "linkedin_page"
             )
             values (
               ?1,
@@ -384,7 +434,12 @@ impl LoadStorePeered for EventAll {
               ?40,
               ?41,
               ?42,
-              ?43
+              ?43,
+              ?44,
+              ?45,
+              ?46,
+              ?47,
+              ?48
             )"#,
             event_id,
             self.created,
@@ -429,6 +484,11 @@ impl LoadStorePeered for EventAll {
             admission,
             registration,
             self.guid,
+            self.specific_audience,
+            self.twitter_name,
+            self.facebook_page,
+            self.instagram_page,
+            self.linkedin_page,
         )
         .execute(&mut tx)
         .await?;
@@ -554,7 +614,9 @@ impl LoadStorePeered for EventAll {
                 facebook_event_url,
                 facebook_event_requested as "facebook_event_requested: bool",
                 also_online as "also_online: bool", ticket_url, cost, limited_to,
-                published_at, admission, registration, guid
+                published_at, admission, registration, guid,
+                specific_audience as "specific_audience: bool",
+                twitter_name, facebook_page, instagram_page, linkedin_page
             FROM events WHERE event_id = ?"#,
             event_id_str
         )
@@ -619,6 +681,8 @@ impl LoadStorePeered for EventAll {
         let venues = ChoiceValue::of_target(ChoiceList::EventVenue, &event_id_str).await?;
         let topics = ChoiceValue::of_target(ChoiceList::Topic, &event_id_str).await?;
         let audience = ChoiceValue::of_target(ChoiceList::Audience, &event_id_str).await?;
+        let audience_groups =
+            ChoiceValue::of_target(ChoiceList::AudienceGroup, &event_id_str).await?;
 
         Ok(EventAll {
             event_id,
@@ -644,6 +708,10 @@ impl LoadStorePeered for EventAll {
             contacts: contacts.into_boxed_slice(),
             presenter: event_row.presenter,
             url: event_row.url,
+            twitter_name: event_row.twitter_name,
+            facebook_page: event_row.facebook_page,
+            instagram_page: event_row.instagram_page,
+            linkedin_page: event_row.linkedin_page,
             image: event_row.image,
             image_credit: event_row.image_credit,
             how_to_join: event_row.how_to_join,
@@ -671,6 +739,8 @@ impl LoadStorePeered for EventAll {
             venues,
             topics,
             audience,
+            audience_groups,
+            specific_audience: event_row.specific_audience,
             ticketing_begins: event_row
                 .ticketing_begins
                 .map(|s| TimeString::try_from(s))

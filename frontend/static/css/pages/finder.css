@@ -2,9 +2,11 @@
    src/search/events.rs), in the detail pages' look, ported from orrery's
    (templates/finder/page.css there): their tokens, resets, links, primary
    button and dialogs are pages/detail.css's, shared through
-   `:is(#detail-page, #finder-page)`. Below 768px, the form and then the
-   results; above, the form in a column beside them. As there, every rule
-   hangs off the page's id, to outrank the site's own element styles. */
+   `:is(#detail-page, #finder-page)`. Below 1024px, the form and then the
+   results; above, the form in a column beside them. A phone held sideways
+   is wider than 768px but too short for the column: past the form, it would
+   be an empty strip beside two cards. As there, every rule hangs off the
+   page's id, to outrank the site's own element styles. */
 
 /* The end of the page's content is 64px above the footer, which adds no
    space of its own, as on orrery's finders. A word too long for its line
@@ -116,11 +118,19 @@
     #finder-page .finder__wrapper {
         padding: 32px 24px 64px;
     }
+}
 
+@media (min-width: 1024px) {
     #finder-page .finder__columns {
         grid-template-columns: 300px minmax(0, 1fr);
         align-items: start;
     }
+}
+
+/* The cards' columns follow the width the results have, whether or not
+   the form is beside them. */
+#finder-page .finder__results {
+    container-type: inline-size;
 }
 
 /* The form */
@@ -258,8 +268,14 @@
     cursor: pointer;
 }
 
-#finder-page .finder__locate:hover {
+#finder-page .finder__locate:active {
     text-decoration: underline;
+}
+
+@media (hover: hover) {
+    #finder-page .finder__locate:hover {
+        text-decoration: underline;
+    }
 }
 
 #finder-page .finder__icon {
@@ -339,10 +355,22 @@
     cursor: pointer;
 }
 
-#finder-page a.finder__secondary:hover,
-#finder-page button.finder__secondary:hover {
-    background: var(--detail-tint);
+/* Pressed, or hovered where a pointer hovers, it fills as the small
+   buttons do (pages/detail.css). */
+#finder-page :is(a, button).finder__secondary:active {
+    border-color: var(--detail-action-dark);
+    background: var(--detail-action-dark);
+    color: #fff;
     text-decoration: none;
+}
+
+@media (hover: hover) {
+    #finder-page :is(a, button).finder__secondary:hover {
+        border-color: var(--detail-action-dark);
+        background: var(--detail-action-dark);
+        color: #fff;
+        text-decoration: none;
+    }
 }
 
 /* On a phone, where the form comes before the results, it's kept short. */
@@ -627,9 +655,16 @@
     }
 }
 
-#finder-page .finder__pager a:hover {
+#finder-page .finder__pager a:active {
     background: var(--detail-tint);
     text-decoration: none;
+}
+
+@media (hover: hover) {
+    #finder-page .finder__pager a:hover {
+        background: var(--detail-tint);
+        text-decoration: none;
+    }
 }
 
 #finder-page .finder__pager [aria-current] {
@@ -659,8 +694,8 @@
     margin-top: 8px;
 }
 
-/* Cards: one column, two from 600px, three where the results are wide.
-   Each card takes four of the grid's rows as its own, one for each of its
+/* Cards: one column, two where the results are 560px wide, three from
+   720px (a card about 220px wide). Each card takes four of the grid's rows as its own, one for each of its
    parts (picture, credit, title, details), so each part's row is as tall as
    the tallest of that part across the row of cards: the parts start level
    whatever the titles' lengths, and nothing is held open where no card
@@ -675,13 +710,13 @@
     margin-bottom: -32px;
 }
 
-@media (min-width: 600px) {
+@container (min-width: 560px) {
     #finder-page .finder__grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
-@media (min-width: 1100px) {
+@container (min-width: 720px) {
     #finder-page .finder__grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
@@ -838,8 +873,14 @@
     color: var(--detail-heading);
 }
 
-#finder-page .finder-card__title a:hover {
+#finder-page .finder-card__title a:active {
     color: var(--detail-action-dark);
+}
+
+@media (hover: hover) {
+    #finder-page .finder-card__title a:hover {
+        color: var(--detail-action-dark);
+    }
 }
 
 #finder-page .finder-card__rows > div {

@@ -263,7 +263,12 @@ mod tests {
             handle: Some(String::from("@birder")),
         });
 
-        for value in ["@birder", "birder", "https://www.instagram.com/birder/", "instagram.com/birder?igsh=x"] {
+        for value in [
+            "@birder",
+            "birder",
+            "https://www.instagram.com/birder/",
+            "instagram.com/birder?igsh=x",
+        ] {
             check!(Network::Instagram.link(value) == birder, "{value:?}");
         }
 
@@ -272,7 +277,12 @@ mod tests {
             handle: Some(String::from("@birder_1")),
         });
 
-        for value in ["@birder_1", "birder_1", "https://twitter.com/birder_1", "https://x.com/birder_1/status/9"] {
+        for value in [
+            "@birder_1",
+            "birder_1",
+            "https://twitter.com/birder_1",
+            "https://x.com/birder_1/status/9",
+        ] {
             check!(Network::X.link(value) == on_x, "{value:?}");
         }
     }
@@ -296,7 +306,9 @@ mod tests {
                 })
         );
         check!(
-            Network::Web.link("example.org/blog").map(|account| account.href)
+            Network::Web
+                .link("example.org/blog")
+                .map(|account| account.href)
                 == Some(String::from("https://example.org/blog"))
         );
 

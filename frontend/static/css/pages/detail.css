@@ -14,7 +14,7 @@
     --detail-accent: var(--color-primary);           /* icons and accents only (~3:1) */
     --detail-coral: #EE4323;                         /* the date's icon only (~3:1) */
     --detail-action: var(--color-primary-action);    /* buttons, links on white */
-    --detail-action-dark: #004B5C;                   /* hover, links on the tint */
+    --detail-action-dark: #02667C;                   /* primary-action-dark: hover, links on the tint */
     --detail-heading: var(--color-primary-dark);
     --detail-tint: var(--color-primary-light);
     --detail-line: var(--color-linework);
@@ -58,21 +58,25 @@
     text-underline-offset: 2px;
 }
 
-:is(#detail-page, #finder-page) a:hover,
-:is(#detail-page, #finder-page) .detail__prose a {
+/* A button's or a link's hover look shows only where a pointer hovers: on
+   a touch screen it would stay after a tap, until the next tap elsewhere.
+   A press shows it everywhere, for as long as the finger or button is down.
+   Focus shows as an outline (below), never as this look. */
+:is(#detail-page, #finder-page) .detail__prose a,
+:is(#detail-page, #finder-page) a:active {
     color: var(--detail-action-dark);
     text-decoration: underline;
 }
 
-:is(#detail-page, #finder-page) .detail__prose a {
-    color: var(--detail-action);
+@media (hover: hover) {
+    :is(#detail-page, #finder-page) a:hover {
+        color: var(--detail-action-dark);
+        text-decoration: underline;
+    }
 }
 
-:is(#detail-page, #finder-page) a:focus-visible,
-:is(#detail-page, #finder-page) button:focus-visible,
-:is(#detail-page, #finder-page) summary:focus-visible {
-    outline: 3px solid var(--detail-heading);
-    outline-offset: 2px;
+:is(#detail-page, #finder-page) .detail__prose a {
+    color: var(--detail-action);
 }
 
 /* The design guide's reading width, 960px, inside the page edges. */
@@ -327,10 +331,122 @@
     cursor: pointer;
 }
 
-:is(#detail-page, #finder-page) a.detail__primary:hover,
-:is(#detail-page, #finder-page) button.detail__primary:hover {
+:is(#detail-page, #finder-page) :is(a, button).detail__primary:active {
     background: var(--detail-action-dark);
     color: #fff;
+}
+
+@media (hover: hover) {
+    :is(#detail-page, #finder-page) :is(a, button).detail__primary:hover {
+        background: var(--detail-action-dark);
+        color: #fff;
+    }
+}
+
+/* The bar along the window's foot, which offers the page's button, on a
+   phone always and wider while the panel's is out of sight
+   (detail-page.js), as Eventbrite's pages do:
+   what it's for, on the left, and the button, on the right, in line with
+   the page's own edges. It slides into view when it's shown
+   (`data-shown`), and out of it, shadow and all, before it's hidden; it
+   fades instead for a visitor who asks for less motion. It sits beside
+   the signed-in navigation's sidebar and above its bar, and keeps clear of
+   whatever of the room the window's foot keeps for the system (a phone's
+   home indicator) that bar doesn't already cover. Both are read from the
+   navigation's own measures (logged-in-nav.css), so the bar follows
+   wherever they go. While it shows, the page's foot keeps clear of it,
+   and so does anything else fixed to the window's foot
+   (--detail-bar-height: Flower's launcher). */
+body:has(#detail-page) {
+    --detail-bar-row: 48px;     /* the button's height */
+    --detail-bar-room: 10px;
+    --detail-bar-safe: max(0px, env(safe-area-inset-bottom, 0px) - var(--logged-in-bar-height, 0px));
+}
+
+body:has(#detail-page .detail__bar[data-shown]) {
+    --detail-bar-height: calc(var(--detail-bar-row) + 2 * var(--detail-bar-room) + 1px);
+    padding-bottom: calc(var(--detail-bar-height) + var(--detail-bar-safe));
+}
+
+#detail-page .detail__bar {
+    position: fixed;
+    left: var(--logged-in-sidebar-width, 0px);
+    right: 0;
+    bottom: var(--logged-in-bar-height, 0px);
+    z-index: 100;
+    padding: var(--detail-bar-room) 0 calc(var(--detail-bar-room) + var(--detail-bar-safe));
+    border-top: 1px solid var(--detail-line);
+    background: #fff;
+    box-shadow: 0 -2px 12px rgba(35, 40, 78, 0.12);
+    visibility: hidden;
+    transform: translateY(calc(100% + 16px));
+    transition: transform 0.2s ease-in, visibility 0s linear 0.2s;
+}
+
+#detail-page .detail__bar[data-shown] {
+    visibility: visible;
+    transform: none;
+    transition: transform 0.25s ease-out, visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #detail-page .detail__bar {
+        opacity: 0;
+        transform: none;
+        transition: opacity 0.15s linear, visibility 0s linear 0.15s;
+    }
+
+    #detail-page .detail__bar[data-shown] {
+        opacity: 1;
+        transition: opacity 0.15s linear, visibility 0s;
+    }
+}
+
+#detail-page .detail__bar-inner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: 1008px;
+    min-height: var(--detail-bar-row);
+    margin: 0 auto;
+    padding-inline: 16px;
+}
+
+#detail-page .detail__bar-info {
+    flex: 1;
+    min-width: 0;
+}
+
+#detail-page :is(.detail__bar-title, .detail__bar-line) {
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+#detail-page .detail__bar-title {
+    color: var(--detail-heading);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+}
+
+#detail-page .detail__bar-line {
+    color: var(--detail-muted);
+    font-size: 14px;
+    line-height: 20px;
+}
+
+#detail-page .detail__bar :is(a, button).detail__primary {
+    flex: none;
+    width: auto;
+    margin: 0;
+}
+
+@media (min-width: 768px) {
+    #detail-page .detail__bar-inner {
+        padding-inline: 24px;
+    }
 }
 
 /* The design guide's small button, for a minor action that stands on its
@@ -358,12 +474,20 @@
     cursor: pointer;
 }
 
-:is(#detail-page, #finder-page) a.detail__small-button:hover,
-:is(#detail-page, #finder-page) button.detail__small-button:hover {
+:is(#detail-page, #finder-page) :is(a, button).detail__small-button:active {
     border-color: var(--detail-action-dark);
     background: var(--detail-action-dark);
     color: #fff;
     text-decoration: none;
+}
+
+@media (hover: hover) {
+    :is(#detail-page, #finder-page) :is(a, button).detail__small-button:hover {
+        border-color: var(--detail-action-dark);
+        background: var(--detail-action-dark);
+        color: #fff;
+        text-decoration: none;
+    }
 }
 
 #detail-page .detail__actions {
@@ -392,8 +516,14 @@
     cursor: pointer;
 }
 
-#detail-page .detail__link-action:hover {
+#detail-page .detail__link-action:active {
     text-decoration: underline;
+}
+
+@media (hover: hover) {
+    #detail-page .detail__link-action:hover {
+        text-decoration: underline;
+    }
 }
 
 #detail-page .detail__link-action .detail__icon {
@@ -425,6 +555,12 @@
     #detail-page .detail__main > .detail__section:first-child h2 {
         margin-top: 32px;
     }
+}
+
+/* What its writer typed: a long address or word in it breaks rather than
+   widen the page past a phone's screen. */
+#detail-page .detail__prose {
+    overflow-wrap: anywhere;
 }
 
 #detail-page .detail__prose p,
@@ -897,6 +1033,17 @@
     color: var(--detail-heading);
 }
 
+/* Where and who can participate, under the facts: the event page's rows,
+   each led by its icon. */
+#detail-page .project__where-who {
+    padding-top: 14px;
+    border-top: 1px solid var(--detail-line);
+}
+
+#detail-page .project__where-who > .detail__fact:last-child {
+    margin-bottom: 0;
+}
+
 /* The details */
 
 #detail-page .project__body > .detail__section:first-child h2 {
@@ -1038,8 +1185,14 @@
     cursor: pointer;
 }
 
-#detail-page .project__question:hover {
+#detail-page .project__question:active {
     background: var(--detail-action);
+}
+
+@media (hover: hover) {
+    #detail-page .project__question:hover {
+        background: var(--detail-action);
+    }
 }
 
 #detail-page .project__links li .detail__link-action {
@@ -1150,8 +1303,14 @@
     cursor: pointer;
 }
 
-#detail-page .project__button:hover {
+#detail-page .project__button:active {
     background: var(--detail-action-dark);
+}
+
+@media (hover: hover) {
+    #detail-page .project__button:hover {
+        background: var(--detail-action-dark);
+    }
 }
 
 /* A finger needs 44px; a pointer, from tablet widths up, does with less. */
@@ -1178,8 +1337,14 @@
     cursor: pointer;
 }
 
-#detail-page .project__inline-button:hover {
+#detail-page .project__inline-button:active {
     text-decoration: underline;
+}
+
+@media (hover: hover) {
+    #detail-page .project__inline-button:hover {
+        text-decoration: underline;
+    }
 }
 
 #detail-page .project__problem {
@@ -1196,4 +1361,12 @@
 
 #detail-page .project__leaving {
     font-weight: 600;
+}
+
+/* The Share control is the share widget's (/-widget/share.js): until the
+   script defines it, the button inside would do nothing, so it isn't shown.
+   A page whose script never loads offers no sharing rather than a button
+   that does nothing. */
+scistarter-share:not(:defined) {
+    display: none;
 }

@@ -5,8 +5,8 @@
 //! for an edit. A saved value left as it was is kept just so, even when a new
 //! event would be refused it, as orrery's event form keeps it: a date that
 //! has passed, a missing cover image, an event without topics, a price never
-//! given, the ages of an event for everyone, deprecated event types, staff's
-//! own tags, and when registration opens.
+//! given, an event saved without ages, deprecated event types and
+//! audiences, staff's own tags, and when registration opens.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +20,7 @@ use ulid::Ulid;
 
 use super::values::EventForm;
 use crate::{
+    audience::form::{AudienceAnswers, AudienceChoices},
     choice::{ChoiceList, ChoiceValue, NOTHING_KEPT},
     component::floating_field::{FormError, FormErrors},
     contact::{Contact, ContactRole},
@@ -27,13 +28,14 @@ use crate::{
         EventInstance,
         admission::{Admission, EventAdmission},
         all::EventAll,
-        attendance::{Attendance, EventAttendance},
         description::whole_description,
         location::{EventLocation, LocationInput, SavedAddress, answered_venue},
         rules::{self, DateRow, Refusal, RowReading},
     },
     peering::LoadStorePeered,
     project::location::{LocationMode, PlaceGiven},
+    rewrite::Described,
+    social_accounts::Account,
 };
 
 /// What a submission of the form is judged against.
@@ -108,6 +110,13 @@ impl Original {
             .unwrap_or(NOTHING_KEPT)
     }
 
+    /// Who it was saved for, as its form asked it, with `choices` the lists
+    /// it's asked from.
+    pub fn saved_audience(&self, choices: &AudienceChoices) -> Option<AudienceAnswers> {
+        self.saved()
+            .map(|saved| AudienceAnswers::saved(&saved.event.saved_audience(), &choices.bands))
+    }
+
     /// The answer to "Admission" it was saved with, which goes on being
     /// offered.
     pub fn kept_admission(&self) -> Option<Admission> {
@@ -125,7 +134,8 @@ impl Original {
 /// saves, without what's asked of it from its lists ([`pick_choices`]), and,
 /// for a new event, without who made it, its contact, or its exchange; or
 /// say everything there is to fix. Someone who is staff (`is_staff`) sets
-/// staff's own tags; anyone else keeps those saved.
+/// staff's own tags; anyone else keeps those saved. Who it's for is chosen
+/// from `audience`.
 ///
 /// Every check the form makes is here (the form is `novalidate`), in the
 /// order orrery's event form makes the same checks in its `check`: the name;
@@ -139,6 +149,7 @@ pub fn build(
     form: &EventForm,
     original: &Original,
     is_staff: bool,
+    audience: &AudienceChoices,
 ) -> Result<EventAll, FormErrors> {
     let mut errors = FormErrors::new();
 
@@ -239,21 +250,13 @@ pub fn build(
     );
     errors.take(rules::description(&form.description).map_err(refused));
 
-    // Who can participate, the section after "Event details". The ages
-    // ticked are read against their list, and an event ticking none given
-    // its ages, once it's built.
-    let stored_attendance = original.saved().map(|saved| EventAttendance {
-        limited_to: saved.event.limited_to.clone(),
-        ages: saved.event.audience.clone(),
-    });
-    let attendance = errors.take(
-        rules::attendance(
-            form.attendance,
-            &form.limited_to,
-            form.audience.iter().cloned().collect(),
-            stored_attendance.as_ref(),
-        )
-        .map_err(refused),
+    // Who can participate, the section after "Event details".
+    let answers = form.audience_answers();
+    answers.check(
+        &mut errors,
+        Described::Event,
+        audience,
+        original.saved_audience(audience).as_ref(),
     );
 
     let stored_ticket_url = original.stored(|event| event.ticket_url.as_str());
@@ -270,6 +273,13 @@ pub fn build(
     errors.take(
         rules::ticket_link(ticket_url, form.registration, stored_ticket_url).map_err(refused),
     );
+
+    // Its social media accounts, the last of "Event links & registration".
+    let accounts = form.accounts();
+    let saved_accounts = original.saved().map(|saved| saved.event.accounts());
+    accounts.check(&mut errors, |account| {
+        saved_accounts.is_none_or(|saved| saved.get(account).trim() != accounts.get(account).trim())
+    });
 
     let stored_admission = original.saved().map(|saved| EventAdmission {
         admission: saved.event.admission,
@@ -298,8 +308,7 @@ pub fn build(
     );
 
     // A check that settles a value told what was wrong with it.
-    let (Some(mode), Some(admission), Some(ticketing_begins), Some(attendance)) =
-        (mode, admission, ticketing_begins, attendance)
+    let (Some(mode), Some(admission), Some(ticketing_begins)) = (mode, admission, ticketing_begins)
     else {
         return Err(errors);
     };
@@ -327,6 +336,11 @@ pub fn build(
     event.image = form.image.trim().to_string();
     event.image_credit = form.image_credit.trim().to_string();
     event.url = form.url.trim().to_string();
+    // The accounts as they're saved, whichever way they were typed.
+    event.facebook_page = Account::Facebook.kept(&form.facebook_page);
+    event.instagram_page = Account::Instagram.kept(&form.instagram_page);
+    event.linkedin_page = Account::LinkedIn.kept(&form.linkedin_page);
+    event.twitter_name = Account::X.kept(&form.twitter_name);
     event.ticket_url = ticket_url.to_string();
     event.registration = form.registration;
     event.ticketing_begins = kept_opening(
@@ -335,8 +349,7 @@ pub fn build(
     );
     event.admission = admission.admission;
     event.cost = admission.cost;
-    event.limited_to = attendance.limited_to;
-    event.audience = attendance.ages;
+    event.set_audience(answers.saves(audience, original.kept(ChoiceList::AudienceGroup)));
     event.tags = crate::tag::as_set_by(
         crate::tag::split(&form.tags),
         saved
@@ -371,7 +384,7 @@ pub fn build(
 
 /// What `event` picks from each of its lists, as `form` ticks them: only the
 /// values each list knows, with what `original` was saved picking kept
-/// though since deprecated; and a new event's ages, when it names none.
+/// though since deprecated. Who it's for is settled as it's built.
 pub async fn pick_choices(
     event: &mut EventAll,
     form: &EventForm,
@@ -392,18 +405,6 @@ pub async fn pick_choices(
     )
     .await?;
 
-    let ages = ChoiceValue::known(
-        ChoiceList::Audience,
-        std::mem::take(&mut event.audience),
-        original.kept(ChoiceList::Audience),
-    )
-    .await?;
-    event.audience = match original {
-        Original::New => {
-            crate::event::ages_for_new_event(Attendance::of(&event.limited_to), ages).await?
-        }
-        Original::Saved(_) => ages,
-    };
     Ok(())
 }
 

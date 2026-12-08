@@ -1,0 +1,426 @@
+/* What the design pages (design-guide.html, icons.html, feature-boxes.html)
+   share: their layout, contents list, specimens, tables and the buttons that
+   copy a value. */
+
+.dg-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28.8px;
+}
+
+@media (min-width: 1024px) {
+  .dg-layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 57.6px;
+  }
+
+  .dg-toc {
+    position: sticky;
+    top: 28.8px;
+    align-self: start;
+    max-height: calc(100vh - 57.6px);
+    overflow-y: auto;
+  }
+}
+
+.dg-toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dg-toc li {
+  margin: 0 0 7.2px;
+  max-width: none;
+  font-size: 15px;
+}
+
+/* Each section's subsections, under it. */
+.dg-toc ol ol {
+  margin: 3.6px 0 0;
+  padding-left: 14.4px;
+}
+
+.dg-toc ol ol li {
+  margin-bottom: 3.6px;
+  font-size: 13.5px;
+}
+
+/* A link to a heading, to copy: shown when the heading is pointed at or
+   the link has focus. */
+.dg-anchor {
+  margin-left: 0.25em;
+  font-weight: 400;
+  color: var(--color-primary-action);
+  text-decoration: none;
+  opacity: 0;
+}
+
+h2:hover>.dg-anchor,
+h3:hover>.dg-anchor,
+.dg-anchor:focus-visible {
+  opacity: 1;
+}
+
+@media print {
+  .dg-anchor {
+    display: none;
+  }
+}
+
+.dg-main {
+  min-width: 0;
+  max-width: 960px;
+}
+
+.dg-main>section {
+  margin-bottom: 72px;
+  scroll-margin-top: 14.4px;
+}
+
+.dg-back {
+  font-size: 15px;
+  display: inline-block;
+  margin-bottom: 14.4px;
+}
+
+.dg-essentials {
+  display: grid;
+  gap: 14.4px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 640px) {
+  .dg-essentials {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dg-essentials li {
+  margin: 0;
+  padding: 14.4px;
+  border: 1px solid var(--color-linework);
+  border-radius: 4px;
+  max-width: none;
+}
+
+.dg-essentials b {
+  display: block;
+  color: var(--color-primary-dark);
+}
+
+.dg-specimen {
+  border-top: 1px solid var(--color-linework);
+  padding: 21.6px 0 14.4px;
+}
+
+.dg-specimen-sample>* {
+  margin-top: 0;
+}
+
+.dg-spec {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-neutral-dark);
+  margin: 0;
+}
+
+.dg-spec span+span::before {
+  content: " · ";
+  color: var(--color-neutral-mid);
+}
+
+.dg-swatches {
+  display: grid;
+  gap: 21.6px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 28.8px;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 640px) {
+  .dg-swatches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .dg-swatches {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.dg-swatches>li {
+  margin: 0;
+  max-width: none;
+  display: flex;
+  gap: 14.4px;
+  align-items: flex-start;
+}
+
+.dg-chip {
+  flex: 0 0 64px;
+  height: 64px;
+  border-radius: 4px;
+  border: 1px solid var(--color-neutral-light);
+}
+
+.dg-swatch-text {
+  font-size: 15px;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.dg-swatch-text strong {
+  display: block;
+  font-size: 18px;
+  color: var(--color-primary-dark);
+}
+
+.dg-token {
+  color: var(--color-neutral-mid);
+  font-size: 12.5px;
+}
+
+.dg-copy {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  background: none;
+  border: 1px solid var(--color-linework);
+  border-radius: 4px;
+  padding: 0 5.4px;
+  margin: 1px 0;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+}
+
+.dg-copy:hover {
+  border-color: var(--color-primary-action);
+}
+
+.dg-copy:focus-visible {
+  outline: 2px solid var(--color-primary-action);
+  outline-offset: 1px;
+}
+
+.dg-scroll {
+  overflow-x: auto;
+  margin-bottom: 28.8px;
+}
+
+.dg-table {
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.4;
+  width: 100%;
+}
+
+.dg-table th,
+.dg-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 7.2px 10.8px;
+  border-bottom: 1px solid var(--color-linework);
+}
+
+.dg-table th {
+  color: var(--color-primary-dark);
+  font-weight: 700;
+}
+
+.dg-table td p {
+  font-size: 15px;
+  margin: 0;
+}
+
+.dg-matrix th,
+.dg-matrix td {
+  text-align: center;
+  border: 1px solid var(--color-linework);
+}
+
+.dg-matrix th[scope="row"] {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dg-matrix td {
+  padding: 0;
+  min-width: 92px;
+}
+
+.dg-cell {
+  padding: 7.2px;
+  line-height: 1.3;
+}
+
+.dg-cell-sample {
+  font-size: 22px;
+  font-weight: 700;
+  display: block;
+}
+
+.dg-cell-ratio {
+  font-size: 12.5px;
+  display: block;
+}
+
+.dg-verdict {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: #fff;
+  color: #000;
+  padding: 2px 0;
+}
+
+.dg-verdict[data-level="avoid"] {
+  text-decoration: line-through;
+  color: var(--color-neutral-mid);
+}
+
+.dg-panels {
+  display: grid;
+  gap: 28.8px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 28.8px;
+}
+
+@media (min-width: 768px) {
+  .dg-panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dg-panel-wrap>p:first-child {
+  font-weight: 700;
+  margin-bottom: 7.2px;
+}
+
+.dg-checks {
+  list-style: none;
+  margin: 7.2px 0 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+
+.dg-checks li {
+  margin: 0;
+  max-width: none;
+}
+
+.dg-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14.4px;
+  align-items: center;
+  margin-bottom: 14.4px;
+}
+
+.dg-note {
+  font-size: 15px;
+  color: var(--color-neutral-dark);
+}
+
+/* A row of hover copies: shown, but not something to point at or tab to.
+   They take their look at once, with no transition to measure midway. */
+.dg-hover-row {
+  pointer-events: none;
+}
+
+.dg-hover,
+.dg-hover * {
+  transition: none !important;
+}
+
+.dg-sample-label {
+  font-size: 12.5px;
+  color: var(--color-neutral-dark);
+  min-width: 4.5em;
+}
+
+/* A layout sample: how buttons sit, in a box of its own. */
+.dg-layout-sample {
+  border: 1px dashed var(--color-linework);
+  border-radius: 4px;
+  padding: 14.4px;
+  margin-bottom: 14.4px;
+  max-width: 36em;
+}
+
+.dg-layout-sample--wide {
+  max-width: none;
+}
+
+.dg-table td .dg-note {
+  margin: 3.6px 0 0;
+}
+
+#breakpoints tr.dg-current td {
+  background: var(--color-primary-light);
+}
+
+.dg-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A sample of a page part drawn by the detail look (pages/detail.css), whose
+   rules hang off #detail-page: the event panel, at the panel's width, and
+   the action bar, in place rather than fixed to the window's foot. */
+#detail-page.dg-detail-sample {
+  border: 1px dashed var(--color-linework);
+  border-radius: 4px;
+  padding: 14.4px;
+  margin-bottom: 14.4px;
+}
+
+#detail-page.dg-detail-sample .detail__panel {
+  max-width: 360px;
+}
+
+#detail-page.dg-detail-sample .dg-sample-label {
+  margin: 21.6px 0 7.2px;
+}
+
+#detail-page .dg-bar-sample .detail__bar {
+  position: static;
+  visibility: visible;
+  transform: none;
+  transition: none;
+  max-width: 420px;
+}
+
+/* A list of suggestions, in place rather than dropped down under a field. */
+.dg-states .place-search-results {
+  position: static;
+  box-shadow: none;
+  max-height: none;
+  min-width: 14em;
+}
+
+.dg-states td {
+  vertical-align: middle;
+}
+
+/* Code to paste, shown as it's pasted. */
+.dg-snippet {
+  margin: 7.2px 0;
+  padding: 10.8px;
+  overflow-x: auto;
+  border: 1px solid var(--color-linework);
+  border-radius: 4px;
+  background: var(--color-neutral-xlight);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

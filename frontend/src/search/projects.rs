@@ -10,12 +10,11 @@ use sailfish::TemplateOnce;
 
 use super::{
     card::{Card, FinderCard, cards},
-    link::choice_param,
     location,
     pager::Pager,
     params::FinderParams,
     query::{Filter, FinderQuery, Sort},
-    view::{Chip, SearchLog, address},
+    view::{Chip, ChoiceChecks, SearchLog, address},
 };
 use crate::{
     choice::{ChoiceList, ChoiceLists, ChoiceValue},
@@ -175,16 +174,11 @@ impl Narrowing {
         }
     }
 
-    /// The parameter the form gives its values as.
-    fn name(self) -> &'static str {
-        choice_param(self.list())
-    }
-
     fn legend(self) -> &'static str {
         match self {
             Narrowing::Topics => "Topics",
             Narrowing::Activities => "Activities",
-            Narrowing::Audience => "Good for",
+            Narrowing::Audience => "Ages",
         }
     }
 
@@ -204,14 +198,6 @@ impl Narrowing {
             Narrowing::Audience => &mut query.audience,
         }
     }
-}
-
-/// One list the form offers to narrow by.
-struct ChoiceField<'a> {
-    legend: &'static str,
-    name: &'static str,
-    offered: Vec<&'a ChoiceValue>,
-    chosen: &'a [String],
 }
 
 /// The Project Finder page.
@@ -432,24 +418,17 @@ struct ProjectFinder {
 }
 
 impl ProjectFinder {
-    /// The lists the form offers, each with what it offers: every value
-    /// not retired, and any retired one the search asked for.
-    fn choice_fields(&self) -> Vec<ChoiceField<'_>> {
+    /// The lists the form offers to narrow by.
+    fn choice_fields(&self) -> Vec<ChoiceChecks<'_>> {
         Narrowing::ALL
             .into_iter()
             .map(|narrowing| {
-                let chosen = narrowing.of(&self.query);
-                ChoiceField {
-                    legend: narrowing.legend(),
-                    name: narrowing.name(),
-                    offered: self
-                        .lists
-                        .get(narrowing.list())
-                        .iter()
-                        .filter(|value| value.deprecated.is_none() || chosen.contains(&value.slug))
-                        .collect(),
-                    chosen,
-                }
+                ChoiceChecks::of(
+                    narrowing.list(),
+                    narrowing.legend(),
+                    &self.lists,
+                    narrowing.of(&self.query),
+                )
             })
             .filter(|field| !field.offered.is_empty())
             .collect()
@@ -604,6 +583,9 @@ mod tests {
             position: 1,
             orrery_id: Some(12),
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         }]);
         let query = FinderQuery {
             topic: vec!["ocean".into(), "gone".into()],

@@ -107,10 +107,7 @@ pub struct PlaceGiven<'a> {
 /// Which form's location section a place is given in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaceOf {
-    /// An event's, where the words typed in the place search are used as the
-    /// venue name, as orrery's event forms use them.
     Event,
-    /// A project's, where they are used as the address.
     Project,
 }
 
@@ -121,48 +118,27 @@ impl PlaceOf {
             PlaceOf::Project => "project",
         }
     }
-
-    /// What the words typed in the place search are used as.
-    pub fn typed_as(self) -> &'static str {
-        match self {
-            PlaceOf::Event => "venue name",
-            PlaceOf::Project => "address",
-        }
-    }
-
-    /// The field the words typed in the place search are used as.
-    pub fn typed_into(self) -> &'static str {
-        match self {
-            PlaceOf::Event => "location_name",
-            PlaceOf::Project => "address",
-        }
-    }
 }
 
-/// Why an in-person event or project given neither an address nor a city
-/// can't be saved, or `None` when it has one. An event's venue named without
-/// either (as the words typed in the place search are used) still needs its
-/// address; words left in the search were never picked or used, so the
-/// reason then says to do one or the other.
+/// Why an event or project held at one place given neither an address nor
+/// a city can't be saved, or `None` when it has one. A venue named without
+/// either (as the words typed in the place search are used, as orrery's
+/// forms use them) still needs its address; words left in the search were
+/// never picked or used, so the reason then says to do one or the other.
 pub fn missing_place(place: PlaceGiven, of: PlaceOf) -> Option<String> {
     if !place.address.trim().is_empty() || !place.city.trim().is_empty() {
         return None;
     }
-    Some(
-        if of == PlaceOf::Event && !place.location_name.trim().is_empty() {
-            "Add the venue\u{2019}s city or street address.".to_string()
-        } else if !place.place_query.trim().is_empty() {
-            format!(
-                "Choose a place from the list, or use what you typed as the {}.",
-                of.typed_as()
-            )
-        } else {
-            format!(
-                "Enter the address or city where the {} takes place.",
-                of.noun()
-            )
-        },
-    )
+    Some(if !place.location_name.trim().is_empty() {
+        "Add the venue\u{2019}s city or street address.".to_string()
+    } else if !place.place_query.trim().is_empty() {
+        "Choose a place from the list, or use what you typed as the venue name.".to_string()
+    } else {
+        format!(
+            "Enter the address or city where the {} takes place.",
+            of.noun()
+        )
+    })
 }
 
 /// A project's location fields as stored, which its page and its finder

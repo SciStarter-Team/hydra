@@ -843,69 +843,10 @@ fn save_button(saved: bool, target_id: &str) -> poem::Result<poem::Response> {
     Ok(Html(html).into_response())
 }
 
-/// Share modal
-#[handler]
-pub async fn share_modal(Path(id): Path<String>) -> poem::Result<poem::Response> {
-    let id_str = id.clone();
-
-    // Look up the project/event name, slug, kind, and uploaded image
-    let row = sqlx::query!(
-        r#"
-        SELECT
-            e.slug,
-            e.kind,
-            COALESCE(p.name, ev.name) as "name!: String",
-            COALESCE(p.image, ev.image) as "image!: String"
-        FROM entities e
-        LEFT JOIN projects p ON e.target = p.project_id AND e.kind = 'Project'
-        LEFT JOIN events ev ON e.target = ev.event_id AND e.kind = 'Event'
-        WHERE e.target = ?
-        "#,
-        id_str
-    )
-    .fetch_optional(db())
-    .await
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?
-    .ok_or_else(|| poem::Error::from_string("Not found", poem::http::StatusCode::NOT_FOUND))?;
-
-    // Build the canonical, absolute page URL for sharing.
-    let path_prefix = match row.kind.as_str() {
-        "Event" => "/events/",
-        _ => "/projects/",
-    };
-    let share_url = format!("https://{}{}{}", DOMAIN, path_prefix, row.slug);
-
-    #[derive(TemplateOnce)]
-    #[template(path = "pages/detail_page_share_modal.stpl.html")]
-    struct ShareModal {
-        /// Entity ULID, used by share controls to report clicks for analytics.
-        target_id: String,
-        name: String,
-        share_url: String,
-        /// Absolute URL of the uploaded image, shared to Instagram. Empty when none.
-        image: String,
-    }
-
-    let html = ShareModal {
-        target_id: id,
-        name: row.name,
-        image: row.image,
-        share_url,
-    }
-    .render_once()
-    .map_err(|e| {
-        poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
-
-    Ok(Html(html).into_response())
-}
-
 /// Compose-a-message modal. Lets a logged-in visitor send a message to this
 /// project/event; the entity's inbox (a personal forum keyed by the entity
-/// ULID) receives it, and its managers read/reply. Mirrors the share modal's
-/// fragment+dialog pattern; the form posts to the unified
+/// ULID) receives it, and its managers read/reply. A fragment holding its
+/// own dialog; the form posts to the unified
 /// `/dashboard/messages/send`.
 #[handler]
 pub async fn message_modal(

@@ -22,6 +22,7 @@ use serde_json::Value;
 use ulid::Ulid;
 
 use crate::{
+    audience::AgeBands,
     choice::{ChoiceList, ChoiceLists, ChoiceValue},
     project::field::Vocabulary,
 };
@@ -140,59 +141,96 @@ impl Listing {
     /// ignoring case, or else its slug, or else digits holding its orrery
     /// id. `None` for anything else.
     fn find(self, lists: &ChoiceLists, item: &Value) -> Option<Picked> {
+        self.find_among(lists, item, Offered::Only)
+    }
+
+    /// The values `item` names, as [`Listing::find`] finds one, or, where
+    /// it names a retired audience ("Adults", "Families"), the age bands
+    /// that stand for it ([`AgeBands::as_meant`]). Nothing for anything
+    /// else.
+    fn find_meant(self, lists: &ChoiceLists, item: &Value) -> Vec<Picked> {
+        if let Some(found) = self.find(lists, item) {
+            return vec![found];
+        }
+        if self != Listing::Choice(ChoiceList::Audience) {
+            return Vec::new();
+        }
+        let Some(Picked::Choice(value)) = self.find_among(lists, item, Offered::OrNot) else {
+            return Vec::new();
+        };
+        let values = lists.get(ChoiceList::Audience);
+        let bands = AgeBands::of(values);
+        if !bands.is_retired(&value.slug) {
+            return Vec::new();
+        }
+        bands
+            .as_meant([&value.slug])
+            .into_iter()
+            .filter_map(|slug| values.iter().find(|value| value.slug == slug))
+            .cloned()
+            .map(Picked::Choice)
+            .collect()
+    }
+
+    fn find_among(self, lists: &ChoiceLists, item: &Value, offered: Offered) -> Option<Picked> {
         match unwrap(item) {
-            Value::Number(number) => self.with_id(lists, number.as_i64()?),
+            Value::Number(number) => self.with_id(lists, number.as_i64()?, offered),
             Value::String(text) => {
                 let text = text.trim();
-                self.named(lists, text).or_else(|| {
+                self.named(lists, text, offered).or_else(|| {
                     let digits = !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
                     digits
                         .then(|| text.parse().ok())
                         .flatten()
-                        .and_then(|id| self.with_id(lists, id))
+                        .and_then(|id| self.with_id(lists, id, offered))
                 })
             }
             _ => None,
         }
     }
 
-    fn with_id(self, lists: &ChoiceLists, id: i64) -> Option<Picked> {
+    fn with_id(self, lists: &ChoiceLists, id: i64, offered: Offered) -> Option<Picked> {
         match self {
             Listing::Vocabulary(vocabulary) => vocabulary
                 .with_id(id)
                 .map(|(id, name)| Picked::Entry(id, name)),
             _ => self
-                .offered(lists)
+                .values(lists, offered)
                 .find(|value| value.orrery_id == Some(id))
                 .cloned()
                 .map(Picked::Choice),
         }
     }
 
-    fn named(self, lists: &ChoiceLists, name: &str) -> Option<Picked> {
+    fn named(self, lists: &ChoiceLists, name: &str, offered: Offered) -> Option<Picked> {
         match self {
             Listing::Vocabulary(vocabulary) => vocabulary
                 .named(name)
                 .map(|(id, name)| Picked::Entry(id, name)),
             _ => self
-                .offered(lists)
+                .values(lists, offered)
                 .find(|value| value.goes_by().any(|own| own == name))
                 .or_else(|| {
-                    self.offered(lists)
+                    self.values(lists, offered)
                         .find(|value| value.goes_by().any(|own| own.eq_ignore_ascii_case(name)))
                 })
-                .or_else(|| self.offered(lists).find(|value| value.slug == name))
+                .or_else(|| self.values(lists, offered).find(|value| value.slug == name))
                 .cloned()
                 .map(Picked::Choice),
         }
     }
 
-    /// The values of its choice lists still offered, in list order.
-    fn offered<'l>(self, lists: &'l ChoiceLists) -> impl Iterator<Item = &'l ChoiceValue> {
+    /// The values of its choice lists, in list order: those still offered,
+    /// or every one.
+    fn values<'l>(
+        self,
+        lists: &'l ChoiceLists,
+        offered: Offered,
+    ) -> impl Iterator<Item = &'l ChoiceValue> {
         self.lists()
             .iter()
             .flat_map(|list| lists.get(*list))
-            .filter(|value| value.deprecated.is_none())
+            .filter(move |value| offered == Offered::OrNot || value.deprecated.is_none())
     }
 
     /// The choice lists it is, if it's kept as data.
@@ -204,10 +242,20 @@ impl Listing {
             Listing::Choice(ChoiceList::Topic) => &[ChoiceList::Topic],
             Listing::Choice(ChoiceList::Activity) => &[ChoiceList::Activity],
             Listing::Choice(ChoiceList::Audience) => &[ChoiceList::Audience],
+            Listing::Choice(ChoiceList::AudienceGroup) => &[ChoiceList::AudienceGroup],
             Listing::EventTypes => &ChoiceList::EVENT_TYPES,
             Listing::Vocabulary(_) => &[],
         }
     }
+}
+
+/// Which values of a list a sent value is looked for among.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Offered {
+    /// Those still offered.
+    Only,
+    /// Every one, deprecated or not.
+    OrNot,
 }
 
 /// What a field holds, as the API takes it.
@@ -218,6 +266,11 @@ pub enum Kind {
 
     /// A whole web address, or blank.
     Link,
+
+    /// A social media account, typed as a handle or its profile's address,
+    /// saved as [`Account::saved`](crate::social_accounts::Account::saved)
+    /// keeps it; or blank.
+    Account(crate::social_accounts::Account),
 
     /// An email address, or blank.
     Email,
@@ -329,6 +382,13 @@ impl Kind {
         let read = match self {
             Kind::Text { limit } => text(field, value, limit).map(Read::Text),
             Kind::Link => link(field, value).map(Read::Text),
+            Kind::Account(account) => {
+                let typed = text(field, value, None)?;
+                account
+                    .saved(&typed)
+                    .map(Read::Text)
+                    .map_err(|problem| Refused::new(field, problem))
+            }
             Kind::Email => email(field, value).map(Read::Text),
             Kind::Flag => flag(field, value).map(Read::Flag),
             Kind::Fixed(answers) => fixed(field, value, answers).map(Read::Fixed),
@@ -511,10 +571,14 @@ fn listed(
     };
     let mut picked = Vec::new();
     for item in items {
-        match from.find(lists, item) {
-            Some(found) if !picked.contains(&found) => picked.push(found),
-            Some(_) => {}
-            None => notes.leave_out(field, unwrap(item).clone()),
+        let found = from.find_meant(lists, item);
+        if found.is_empty() {
+            notes.leave_out(field, unwrap(item).clone());
+        }
+        for found in found {
+            if !picked.contains(&found) {
+                picked.push(found);
+            }
         }
     }
     picked
@@ -1074,14 +1138,7 @@ mod tests {
     }
 
     fn value(list: ChoiceList, slug: &str, name: &str, orrery_id: Option<i64>) -> ChoiceValue {
-        ChoiceValue {
-            list,
-            slug: slug.into(),
-            name: name.into(),
-            position: 0,
-            orrery_id,
-            deprecated: None,
-        }
+        ChoiceValue::sample(list, slug, name, orrery_id)
     }
 
     #[test]
@@ -1111,6 +1168,51 @@ mod tests {
             .collect();
         check!(slugs == ["birds", "insects"]);
         check!(notes.left_out["topics"] == [json!(3), json!("Old")]);
+    }
+
+    /// "Adults" and "Families", retired when the ages became age groups,
+    /// are taken as the groups that stand for them: every one from 18, and
+    /// every one.
+    #[test]
+    fn a_retired_audience_is_taken_as_the_ages_it_stood_for() {
+        let lists = ChoiceLists::of(crate::audience::tests::audience_values());
+        let ages = Listing::Choice(ChoiceList::Audience);
+        let slugs = |sent: Value| -> Vec<String> {
+            let mut notes = Notes::default();
+            let picked = listed("audience", &sent, ages, &lists, &mut notes);
+            check!(notes.left_out.is_empty());
+            picked
+                .into_iter()
+                .map(|picked| match picked {
+                    Picked::Choice(value) => value.slug,
+                    Picked::Entry(..) => String::new(),
+                })
+                .collect()
+        };
+        check!(slugs(json!(["Adults"])) == ["ages-18-24", "ages-25-34", "ages-35-64", "ages-65"]);
+        check!(
+            slugs(json!([116, "Ages 25–34"]))
+                == ["ages-18-24", "ages-25-34", "ages-35-64", "ages-65"]
+        );
+        check!(slugs(json!(["families"])).len() == 7);
+
+        // Only the ages are so taken.
+        let mut notes = Notes::default();
+        let topics = ChoiceLists::of([{
+            let mut old = value(ChoiceList::Topic, "old", "Old", Some(3));
+            old.deprecated = Some(TimeString::now());
+            old
+        }]);
+        check!(
+            listed(
+                "topics",
+                &json!(["Old"]),
+                Listing::Choice(ChoiceList::Topic),
+                &topics,
+                &mut notes
+            )
+            .is_empty()
+        );
     }
 
     #[test]

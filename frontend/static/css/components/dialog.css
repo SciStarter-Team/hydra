@@ -1,100 +1,112 @@
-dialog.ss-dialog {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);  
-  max-width: 100vw;  
-  max-height: 90vh;
-  padding: 0;
-  border: none;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.18);
-  background: #fff;
-  flex-direction: column;
-  overflow: hidden;
+/*
+  A feature box: one event or project featured with a picture, a few
+  sentences and a button (static/design/feature-boxes.html). It sits in a
+  page as it is, bordered like any box, or fills a dialog
+  (`dialog.ss-feature-dialog`), which gives it a shadow instead. Its layouts:
+  the picture whole beside the words (`ss-feature--float`), the picture
+  filling its half (`ss-feature--full`), or no picture (`ss-feature--none`).
+  On a phone the picture goes above the words.
+*/
+.ss-feature {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid var(--color-linework);
+    border-radius: 4px;
+}
+
+dialog.ss-feature-dialog {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-width: 100vw;
+    max-height: 90vh;
+    padding: 0;
+    border: none;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+    background: #fff;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 @media (min-width:768px){
-    dialog.ss-dialog {
+    dialog.ss-feature-dialog {
         width:800px;
     }
 }
 
-dialog[open].ss-dialog {
-  display: flex;
+dialog[open].ss-feature-dialog {
+    display: flex;
 }
 
-dialog.ss-dialog::backdrop {
-  background: rgba(0,0,0,0.3);
+dialog.ss-feature-dialog::backdrop {
+    background: rgba(0,0,0,0.3);
 }
 
-
-.ss-dialog__body {
-  overflow-y: auto;
-  padding: 0;
-  flex: 1 1 auto;
-  @apply flex flex-col md:flex-row;
+dialog.ss-feature-dialog > .ss-feature {
+    flex: 1 1 auto;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
 }
 
-.ss-dialog__footer {
-  padding: 1rem 2rem;
-  border-top: 1px solid #eee;
-  background: #fafafa;
-  flex-shrink: 0;
-  @apply bg-primary-light;
+.ss-feature__body {
+    overflow-y: auto;
+    padding: 0;
+    flex: 1 1 auto;
+    @apply flex flex-col-reverse md:flex-row gap-4;
+    gap:1rem;
+}
+
+.ss-feature__footer {
+    flex-shrink: 0;
+    @apply bg-primary-light;
     padding:0.5rem 1rem;
+    border-top: 1px solid #eee;
     justify-content: flex-start;
 }
 
-.ss-dialog__content {
-    @apply p-1;
+.ss-feature__content {
+    @apply p-8;
     height: 100%;
 }
 
-.ss-dialog__img {
+.ss-feature__img {
     @apply bg-neutral-xlight;
 }
 
 @media (min-width:768px){
-    .ss-dialog__img {
+    .ss-feature__img {
         position: sticky;
         top: 0;
     }
 }
 
-.ss-dialog__img img {
+.ss-feature__img img {
      border-radius: 0;
 }
 
-.ss-dialog__body {
-    @apply flex flex-col-reverse md:flex-row gap-4;
-    gap:1rem;
-    
-}
-
-.ss-dialog__content {
-    @apply p-8;
-}
-
-.ss-dialog__body > div {
+.ss-feature__body > div {
     flex-basis: 50%;
 }
 
-.ss-dialog__img-float .ss-dialog__img {
+.ss-feature--float .ss-feature__img {
     @apply flex justify-center items-center md:p-1;
-
 }
 
-.ss-dialog__img-float .ss-dialog__img img {
+.ss-feature--float .ss-feature__img img {
     object-fit: contain;
     @apply md:w-full;
 }
 
-.ss-dialog__img-full .ss-dialog__img {
+.ss-feature--full .ss-feature__img {
     padding:0;
     flex-basis: 200px;
     @apply md:basis-1/2;
 }
-.ss-dialog__img-full .ss-dialog__img img {
+.ss-feature--full .ss-feature__img img {
     object-fit: cover;
     height:100%;
     width:100%;
@@ -102,7 +114,7 @@ dialog.ss-dialog::backdrop {
     @apply md:max-h-full;
 }
 
-.ss-dialog__img-none .ss-dialog__content {
+.ss-feature--none .ss-feature__content {
     flex-basis: 100%;
 }
 

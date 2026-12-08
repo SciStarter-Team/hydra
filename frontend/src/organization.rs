@@ -4,7 +4,20 @@
 
 use serde_json::{Value, json};
 
-use crate::brand::MAIN;
+use crate::{brand::MAIN, share::Handles};
+
+/// SciStarter's own accounts, which the footer links to (by /go links) and
+/// shared posts mention.
+pub const FACEBOOK: &str = "https://www.facebook.com/SciStarter/";
+pub const X: &str = "https://twitter.com/SciStarter";
+pub const INSTAGRAM: &str = "https://www.instagram.com/scistarter/";
+pub const YOUTUBE: &str = "https://www.youtube.com/channel/UCrsleLmnQlaPm5BoYHRiKrQ";
+pub const LINKEDIN: &str = "https://www.linkedin.com/company/scistarter/";
+
+/// SciStarter's accounts, as the share widget mentions them.
+pub fn handles() -> Handles {
+    Handles::of(X, INSTAGRAM, FACEBOOK, LINKEDIN)
+}
 
 /// SciStarter, as orrery's `brand::organization` describes it: the same
 /// `@id`, so that both sites describe one organization.
@@ -23,13 +36,7 @@ fn organization() -> Value {
             "height": MAIN.height,
             "caption": "SciStarter",
         },
-        "sameAs": [
-            "https://www.facebook.com/SciStarter/",
-            "https://twitter.com/SciStarter",
-            "https://www.instagram.com/scistarter/",
-            "https://www.youtube.com/channel/UCrsleLmnQlaPm5BoYHRiKrQ",
-            "https://www.linkedin.com/company/scistarter/",
-        ],
+        "sameAs": [FACEBOOK, X, INSTAGRAM, YOUTUBE, LINKEDIN],
     })
 }
 

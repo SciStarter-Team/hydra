@@ -52,7 +52,6 @@
 @import "./components/ribbons.css" layer(hydra);
 @import "./components/glide.core.css" layer(hydra);
 @import "./components/like-btn.css" layer(hydra);
-@import "./components/project-actions.css" layer(hydra);
 @import "./components/tabs.css" layer(hydra);
 @import "./components/multiselect.css" layer(hydra);
 @import "./components/self-tooltip.css" layer(hydra);

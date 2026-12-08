@@ -9,6 +9,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use ulid::Ulid;
 
 use super::{
+    EventStatus,
     admission::{Admission, EventAdmission},
     description::{whole_description, whole_html, whole_markdown},
     part_of::LargerEvent,
@@ -17,6 +18,7 @@ use super::{
     zone::EventVenue,
 };
 use crate::{
+    audience::Who,
     choice::{ChoiceList, ChoiceValue},
     component::{
         detail_page::{PublishStatus, address::Address},
@@ -24,6 +26,7 @@ use crate::{
     },
     project::location::LocationMode,
     search::link::FinderLink,
+    share::Handles,
 };
 
 /// The address of the site the canonical addresses of pages are on.
@@ -285,12 +288,8 @@ pub struct EventDetail {
     pub programs: Vec<FinderLink>,
     pub topics: Vec<FinderLink>,
 
-    /// The ages it's recommended for, in list order.
-    pub ages: Vec<FinderLink>,
-
-    /// Who may come, when it's limited to a group; empty for an event open
-    /// to everyone.
-    pub limited_to: String,
+    /// Who it's for: open to everyone or which audiences, and its ages.
+    pub who: Who,
 
     /// Every session, earliest first.
     pub sessions: Vec<Session>,
@@ -313,17 +312,21 @@ pub struct EventDetail {
 
     /// The label and address of what came of it, which staff add after it.
     pub outcomes: Option<(String, String)>,
+
+    /// Whether it's going ahead, was cancelled, or has expired.
+    pub status: EventStatus,
+
+    /// When it last changed, else when it was added.
+    pub updated: Option<Timestamp>,
+
+    /// Its social media accounts, as posts sharing it mention them.
+    pub handles: Handles,
 }
 
 impl EventDetail {
     /// How people attend it, which its page says over its name.
     pub fn attendance(&self) -> Option<Attendance> {
         Attendance::of(&self.place)
-    }
-
-    /// Who may come ([`super::attendance::who_may_come`]).
-    pub fn who(&self) -> &str {
-        super::attendance::who_may_come(&self.limited_to)
     }
 
     /// The event `event_id`, whose page is at `slug` and is `published` or
@@ -339,6 +342,12 @@ impl EventDetail {
             r#"
             SELECT
                 name,
+                status as "status: EventStatus",
+                created,
+                twitter_name,
+                facebook_page,
+                instagram_page,
+                linkedin_page,
                 published_at IS NOT NULL as "ever_published!: bool",
                 presenter,
                 description,
@@ -362,6 +371,7 @@ impl EventDetail {
                 admission,
                 cost,
                 limited_to,
+                specific_audience as "specific_audience: bool",
                 part_of,
                 outcomes_label,
                 outcomes_link,
@@ -377,7 +387,7 @@ impl EventDetail {
         .await?
         .ok_or_else(|| anyhow::anyhow!("Event not found: {event_id}"))?;
 
-        let (instances, tags, formats, venues, programs, topics, ages) = tokio::try_join!(
+        let (instances, tags, formats, venues, programs, topics, who, updated) = tokio::try_join!(
             super::read_instances(db(), &id),
             async {
                 sqlx::query_scalar!(
@@ -392,7 +402,8 @@ impl EventDetail {
             picks(ChoiceList::EventVenue, &id),
             picks(ChoiceList::EventProgram, &id),
             picks(ChoiceList::Topic, &id),
-            picks(ChoiceList::Audience, &id),
+            Who::read(&id, row.specific_audience, &row.limited_to),
+            crate::component::detail_page::last_updated(event_id, &row.created),
         )?;
 
         let part_of = match row.part_of.as_deref().map(str::parse::<Ulid>).transpose()? {
@@ -472,8 +483,7 @@ impl EventDetail {
             venues,
             programs,
             topics,
-            ages,
-            limited_to: trimmed(&row.limited_to),
+            who,
             sessions: Session::all(&instances),
             zone,
             place,
@@ -484,6 +494,14 @@ impl EventDetail {
                 .collect(),
             part_of,
             outcomes,
+            status: row.status,
+            updated,
+            handles: Handles::of(
+                &row.twitter_name,
+                &row.instagram_page,
+                &row.facebook_page,
+                &row.linkedin_page,
+            ),
             name: row.name,
         })
     }
@@ -655,8 +673,7 @@ pub(crate) mod tests {
             venues: Vec::new(),
             programs: Vec::new(),
             topics: Vec::new(),
-            ages: Vec::new(),
-            limited_to: String::new(),
+            who: Who::default(),
             sessions: vec![session("2026-11-25T16:30:00Z", "2026-11-25T17:30:00Z")],
             zone: None,
             place: Place::Unstated,
@@ -664,6 +681,9 @@ pub(crate) mod tests {
             tags: Vec::new(),
             part_of: None,
             outcomes: None,
+            status: EventStatus::Active,
+            updated: None,
+            handles: Handles::default(),
         }
     }
 

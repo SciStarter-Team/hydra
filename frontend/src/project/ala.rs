@@ -56,6 +56,7 @@ use super::{
     location::{ANYWHERE, IN_A_RANGE},
 };
 use crate::{
+    audience::{AgeBands, Reach},
     contact::{edit_manager, remove_manager},
     page_change::Stored,
     peering::LoadStorePeered,
@@ -78,15 +79,6 @@ const INTERVAL: Duration = Duration::from_secs(60 * 60 * 24 * 3);
 
 /// The account imported projects belong to until someone claims them.
 const OWNER_EMAIL: &str = "info@scistarter.org";
-
-const CHILDREN_AND_ADULTS: &[&str] = &[
-    "Elementary school (6 - 10 years)",
-    "Middle school (11 - 13 years)",
-    "High school (14 - 17 years)",
-    "Adults",
-    "Families",
-];
-const ADULTS: &[&str] = &["Adults"];
 
 /// Import the catalog every three days, for as long as this build is the
 /// primary.
@@ -318,11 +310,13 @@ impl Record {
         }
     }
 
-    fn audience(&self) -> &'static [&'static str] {
+    /// The ages it suits: every one for a record suitable for children,
+    /// and those from 18 for any other.
+    fn reach(&self) -> Reach {
         if self.is_suitable_for_children == Some(true) {
-            CHILDREN_AND_ADULTS
+            Reach::All
         } else {
-            ADULTS
+            Reach::From(18)
         }
     }
 
@@ -490,7 +484,11 @@ async fn write(
     project.welcomed = true;
     project.origin = ORIGIN.to_string();
     project.suborigin = Record::text(&record.origin);
-    project.audience = record.audience().iter().map(|a| a.to_string()).collect();
+    project.audience = AgeBands::load()
+        .await?
+        .of_reach(record.reach(), &[])
+        .into_iter()
+        .collect();
     project.description = Record::text(&record.description);
     project.difficulty = record.difficulty().to_string();
     match record
@@ -760,7 +758,7 @@ mod tests {
 
         check!(record.name() == "Quoll Count");
         check!(record.tags() == ["quolls", "marsupials", "Biology", "Ecology", "Quolls"]);
-        check!(record.audience() == CHILDREN_AND_ADULTS);
+        check!(record.reach() == Reach::All);
         check!(record.difficulty() == "Easy");
         check!(record.facebook_page() == Some("https://facebook.com/quolls".to_string()));
         check!(Record::text(&record.organisation_name) == "Quoll Society");
@@ -768,8 +766,8 @@ mod tests {
 
     #[test]
     fn a_record_unsuitable_for_children_is_for_adults() {
-        check!(record(json!({"isSuitableForChildren": false})).audience() == ADULTS);
-        check!(record(json!({"isSuitableForChildren": null})).audience() == ADULTS);
+        check!(record(json!({"isSuitableForChildren": false})).reach() == Reach::From(18));
+        check!(record(json!({"isSuitableForChildren": null})).reach() == Reach::From(18));
     }
 
     #[test]

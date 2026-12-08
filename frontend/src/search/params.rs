@@ -6,7 +6,10 @@
 
 use url::form_urlencoded;
 
-use crate::choice::{ChoiceList, ChoiceLists, ChoiceValue};
+use crate::{
+    audience::AgeBands,
+    choice::{ChoiceList, ChoiceLists, ChoiceValue},
+};
 
 use super::{
     link::choice_param,
@@ -73,8 +76,11 @@ impl FinderParams {
         self.text("back")
     }
 
-    /// The slugs of the values given of `list`. A value that names nothing is kept as given, and so matches nothing, as orrery's
-    /// search finds nothing for a value it doesn't know.
+    /// The slugs of the values given of `list`. A value that names nothing
+    /// is kept as given, and so matches nothing, as orrery's search finds
+    /// nothing for a value it doesn't know. A retired audience ("Adults",
+    /// "Families") is the age bands it stood for ([`AgeBands::as_meant`]),
+    /// in either finder.
     pub fn choices(&self, list: ChoiceList, lists: &ChoiceLists) -> Vec<String> {
         let values = lists.get(list);
         let mut slugs: Vec<String> = Vec::new();
@@ -89,7 +95,10 @@ impl FinderParams {
                 slugs.push(slug);
             }
         }
-        slugs
+        match list {
+            ChoiceList::Audience => AgeBands::of(values).as_meant(&slugs),
+            _ => slugs,
+        }
     }
 
     /// The search asked for, its choices read against `lists`. Empty and
@@ -135,6 +144,32 @@ mod tests {
 
     use super::*;
 
+    /// An old link's "Adults" or "Families", by slug or by orrery's id,
+    /// asks for the age bands it stood for.
+    #[test]
+    fn a_retired_audience_asks_for_the_ages_it_stood_for() {
+        let lists = ChoiceLists::of(crate::audience::tests::audience_values());
+        let from_18 = ["ages-18-24", "ages-25-34", "ages-35-64", "ages-65"];
+        for address in ["audience=adults", "audience=116", "audience=Adults"] {
+            check!(FinderParams::parse(address).choices(ChoiceList::Audience, &lists) == from_18);
+        }
+        check!(
+            FinderParams::parse("audience=ages-25-34&audience=adults")
+                .choices(ChoiceList::Audience, &lists)
+                == ["ages-25-34", "ages-18-24", "ages-35-64", "ages-65"]
+        );
+        check!(
+            FinderParams::parse("audience=families")
+                .choices(ChoiceList::Audience, &lists)
+                .len()
+                == 7
+        );
+        check!(
+            FinderParams::parse("audience=ages-6-9").choices(ChoiceList::Audience, &lists)
+                == ["ages-6-9"]
+        );
+    }
+
     fn lists() -> ChoiceLists {
         ChoiceLists::of([ChoiceValue {
             list: ChoiceList::Topic,
@@ -143,6 +178,9 @@ mod tests {
             position: 1,
             orrery_id: Some(12),
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         }])
     }
 
@@ -215,6 +253,9 @@ mod tests {
             position: id,
             orrery_id: Some(id),
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         };
         let lists = ChoiceLists::of([
             activity("exclusively-online", "Exclusively virtual", 34),

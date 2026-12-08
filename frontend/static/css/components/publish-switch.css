@@ -51,8 +51,8 @@
     transform: translateX(1.25rem);
 }
 .publish-switch-control:focus-visible {
-    outline: 2px solid var(--color-primary-action);
-    outline-offset: 2px;
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
 }
 @media (prefers-reduced-motion: reduce) {
     .publish-switch-control,

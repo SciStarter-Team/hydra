@@ -16,13 +16,19 @@ use super::{
 };
 use crate::{
     api::fields::Kind,
+    audience::form::AudienceChoices,
     component::{
         detail_page::name::NameProblem,
         floating_field::{FormError, FormErrors},
         image_field::ImageUrlInput,
     },
-    project::rules::Summary,
+    project::{
+        location::{PlaceGiven, PlaceOf, missing_place},
+        rules::Summary,
+    },
+    rewrite::Described,
     schema::fields::{DONE_AT_AN_ADDRESS, DONE_IN_A_RANGE, PROJECT, PROMOTE_ON_TARGET},
+    social_accounts::Account,
 };
 
 /// The most characters a resource's name may have.
@@ -74,8 +80,14 @@ pub fn topics_help() -> String {
 }
 
 /// Everything wrong with `values` as a submission for `original`, with the
-/// accounts its managers field names found as `managers`.
-pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> FormErrors {
+/// accounts its managers field names found as `managers`, and who it's for
+/// chosen from `audience`.
+pub fn check(
+    values: &FormValues,
+    original: &Original,
+    managers: &Managers,
+    audience: &AudienceChoices,
+) -> FormErrors {
     let mut errors = FormErrors::new();
     let changed_text = |text: Text| original.changed(values, |v| v.text(text));
     let text = |text: Text| values.text(text).trim();
@@ -110,12 +122,15 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
         errors.require(ImageUrlInput::NAME, "Add an image for the project.");
     }
 
+    // Who can participate.
+    values.audience.check(
+        &mut errors,
+        Described::Project,
+        audience,
+        original.saved().map(|saved| &saved.values.audience),
+    );
+
     // Taking part.
-    if original.changed(values, |v| v.list(List::Audience))
-        && values.list(List::Audience).is_empty()
-    {
-        errors.require(List::Audience.name(), "Choose who should take part.");
-    }
     if changed_text(Text::HowToJoin) && text(Text::HowToJoin).is_empty() {
         errors.require(Text::HowToJoin.name(), "Explain how to get started.");
     }
@@ -170,11 +185,25 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
             "Mark the project's area on the map, or find it by name.",
         );
     }
+    // At one place, as an event's: an address or a city, told under the
+    // place search.
+    let place_changed = [Text::LocationName, Text::Address, Text::City]
+        .into_iter()
+        .any(changed_text)
+        || original.changed(values, |v| &v.place_query);
     if values.location_type == Some(DONE_AT_AN_ADDRESS)
-        && (location_changed || changed_text(Text::Address))
-        && text(Text::Address).is_empty()
+        && (location_changed || place_changed)
+        && let Some(problem) = missing_place(
+            PlaceGiven {
+                location_name: text(Text::LocationName),
+                address: text(Text::Address),
+                city: text(Text::City),
+                place_query: &values.place_query,
+            },
+            PlaceOf::Project,
+        )
     {
-        errors.require(Text::Address.name(), "Enter the street address.");
+        errors.require(Text::Address.name(), &problem);
     }
     let begin_changed = original.changed(values, |v| &v.begin);
     let end_changed = original.changed(values, |v| &v.end);
@@ -223,14 +252,21 @@ pub fn check(values: &FormValues, original: &Original, managers: &Managers) -> F
         original,
         &[
             Text::Url,
-            Text::FacebookPage,
-            Text::InstagramPage,
             Text::BlogUrl,
             Text::VideoUrl,
             Text::AndroidApp,
             Text::IosApp,
         ],
     );
+    let account_text = |account: Account| match account {
+        Account::Facebook => Text::FacebookPage,
+        Account::Instagram => Text::InstagramPage,
+        Account::LinkedIn => Text::LinkedinPage,
+        Account::X => Text::TwitterName,
+    };
+    values
+        .accounts()
+        .check(&mut errors, |account| changed_text(account_text(account)));
 
     // What participants need.
     if original.changed(values, |v| &v.total_expense) && amount(&values.total_expense).is_err() {

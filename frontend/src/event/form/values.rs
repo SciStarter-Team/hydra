@@ -8,16 +8,17 @@ use serde::Deserialize;
 
 use super::build::Saved;
 use crate::{
+    audience::{AgeBands, form::AudienceAnswers},
     choice::ChoiceList,
     component::date_row::DateRowValues,
     event::{
         EventInstance,
         admission::Admission,
-        attendance::Attendance,
         registration::Registration,
         repeat::{RepeatFrequency, Repetition},
     },
     project::location::LocationMode,
+    social_accounts::Accounts,
 };
 
 /// The form as a submission sends it.
@@ -60,6 +61,15 @@ pub struct EventForm {
     /// The event's webpage.
     #[serde(default)]
     pub url: String,
+    /// Its social media accounts, as typed ([`crate::social_accounts`]).
+    #[serde(default)]
+    pub facebook_page: String,
+    #[serde(default)]
+    pub instagram_page: String,
+    #[serde(default)]
+    pub linkedin_page: String,
+    #[serde(default)]
+    pub twitter_name: String,
     /// What was left typed in the location picker's place search; read only
     /// to say, when no address was given, that it went unused.
     #[serde(default)]
@@ -76,9 +86,20 @@ pub struct EventForm {
     /// The slugs of the topics ticked.
     #[serde(default)]
     pub topics: Vec<String>,
-    /// The slugs of the audiences ticked.
+    /// Whether it's for specific audiences ("limited"), rather than open to
+    /// everyone; the audiences chosen; the answer to "What ages?"; the age
+    /// groups chosen one by one; and more about who it's for
+    /// ([`crate::audience::form`]).
+    #[serde(default)]
+    pub limited: String,
+    #[serde(default)]
+    pub audience_groups: Vec<String>,
+    #[serde(default)]
+    pub ages: String,
     #[serde(default)]
     pub audience: Vec<String>,
+    #[serde(default)]
+    pub limited_to: String,
     #[serde(default)]
     pub presenter: String,
     #[serde(default)]
@@ -109,16 +130,33 @@ pub struct EventForm {
     pub cost: String,
     #[serde(default)]
     pub instances: Vec<InstanceInput>,
-    #[serde(default)]
-    pub attendance: Attendance,
-    /// The audience the event is meant for, read only when it is for a
-    /// specific one.
-    #[serde(default)]
-    pub limited_to: String,
     /// The publish switch, sent while it's on. Only a published event's form
     /// offers it, to take the event out of the listings.
     #[serde(default)]
     pub publish: Option<String>,
+}
+
+impl EventForm {
+    /// Its social media accounts, as typed.
+    pub fn accounts(&self) -> Accounts<'_> {
+        Accounts {
+            facebook: &self.facebook_page,
+            instagram: &self.instagram_page,
+            linkedin: &self.linkedin_page,
+            x: &self.twitter_name,
+        }
+    }
+
+    /// Who the submission says the event is for.
+    pub fn audience_answers(&self) -> AudienceAnswers {
+        AudienceAnswers::submitted(
+            &self.limited,
+            self.audience_groups.clone(),
+            &self.ages,
+            self.audience.clone(),
+            self.limited_to.clone(),
+        )
+    }
 }
 
 /// One date/time row as a submission sends it.
@@ -188,12 +226,18 @@ pub struct FormValues {
     pub longitude: String,
     pub regions: String,
     pub url: String,
+    /// Its social media accounts, as typed or saved.
+    pub facebook_page: String,
+    pub instagram_page: String,
+    pub linkedin_page: String,
+    pub twitter_name: String,
     pub place_query: String,
     pub formats: Vec<String>,
     pub programs: Vec<String>,
     pub venue: String,
     pub topics: Vec<String>,
-    pub audience: Vec<String>,
+    /// Who it's for.
+    pub audience: AudienceAnswers,
     pub presenter: String,
     pub image: String,
     pub image_credit: String,
@@ -206,9 +250,6 @@ pub struct FormValues {
     pub admission: Option<Admission>,
     pub cost: String,
     pub instances: Vec<InstanceValues>,
-    /// Whether the event is meant for a specific audience, and which.
-    pub attendance: Attendance,
-    pub limited_to: String,
     /// Whether the publish switch is on, for a published event's form.
     pub publish: bool,
 }
@@ -234,6 +275,16 @@ pub struct StoredRow {
 }
 
 impl FormValues {
+    /// Its social media accounts, as typed or saved.
+    pub fn accounts(&self) -> Accounts<'_> {
+        Accounts {
+            facebook: &self.facebook_page,
+            instagram: &self.instagram_page,
+            linkedin: &self.linkedin_page,
+            x: &self.twitter_name,
+        }
+    }
+
     /// A new event's form: one date, not repeating, added through the
     /// exchange `exchange` names (empty for none).
     pub fn blank(exchange: String) -> Self {
@@ -285,12 +336,16 @@ impl FormValues {
             longitude: form.longitude.clone(),
             regions: form.regions.clone(),
             url: form.url.clone(),
+            facebook_page: form.facebook_page.clone(),
+            instagram_page: form.instagram_page.clone(),
+            linkedin_page: form.linkedin_page.clone(),
+            twitter_name: form.twitter_name.clone(),
             place_query: form.place_query.clone(),
             formats: form.formats.clone(),
             programs: form.programs.clone(),
             venue: form.venue.clone(),
             topics: form.topics.clone(),
-            audience: form.audience.clone(),
+            audience: form.audience_answers(),
             presenter: form.presenter.clone(),
             image: form.image.clone(),
             image_credit: form.image_credit.clone(),
@@ -303,8 +358,6 @@ impl FormValues {
             admission: form.admission,
             cost: form.cost.clone(),
             instances,
-            attendance: form.attendance,
-            limited_to: form.limited_to.clone(),
             publish: form.publish.is_some(),
         }
     }
@@ -377,6 +430,10 @@ impl FormValues {
             longitude,
             regions: event.regions.clone().unwrap_or_default(),
             url: event.url.clone(),
+            facebook_page: event.facebook_page.clone(),
+            instagram_page: event.instagram_page.clone(),
+            linkedin_page: event.linkedin_page.clone(),
+            twitter_name: event.twitter_name.clone(),
             place_query: String::new(),
             formats: slugs(ChoiceList::EventFormat),
             programs: slugs(ChoiceList::EventProgram),
@@ -384,7 +441,7 @@ impl FormValues {
                 .await?
                 .unwrap_or_default(),
             topics: slugs(ChoiceList::Topic),
-            audience: slugs(ChoiceList::Audience),
+            audience: AudienceAnswers::saved(&event.saved_audience(), &AgeBands::load().await?),
             presenter: event.presenter.clone(),
             image: event.image.clone(),
             image_credit: event.image_credit.clone(),
@@ -397,8 +454,6 @@ impl FormValues {
             admission: event.admission,
             cost: event.cost.clone(),
             instances,
-            attendance: Attendance::of(&event.limited_to),
-            limited_to: event.limited_to.clone(),
             publish: saved.published,
         })
     }

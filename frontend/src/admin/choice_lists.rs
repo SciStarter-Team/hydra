@@ -1,11 +1,15 @@
 //! Admin management of the choice lists (see [`crate::choice`]): adding,
-//! renaming, reordering, deprecating and deleting their values.
+//! renaming, reordering, deprecating and deleting their values, and setting
+//! what a list asks of each besides its name: where an age band starts, and
+//! which kind of audience an audience group is and whether it's "Other"
+//! ([`crate::audience`]).
 //!
 //! Every change answers with the panel re-rendered, which replaces the one on
 //! the page, so the list shown is always the list as it now stands.
 
 use std::sync::Arc;
 
+use crate::audience::AudienceKind;
 use crate::choice::{ChoiceList, ChoiceValue};
 use crate::component::{AdminLayout, Component};
 use crate::middleware::authorization::Authenticated;
@@ -83,7 +87,9 @@ impl ChoiceListPanel {
         match self.list {
             ChoiceList::EventFormat | ChoiceList::EventProgram | ChoiceList::EventVenue => "events",
             ChoiceList::Activity => "projects",
-            ChoiceList::Topic | ChoiceList::Audience => "projects and events",
+            ChoiceList::Topic | ChoiceList::Audience | ChoiceList::AudienceGroup => {
+                "projects and events"
+            }
         }
     }
 
@@ -92,7 +98,9 @@ impl ChoiceListPanel {
         match self.list {
             ChoiceList::EventFormat | ChoiceList::EventProgram | ChoiceList::EventVenue => "event",
             ChoiceList::Activity => "project",
-            ChoiceList::Topic | ChoiceList::Audience => "project or event",
+            ChoiceList::Topic | ChoiceList::Audience | ChoiceList::AudienceGroup => {
+                "project or event"
+            }
         }
     }
 }
@@ -101,12 +109,90 @@ impl ChoiceListPanel {
 struct ValueForm {
     #[serde(default)]
     name: String,
+    /// The age an Audience value's band starts at, blank for a value that
+    /// isn't a band.
+    #[serde(default)]
+    age_from: String,
+    /// The kind of audience an audience group is ([`AudienceKind::key`]).
+    #[serde(default)]
+    audience_kind: String,
+    /// Sent when an audience group stands for one the list lacks.
+    #[serde(default)]
+    other: Option<String>,
 }
 
 impl ValueForm {
     /// The name submitted, trimmed.
     fn name(&self) -> String {
         self.name.trim().to_string()
+    }
+
+    /// What a value of `list` says besides its name, as submitted; or why it
+    /// can't. Only what `list` asks is read.
+    fn traits(&self, list: ChoiceList) -> Result<ValueTraits, String> {
+        match list {
+            ChoiceList::Audience => {
+                let age = self.age_from.trim();
+                let age_from = match age {
+                    "" => None,
+                    age => Some(
+                        age.parse::<i64>()
+                            .ok()
+                            .filter(|age| (0..=MOST_YEARS).contains(age))
+                            .ok_or_else(|| {
+                                "A starting age is a whole number of years.".to_string()
+                            })?,
+                    ),
+                };
+                Ok(ValueTraits {
+                    age_from,
+                    ..ValueTraits::default()
+                })
+            }
+            ChoiceList::AudienceGroup => Ok(ValueTraits {
+                audience_kind: Some(
+                    AudienceKind::from_key(&self.audience_kind)
+                        .ok_or_else(|| "Choose which kind of audience it is.".to_string())?,
+                ),
+                other: self.other.is_some(),
+                ..ValueTraits::default()
+            }),
+            ChoiceList::EventFormat
+            | ChoiceList::EventProgram
+            | ChoiceList::EventVenue
+            | ChoiceList::Topic
+            | ChoiceList::Activity => Ok(ValueTraits::default()),
+        }
+    }
+}
+
+/// The oldest a starting age may be.
+const MOST_YEARS: i64 = 120;
+
+/// What a value says besides its name, which only some lists ask
+/// ([`ValueForm::traits`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ValueTraits {
+    age_from: Option<i64>,
+    audience_kind: Option<AudienceKind>,
+    other: bool,
+}
+
+impl ValueTraits {
+    /// What `value` says.
+    fn of(value: &ChoiceValue) -> ValueTraits {
+        ValueTraits {
+            age_from: value.age_from,
+            audience_kind: value.audience_kind,
+            other: value.other,
+        }
+    }
+
+    /// Have `value` say this.
+    fn set(self, value: &mut ChoiceValue) {
+        value.age_from = self.age_from;
+        value.audience_kind = self.audience_kind;
+        value.other = self.other;
     }
 }
 
@@ -205,6 +291,10 @@ async fn create(
     if let Some(refusal) = refuse_name(list, &name, None).await? {
         return Ok(ChoiceListPanel::respond(list, name, Some(refusal)).await?);
     }
+    let traits = match form.traits(list) {
+        Ok(traits) => traits,
+        Err(refusal) => return Ok(ChoiceListPanel::respond(list, name, Some(refusal)).await?),
+    };
 
     let slug = crate::slug::slugify(&name);
 
@@ -216,16 +306,19 @@ async fn create(
         return Ok(ChoiceListPanel::respond(list, name, Some(refusal)).await?);
     }
 
-    ChoiceValue {
+    let mut value = ChoiceValue {
         list,
         slug: slug.clone(),
         name: name.clone(),
         position: ChoiceValue::next_position(list).await?,
         orrery_id: None,
         deprecated: None,
-    }
-    .store()
-    .await?;
+        age_from: None,
+        audience_kind: None,
+        other: false,
+    };
+    traits.set(&mut value);
+    value.store().await?;
 
     log(
         &user_info,
@@ -250,15 +343,26 @@ async fn edit(
     if let Some(refusal) = refuse_name(list, &name, Some(&slug)).await? {
         return Ok(ChoiceListPanel::respond(list, String::new(), Some(refusal)).await?);
     }
+    let traits = match form.traits(list) {
+        Ok(traits) => traits,
+        Err(refusal) => {
+            return Ok(ChoiceListPanel::respond(list, String::new(), Some(refusal)).await?);
+        }
+    };
 
     let mut value = ChoiceValue::load((list, slug.clone())).await?;
-    if value.name != name {
+    let was_traits = ValueTraits::of(&value);
+    if value.name != name || was_traits != traits {
         let was = std::mem::replace(&mut value.name, name);
+        traits.set(&mut value);
         value.store().await?;
         log(
             &user_info,
             "choice-value-edit",
-            format!("{list:?} {slug} {was} -> {}", value.name),
+            format!(
+                "{list:?} {slug} {was} {was_traits:?} -> {} {traits:?}",
+                value.name
+            ),
         )
         .await?;
     }
@@ -419,6 +523,51 @@ mod tests {
             .assert_status(poem::http::StatusCode::BAD_REQUEST);
     }
 
+    fn form(age_from: &str, audience_kind: &str, other: bool) -> ValueForm {
+        ValueForm {
+            name: "Anything".into(),
+            age_from: age_from.into(),
+            audience_kind: audience_kind.into(),
+            other: other.then(|| "on".into()),
+        }
+    }
+
+    /// Each list reads only what it asks of a value besides its name.
+    #[test]
+    fn a_value_says_what_its_list_asks() {
+        check!(
+            form("35", "", false).traits(ChoiceList::Audience)
+                == Ok(ValueTraits {
+                    age_from: Some(35),
+                    ..ValueTraits::default()
+                })
+        );
+        check!(
+            form(" ", "partner", true).traits(ChoiceList::Audience) == Ok(ValueTraits::default())
+        );
+        check!(
+            form("thirty", "", false)
+                .traits(ChoiceList::Audience)
+                .is_err()
+        );
+        check!(form("-1", "", false).traits(ChoiceList::Audience).is_err());
+
+        check!(
+            form("35", "partner", true).traits(ChoiceList::AudienceGroup)
+                == Ok(ValueTraits {
+                    audience_kind: Some(AudienceKind::Partner),
+                    other: true,
+                    ..ValueTraits::default()
+                })
+        );
+        check!(
+            form("", "", false).traits(ChoiceList::AudienceGroup)
+                == Err("Choose which kind of audience it is.".to_string())
+        );
+
+        check!(form("35", "partner", true).traits(ChoiceList::Topic) == Ok(ValueTraits::default()));
+    }
+
     #[test]
     fn every_list_is_found_at_its_path() {
         for list in ChoiceList::ALL {
@@ -431,6 +580,9 @@ mod tests {
     fn a_name_is_read_trimmed() {
         let form = ValueForm {
             name: "  Star party ".to_string(),
+            age_from: String::new(),
+            audience_kind: String::new(),
+            other: None,
         };
         check!(form.name() == "Star party");
     }
@@ -438,12 +590,8 @@ mod tests {
     fn row(slug: &str, name: &str, position: i64, uses: i64) -> ValueRow {
         ValueRow {
             value: ChoiceValue {
-                list: ChoiceList::EventFormat,
-                slug: slug.to_string(),
-                name: name.to_string(),
                 position,
-                orrery_id: None,
-                deprecated: None,
+                ..ChoiceValue::sample(ChoiceList::EventFormat, slug, name, None)
             },
             uses,
         }

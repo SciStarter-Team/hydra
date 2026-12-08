@@ -12,9 +12,8 @@
 //! The types an address asks for are given by list (`format`, `venue`,
 //! `program`, by slug), since a slug names a value only within its list;
 //! orrery's `type`, an orrery id or a name, is read too, so that its links
-//! ask for the same here. The topics and ages an address asks for, which the
-//! links on events' pages do and the form doesn't, are given as the Project
-//! Finder's are.
+//! ask for the same here. The topics and ages are given as the Project
+//! Finder's are, and offered as its are.
 
 use std::net::IpAddr;
 
@@ -36,7 +35,7 @@ use super::{
         Hit, HitKind, Located, OnlineEvents, PhraseMatch, PhraseStyle, coordinate, done_anywhere,
         held_somewhere, push_event_phrase, push_in_state, push_search_point, push_tag_condition,
     },
-    view::{Chip, SearchLog, address},
+    view::{Chip, ChoiceChecks, SearchLog, address},
     when::{Month, When},
 };
 use crate::{
@@ -45,7 +44,6 @@ use crate::{
         Head,
         detail_page::{PageHead, page_response},
     },
-    event::attendance::limited_sql,
     geocode::us_states::{self, UsState},
     middleware::{
         analytics::{Device, Interaction},
@@ -91,11 +89,10 @@ pub enum Who {
     #[default]
     All,
 
-    /// Open to everyone: limited to no group.
+    /// Open to everyone.
     Everyone,
 
-    /// Limited to a group, any group: who may come is said in an
-    /// organizer's own words, which no list of groups could be made from.
+    /// For specific audiences, whichever ([`crate::audience`]).
     Group,
 }
 
@@ -122,7 +119,7 @@ impl Who {
         match self {
             Who::All => "All events",
             Who::Everyone => "Open to everyone",
-            Who::Group => "For a specific group",
+            Who::Group => "For specific audiences",
         }
     }
 }
@@ -675,12 +672,10 @@ impl EventSearch {
         match self.who {
             Who::All => {}
             Who::Everyone => {
-                qb.push(" AND NOT ");
-                qb.push(limited_sql("ev.limited_to"));
+                qb.push(" AND NOT ev.specific_audience");
             }
             Who::Group => {
-                qb.push(" AND ");
-                qb.push(limited_sql("ev.limited_to"));
+                qb.push(" AND ev.specific_audience");
             }
         }
 
@@ -1133,7 +1128,7 @@ pub async fn event_finder(
         .send();
     }
 
-    let content = page_content(search, &lists, found, listings, now).map_err(internal)?;
+    let content = page_content(search, lists, found, listings, now).map_err(internal)?;
     let head = PageHead {
         title: "Event Finder".to_owned(),
         description: "Find upcoming citizen science events, online and near you.".to_owned(),
@@ -1175,7 +1170,7 @@ fn internal(e: impl std::fmt::Display) -> poem::Error {
 /// The page for `search`, showing what was found, its lists' cards made.
 fn page_content(
     search: EventSearch,
-    lists: &ChoiceLists,
+    lists: ChoiceLists,
     found: Found,
     listings: Vec<Listing<Card>>,
     now: Timestamp,
@@ -1183,7 +1178,7 @@ fn page_content(
     let today = search.today(now);
     let span = search.span(now);
     Ok(EventFinder {
-        chips: chips(&search, lists),
+        chips: chips(&search, &lists),
         heading: search.heading(),
         pager: (search.display == Display::Cards && !found.is_overview)
             .then(|| {
@@ -1192,7 +1187,7 @@ fn page_content(
                 })
             })
             .flatten(),
-        type_groups: type_groups(lists, &search),
+        type_groups: type_groups(&lists, &search),
         months: Month::offered(today, search.when.month()),
         mapped: serde_json::to_string(&found.mapped)?.replace("</", "<\\/"),
         change_location: ChangeLocation {
@@ -1208,6 +1203,7 @@ fn page_content(
         listings,
         from: span.from,
         geosearch_key: env!("GEOSEARCH_KEY"),
+        lists,
     })
 }
 
@@ -1422,6 +1418,9 @@ struct EventFinder {
     /// The event types offered, under the question each list answers.
     type_groups: Vec<TypeGroup>,
 
+    /// The lists the topics and ages are offered from.
+    lists: ChoiceLists,
+
     /// The months offered by name.
     months: Vec<Month>,
 
@@ -1436,19 +1435,38 @@ struct EventFinder {
 
 impl EventFinder {
     /// The picks the form doesn't offer, each as its parameter and value:
-    /// the topics and ages, and the types of the lists it doesn't offer.
-    fn kept_picks(&self) -> impl Iterator<Item = (&'static str, &String)> {
-        let picks =
-            self.search.picks().into_iter().flat_map(|(list, chosen)| {
-                chosen.iter().map(move |slug| (choice_param(list), slug))
-            });
-        let types = self
-            .search
-            .types
-            .iter()
-            .filter(|kind| !OFFERED_TYPE_LISTS.contains(&kind.list))
-            .map(|kind| (choice_param(kind.list), &kind.slug));
-        picks.chain(types)
+    /// any topic or age not in its list, and the types of the lists it
+    /// doesn't offer.
+    fn kept_picks(&self) -> Vec<(&'static str, &String)> {
+        let mut kept: Vec<_> = [self.topic_checks(), self.age_checks()]
+            .into_iter()
+            .flat_map(ChoiceChecks::unoffered)
+            .collect();
+        kept.extend(
+            self.search
+                .types
+                .iter()
+                .filter(|kind| !OFFERED_TYPE_LISTS.contains(&kind.list))
+                .map(|kind| (choice_param(kind.list), &kind.slug)),
+        );
+        kept
+    }
+
+    /// The topics the form's Topics foldout offers.
+    fn topic_checks(&self) -> ChoiceChecks<'_> {
+        ChoiceChecks::of(
+            ChoiceList::Topic,
+            "Topics",
+            &self.lists,
+            &self.search.topics,
+        )
+        .legend_hidden()
+    }
+
+    /// The ages the form's Who can participate foldout offers, as the
+    /// Project Finder's.
+    fn age_checks(&self) -> ChoiceChecks<'_> {
+        ChoiceChecks::of(ChoiceList::Audience, "Ages", &self.lists, &self.search.ages)
     }
 
     /// How many of the types the form's Event type foldout offers the search
@@ -1461,10 +1479,10 @@ impl EventFinder {
             .count()
     }
 
-    /// How many choices the form's Who can participate foldout has made: one,
-    /// unless it's everyone.
+    /// How many choices the form's Who can participate foldout has made: one
+    /// for whom, unless it's everyone, and each age.
     fn who_chosen(&self) -> usize {
-        usize::from(self.search.who != Who::All)
+        usize::from(self.search.who != Who::All) + self.search.ages.len()
     }
 
     /// Each list with its cards, which are told apart by their place on the

@@ -19,6 +19,7 @@ pub mod location_picker;
 pub mod notification;
 pub mod pagination;
 pub mod sidebar;
+pub mod social_mark;
 pub mod timezone_field;
 pub mod wordpress;
 

@@ -5,6 +5,7 @@ pub mod admin;
 pub mod ambassador;
 pub mod api;
 pub mod articulate;
+pub mod audience;
 pub mod auth;
 pub mod badge;
 mod brand;
@@ -20,6 +21,7 @@ pub mod contact;
 pub mod coverage;
 pub mod csm;
 pub mod dashboard;
+pub mod design;
 pub mod dev;
 pub mod edit_access;
 pub mod emailer;
@@ -63,6 +65,7 @@ pub mod pages;
 pub mod participant_file;
 pub mod peering;
 pub mod people_finder;
+pub mod place;
 pub mod profile;
 pub mod profile_card;
 pub mod project;
@@ -78,6 +81,7 @@ pub mod session;
 pub mod share;
 pub mod sitemap;
 pub mod slug;
+pub mod social_accounts;
 pub mod social_feed;
 pub mod ssa_progress;
 pub mod ssrf;
@@ -331,9 +335,9 @@ fn user_facing() -> impl Endpoint {
         .at("/add/tag-search", get(add::add_tag_search))
         .at("/add/upload-image", post(add::add_upload_image))
         .at("/add/region-lookup", get(add::add_region_lookup))
-        .at("/add/place-search", get(add::add_place_search))
-        .at("/add/places-near", get(add::add_places_near))
-        .at("/add/zip-lookup", get(add::add_zip_lookup))
+        .at("/add/place-search", get(place::search))
+        .at("/add/places-near", get(place::near))
+        .at("/add/zip-lookup", get(place::zip_lookup))
         .nest("/staff", staff::routes())
         .at(common::ssa_progress::page::URL, get(ssa_progress::index))
         .at(common::ssa_progress::page::CSV_URL, get(ssa_progress::csv))
@@ -412,10 +416,6 @@ fn user_facing() -> impl Endpoint {
             "/-detail/:id/save",
             post(component::detail_page::save_project)
                 .delete(component::detail_page::unsave_project),
-        )
-        .at(
-            "/-detail/:id/share",
-            get(component::detail_page::share_modal),
         )
         .at(
             "/-detail/:id/message",
@@ -758,6 +758,8 @@ async fn main() -> Result<(), Error> {
         .at("/sitemap/:file_name", get(sitemap::section_sitemap))
         // Static HTML pages (the design mockups) embed videos too.
         .nest("/-static", StaticFiles::new().with(video::VideoPreviews))
+        .at("/-design/icons.json", get(design::icons))
+        .at("/-widget/share.js", get(share::script::serve))
         .nest("/-video", video::routes())
         .at(social_feed::IMAGE_PATH, social_feed::image_route())
         .nest(upload::storage::UNTRACKED_PATH, upload::anonymous_routes())
@@ -1331,6 +1333,13 @@ mod sync {
         #[serde(default)]
         facet: String,
 
+        /// What the value means beyond its name (orrery's `internal_value`):
+        /// the age an Audience band starts at, or "other" on the Audience
+        /// group value for an audience the list lacks; absent from an orrery
+        /// without core 0317.
+        #[serde(default)]
+        extra: String,
+
         /// When the value was deprecated, for one forms no longer offer;
         /// absent from an orrery without core 0299.
         #[serde(default)]
@@ -1368,12 +1377,14 @@ mod sync {
                 values
                     .into_iter()
                     .filter_map(|choice| match from.list_for(&choice.facet) {
-                        Some(list) => Some(OrreryChoice {
-                            id: choice.id,
-                            name: choice.name,
+                        Some(list) => Some(OrreryChoice::new(
+                            choice.id,
+                            choice.name,
                             list,
-                            deprecated: choice.deprecated.map(TimeString::from),
-                        }),
+                            &choice.facet,
+                            &choice.extra,
+                            choice.deprecated.map(TimeString::from),
+                        )),
                         None => {
                             tracing::warn!(
                                 "Leaving out orrery's {from:?} value {} ({:?}), whose facet {:?} names no list here",
@@ -1415,8 +1426,8 @@ mod sync {
 
     /// What orrery picks by the ids `picked` gives for each of its lists, by
     /// the list each value is in here.
-    async fn all_orrery_picks(
-        picked: [(OrreryList, Option<&str>); 3],
+    async fn all_orrery_picks<const N: usize>(
+        picked: [(OrreryList, Option<&str>); N],
     ) -> Result<BTreeMap<ChoiceList, BTreeSet<String>>, anyhow::Error> {
         let mut picks = BTreeMap::new();
         for (from, ids) in picked {
@@ -1517,6 +1528,9 @@ mod sync {
         twitter_name: String,
         facebook_page: String,
         instagram_page: String,
+        /// Absent from an orrery that predates its sending it.
+        #[serde(default)]
+        linkedin_page: String,
         // section Categorization
         /// Orrery's ids of the project's topics, joined by commas. Absent
         /// from an orrery that predates them; see [`synchronize_projects`].
@@ -1528,8 +1542,14 @@ mod sync {
         difficulty: String, // choices = [[1, "Easy"], [2, "medium"], [3, "Difficult"]]
         diy: bool,
         // section Joining
-        /// Orrery's ids of the project's audiences, joined by commas.
+        /// Orrery's ids of the project's age bands, joined by commas.
         audience_ids: Option<String>,
+        /// Whether it's for specific audiences, orrery's ids of them, and
+        /// more about who it's for; absent from an orrery that predates
+        /// them ([`crate::audience::synced_specific`]).
+        specific_audience: Option<bool>,
+        audience_group_ids: Option<String>,
+        limited_to: String,
         signup_url: String,
         prefix_how_to_logged_in: String,
         prefix_how_to_logged_out: String,
@@ -1710,6 +1730,17 @@ mod sync {
                 continue;
             }
 
+            // A retired age an older orrery still sends is the bands it
+            // stood for ([`crate::audience::AgeBands::as_meant`]).
+            let bands = match crate::audience::AgeBands::load().await {
+                Ok(bands) => bands,
+                Err(err) => {
+                    tracing::error!("Could not read the age bands: {err}");
+                    sleep(Duration::from_secs(60)).await;
+                    continue;
+                }
+            };
+
             for data in projects {
                 let changed = data.changed.unwrap_or(data.updated);
                 let legacy_id = data.legacy_v2_project_id;
@@ -1882,6 +1913,7 @@ mod sync {
                 proj.twitter_name = data.twitter_name;
                 proj.facebook_page = data.facebook_page;
                 proj.instagram_page = data.instagram_page;
+                proj.linkedin_page = data.linkedin_page;
                 proj.fields_of_science = data
                     .fields_of_science
                     .split("||")
@@ -1898,6 +1930,9 @@ mod sync {
                 proj.search_terms = data.search_terms;
                 proj.difficulty = data.difficulty;
                 proj.diy = data.diy;
+                proj.specific_audience =
+                    crate::audience::synced_specific(data.specific_audience, &data.limited_to);
+                proj.limited_to = data.limited_to;
                 proj.signup_url = data.signup_url;
                 proj.prefix_how_to_logged_in = data.prefix_how_to_logged_in;
                 proj.prefix_how_to_logged_out = data.prefix_how_to_logged_out;
@@ -1967,13 +2002,21 @@ mod sync {
                 let picks = all_orrery_picks([
                     (OrreryList::Topics, data.topic_ids.as_deref()),
                     (OrreryList::Audience, data.audience_ids.as_deref()),
+                    (
+                        OrreryList::AudienceGroup,
+                        data.audience_group_ids.as_deref(),
+                    ),
                     (OrreryList::Activities, data.activity_ids.as_deref()),
                 ]);
                 match picks.await {
                     Ok(mut picks) => {
                         let mut take = |list| picks.remove(&list).unwrap_or_default();
                         proj.topics = take(ChoiceList::Topic);
-                        proj.audience = take(ChoiceList::Audience);
+                        proj.audience = bands
+                            .as_meant(&take(ChoiceList::Audience))
+                            .into_iter()
+                            .collect();
+                        proj.audience_groups = take(ChoiceList::AudienceGroup);
                         proj.activities = take(ChoiceList::Activity);
                     }
                     Err(err) => {
@@ -2187,6 +2230,16 @@ mod sync {
         contact_address: String,
         presenter: String,
         url: String,
+        /// Its social media accounts. Absent from an orrery that predates
+        /// sending them.
+        #[serde(default)]
+        twitter_name: String,
+        #[serde(default)]
+        facebook_page: String,
+        #[serde(default)]
+        instagram_page: String,
+        #[serde(default)]
+        linkedin_page: String,
         image: String,
         image_credit: String,
         how_to_join: String,
@@ -2213,8 +2266,15 @@ mod sync {
         /// Orrery's ids of the event's topics, joined by commas.
         topic_ids: Option<String>,
 
-        /// Orrery's ids of the event's audiences, joined by commas.
+        /// Orrery's ids of the event's age bands, joined by commas.
         audience_ids: Option<String>,
+        /// Whether it's for specific audiences, and orrery's ids of them;
+        /// absent from an orrery that predates them
+        /// ([`crate::audience::synced_specific`]).
+        #[serde(default)]
+        specific_audience: Option<bool>,
+        #[serde(default)]
+        audience_group_ids: Option<String>,
         ticketing_begins: Option<Timestamp>, // TimeString,
         /// Where people get tickets or register, and what attending costs.
         /// Absent from an orrery that predates them.
@@ -2230,8 +2290,8 @@ mod sync {
         admission: String,
         #[serde(default)]
         registration: String,
-        /// The group the event is limited to; empty when it's open to
-        /// everyone, or from an orrery that predates it.
+        /// More about who the event is for; empty from an orrery that
+        /// predates it.
         #[serde(default)]
         limited_to: String,
         outcomes_label: String,
@@ -2379,6 +2439,17 @@ mod sync {
                 continue;
             }
 
+            // A retired age an older orrery still sends is the bands it
+            // stood for ([`crate::audience::AgeBands::as_meant`]).
+            let bands = match crate::audience::AgeBands::load().await {
+                Ok(bands) => bands,
+                Err(err) => {
+                    tracing::error!("Could not read the age bands: {err}");
+                    sleep(Duration::from_secs(60)).await;
+                    continue;
+                }
+            };
+
             for data in events {
                 let updated = data.event_last_edited.unwrap_or_else(Timestamp::now);
                 let changed = data.changed.unwrap_or(updated);
@@ -2469,6 +2540,10 @@ mod sync {
 
                 evt.presenter = data.presenter;
                 evt.url = data.url;
+                evt.twitter_name = data.twitter_name;
+                evt.facebook_page = data.facebook_page;
+                evt.instagram_page = data.instagram_page;
+                evt.linkedin_page = data.linkedin_page;
                 evt.image = data.image;
                 evt.image_credit = data.image_credit;
                 evt.how_to_join = data.how_to_join;
@@ -2489,6 +2564,10 @@ mod sync {
                     (OrreryList::EventType, data.event_type_ids.as_deref()),
                     (OrreryList::Topics, data.topic_ids.as_deref()),
                     (OrreryList::Audience, data.audience_ids.as_deref()),
+                    (
+                        OrreryList::AudienceGroup,
+                        data.audience_group_ids.as_deref(),
+                    ),
                 ]);
                 match picks.await {
                     Ok(picks) => {
@@ -2497,6 +2576,7 @@ mod sync {
                                 *picked = slugs;
                             }
                         }
+                        evt.audience = bands.as_meant(&evt.audience).into_iter().collect();
                     }
                     Err(err) => {
                         tracing::error!("Error reading the choices of {}: {}", &evt.name, err);
@@ -2526,6 +2606,8 @@ mod sync {
                         "Orrery sent a registration hydra doesn't know; the event is saved unanswered"
                     );
                 }
+                evt.specific_audience =
+                    crate::audience::synced_specific(data.specific_audience, &data.limited_to);
                 evt.limited_to = data.limited_to;
                 evt.outcomes_label = data.outcomes_label.empty_as_none();
                 evt.outcomes_link = data.outcomes_link.empty_as_none();

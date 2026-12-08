@@ -62,16 +62,7 @@
               <p class="finder__help" id="finder-affiliate-help">SciStarter Affiliates credit participation to your dashboard. Follow each project&rsquo;s connection instructions.</p>
             </div>
 
-            <% for field in self.choice_fields() { %>
-            <fieldset class="finder__choices<% if field.offered.len() > 8 { %> finder__choices--long<% } %>">
-              <legend><%= field.legend %></legend>
-              <div class="finder__choice-list">
-                <% for value in &field.offered { %>
-                <label class="finder__choice"><input type="checkbox" name="<%= field.name %>" value="<%= &value.slug %>"<% if field.chosen.contains(&value.slug) { %> checked<% } %>> <span><%= &value.name %></span></label>
-                <% } %>
-              </div>
-            </fieldset>
-            <% } %>
+            <% for field in self.choice_fields() { %><%+ field %><% } %>
 
             <fieldset class="finder__choices">
               <legend>Only projects that&hellip;</legend>

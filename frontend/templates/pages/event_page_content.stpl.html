@@ -11,6 +11,7 @@
   let event = &self.event;
   let now = self.now;
   let action = event.action(now);
+  let primary = action.and_then(|action| event.action_url(action).map(|url| (action, url)));
   let location_line = event.location_line();
   let page_url = event.page_url();
   let listed = event.listed_sessions(now);
@@ -110,9 +111,9 @@
         <div class="detail__fact">
           <%+ crate::component::line_icon::LineIcon::People.with_class("detail__icon") %>
           <div>
-            <p><%= event.who() %></p>
-            <% if !event.ages.is_empty() { %>
-            <p class="detail__note">Recommended ages: <%+ FinderLinks { links: &event.ages } %></p>
+            <p><%= event.who.headline() %></p>
+            <% if let Some(note) = event.who.note() { %>
+            <p class="detail__note"><%= note %></p>
             <% } %>
           </div>
         </div>
@@ -136,12 +137,8 @@
         </div>
         <% } %>
 
-        <% if let Some(url) = action.and_then(|action| event.action_url(action)) { %>
-        <a class="detail__primary" href="<%= url %>" target="_blank" rel="noopener">
-          <%= action.map(Action::label).unwrap_or_default() %>
-          <%+ crate::component::line_icon::LineIcon::ExternalLink.with_class("detail__icon detail__icon--inline") %>
-          <span class="sr-only">(opens in a new tab)</span>
-        </a>
+        <% if let Some((action, url)) = primary { %>
+        <% include!("./event_primary.stpl.html"); %>
         <% } %>
         <% if let Some(url) = event.webpage_beside(action) { %>
         <a class="detail__link-action event__webpage" href="<%= url %>" target="_blank" rel="noopener">
@@ -151,6 +148,8 @@
         </a>
         <% } %>
 
+        <%# Saving, sharing and calendars are for an event anyone can see. %>
+        <% if event.publish_status.is_published() { %>
         <div class="detail__actions">
           <% match self.saved { Saved::SignedOut => { %>
           <a class="detail__link-action" href="/login?next=<%= urlencoding::encode(&event.path()).to_string() %>">
@@ -161,9 +160,7 @@
           <% } Saved::NotSaved => { %>
           <%+ crate::component::detail_page::SaveButtonInclude { saved: false, target_id: &event.event_id.to_string() } %>
           <% } } %>
-          <button type="button" class="detail__link-action" hx-get="/-detail/<%= event.event_id.to_string() %>/share" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
-            <%+ crate::component::line_icon::LineIcon::Share.with_class("detail__icon") %>Share
-          </button>
+          <%+ self.share() %>
           <% if !upcoming.is_empty() { %>
           <details class="event__calendar">
             <summary class="detail__link-action">
@@ -187,6 +184,7 @@
           </details>
           <% } %>
         </div>
+        <% } %>
       </aside>
 
       <div class="detail__main">
@@ -226,6 +224,26 @@
       </div>
     </div>
   </div>
+
+  <%# The bar along the window's foot, offering the panel's button while the
+      panel's is out of sight (detail-page.js): the event, what it costs,
+      and when it next is. The cost comes first: it's what decides a
+      sign-up, and on a phone the line's end is cut off. %>
+  <% if let Some((action, url)) = primary { %>
+  <div class="detail__bar" data-action-bar hidden>
+    <div class="detail__bar-inner">
+      <div class="detail__bar-info">
+        <p class="detail__bar-title"><%= &event.name %></p>
+        <% let next = upcoming.first().map(|(_, session)| *session); %>
+        <% if next.is_some() || admission.is_some() { %>
+        <p class="detail__bar-line"><% if let Some(admission) = &admission { %><%= admission %><% if next.is_some() { %> &middot; <% } %><% } %><% if let Some(next) = next { %><%- next.brief(self.clocks()) %><% } %></p>
+        <% } %>
+      </div>
+      <% include!("./event_primary.stpl.html"); %>
+    </div>
+  </div>
+  <% } %>
+
   <script src="/-static/js/area-map.js" defer></script>
   <script src="/-static/js/detail-dialogs.js" defer></script>
   <script src="/-static/js/detail-page.js" defer></script>

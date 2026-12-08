@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SciStarter Icon Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <link rel="stylesheet" href="guide.css">
+  <!--
+  The icons SciStarter's pages draw, for anyone making a page in WordPress or
+  another editor.
+
+  The icons themselves are never copied into this page: the script at the
+  bottom fetches them from the site (/-design/icons.json, src/design.rs),
+  which draws them from the one set the pages use (LineIcon,
+  src/component/line_icon.rs, kept in step with orrery's; SocialMark,
+  src/component/social_mark.rs). Their colors and sizes are read from the
+  site's stylesheet, through the samples in #detail-page, as the design guide
+  reads its values. What each icon means is written here, keyed by the
+  icon's name; the page says so if an icon has no meaning written, or a
+  meaning names an icon the site no longer has.
+-->
+  <style>
+    .ig-grid {
+      display: grid;
+      gap: 14.4px;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      margin: 0 0 28.8px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .ig-grid>li {
+      margin: 0;
+      max-width: none;
+      padding: 14.4px;
+      border: 1px solid var(--color-linework);
+      border-radius: 4px;
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1fr);
+      column-gap: 12px;
+      align-items: start;
+    }
+
+    .ig-grid .ig-drawn {
+      width: 40px;
+      height: 40px;
+      color: var(--ig-color);
+    }
+
+    .ig-grid .ig-drawn svg {
+      width: 40px;
+      height: 40px;
+    }
+
+    .ig-name {
+      display: block;
+      font-weight: 700;
+      color: var(--color-primary-dark);
+    }
+
+    .ig-meaning {
+      display: block;
+      font-size: 15px;
+      line-height: 1.4;
+      margin: 3.6px 0 7.2px;
+    }
+
+    .ig-grid .dg-copy {
+      font-size: 13.5px;
+    }
+
+    .ig-snippet {
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      background: var(--color-neutral-xlight);
+      padding: 10.8px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="index.html">← All design pages</a>
+        <ol>
+          <li><a href="#rules">The rules</a></li>
+          <li><a href="#line-icons">Line icons</a></li>
+          <li><a href="#social">Social networks</a></li>
+          <li><a href="#wordpress">In WordPress</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+        <h1>SciStarter Icon Guide</h1>
+        <p class="intro">The icons SciStarter's pages use, what each one means, and how to use them on any page.</p>
+        <p>Every icon here is drawn by the site itself, so it's always the icon the pages show. Each has a button that
+          copies it ready to paste into a WordPress Custom HTML block. Colors, text and buttons are in the <a
+            href="design-guide.html">Design Guide</a>.</p>
+
+        <!-- ============================================================ -->
+        <section id="rules">
+          <h2>The rules</h2>
+          <div id="detail-page" class="dg-detail-sample">
+            <div class="detail__panel" role="group" aria-label="Facts with icons (sample)">
+              <div class="detail__fact" id="ig-fact">
+                <span data-line-icon="Calendar" data-icon-class="detail__icon event__icon--date"
+                  data-icon-id="ig-date-icon"></span>
+                <span><span class="event__date">Saturday, April 18, 2026</span></span>
+              </div>
+              <div class="detail__fact">
+                <span data-line-icon="Pin" data-icon-class="detail__icon" data-icon-id="ig-fact-icon"></span>
+                <span>Tempe Public Library</span>
+              </div>
+              <div class="detail__fact">
+                <span data-line-icon="Ticket" data-icon-class="detail__icon"></span>
+                <span id="ig-fact-text">Free</span>
+              </div>
+            </div>
+          </div>
+          <ul class="bullets">
+            <li><strong>Always beside words.</strong> An icon never stands alone to say something: the words beside it
+              say it, and the icon helps the eye find it. So screen readers skip the icon. A button with only an icon
+              on it (a close ×, the ⋮ for more actions) needs a name for screen readers instead: “Close,” “More
+              actions.”</li>
+            <li><strong>One meaning each.</strong> Use an icon only for the meaning given below, and use the same icon
+              every time you mean that. Don't borrow an icon because it looks right.</li>
+            <li><strong>Color:</strong> Aqua <span data-measure-icon="ig-fact-icon"></span>, the same color whatever
+              the background. The one exception is the calendar beside a date, which is Coral <span
+                data-measure-icon="ig-date-icon"></span>, and is the only coral on its panel or card. An icon inside a
+              button or a link takes the color of the words beside it.</li>
+            <li><strong>Size:</strong> a little larger than the text it sits with: <span
+                data-icon-size="ig-fact-icon"></span> beside text at <span data-icon-text="ig-fact-text"></span>,
+              which is <span data-icon-ratio="1"></span> times the text's size. In a list of facts the icons sit in a
+              column of their own, <span data-icon-gap="ig-fact"></span> from their words, so that the words line up
+              too.</li>
+            <li><strong>Drawing:</strong> lines on a 24 by 24 grid, <span data-icon-stroke></span> thick, with round
+              ends and round corners. Locate, the arrow for “use my location,” is the one solid icon.</li>
+            <li><strong>Never mix sets.</strong> Don't add icons from Font Awesome, emoji or elsewhere beside these. If
+              you need a meaning that isn't here, ask for an icon to be added.</li>
+          </ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="line-icons">
+          <h2>Line icons</h2>
+          <p class="dg-note" id="ig-status" aria-live="polite"></p>
+          <dl hidden id="ig-meanings">
+            <dt>Calendar</dt>
+            <dd>A date. Beside a date, it's the one coral icon.</dd>
+            <dt>CalendarAdd</dt>
+            <dd>Add to calendar.</dd>
+            <dt>Clock</dt>
+            <dd>A time of day, or how long something takes.</dd>
+            <dt>Alarm</dt>
+            <dd>An end time, or a deadline.</dd>
+            <dt>Repeat</dt>
+            <dd>Recurring: it happens again on a schedule.</dd>
+            <dt>Pin</dt>
+            <dd>A place: where something happens in person.</dd>
+            <dt>Globe</dt>
+            <dd>The whole world, or a time zone: anywhere on the planet.</dd>
+            <dt>Screen</dt>
+            <dd>Virtual: done online.</dd>
+            <dt>Hybrid</dt>
+            <dd>Hybrid: in person or online.</dd>
+            <dt>Person</dt>
+            <dd>In person: being there yourself.</dd>
+            <dt>People</dt>
+            <dd>Who can take part: ages and audiences.</dd>
+            <dt>Ticket</dt>
+            <dd>Admission: what it costs.</dd>
+            <dt>Clipboard</dt>
+            <dd>Registration: whether and how to register.</dd>
+            <dt>ExternalLink</dt>
+            <dd>Opens on another website, in a new tab.</dd>
+            <dt>Mail</dt>
+            <dd>Email, or sending a message.</dd>
+            <dt>Heart</dt>
+            <dd>Like.</dd>
+            <dt>Bookmark</dt>
+            <dd>Save, to come back to. Filled in once saved.</dd>
+            <dt>Share</dt>
+            <dd>Share with others.</dd>
+            <dt>Close</dt>
+            <dd>Close the dialog or panel it sits in. Its button is named "Close", since the icon has no words beside it.</dd>
+            <dt>Locate</dt>
+            <dd>Use my location. The one solid icon.</dd>
+            <dt>Document</dt>
+            <dd>About: what a project or event is.</dd>
+            <dt>Route</dt>
+            <dd>How to take part: the steps from start to finish.</dd>
+            <dt>Search</dt>
+            <dd>Search, or being found.</dd>
+            <dt>Link</dt>
+            <dd>A web address.</dd>
+            <dt>Backpack</dt>
+            <dd>What to bring.</dd>
+            <dt>Megaphone</dt>
+            <dd>Promotion: getting the word out.</dd>
+            <dt>Flask</dt>
+            <dd>Research: the science behind a project.</dd>
+            <dt>Sparkle</dt>
+            <dd>Help from AI, such as a suggested rewrite.</dd>
+            <dt>Image</dt>
+            <dd>A picture, or adding one.</dd>
+          </dl>
+          <ul class="ig-grid" id="ig-line"></ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="social">
+          <h2>Social networks</h2>
+          <p>For a network, use its own logo, never a drawing of ours. These are the networks' official marks, as Font
+            Awesome draws them. On SciStarter they're Link Teal <span data-hex-var="--color-primary-action"></span>,
+            since each is a link, and each link has a name for screen readers: “SciStarter on Instagram,” “Share on
+            Facebook.” X's mark is the X; the Twitter bird is retired.</p>
+          <ul class="ig-grid" id="ig-social"></ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="wordpress">
+          <h2>In WordPress</h2>
+          <ol class="bullets">
+            <li>Add a <em>Custom HTML</em> block where the icon goes, or switch a paragraph to <em>Edit as HTML</em>
+              to put an icon inside a line of text.</li>
+            <li>Click an icon's <em>Copy for WordPress</em> button above and paste.</li>
+            <li>Write the words that go with it right after it, in the same block.</li>
+          </ol>
+          <p>The copied icon carries its color and size with it, so it needs nothing from the theme. It is sized in
+            <code>em</code>, so it grows and shrinks with the text it sits with, and it's hidden from screen readers.
+            This is what one looks like:</p>
+          <pre class="ig-snippet" id="ig-example"></pre>
+          <p>For a fact on its own line, such as a date or a place, put the icon and its words in a row:</p>
+          <pre class="ig-snippet" id="ig-row-example"></pre>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      var guide = window.designGuide;
+      var put = guide.put, copyable = guide.copyable, toHex = guide.toHex, px = guide.px;
+
+      // The meanings written above, by icon name.
+      var meanings = {};
+      var dl = document.getElementById('ig-meanings');
+      dl.querySelectorAll('dt').forEach(function (dt) {
+        meanings[dt.textContent.trim()] = dt.nextElementSibling.textContent.trim();
+      });
+
+      function round(n, places) {var f = Math.pow(10, places); return Math.round(n * f) / f;}
+
+      Promise.all([guide.drawIcons(), guide.icons()]).then(function (results) {
+        var set = results[1];
+        guide.contents();
+
+        // What the samples, drawn by the site's own rules, measure.
+        var icon = document.getElementById('ig-fact-icon');
+        var dateIcon = document.getElementById('ig-date-icon');
+        var iconStyle = getComputedStyle(icon);
+        var aqua = toHex(iconStyle.stroke), coral = toHex(getComputedStyle(dateIcon).stroke);
+        var size = parseFloat(iconStyle.width);
+        var textSize = parseFloat(getComputedStyle(document.getElementById('ig-fact-text')).fontSize);
+        var ratio = round(size / textSize, 2);
+        var stroke = icon.getAttribute('stroke-width');
+        var link = toHex(getComputedStyle(document.documentElement).getPropertyValue('--color-primary-action'));
+
+        document.querySelectorAll('[data-measure-icon]').forEach(function (el) {
+          put(el, [copyable(toHex(getComputedStyle(document.getElementById(el.dataset.measureIcon)).stroke))]);
+        });
+        document.querySelectorAll('[data-icon-size]').forEach(function (el) {put(el, [copyable(px(size))]);});
+        document.querySelectorAll('[data-icon-text]').forEach(function (el) {put(el, [copyable(px(textSize))]);});
+        document.querySelectorAll('[data-icon-ratio]').forEach(function (el) {put(el, [copyable(ratio)]);});
+        document.querySelectorAll('[data-icon-gap]').forEach(function (el) {
+          put(el, [copyable(px(parseFloat(getComputedStyle(document.getElementById(el.dataset.iconGap)).columnGap)))]);
+        });
+        document.querySelectorAll('[data-icon-stroke]').forEach(function (el) {put(el, [copyable(stroke)]);});
+        document.querySelectorAll('[data-hex-var]').forEach(function (el) {
+          put(el, [copyable(toHex(getComputedStyle(document.documentElement).getPropertyValue(el.dataset.hexVar)))]);
+        });
+
+        // An icon as a WordPress block takes it: no class, sized to its text,
+        // its color written into it, hidden from screen readers, and sitting
+        // on the line with the words.
+        function forWordPress(drawn, color, filled) {
+          var svg = guide.iconElement(drawn);
+          svg.removeAttribute('class');
+          svg.removeAttribute('id');
+          svg.setAttribute('width', ratio + 'em');
+          svg.setAttribute('height', ratio + 'em');
+          svg.setAttribute(filled ? 'fill' : 'stroke', color);
+          svg.setAttribute('style', 'vertical-align: -0.25em; flex: none;');
+          // The licence a mark's file carries stays with it.
+          return svg.outerHTML;
+        }
+
+        function card(list, drawn, meaning, copies) {
+          var li = document.createElement('li');
+          var shown = document.createElement('div');
+          shown.className = 'ig-drawn';
+          shown.appendChild(guide.iconElement(drawn));
+          var text = document.createElement('div');
+          var name = document.createElement('span');
+          name.className = 'ig-name';
+          name.textContent = drawn.name;
+          var what = document.createElement('span');
+          what.className = 'ig-meaning';
+          what.textContent = meaning;
+          text.append(name, what);
+          copies.forEach(function (c) {text.appendChild(guide.copyButton(c.value, c.label));});
+          li.append(shown, text);
+          list.appendChild(li);
+        }
+
+        var lineList = document.getElementById('ig-line');
+        lineList.style.setProperty('--ig-color', aqua);
+        var missing = [];
+        set.line.forEach(function (drawn) {
+          var meaning = meanings[drawn.name];
+          if (!meaning) missing.push(drawn.name);
+          var copies = [{value: forWordPress(drawn, aqua, drawn.solid), label: 'Copy for WordPress'}];
+          if (drawn.name === 'Calendar') {
+            copies.push({value: forWordPress(drawn, coral, false), label: 'Copy coral, for beside a date'});
+          }
+          card(lineList, drawn, meaning || 'No meaning has been written for this icon yet.', copies);
+        });
+
+        var socialList = document.getElementById('ig-social');
+        socialList.style.setProperty('--ig-color', link);
+        set.social.forEach(function (drawn) {
+          card(socialList, drawn, drawn.name === 'X' ? 'X, which was Twitter.' : drawn.name + '.',
+            [{value: forWordPress(drawn, link, true), label: 'Copy for WordPress'}]);
+        });
+
+        // A meaning written for an icon the site no longer has, or an icon
+        // with none, means this page needs updating.
+        var gone = Object.keys(meanings).filter(function (name) {
+          return !set.line.some(function (drawn) {return drawn.name === name;});
+        });
+        var problems = [];
+        if (missing.length) problems.push('No meaning is written here for ' + missing.join(', ') + '.');
+        if (gone.length) problems.push('The site no longer has ' + gone.join(', ') + '.');
+        document.getElementById('ig-status').textContent = problems.length
+          ? problems.join(' ') + ' This page needs updating.'
+          : '';
+
+        var pin = set.line.filter(function (d) {return d.name === 'Pin';})[0];
+        document.getElementById('ig-example').textContent =
+          forWordPress(pin, aqua, false) + ' Tempe Public Library';
+        document.getElementById('ig-row-example').textContent =
+          '<p style="display: flex; gap: ' + px(parseFloat(getComputedStyle(document.getElementById('ig-fact')).columnGap)) +
+          '; align-items: baseline;">' + forWordPress(pin, aqua, false) + ' <span>Tempe Public Library</span></p>';
+      }, function () {
+        document.getElementById('ig-status').textContent =
+          'The icons couldn’t be loaded from the site just now. Reload the page to try again.';
+      });
+    })();
+  </script>
+</body>
+
+</html>

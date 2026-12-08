@@ -61,7 +61,9 @@
    narrow screens the panel becomes a bottom sheet. The panel is a popover, so
    it renders in the top layer above everything else on the page; it carries
    data-notifications so that error notices land inside it rather than on the
-   page beneath. */
+   page beneath. The launcher keeps clear of whatever else is fixed to the
+   window's foot: the signed-in navigation's bar, and an event's or project's
+   action bar (pages/detail.css). */
 .flower {
     --flower-ink: var(--color-primary-dark);
     --flower-paper: #f7f8fa;
@@ -69,8 +71,15 @@
     --flower-gap: 1.125rem;
     position: fixed;
     right: var(--flower-gap);
-    bottom: calc(var(--flower-gap) + var(--logged-in-bar-height, 0px) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--flower-gap) + var(--logged-in-bar-height, 0px) + var(--detail-bar-height, 0px) + env(safe-area-inset-bottom, 0px));
     z-index: 45;
+    /* Rises and falls with the action bar, which slides. */
+    transition: bottom 0.25s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+    .flower {
+        transition: none;
+    }
 }
 
 .flower-dock {
@@ -306,8 +315,8 @@
 }
 
 .flower button:focus-visible {
-    outline: 3px solid var(--color-primary);
-    outline-offset: 2px;
+    outline: var(--focus-ring-on-dark);
+    outline-offset: var(--focus-ring-offset);
 }
 
 /* Phones: the panel is a bottom sheet across the full width, its close

@@ -8,33 +8,34 @@
   use crate::component::detail_page::{SaveButtonInclude, project::ActionLink};
   use crate::project::visitor::TOOK_PART;
   let actions = self.actions;
+  let target_id = self.project.project_id.to_string();
 %>
 <div class="project__actions" id="project-actions"<% if self.out_of_band { %> hx-swap-oob="true"<% } %>>
   <% if let Some(action) = &actions.primary { %>
-  <%+ ActionLink { action, primary: true, name: self.name } %>
+  <%+ ActionLink { action, primary: true, name: &self.project.name } %>
   <% } %>
   <% if !actions.others.is_empty() || actions.took_part { %>
   <ul class="project__links">
     <% for action in actions.others.iter() { %>
-    <li><%+ ActionLink { action, primary: false, name: self.name } %></li>
+    <li><%+ ActionLink { action, primary: false, name: &self.project.name } %></li>
     <% } %>
     <% if actions.took_part { %>
-    <li><button type="button" class="detail__link-action project__took-part" hx-post="/-detail/<%= self.target_id %>/join" hx-target="#project-actions" hx-swap="outerHTML"><%= TOOK_PART %></button></li>
+    <li><button type="button" class="detail__link-action project__took-part" hx-post="/-detail/<%= target_id %>/join" hx-target="#project-actions" hx-swap="outerHTML"><%= TOOK_PART %></button></li>
     <% } %>
   </ul>
   <% } %>
   <div class="detail__actions">
     <% if actions.save { %>
-    <%+ SaveButtonInclude { saved: self.saved, target_id: self.target_id } %>
+    <%+ SaveButtonInclude { saved: self.saved, target_id: &target_id } %>
     <% } %>
     <% if actions.message { %>
-    <button type="button" class="detail__link-action" hx-get="/-detail/<%= self.target_id %>/message" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
+    <button type="button" class="detail__link-action" hx-get="/-detail/<%= target_id %>/message" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
       <%+ crate::component::line_icon::LineIcon::Mail.with_class("detail__icon") %>Message
     </button>
     <% } %>
-    <button type="button" class="detail__link-action" hx-get="/-detail/<%= self.target_id %>/share" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
-      <%+ crate::component::line_icon::LineIcon::Share.with_class("detail__icon") %>Share
-    </button>
+    <% if actions.share { %>
+    <%+ self.share() %>
+    <% } %>
   </div>
   <% if actions.joined { %>
   <p class="project__joined">You have joined this project!</p>

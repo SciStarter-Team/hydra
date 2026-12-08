@@ -1,8 +1,12 @@
 /* The height of the bar the signed-in navigation becomes at the bottom of a
    narrow screen. Anything else fixed to the bottom of the viewport (Flower's
-   launcher, for one) offsets itself by this to stay clear of it. */
+   launcher, for one) offsets itself by this to stay clear of it. Wider, it's
+   a sidebar instead, as wide as --logged-in-sidebar-width, which the page's
+   header, content and footer, and anything fixed beside them, are offset
+   by. */
 .logged-in {
     --logged-in-bar-height: 44px;
+    --logged-in-sidebar-width: 0px;
 }
 
 .logged-in footer {
@@ -174,6 +178,10 @@
 @media (min-width:768px){
     .logged-in {
         --logged-in-bar-height: 0px;
+        --logged-in-sidebar-width: 200px;
+    }
+    .logged-in-collapsed.logged-in {
+        --logged-in-sidebar-width: 80px;
     }
     .logged-in #logged-in-nav-logo {
         display: block;
@@ -316,6 +324,9 @@
 }
 
 @media (min-width:1024px){
+    .logged-in {
+        --logged-in-sidebar-width: 280px;
+    }
     #logged-in-sidebar {
         width: 280px;
     }

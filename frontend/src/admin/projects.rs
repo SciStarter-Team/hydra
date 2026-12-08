@@ -194,6 +194,7 @@ pub struct AdminProjectFull {
     pub twitter_name: String,
     pub facebook_page: String,
     pub instagram_page: String,
+    pub linkedin_page: String,
     pub image_credit: String,
     pub legacy_v1_project_id: Option<i64>,
     pub legacy_v2_project_id: Option<i64>,
@@ -226,10 +227,17 @@ pub struct AdminProjectFull {
     pub search_terms: String,
     pub difficulty: String,
     pub diy: bool,
-    /// The slugs of the project's audiences, and every audience it could
+    /// Whether it's for specific audiences ([`crate::audience`]).
+    pub specific_audience: bool,
+    /// The slugs of the audiences it's for, and every audience it could
     /// pick.
+    pub audience_groups: std::collections::BTreeSet<String>,
+    pub audience_group_choices: Vec<ChoiceValue>,
+    /// The slugs of the age bands it suits, and every one it could pick.
     pub audience: std::collections::BTreeSet<String>,
     pub audience_choices: Vec<ChoiceValue>,
+    /// More about who it's for.
+    pub limited_to: String,
     pub signup_url: String,
     pub prefix_how_to_logged_in: String,
     pub prefix_how_to_logged_out: String,
@@ -336,6 +344,8 @@ impl AdminProjectFull {
         let topic_choices = ChoiceValue::offered(ChoiceList::Topic, &project.topics).await?;
         let audience_choices =
             ChoiceValue::offered(ChoiceList::Audience, &project.audience).await?;
+        let audience_group_choices =
+            ChoiceValue::offered(ChoiceList::AudienceGroup, &project.audience_groups).await?;
 
         Ok(AdminProjectFull {
             id: project.project_id.to_string(),
@@ -374,6 +384,7 @@ impl AdminProjectFull {
             twitter_name: project.twitter_name,
             facebook_page: project.facebook_page,
             instagram_page: project.instagram_page,
+            linkedin_page: project.linkedin_page,
             image_credit: project.image_credit,
             legacy_v1_project_id: project.legacy_v1_project_id,
             legacy_v2_project_id: project.legacy_v2_project_id,
@@ -403,8 +414,12 @@ impl AdminProjectFull {
             search_terms: project.search_terms,
             difficulty: project.difficulty,
             diy: project.diy,
+            specific_audience: project.specific_audience,
+            audience_groups: project.audience_groups,
+            audience_group_choices,
             audience: project.audience,
             audience_choices,
+            limited_to: project.limited_to,
             signup_url: project.signup_url,
             prefix_how_to_logged_in: project.prefix_how_to_logged_in,
             prefix_how_to_logged_out: project.prefix_how_to_logged_out,
@@ -1084,6 +1099,9 @@ impl ArrayItems {
             ProjectFieldType::Activities => Some(Self::choices(ChoiceList::Activity, kept).await?),
             ProjectFieldType::Topics => Some(Self::choices(ChoiceList::Topic, kept).await?),
             ProjectFieldType::Audience => Some(Self::choices(ChoiceList::Audience, kept).await?),
+            ProjectFieldType::AudienceGroups => {
+                Some(Self::choices(ChoiceList::AudienceGroup, kept).await?)
+            }
             ProjectFieldType::DataAggregation => listed(DATA_AGGREGATION_VOCABULARY),
             ProjectFieldType::DataConsent => listed(DATA_CONSENT_VOCABULARY),
             ProjectFieldType::DataAccess => listed(DATA_ACCESS_VOCABULARY),
@@ -1343,6 +1361,9 @@ fn get_field_label(field_type: &str) -> &str {
         "fields_of_science" => "Fields of Science",
         "practices" => "Practices",
         "audience" => "Audience",
+        "audience_groups" => "Audience Groups",
+        "specific_audience" => "Specific Audiences",
+        "limited_to" => "Additional Audience Details",
         "sustainable_development_goals" => "Sustainable Development Goals",
         // Array fields
         "participant_files" => "Participant Files",
@@ -1783,6 +1804,7 @@ async fn projects_update_field(
         "twitter_name" => crate::project::field::ProjectFieldType::TwitterName,
         "facebook_page" => crate::project::field::ProjectFieldType::FacebookPage,
         "instagram_page" => crate::project::field::ProjectFieldType::InstagramPage,
+        "linkedin_page" => crate::project::field::ProjectFieldType::LinkedinPage,
         "topics" => crate::project::field::ProjectFieldType::Topics,
         "fields_of_science" => crate::project::field::ProjectFieldType::FieldsOfScience,
         "practices" => crate::project::field::ProjectFieldType::Practices,
@@ -1791,6 +1813,9 @@ async fn projects_update_field(
         "difficulty" => crate::project::field::ProjectFieldType::Difficulty,
         "diy" => crate::project::field::ProjectFieldType::Diy,
         "audience" => crate::project::field::ProjectFieldType::Audience,
+        "audience_groups" => crate::project::field::ProjectFieldType::AudienceGroups,
+        "specific_audience" => crate::project::field::ProjectFieldType::SpecificAudience,
+        "limited_to" => crate::project::field::ProjectFieldType::LimitedTo,
         "signup_url" => crate::project::field::ProjectFieldType::SignupUrl,
         "prefix_how_to_logged_in" => crate::project::field::ProjectFieldType::PrefixHowToLoggedIn,
         "prefix_how_to_logged_out" => crate::project::field::ProjectFieldType::PrefixHowToLoggedOut,
@@ -2271,6 +2296,9 @@ async fn projects_update_field(
             crate::project::field::ProjectFieldType::InstagramPage => {
                 crate::project::field::ProjectFieldValue::InstagramPage(form_value)
             }
+            crate::project::field::ProjectFieldType::LinkedinPage => {
+                crate::project::field::ProjectFieldValue::LinkedinPage(form_value)
+            }
             crate::project::field::ProjectFieldType::Topics => {
                 let topics: Vec<String> = if form_value.is_empty() {
                     vec![]
@@ -2324,6 +2352,34 @@ async fn projects_update_field(
                         || form_value.to_lowercase() == "on"
                 });
                 crate::project::field::ProjectFieldValue::Diy(bool_value)
+            }
+            crate::project::field::ProjectFieldType::SpecificAudience => {
+                let bool_value = form_value.parse::<bool>().unwrap_or_else(|_| {
+                    form_value.to_lowercase() == "true"
+                        || form_value == "1"
+                        || form_value.to_lowercase() == "on"
+                });
+                crate::project::field::ProjectFieldValue::SpecificAudience(bool_value)
+            }
+            crate::project::field::ProjectFieldType::LimitedTo => {
+                crate::project::field::ProjectFieldValue::LimitedTo(form_value.trim().to_string())
+            }
+            crate::project::field::ProjectFieldType::AudienceGroups => {
+                let groups: Vec<String> = if form_value.is_empty() {
+                    vec![]
+                } else {
+                    serde_json::from_str(&form_value).map_err(|e| {
+                        anyhow::anyhow!("Invalid JSON format for audience groups array: {}", e)
+                    })?
+                };
+                crate::project::field::ProjectFieldValue::AudienceGroups(
+                    ChoiceValue::known_for(
+                        ChoiceList::AudienceGroup,
+                        &parsed_project_id.to_string(),
+                        groups,
+                    )
+                    .await?,
+                )
             }
             crate::project::field::ProjectFieldType::Audience => {
                 let audience: Vec<String> = if form_value.is_empty() {
@@ -2878,6 +2934,7 @@ async fn projects_update_multiselect_field(
         "fields_of_science" => ProjectFieldType::FieldsOfScience,
         "practices" => ProjectFieldType::Practices,
         "audience" => ProjectFieldType::Audience,
+        "audience_groups" => ProjectFieldType::AudienceGroups,
         "sustainable_development_goals" => ProjectFieldType::SustainableDevelopmentGoals,
         _ => {
             return Err(anyhow::anyhow!(
@@ -2899,6 +2956,14 @@ async fn projects_update_multiselect_field(
         ProjectFieldType::Audience => ProjectFieldValue::Audience(
             ChoiceValue::known_for(ChoiceList::Audience, &project_ulid.to_string(), form.value)
                 .await?,
+        ),
+        ProjectFieldType::AudienceGroups => ProjectFieldValue::AudienceGroups(
+            ChoiceValue::known_for(
+                ChoiceList::AudienceGroup,
+                &project_ulid.to_string(),
+                form.value,
+            )
+            .await?,
         ),
         ProjectFieldType::SustainableDevelopmentGoals => {
             ProjectFieldValue::SustainableDevelopmentGoals(form.value.join(","))

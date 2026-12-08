@@ -65,7 +65,7 @@ pub fn answered_venue(venue: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The address an event was saved at, and where it was pinned.
+/// The address an event or project was saved at, and where it was pinned.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SavedAddress {
     pub parts: [String; 5],
@@ -90,10 +90,27 @@ impl SavedAddress {
         })
     }
 
+    /// The address the project `project_id` is saved at, and where it's
+    /// pinned.
+    pub async fn of_project(project_id: &str) -> Result<Self, Error> {
+        let row = sqlx::query!(
+            r#"SELECT address, city, state, zip, country,
+                      ST_Y(point) AS "latitude: f64", ST_X(point) AS "longitude: f64"
+               FROM projects WHERE project_id = ?"#,
+            project_id
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(SavedAddress {
+            parts: [row.address, row.city, row.state, row.zip, row.country],
+            coordinates: row.latitude.zip(row.longitude),
+        })
+    }
+
     /// Whether `latitude` and `longitude`, as a form submits them, are where
     /// the event was saved as pinned: the form shows them again unless a
     /// place is picked, or the address is typed over.
-    fn pinned_at(&self, latitude: &str, longitude: &str) -> bool {
+    pub fn pinned_at(&self, latitude: &str, longitude: &str) -> bool {
         let (Ok(latitude), Ok(longitude)) = (
             latitude.trim().parse::<f64>(),
             longitude.trim().parse::<f64>(),
@@ -132,14 +149,8 @@ impl EventLocation {
             part(input.country),
         ];
 
-        let point = picked_point(input.latitude, input.longitude)
-            .filter(|_| at_address)
-            .filter(|_| match saved {
-                Some(saved) => {
-                    saved.parts == address || !saved.pinned_at(input.latitude, input.longitude)
-                }
-                None => true,
-            });
+        let point =
+            pinned_point(input.latitude, input.longitude, &address, saved).filter(|_| at_address);
         let regions = input.regions.trim();
 
         let [address, city, state, zip, country] = address;
@@ -323,6 +334,25 @@ pub async fn unpinned_point(regions: Option<&str>, address: [&str; 5]) -> Option
     }
     let [address, city, state, zip, country] = address;
     crate::geocode::geocode_address(address, city, state, zip, country).await
+}
+
+/// The GeoJSON point a form pins a place at, settled as orrery's forms
+/// settle it: `latitude` and `longitude` are those of a place picked in the
+/// place search, or those the place was saved pinned at, which the form
+/// gives back. An address typed or corrected by hand isn't pinned, and is
+/// looked up instead: blank coordinates pin nothing, and a point that was
+/// only ever the saved address's (`saved`) is dropped when the address
+/// (`address`, as submitted) changes, even if the form kept it.
+pub fn pinned_point(
+    latitude: &str,
+    longitude: &str,
+    address: &[String; 5],
+    saved: Option<&SavedAddress>,
+) -> Option<String> {
+    picked_point(latitude, longitude).filter(|_| match saved {
+        Some(saved) => saved.parts == *address || !saved.pinned_at(latitude, longitude),
+        None => true,
+    })
 }
 
 /// The GeoJSON point a place picked in the place search pins, from its

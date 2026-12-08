@@ -88,6 +88,14 @@
           </div>
         </details>
 
+        <% let topics = self.topic_checks(); %>
+        <% if !topics.offered.is_empty() { let chosen = self.search.topics.len(); %>
+        <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
+          <summary>Topics<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
+          <div class="finder__more-body"><%+ topics %></div>
+        </details>
+        <% } %>
+
         <% let chosen = self.who_chosen(); %>
         <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
           <summary>Who can participate<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
@@ -98,6 +106,8 @@
               <label class="finder__choice"><input type="radio" name="who" value="<%= who.param() %>"<% if search.who == who { %> checked<% } %>> <span><%= who.label() %></span></label>
               <% } %>
             </fieldset>
+            <% let ages = self.age_checks(); %>
+            <% if !ages.offered.is_empty() { %><%+ ages %><% } %>
           </div>
         </details>
 

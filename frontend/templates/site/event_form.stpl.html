@@ -35,8 +35,13 @@
 
       The sections are orrery's event form's (Darlene's "Add Your Event"
       round), in its order, each open under its heading. Fields that only
-      some answers need appear under the answer that needs them. %>
-  <form method="post" action="<%= &self.action %>" class="add-form" novalidate
+      some answers need appear under the answer that needs them.
+
+      `autocomplete="off"`: the browser doesn't fill the form back in itself
+      on a reload. It would do it without the input events the page's
+      scripts go by, so the sections shown for an answer, the problems told
+      and the warning about leaving unsaved would all be the blank form's. %>
+  <form method="post" action="<%= &self.action %>" class="add-form" novalidate autocomplete="off"
         hx-post="<%= &self.action %>" hx-target="#event-form-shell" hx-swap="outerHTML" hx-disable="find .add-form-submit"
         data-detail-form data-event-form data-check="<%= &check_path %>"<% if self.editing.is_some() { %> data-editing<% } %>>
     <% if self.editing.is_none() { %>
@@ -106,7 +111,7 @@
       </div>
 
       <div class="field-group">
-        <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "Event description", self.values.description.as_str()).id("event-description").required().described_by("description-help").errors(errors) %>
+        <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "Event description", self.values.description.as_str()).id("event-description").hint("e.g., Band songbirds with our naturalists and see how it tracks their migration. Wear closed-toe shoes.").required().described_by("description-help").errors(errors) %>
         <p id="description-help" class="field-help">What is your event about? What will people learn or do? Why should they attend? Include anything people need to know to take part, such as where to meet or what to bring.</p>
         <%+ self.rewrite %>
       </div>
@@ -117,13 +122,13 @@
       </div>
     </section>
 
-    <%# Everyone is welcome unless the organizer says otherwise; an event
-        for a specific audience names it, which the event page and the
-        finder's cards show, and what ages it suits. Asked straight after
-        what the event is about, as Darlene's latest review places it. %>
+    <%# Who it's for: open to everyone or for specific audiences, the ages
+        it suits, and more about who, which the event page and the finder's
+        cards show (src/audience/form.rs). Asked straight after what the
+        event is about, as Darlene's review places it. %>
     <section class="add-section" aria-labelledby="add-section-who">
-      <h2 id="add-section-who" class="add-section-title"><%+ LineIcon::People.with_class("add-section-icon") %><span>Who can participate?<span class="pill-required" aria-hidden="true"> *</span></span></h2>
-      <%+ crate::component::event_answers::AttendanceFields { attendance: self.values.attendance, limited_to: &self.values.limited_to, ages: self.audience, legend_shown: false, errors } %>
+      <h2 id="add-section-who" class="add-section-title"><%+ LineIcon::People.with_class("add-section-icon") %><span><%= crate::audience::WHO_TITLE %><span class="pill-required" aria-hidden="true"> *</span></span></h2>
+      <%+ crate::audience::form::AudienceQuestion::of(crate::rewrite::Described::Event, &self.values.audience, self.saved_audience.as_ref(), &self.audience, errors) %>
     </section>
 
     <%# The event's webpage, and where people register or get tickets, then
@@ -138,6 +143,8 @@
       </div>
 
       <%+ crate::component::event_answers::RegistrationFields { registration: self.values.registration, ticket_url: &self.values.ticket_url, ticketing_date: &self.values.ticketing_date, ticketing_time: &self.values.ticketing_time, ticketing_timezone: &self.values.ticketing_timezone, errors } %>
+
+      <%+ crate::social_accounts::SocialAccounts::of(crate::social_accounts::Of::Event, self.values.accounts(), errors) %>
     </section>
 
     <%# Admission is independent of registration: a free event may require

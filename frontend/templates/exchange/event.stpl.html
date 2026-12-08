@@ -189,15 +189,15 @@
               <div>
                 <% let ss_url = format!("https://scistarter.org/events/{}", &self.event.slug); %>
                 <a data-link="#share-facebook" data-no-track href="<%= crate::share::facebook_url(&ss_url) %>" target="_blank">
-                  <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1em" height="1em" aria-hidden="true" style="fill: currentcolor;"><use xlink:href="/img/icons.svg#icon--facebook"></use></svg>
+                  <%+ crate::component::social_mark::SocialMark::Facebook.with_class("") %>
                   <span class="u-visuallyhidden">Share on Facebook</span>
                 </a>
                 <a data-link="#share-twitter" data-no-track href="<%= crate::share::twitter_url(&ss_url, &self.event.name) %>" target="_blank">
-                  <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1em" height="1em" aria-hidden="true" style="fill: currentcolor;"><use xlink:href="/img/icons.svg#icon--twitter"></use></svg>
-                  <span class="u-visuallyhidden">Share on Twitter</span>
+                  <%+ crate::component::social_mark::SocialMark::X.with_class("") %>
+                  <span class="u-visuallyhidden">Share on X</span>
                 </a>
                 <a data-link="#share-linkedin" data-no-track href="<%= crate::share::linkedin_url(&ss_url) %>" target="_blank">
-                  <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1em" height="1em" aria-hidden="true" style="fill: currentcolor;"><use xlink:href="/img/icons.svg#icon--linkedin"></use></svg>
+                  <%+ crate::component::social_mark::SocialMark::LinkedIn.with_class("") %>
                   <span class="u-visuallyhidden">Share on LinkedIn</span>
                 </a>
               </div>

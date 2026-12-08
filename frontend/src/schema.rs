@@ -246,6 +246,9 @@ mod tests {
             position: 0,
             orrery_id,
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         }
     }
 

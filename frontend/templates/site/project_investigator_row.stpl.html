@@ -4,8 +4,8 @@
 <fieldset class="list-row" data-row="<%= key %>">
   <legend class="sr-only">Principal investigator</legend>
   <div class="field-pair">
-    <%+ FloatingField::new(FieldKind::Text, crate::project::form::check::investigator_field(key), "Name", self.row.name.as_str()).required().errors(errors) %>
-    <%+ FloatingField::new(FieldKind::Text, format!("investigators[{key}][affiliation]"), "Affiliation", self.row.affiliation.as_str()) %>
+    <%+ FloatingField::new(FieldKind::Text, crate::project::form::check::investigator_field(key), "Name", self.row.name.as_str()).hint("e.g., Dr. Maria Chen").required().errors(errors) %>
+    <%+ FloatingField::new(FieldKind::Text, format!("investigators[{key}][affiliation]"), "Affiliation", self.row.affiliation.as_str()).hint("e.g., Cornell University") %>
   </div>
   <button type="button" class="link-btn" data-remove-row>Remove this investigator</button>
 </fieldset>

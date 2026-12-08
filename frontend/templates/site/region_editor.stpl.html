@@ -7,7 +7,7 @@
         <span class="pill-label">Look up a place (city, state, or country)</span>
         <%# A problem with the area marks this, the control a visitor sees
             (`data-problem-for`, js/detail-form.js). %>
-        <input type="text" class="region-lookup-input" data-problem-for="<%= self.field_name %>"<% if self.problem.is_some() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %>>
+        <input type="text" class="region-lookup-input" placeholder="e.g., Ohio or Cook County" data-problem-for="<%= self.field_name %>"<% if self.problem.is_some() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %>>
       </label>
     </div>
     <button type="button" class="region-lookup-btn btn shrink-0">Look up</button>

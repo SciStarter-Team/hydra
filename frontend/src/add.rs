@@ -6,11 +6,7 @@ use poem::{
 use sailfish::TemplateOnce;
 use serde::{Deserialize, Serialize};
 
-use common::{
-    message::location::{GeocodeReverseRequest, GeocodeReverseResponse},
-    message::user::BasicInfo,
-    shared::db,
-};
+use common::{message::user::BasicInfo, shared::db};
 
 use crate::{
     component::{
@@ -18,7 +14,7 @@ use crate::{
         image_field::{ImageLayout, ImageUploadResult},
     },
     exchange::SubmissionExchange,
-    middleware::authorization::Authenticated,
+    middleware::{authorization::Authenticated, same_origin::SameOrigin},
 };
 
 // ---------------------------------------------------------------------------
@@ -86,6 +82,9 @@ impl TagInput {
     pub(crate) const PROJECT_HELP: &'static str = "Add keywords that help people find your project, such as birds, water quality, or astronomy. Press Enter or type a comma after each one. They're shown on your project's page.";
     /// What an event's tags are for, as orrery's event form says it.
     pub(crate) const EVENT_HELP: &'static str = "Add keywords that help people find your event, such as birds, stargazing, or water quality. Press Enter or type a comma after each one.";
+    /// What the field that adds a tag shows while it's empty: one not
+    /// among those either help names.
+    pub(crate) const HINT: &'static str = "e.g., pollinators";
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +294,7 @@ pub async fn add_tag_search(
 #[handler]
 #[tracing::instrument(skip(multipart))]
 pub async fn add_upload_image(
+    _: SameOrigin,
     Authenticated(user_info): Authenticated,
     mut multipart: poem::web::Multipart,
 ) -> Result<Response, anyhow::Error> {
@@ -355,6 +355,7 @@ struct RegionLookupQuery {
 #[handler]
 #[tracing::instrument]
 pub async fn add_region_lookup(
+    _: SameOrigin,
     Authenticated(user_info): Authenticated,
     Query(query): Query<RegionLookupQuery>,
 ) -> Result<Response, anyhow::Error> {
@@ -406,315 +407,6 @@ pub async fn add_region_lookup(
         .body(body))
 }
 
-#[derive(Debug, Deserialize)]
-struct PlaceSearchQuery {
-    #[serde(default)]
-    q: String,
-}
-
-/// One suggestion returned by `/add/place-search`: a display label plus the
-/// structured address components the location picker copies into the form.
-#[derive(Debug, Serialize)]
-struct PlaceSuggestion {
-    /// The suggestion's primary line (place or venue name).
-    name: String,
-    /// A short label for what the place is ("City", "County", "Museum") —
-    /// often the only thing telling same-named suggestions apart. May be
-    /// empty. Display-only: the picker shows it but never stores it.
-    kind: String,
-    /// The secondary line: the locality context ("Beach Haven West, NJ, USA").
-    context: String,
-    /// The IANA time zone at the place's coordinates (empty when unknown).
-    /// Used to default the event form's time-zone selects on pick — a venue
-    /// pinpoints its zone, unlike a drawn region, which may span several and
-    /// deliberately gets no inference.
-    timezone: String,
-    /// Venue name for the form's `location_name` (empty for a plain locality).
-    location_name: String,
-    address: String,
-    city: String,
-    state: String,
-    zip: String,
-    country: String,
-    latitude: f64,
-    longitude: f64,
-}
-
-/// GET `/add/place-search?q=` — type-ahead place and address search for the
-/// location picker, via the Photon geocoder (OSM data; Photon permits
-/// autocomplete-style traffic, which Nominatim's usage policy does not).
-/// Returns a JSON array of `PlaceSuggestion`s. Shared by both add forms.
-#[handler]
-#[tracing::instrument]
-pub async fn add_place_search(
-    Authenticated(user_info): Authenticated,
-    Query(query): Query<PlaceSearchQuery>,
-) -> Result<Response, anyhow::Error> {
-    if user_info.is_none() {
-        return Ok(Response::builder()
-            .status(poem::http::StatusCode::UNAUTHORIZED)
-            .finish());
-    }
-
-    let q = query.q.trim();
-    if q.len() < 3 {
-        return Ok(Response::builder()
-            .content_type("application/json")
-            .body("[]"));
-    }
-
-    // Over-fetch: OSM often carries same-named entries (a city and its
-    // county, a node and its relation) that render identically and are
-    // deduplicated, so ask for more than we intend to show.
-    let suggestions = photon("api", &[("q", q), ("limit", "10"), ("lang", "en")]).await?;
-
-    Ok(Response::builder()
-        .content_type("application/json")
-        .body(serde_json::to_string(&suggestions)?))
-}
-
-/// GET `/add/places-near?lat=&lon=` — the places nearest the visitor, for
-/// the location picker's "use my location" button: at most five, within a
-/// kilometer, nearest first, as `/add/place-search` lists the places it
-/// finds.
-#[handler]
-#[tracing::instrument]
-pub async fn add_places_near(
-    Authenticated(user_info): Authenticated,
-    Query(point): Query<PointQuery>,
-) -> Result<Response, anyhow::Error> {
-    if user_info.is_none() {
-        return Ok(Response::builder()
-            .status(poem::http::StatusCode::UNAUTHORIZED)
-            .finish());
-    }
-
-    if !point.on_earth() {
-        return Ok(Response::builder()
-            .status(poem::http::StatusCode::BAD_REQUEST)
-            .finish());
-    }
-
-    let (lat, lon) = (point.lat.to_string(), point.lon.to_string());
-    let suggestions = photon(
-        "reverse",
-        &[
-            ("lat", lat.as_str()),
-            ("lon", lon.as_str()),
-            ("limit", "10"),
-            ("radius", "1"),
-            ("lang", "en"),
-        ],
-    )
-    .await?;
-
-    Ok(Response::builder()
-        .content_type("application/json")
-        .body(serde_json::to_string(&suggestions)?))
-}
-
-/// The suggestions a Photon endpoint (`api`, the search, or `reverse`)
-/// answers `params` with: both answer in the same GeoJSON.
-async fn photon(
-    endpoint: &str,
-    params: &[(&str, &str)],
-) -> Result<Vec<PlaceSuggestion>, anyhow::Error> {
-    let response: serde_json::Value = reqwest::Client::new()
-        .get(format!("https://photon.komoot.io/{endpoint}"))
-        .query(params)
-        .header("User-Agent", "SciStarter/1.0 (+https://scistarter.org)")
-        .send()
-        .await?
-        .json()
-        .await?;
-
-    Ok(distinct_suggestions(
-        response
-            .get("features")
-            .and_then(|f| f.as_array())
-            .map(|features| features.iter().filter_map(photon_suggestion).collect())
-            .unwrap_or_default(),
-    ))
-}
-
-/// The first five of `suggestions` a visitor could tell apart: those that
-/// differ in name, kind or context. Photon ranks better matches, and nearer
-/// places, first, so the first of each is kept.
-fn distinct_suggestions(mut suggestions: Vec<PlaceSuggestion>) -> Vec<PlaceSuggestion> {
-    let mut seen = std::collections::HashSet::new();
-    suggestions.retain(|s| seen.insert((s.name.clone(), s.kind.clone(), s.context.clone())));
-    suggestions.truncate(5);
-    suggestions
-}
-
-/// A short human label for what kind of place a Photon feature is, from its
-/// OSM tag value ("city" -> "City", "place_of_worship" -> "Place of worship").
-/// Values that don't describe anything ("yes") map to an empty label.
-fn photon_kind(osm_value: &str) -> String {
-    match osm_value {
-        "yes" | "unclassified" => String::new(),
-        "administrative" => "Area".to_string(),
-        "neighbourhood" => "Neighborhood".to_string(),
-        other => {
-            let words = other.replace('_', " ");
-            let mut chars = words.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        }
-    }
-}
-
-/// A point, as a browser's geolocation or a picked place gives it.
-#[derive(Debug, Deserialize)]
-struct PointQuery {
-    lat: f64,
-    lon: f64,
-}
-
-impl PointQuery {
-    fn on_earth(&self) -> bool {
-        (-90.0..=90.0).contains(&self.lat) && (-180.0..=180.0).contains(&self.lon)
-    }
-}
-
-/// GET `/add/zip-lookup?lat=&lon=` — resolve coordinates to a postal code via
-/// the `user.geocode.reverse` service (OpenCage, cached), which knows
-/// postcodes the OSM feature Photon matched may lack. Called once per picked
-/// place-search suggestion and only when the suggestion itself carried no
-/// postcode. Returns `{"zip": "..."}`, with an empty string when none was
-/// found.
-#[handler]
-#[tracing::instrument]
-pub async fn add_zip_lookup(
-    Authenticated(user_info): Authenticated,
-    Query(query): Query<PointQuery>,
-) -> Result<Response, anyhow::Error> {
-    if user_info.is_none() {
-        return Ok(Response::builder()
-            .status(poem::http::StatusCode::UNAUTHORIZED)
-            .finish());
-    }
-
-    if !query.on_earth() {
-        return Ok(Response::builder()
-            .status(poem::http::StatusCode::BAD_REQUEST)
-            .finish());
-    }
-
-    let response: GeocodeReverseResponse = common::service::request(
-        "user.geocode.reverse",
-        GeocodeReverseRequest {
-            latitude: query.lat,
-            longitude: query.lon,
-        },
-    )
-    .await?;
-
-    Ok(Response::builder()
-        .content_type("application/json")
-        .body(serde_json::to_string(
-            &serde_json::json!({ "zip": response.postcode }),
-        )?))
-}
-
-/// Convert one Photon GeoJSON feature into a `PlaceSuggestion`, sorting the
-/// feature's name into the right address component: venues keep it as the
-/// venue name, while a bare locality result (a city, state, or country) files
-/// it under the component it names.
-fn photon_suggestion(feature: &serde_json::Value) -> Option<PlaceSuggestion> {
-    let props = feature.get("properties")?;
-    let prop = |key: &str| {
-        props
-            .get(key)
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string()
-    };
-
-    let coordinates = feature.get("geometry")?.get("coordinates")?.as_array()?;
-    let longitude = coordinates.first()?.as_f64()?;
-    let latitude = coordinates.get(1)?.as_f64()?;
-
-    let mut address = prop("street");
-    let housenumber = prop("housenumber");
-    if !housenumber.is_empty() {
-        address = if address.is_empty() {
-            housenumber
-        } else {
-            format!("{housenumber} {address}")
-        };
-    }
-
-    // Most buildings in OSM have no name, so a search for an ordinary street
-    // address matches only unnamed features. Such a feature is offered by its
-    // address; one with neither a name nor an address has nothing to show.
-    let named = !prop("name").is_empty();
-    let name = if named { prop("name") } else { address.clone() };
-    if name.is_empty() {
-        return None;
-    }
-
-    let mut city = [
-        prop("city"),
-        prop("town"),
-        prop("village"),
-        prop("district"),
-    ]
-    .into_iter()
-    .find(|c| !c.is_empty())
-    .unwrap_or_default();
-    let mut state = prop("state");
-    let mut country = prop("country");
-    let zip = prop("postcode");
-
-    let osm_key = prop("osm_key");
-    let osm_value = prop("osm_value");
-    // An address is not a venue, so it leaves the venue name empty.
-    let mut location_name = if named { name.clone() } else { String::new() };
-    if named && (osm_key == "place" || osm_key == "boundary") {
-        // A locality, not a venue: the name belongs in an address component.
-        // When the component it names is already filled (e.g. a neighborhood
-        // inside a known city), keep it as the place name instead.
-        location_name = String::new();
-        match osm_value.as_str() {
-            "state" | "region" | "province" if state.is_empty() => state = name.clone(),
-            "country" if country.is_empty() => country = name.clone(),
-            _ if city.is_empty() => city = name.clone(),
-            _ => location_name = name.clone(),
-        }
-    }
-
-    let context = [&city, &state, &country]
-        .into_iter()
-        .filter(|part| !part.is_empty() && **part != name)
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(", ");
-
-    let kind = if named {
-        photon_kind(&osm_value)
-    } else {
-        "Address".to_string()
-    };
-
-    Some(PlaceSuggestion {
-        name,
-        kind,
-        context,
-        timezone: crate::event::zone::name_at(latitude, longitude),
-        location_name,
-        address,
-        city,
-        state,
-        zip,
-        country,
-        latitude,
-        longitude,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use assert2::check;
@@ -725,36 +417,6 @@ mod tests {
         choice::{ChoiceList, ChoiceValue},
         component::{floating_field::FormError, location_picker::LocationPicker},
     };
-
-    #[test]
-    fn an_unnamed_building_is_offered_by_its_address() {
-        let house = serde_json::json!({
-            "geometry": { "coordinates": [-122.31, 37.91] },
-            "properties": {
-                "osm_key": "place",
-                "osm_value": "house",
-                "housenumber": "1234",
-                "street": "Elm Street",
-                "city": "El Cerrito",
-                "state": "California",
-                "country": "United States",
-            },
-        });
-
-        let suggestion = photon_suggestion(&house).unwrap();
-        check!(suggestion.name == "1234 Elm Street");
-        check!(suggestion.kind == "Address");
-        check!(suggestion.location_name == "");
-        check!(suggestion.address == "1234 Elm Street");
-        check!(suggestion.city == "El Cerrito");
-        check!(suggestion.context == "El Cerrito, California, United States");
-
-        let nothing = serde_json::json!({
-            "geometry": { "coordinates": [-122.31, 37.91] },
-            "properties": { "osm_key": "building", "osm_value": "yes" },
-        });
-        check!(photon_suggestion(&nothing).is_none());
-    }
 
     fn exchange() -> SubmissionExchange {
         SubmissionExchange {

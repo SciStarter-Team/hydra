@@ -1,35 +1,17 @@
-//! The answers orrery's event form asks about signing up for an event, what
-//! attending it costs and who can participate ("Registration required?" with
-//! the registration link and opening date, "Admission" with the price or the
-//! suggested donation, and "Who can participate?" with the audience and its
-//! ages), as the add event form asks them and the event page's editors ask
-//! them again. Each set of fields is one component, so both places ask in
+//! The answers orrery's event form asks about signing up for an event and
+//! what attending it costs ("Registration required?" with the registration
+//! link and opening date, and "Admission" with the price or the suggested
+//! donation), as the add event form asks them and the event page's editors
+//! ask them again. Each set of fields is one component, so both places ask in
 //! the same words; `js/event-answers.js` shows each answer's own fields under
 //! it. Here too is "Is this part of a larger event?", which the form no
 //! longer asks, and staff change on the event page.
 
 use sailfish::TemplateOnce;
 
-use crate::choice::ChoiceCheckboxes;
 use crate::component::floating_field::FormErrors;
-use crate::event::{
-    admission::Admission, attendance::Attendance, part_of::LargerEvent, registration::Registration,
-};
+use crate::event::{admission::Admission, part_of::LargerEvent, registration::Registration};
 use ulid::Ulid;
-
-/// "Who can participate?": everyone, or a specific audience, which is asked
-/// under that answer, with the ages it suits.
-#[derive(TemplateOnce)]
-#[template(path = "site/attendance_fields.stpl.html")]
-pub struct AttendanceFields<'a> {
-    pub attendance: Attendance,
-    pub limited_to: &'a str,
-    /// The ages, ticked as picked.
-    pub ages: ChoiceCheckboxes,
-    /// Whether the answers carry their own legend, where nothing heads them.
-    pub legend_shown: bool,
-    pub errors: &'a FormErrors,
-}
 
 /// "Admission": free or paid, or, for an event saved with one, a suggested
 /// donation; the price is asked under Paid and the donation under Suggested

@@ -239,7 +239,10 @@ pub struct Actions {
     /// Links after it.
     pub others: Vec<Action>,
 
+    /// Saving and sharing, which a project not yet published offers neither
+    /// of, since nobody else can see it yet.
     pub save: bool,
+    pub share: bool,
     pub message: bool,
 
     /// Whether to offer [`TOOK_PART`].
@@ -260,11 +263,13 @@ impl Actions {
         let joined = standing == Standing::Joined;
         let signed_in = standing != Standing::SignedOut;
         let visit = || project.url.clone().map(|href| Action::Visit { href });
+        let published = project.publish_status.is_published();
 
         let mut actions = Actions {
             primary: None,
             others: Vec::new(),
-            save: !joined,
+            save: published && !joined,
+            share: published,
             message: signed_in && !visitor.may_edit,
             took_part: false,
             joined,
@@ -375,6 +380,19 @@ mod tests {
         check!(joined.others == vec![Action::Dashboard]);
         check!(!joined.save);
         check!(joined.joined);
+    }
+
+    /// A project not yet published can't be saved or shared, since nobody
+    /// else can see it yet; it can still be messaged.
+    #[test]
+    fn a_project_not_yet_published_is_neither_saved_nor_shared() {
+        let mut project = inspector();
+        check!(Actions::of(&project, &visitor(Standing::NotJoined)).share);
+        project.publish_status = crate::component::detail_page::PublishStatus::NotYetPublished;
+        let actions = Actions::of(&project, &visitor(Standing::NotJoined));
+        check!(!actions.save);
+        check!(!actions.share);
+        check!(actions.message);
     }
 
     #[test]

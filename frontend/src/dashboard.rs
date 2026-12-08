@@ -20,6 +20,7 @@ use anyhow::Error;
 use common::message::dashboard::{EntitySummary, EntitySummaryKind};
 use common::message::user::{
     EntityCountsRequest, EntityCountsResponse, JoinCount, JoinCountsByProjectsResponse,
+    ProgramStatusRequest, ProgramStatusResponse,
 };
 use common::shared::db;
 use common::timestring::TimeString;
@@ -30,6 +31,19 @@ use crate::dashboard::entity_summary::entity_link;
 use crate::local_time::{Clocks, TimeFormat, zoned_time_range};
 use crate::middleware::authorization::AuthOnly;
 use crate::middleware::rate_limit::{RateLimitConfig, RateLimitMiddleware};
+
+/// Whether `user_id` is an Ambassador now, by the directory's own definition,
+/// which certificates and resource access ask too. The dashboard's Ambassador
+/// settings and its link to the Ambassador profile are for them alone.
+pub async fn is_ambassador(user_id: ulid::Ulid) -> Result<bool, Error> {
+    let status: ProgramStatusResponse = common::service::request(
+        "user.certificates.program_status",
+        ProgramStatusRequest { user_id },
+    )
+    .await?;
+
+    Ok(status.is_ambassador)
+}
 
 /// Items per page in the paginated dashboard/profile entity sections.
 pub const SECTION_PAGE_SIZE: usize = 6;

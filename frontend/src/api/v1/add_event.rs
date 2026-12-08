@@ -24,13 +24,13 @@ use ulid::Ulid;
 use super::{answered, api_field_refusal, api_refusal, api_text};
 use crate::{
     api::fields::{Fixed, Kind, Notes, Picked, Read, Refused},
+    audience::{AgeBands, SentAudience},
     choice::{ChoiceList, ChoiceLists, ChoiceValue},
     edit_access::Page,
     event::{
         EventInstance,
         admission::Admission,
         all::{EventAll, persist_new_event},
-        attendance::Attendance,
         registration::Registration,
     },
     page_change::Stored,
@@ -405,10 +405,16 @@ fn apply(event: &mut EventAll, key: &str, read: Read) -> bool {
         ("image_credit", Text(v)) => event.image_credit = v,
         ("description", Text(v)) => event.description = v,
         ("presenter", Text(v)) => event.presenter = v,
+        ("specific_audience", Flag(v)) => event.specific_audience = v,
+        ("audience_groups", Listed(v)) => event.audience_groups = slugs(v),
         ("limited_to", Text(v)) => event.limited_to = v,
         ("audience", Listed(v)) => event.audience = slugs(v),
         ("how_to_join", Text(v)) => event.how_to_join = v,
         ("url", Text(v)) => event.url = v,
+        ("facebook_page", Text(v)) => event.facebook_page = v,
+        ("instagram_page", Text(v)) => event.instagram_page = v,
+        ("linkedin_page", Text(v)) => event.linkedin_page = v,
+        ("twitter_name", Text(v)) => event.twitter_name = v,
         ("registration", Fixed(v)) => event.registration = Registration::parse(word(v)),
         ("ticket_url", Text(v)) => event.ticket_url = v,
         ("ticketing_begins", Time(v)) => event.ticketing_begins = v,
@@ -541,12 +547,24 @@ pub async fn event_add(body: String) -> Result<Response, Error> {
     // without a new pin is placed again, as the form places it.
     let moved = PLACING.iter().any(|key| sent.sent(key)) && !sent.sent("point");
     let placed_at = placing(&event);
+    let sent_audience = SentAudience {
+        specific: sent.sent("specific_audience"),
+        groups: sent.sent("audience_groups"),
+        details: sent.sent("limited_to"),
+    };
 
     for (key, read) in std::mem::take(&mut sent.fields) {
         let applied = apply(&mut event, key, read);
         debug_assert!(applied, "{key} is applied");
     }
     event.instances = instances;
+    let mut audience = event.saved_audience();
+    audience.settle_sent(
+        sent_audience,
+        existing.is_none(),
+        &AgeBands::of(lists.get(ChoiceList::Audience)),
+    );
+    event.set_audience(audience);
     if moved && placing(&event) != placed_at {
         event.point = None;
     }
@@ -596,11 +614,6 @@ pub async fn event_add(body: String) -> Result<Response, Error> {
         None => {
             event.contacts =
                 Box::new([crate::event::form::build::account_contact(api_user_id).await?]);
-            event.audience = crate::event::ages_for_new_event(
-                Attendance::of(&event.limited_to),
-                std::mem::take(&mut event.audience),
-            )
-            .await?;
             event.reviewed = false;
             persist_new_event(event, api_user_id, None, false, &Submission::Submitted)
                 .await?
@@ -702,14 +715,7 @@ mod tests {
     }
 
     fn value(list: ChoiceList, slug: &str, orrery_id: i64) -> ChoiceValue {
-        ChoiceValue {
-            list,
-            slug: slug.into(),
-            name: slug.into(),
-            position: 0,
-            orrery_id: Some(orrery_id),
-            deprecated: None,
-        }
+        ChoiceValue::sample(list, slug, slug, Some(orrery_id))
     }
 
     fn types(event: &EventAll, sent: &[&ChoiceValue]) -> Result<Vec<String>, Refused> {
@@ -793,6 +799,7 @@ mod tests {
             let sample = match field.kind {
                 Kind::Text { .. } => json!("words"),
                 Kind::Link => json!("https://example.org"),
+                Kind::Account(account) => json!(account.example()),
                 Kind::Flag => json!(true),
                 Kind::Fixed(answers) => {
                     serde_json::from_str(&answers[answers.len() - 1].0.json()).unwrap()

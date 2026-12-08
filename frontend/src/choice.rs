@@ -1,8 +1,9 @@
 //! The lists projects' and events' multiple-choice fields pick from, which
 //! staff keep at `/-admin/choice-lists`: an event's format, the program or
 //! campaign it is part of, and its kind of venue, which together say what
-//! kind of event it is; and topics, activities and audience. Events and
-//! projects share the Topic and Audience lists.
+//! kind of event it is; topics and activities; and who it's for, as the
+//! ages it suits (Audience) and the audiences it's meant for (AudienceGroup).
+//! Events and projects share the Topic and both audience lists.
 //!
 //! A value is keyed within its list by a slug made from its name when the
 //! value is made, which never changes after, so renaming a value leaves what
@@ -24,6 +25,7 @@ use anyhow::Error;
 use common::{shared::db, timestring::TimeString, transaction::Immediate};
 
 use crate::{
+    audience::AudienceKind,
     component::floating_field::{FieldProblems, FormErrors},
     peering::LoadStorePeered,
 };
@@ -57,7 +59,15 @@ pub enum ChoiceList {
     EventVenue,
     Topic,
     Activity,
+
+    /// The ages a project or event suits, as age bands that don't overlap
+    /// ([`crate::audience::AgeBands`]).
     Audience,
+
+    /// The audiences a project or event for specific audiences is meant for
+    /// ([`crate::audience::AudienceGroups`]), each of a kind the forms ask
+    /// it under.
+    AudienceGroup,
 }
 
 impl ChoiceList {
@@ -68,6 +78,7 @@ impl ChoiceList {
         ChoiceList::Topic,
         ChoiceList::Activity,
         ChoiceList::Audience,
+        ChoiceList::AudienceGroup,
     ];
 
     /// The lists that together say what kind of event an event is, in the
@@ -88,6 +99,7 @@ impl ChoiceList {
             ChoiceList::Topic => "Topics",
             ChoiceList::Activity => "Activities",
             ChoiceList::Audience => "Audience",
+            ChoiceList::AudienceGroup => "Audience groups",
         }
     }
 
@@ -101,6 +113,7 @@ impl ChoiceList {
             ChoiceList::Topic => "Topics",
             ChoiceList::Activity => "Activities",
             ChoiceList::Audience => "Audience",
+            ChoiceList::AudienceGroup => crate::audience::GROUPS_LEGEND,
         }
     }
 
@@ -113,6 +126,7 @@ impl ChoiceList {
             ChoiceList::Topic => "topics",
             ChoiceList::Activity => "activities",
             ChoiceList::Audience => "audience",
+            ChoiceList::AudienceGroup => "audience-groups",
         }
     }
 
@@ -132,18 +146,22 @@ impl ChoiceList {
             ChoiceList::Topic => OrreryList::Topics,
             ChoiceList::Activity => OrreryList::Activities,
             ChoiceList::Audience => OrreryList::Audience,
+            ChoiceList::AudienceGroup => OrreryList::AudienceGroup,
         }
     }
 
-    /// The facet orrery gives the values of its list that belong in this one:
-    /// a value's facet says which question an orrery event type answers, and
-    /// the values of orrery's other lists have none.
-    pub fn orrery_facet(self) -> &'static str {
+    /// Whether orrery's values of its list with `facet` belong in this one:
+    /// an event type's facet says which question it answers, and so which
+    /// list here it's in; an audience group's says what kind of audience it
+    /// is, which it keeps here ([`ChoiceValue::audience_kind`]); the values
+    /// of orrery's other lists have none.
+    pub fn takes_orrery_facet(self, facet: &str) -> bool {
         match self {
-            ChoiceList::EventFormat => "format",
-            ChoiceList::EventProgram => "program",
-            ChoiceList::EventVenue => "venue",
-            ChoiceList::Topic | ChoiceList::Activity | ChoiceList::Audience => "",
+            ChoiceList::EventFormat => facet == "format",
+            ChoiceList::EventProgram => facet == "program",
+            ChoiceList::EventVenue => facet == "venue",
+            ChoiceList::AudienceGroup => AudienceKind::from_key(facet).is_some(),
+            ChoiceList::Topic | ChoiceList::Activity | ChoiceList::Audience => facet.is_empty(),
         }
     }
 }
@@ -160,6 +178,7 @@ pub enum OrreryList {
     Topics,
     Activities,
     Audience,
+    AudienceGroup,
 }
 
 impl OrreryList {
@@ -168,6 +187,7 @@ impl OrreryList {
         OrreryList::Topics,
         OrreryList::Activities,
         OrreryList::Audience,
+        OrreryList::AudienceGroup,
     ];
 
     /// The name of the orrery `Choice`.
@@ -177,6 +197,7 @@ impl OrreryList {
             OrreryList::Topics => "Topics",
             OrreryList::Activities => "Activities",
             OrreryList::Audience => "Audience",
+            OrreryList::AudienceGroup => "Audience group",
         }
     }
 
@@ -194,6 +215,7 @@ impl OrreryList {
             OrreryList::Topics => &[ChoiceList::Topic],
             OrreryList::Activities => &[ChoiceList::Activity],
             OrreryList::Audience => &[ChoiceList::Audience],
+            OrreryList::AudienceGroup => &[ChoiceList::AudienceGroup],
         }
     }
 
@@ -202,7 +224,7 @@ impl OrreryList {
         self.lists()
             .iter()
             .copied()
-            .find(|list| list.orrery_facet() == facet)
+            .find(|list| list.takes_orrery_facet(facet))
     }
 }
 
@@ -224,26 +246,26 @@ impl OrreryValue {
         id: 405,
     };
 
-    /// The ages an event added with none is saved with: every school level
-    /// (elementary, middle and high school), and adults. Orrery's
-    /// `EVENT_AGES_WHEN_NONE` names the same four.
-    pub const EVENT_AGES_WHEN_NONE: [OrreryValue; 4] = [
-        OrreryValue {
-            from: OrreryList::Audience,
-            id: 111,
-        },
-        OrreryValue {
-            from: OrreryList::Audience,
-            id: 112,
-        },
-        OrreryValue {
-            from: OrreryList::Audience,
-            id: 113,
-        },
-        OrreryValue {
-            from: OrreryList::Audience,
-            id: 116,
-        },
+    /// The Audience values orrery retired (core 0316) that weren't ages,
+    /// each with the age it stood for every band from: "Adults", every band
+    /// from 18, and "Families", children with their parents, every band.
+    /// Older links and partners still name them; orrery's
+    /// `RETIRED_AUDIENCES` has the same.
+    pub const RETIRED_AGES: [(OrreryValue, i64); 2] = [
+        (
+            OrreryValue {
+                from: OrreryList::Audience,
+                id: 116,
+            },
+            18,
+        ),
+        (
+            OrreryValue {
+                from: OrreryList::Audience,
+                id: 117,
+            },
+            0,
+        ),
     ];
 
     /// The activity "Exclusively virtual", retired (deprecated) for the
@@ -273,7 +295,8 @@ impl OrreryValue {
         Ok(sqlx::query_as!(
             ChoiceValue,
             r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
-                      "deprecated" AS "deprecated: TimeString"
+                      "deprecated" AS "deprecated: TimeString", "age_from",
+                      "audience_kind" AS "audience_kind: AudienceKind", "other" AS "other: bool"
                FROM choice_values
                WHERE "list" IN (SELECT "value" FROM json_each(?)) AND "orrery_id" = ?"#,
             lists,
@@ -301,6 +324,22 @@ pub struct ChoiceValue {
     /// to what is already saved with it ([`ChoiceValue::offered_to`]).
     /// Everything else reads it like any other.
     pub deprecated: Option<TimeString>,
+
+    /// For an Audience value, the age its band starts at; the bands don't
+    /// overlap ([`crate::audience::AgeBands`]). None for a value that isn't
+    /// a band.
+    #[serde(default)]
+    pub age_from: Option<i64>,
+
+    /// For an AudienceGroup value, the kind of audience it is, which the
+    /// forms ask it under.
+    #[serde(default)]
+    pub audience_kind: Option<AudienceKind>,
+
+    /// For an AudienceGroup value, whether it stands for an audience the
+    /// list lacks ("Other"), which `limited_to` names.
+    #[serde(default)]
+    pub other: bool,
 }
 
 #[cfg(test)]
@@ -314,6 +353,9 @@ impl ChoiceValue {
             position: 0,
             orrery_id,
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         }
     }
 }
@@ -371,7 +413,8 @@ impl ChoiceValue {
         Ok(sqlx::query_as!(
             ChoiceValue,
             r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
-                      "deprecated" AS "deprecated: TimeString"
+                      "deprecated" AS "deprecated: TimeString", "age_from",
+                      "audience_kind" AS "audience_kind: AudienceKind", "other" AS "other: bool"
                FROM choice_values WHERE "list" = ? ORDER BY "position", "name""#,
             list
         )
@@ -384,7 +427,8 @@ impl ChoiceValue {
         Ok(sqlx::query_as!(
             ChoiceValue,
             r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
-                      "deprecated" AS "deprecated: TimeString"
+                      "deprecated" AS "deprecated: TimeString", "age_from",
+                      "audience_kind" AS "audience_kind: AudienceKind", "other" AS "other: bool"
                FROM choice_values WHERE "list" = ? AND "name" = ?"#,
             list,
             name
@@ -398,7 +442,8 @@ impl ChoiceValue {
         Ok(sqlx::query_as!(
             ChoiceValue,
             r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
-                      "deprecated" AS "deprecated: TimeString"
+                      "deprecated" AS "deprecated: TimeString", "age_from",
+                      "audience_kind" AS "audience_kind: AudienceKind", "other" AS "other: bool"
                FROM choice_values WHERE "list" = ? AND "slug" = ?"#,
             list,
             slug
@@ -488,7 +533,8 @@ impl ChoiceValue {
         Ok(sqlx::query_as!(
             ChoiceValue,
             r#"SELECT v."list" AS "list: ChoiceList", v."slug", v."name", v."position", v."orrery_id",
-                      v."deprecated" AS "deprecated: TimeString"
+                      v."deprecated" AS "deprecated: TimeString", v."age_from",
+                      v."audience_kind" AS "audience_kind: AudienceKind", v."other" AS "other: bool"
                FROM choice_assignments a
                JOIN choice_values v ON v."list" = a."list" AND v."slug" = a."value"
                WHERE a."target" = ? AND a."list" = ?
@@ -575,7 +621,8 @@ impl ChoiceValue {
 
         let rows = sqlx::query!(
             r#"SELECT a."target" AS "target!", v."list" AS "list: ChoiceList", v."slug", v."name",
-                      v."position", v."orrery_id", v."deprecated" AS "deprecated: TimeString"
+                      v."position", v."orrery_id", v."deprecated" AS "deprecated: TimeString", v."age_from",
+                      v."audience_kind" AS "audience_kind: AudienceKind", v."other" AS "other: bool"
                FROM choice_assignments a
                JOIN choice_values v ON v."list" = a."list" AND v."slug" = a."value"
                WHERE a."list" = ? AND a."target" IN (SELECT "value" FROM json_each(?))
@@ -595,6 +642,9 @@ impl ChoiceValue {
                 position: row.position,
                 orrery_id: row.orrery_id,
                 deprecated: row.deprecated,
+                age_from: row.age_from,
+                audience_kind: row.audience_kind,
+                other: row.other,
             });
         }
 
@@ -607,7 +657,8 @@ impl ChoiceValue {
         Ok(sqlx::query_as!(
             ChoiceValue,
             r#"SELECT v."list" AS "list: ChoiceList", v."slug", v."name", v."position", v."orrery_id",
-                      v."deprecated" AS "deprecated: TimeString"
+                      v."deprecated" AS "deprecated: TimeString", v."age_from",
+                      v."audience_kind" AS "audience_kind: AudienceKind", v."other" AS "other: bool"
                FROM choice_values v
                WHERE v."list" = ?1
                  AND EXISTS (SELECT 1 FROM choice_assignments a
@@ -1066,19 +1117,26 @@ impl LoadStorePeered for ChoiceValue {
     #[tracing::instrument]
     async fn save_to_database(&self) -> Result<(), Error> {
         sqlx::query!(
-            r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id", "deprecated")
-               VALUES (?, ?, ?, ?, ?, ?)
+            r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id", "deprecated",
+                                         "age_from", "audience_kind", "other")
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT ("list", "slug") DO UPDATE SET
                  "name" = excluded."name",
                  "position" = excluded."position",
                  "orrery_id" = excluded."orrery_id",
-                 "deprecated" = excluded."deprecated""#,
+                 "deprecated" = excluded."deprecated",
+                 "age_from" = excluded."age_from",
+                 "audience_kind" = excluded."audience_kind",
+                 "other" = excluded."other""#,
             self.list,
             self.slug,
             self.name,
             self.position,
             self.orrery_id,
-            self.deprecated
+            self.deprecated,
+            self.age_from,
+            self.audience_kind,
+            self.other
         )
         .execute(db())
         .await?;
@@ -1113,6 +1171,48 @@ pub struct OrreryChoice {
 
     /// When orrery deprecated the value, for one it has.
     pub deprecated: Option<TimeString>,
+
+    /// What its `extra` (`internal_value`) and facet say of an audience
+    /// value, as [`ChoiceValue`] keeps it.
+    #[serde(default)]
+    pub age_from: Option<i64>,
+    #[serde(default)]
+    pub audience_kind: Option<AudienceKind>,
+    #[serde(default)]
+    pub other: bool,
+}
+
+impl OrreryChoice {
+    /// Orrery's value `id` named `name`, as it belongs in `list`, deprecated
+    /// since `deprecated`, with the facet `facet` and the `extra` (its
+    /// `internal_value`) orrery gives it: for an Audience value, the age its
+    /// band starts at ("13"); for an Audience group value, its facet is its
+    /// kind of audience, and "other" marks the one for an audience the list
+    /// lacks.
+    pub fn new(
+        id: i64,
+        name: String,
+        list: ChoiceList,
+        facet: &str,
+        extra: &str,
+        deprecated: Option<TimeString>,
+    ) -> Self {
+        let extra = extra.trim();
+        let (age_from, audience_kind, other) = match list {
+            ChoiceList::Audience => (extra.parse().ok(), None, false),
+            ChoiceList::AudienceGroup => (None, AudienceKind::from_key(facet), extra == "other"),
+            _ => (None, None, false),
+        };
+        OrreryChoice {
+            id,
+            name,
+            list,
+            deprecated,
+            age_from,
+            audience_kind,
+            other,
+        }
+    }
 }
 
 /// Orrery's whole list, in its order, which the lists here copied from it
@@ -1309,19 +1409,26 @@ impl ChoiceListCopy {
 
             let position = positions.entry(list).or_default();
             sqlx::query!(
-                r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id", "deprecated")
-                   VALUES (?, ?, ?, ?, ?, ?)
+                r#"INSERT INTO choice_values ("list", "slug", "name", "position", "orrery_id", "deprecated",
+                                             "age_from", "audience_kind", "other")
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT ("list", "slug") DO UPDATE SET
                      "name" = excluded."name",
                      "position" = excluded."position",
                      "orrery_id" = excluded."orrery_id",
-                     "deprecated" = excluded."deprecated""#,
+                     "deprecated" = excluded."deprecated",
+                     "age_from" = excluded."age_from",
+                     "audience_kind" = excluded."audience_kind",
+                     "other" = excluded."other""#,
                 list,
                 slug,
                 choice.name,
                 *position,
                 choice.id,
-                choice.deprecated
+                choice.deprecated,
+                choice.age_from,
+                choice.audience_kind,
+                choice.other
             )
             .execute(&mut tx)
             .await?;
@@ -1369,6 +1476,9 @@ impl ChoiceListCopy {
                             name: value.name,
                             list: value.list,
                             deprecated: value.deprecated,
+                            age_from: value.age_from,
+                            audience_kind: value.audience_kind,
+                            other: value.other,
                         })
                     }),
             );
@@ -1496,7 +1606,14 @@ mod tests {
         for list in ChoiceList::ALL {
             let from = list.orrery_list();
             check!(from.lists().contains(list));
-            check!(from.list_for(list.orrery_facet()) == Some(*list));
+            let facet = match list {
+                ChoiceList::EventFormat => "format",
+                ChoiceList::EventProgram => "program",
+                ChoiceList::EventVenue => "venue",
+                ChoiceList::AudienceGroup => "partner",
+                _ => "",
+            };
+            check!(from.list_for(facet) == Some(*list));
         }
         check!(OrreryList::EventType.list_for("").is_none());
         check!(OrreryList::Topics.list_for("venue").is_none());
@@ -1649,12 +1766,44 @@ mod tests {
     }
 
     fn choice(id: i64, name: &str, list: ChoiceList) -> OrreryChoice {
-        OrreryChoice {
-            id,
-            name: name.to_string(),
-            list,
-            deprecated: None,
-        }
+        OrreryChoice::new(id, name.to_string(), list, "", "", None)
+    }
+
+    #[test]
+    fn orrerys_extra_says_where_a_band_starts_and_which_group_is_other() {
+        let band = OrreryChoice::new(
+            113,
+            "Ages 13–17".into(),
+            ChoiceList::Audience,
+            "",
+            " 13 ",
+            None,
+        );
+        check!(band.age_from == Some(13));
+        let retired = OrreryChoice::new(116, "Adults".into(), ChoiceList::Audience, "", "", None);
+        check!(retired.age_from == None);
+
+        let other = OrreryChoice::new(
+            508,
+            "Other".into(),
+            ChoiceList::AudienceGroup,
+            "partner",
+            "other",
+            None,
+        );
+        check!(other.audience_kind == Some(AudienceKind::Partner));
+        check!(other.other);
+        let scouts = OrreryChoice::new(
+            506,
+            "Girl Scouts".into(),
+            ChoiceList::AudienceGroup,
+            "partner",
+            "",
+            None,
+        );
+        check!(!scouts.other);
+        check!(OrreryList::AudienceGroup.list_for("scistarter") == Some(ChoiceList::AudienceGroup));
+        check!(OrreryList::AudienceGroup.list_for("") == None);
     }
 
     async fn values(pool: &SqlitePool, list: ChoiceList) -> Vec<(String, String, Option<i64>)> {
@@ -1984,14 +2133,8 @@ mod tests {
     /// edit never drops a saved answer.
     #[test]
     fn a_deprecated_value_is_offered_only_to_what_keeps_it() {
-        let mut webinar = ChoiceValue {
-            list: ChoiceList::EventFormat,
-            slug: "webinar".to_string(),
-            name: "Webinar".to_string(),
-            position: 0,
-            orrery_id: Some(205),
-            deprecated: None,
-        };
+        let mut webinar =
+            ChoiceValue::sample(ChoiceList::EventFormat, "webinar", "Webinar", Some(205));
         let keeps = BTreeSet::from(["webinar".to_string()]);
         check!(webinar.offered_to(NOTHING_KEPT));
 
@@ -2015,14 +2158,7 @@ mod tests {
 
     #[test]
     fn a_partner_names_a_value_by_orrery_id_or_exact_name() {
-        let adults = ChoiceValue {
-            list: ChoiceList::Audience,
-            slug: "adults".to_string(),
-            name: "Adults".to_string(),
-            position: 0,
-            orrery_id: Some(116),
-            deprecated: None,
-        };
+        let adults = ChoiceValue::sample(ChoiceList::Audience, "adults", "Adults", Some(116));
         let robots = ChoiceValue {
             slug: "robots".to_string(),
             name: "Robots".to_string(),

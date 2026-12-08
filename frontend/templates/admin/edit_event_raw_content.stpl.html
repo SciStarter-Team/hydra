@@ -76,9 +76,100 @@
           </form>
         </div>
 
-        <!-- Who can attend -->
+        <!-- Facebook page -->
         <div>
-          <label for="event-limited-to" class="block text-sm font-medium text-gray-700">Which group can attend? (empty if it's open to everyone)</label>
+          <label for="event-facebook-page" class="block text-sm font-medium text-gray-700">Facebook page</label>
+          <form class="mt-1 flex" hx-put="/-admin/events/<%= self.event.id %>/field/facebook_page" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="event-facebook-page"
+                value="<%= self.event.facebook_page %>"
+                class="block w-full px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+
+        <!-- Instagram account -->
+        <div>
+          <label for="event-instagram-page" class="block text-sm font-medium text-gray-700">Instagram account</label>
+          <form class="mt-1 flex" hx-put="/-admin/events/<%= self.event.id %>/field/instagram_page" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="event-instagram-page"
+                value="<%= self.event.instagram_page %>"
+                class="block w-full px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+
+        <!-- LinkedIn page -->
+        <div>
+          <label for="event-linkedin-page" class="block text-sm font-medium text-gray-700">LinkedIn page</label>
+          <form class="mt-1 flex" hx-put="/-admin/events/<%= self.event.id %>/field/linkedin_page" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="event-linkedin-page"
+                value="<%= self.event.linkedin_page %>"
+                class="block w-full px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+
+        <!-- X account -->
+        <div>
+          <label for="event-twitter-name" class="block text-sm font-medium text-gray-700">X account</label>
+          <form class="mt-1 flex" hx-put="/-admin/events/<%= self.event.id %>/field/twitter_name" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="event-twitter-name"
+                value="<%= self.event.twitter_name %>"
+                class="block w-full px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+
+        <!-- Who can participate: the audiences and ages are the event form's -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">Who can participate?</label>
+          <form hx-put="/-admin/events/<%= self.event.id %>/field/specific_audience" hx-target="this" hx-swap="none">
+            <div class="flex items-center space-x-3">
+              <input type="checkbox" name="value" value="true"<% if self.event.specific_audience { %> checked<% } %>
+                  class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded">
+              <span class="text-sm text-gray-900">For specific audiences</span>
+              <button type="submit" class="ml-auto inline-flex items-center px-3 py-1 border border-gray-300 rounded-md bg-gray-50 hover:bg-gray-100 text-xs text-gray-700">Save</button>
+            </div>
+          </form>
+        </div>
+        <div>
+          <label for="event-limited-to" class="block text-sm font-medium text-gray-700"><%= crate::audience::DETAILS_LABEL %></label>
           <form class="mt-1 flex" hx-put="/-admin/events/<%= self.event.id %>/field/limited_to" hx-target="this" hx-swap="none">
             <input
                 type="text"

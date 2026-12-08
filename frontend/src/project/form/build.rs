@@ -23,9 +23,11 @@ use super::{
 };
 use crate::{
     api::fields::{Fixed, Notes},
-    choice::ChoiceLists,
+    audience::{AgeBands, form::AudienceChoices},
+    choice::{ChoiceLists, NOTHING_KEPT},
     component::floating_field::{FormError, FormErrors},
     contact::FlatContacts,
+    event::location::{SavedAddress, pinned_point},
     peering::LoadStorePeered,
     project::{
         ProjectStatus,
@@ -35,7 +37,7 @@ use crate::{
         record::{self, apply, is_contact},
         reference::ProjectReference,
     },
-    schema::fields::PROJECT,
+    schema::fields::{DONE_AT_AN_ADDRESS, PROJECT},
 };
 
 /// What the form's project was saved as: nothing, for a new project.
@@ -61,6 +63,8 @@ pub struct Saved {
     pub owner: String,
     /// The names of the projects it's related to, by id.
     pub related_names: HashMap<Ulid, String>,
+    /// The address it's saved at, and where it's pinned.
+    pub address: SavedAddress,
     /// The form as it's filled in from all this, which a submission is
     /// compared with.
     pub values: FormValues,
@@ -115,9 +119,10 @@ impl Saved {
             manager_emails,
             owner,
             related_names,
+            address: SavedAddress::of_project(&project_id.to_string()).await?,
             values: FormValues::default(),
         };
-        saved.values = FormValues::of_saved(&saved, is_staff);
+        saved.values = FormValues::of_saved(&saved, is_staff, &AgeBands::load().await?);
         Ok(saved)
     }
 }
@@ -360,14 +365,16 @@ impl Built {
             .collect()
     }
 
-    /// Whether it moves the project's address, which places it anew.
+    /// Whether it moves the project's address without pinning it at a
+    /// place picked, so that the address is looked up to place it anew.
     pub fn moves_address(&self) -> bool {
-        self.changed.iter().any(|key| {
-            matches!(
-                key.as_str(),
-                "address" | "city" | "state" | "zip" | "country" | "location_type"
-            )
-        })
+        !self.changed.contains("point")
+            && self.changed.iter().any(|key| {
+                matches!(
+                    key.as_str(),
+                    "address" | "city" | "state" | "zip" | "country" | "location_type"
+                )
+            })
     }
 }
 
@@ -396,7 +403,8 @@ pub async fn build(
     user: Ulid,
     is_staff: bool,
 ) -> Result<Built, FormErrors> {
-    let mut errors = check(values, original, managers);
+    let audience = AudienceChoices::of(lists);
+    let mut errors = check(values, original, managers, &audience);
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -433,6 +441,26 @@ pub async fn build(
     if changed.iter().any(|key| is_contact(key)) {
         project.contacts = contacts.to_contacts(&project.contacts);
     }
+
+    // Who it's for, asked as a whole ([`crate::audience::form`]): each part
+    // that changes is a change of its own field.
+    let kept_groups = original
+        .saved()
+        .map(|saved| &saved.project.audience_groups)
+        .unwrap_or(NOTHING_KEPT);
+    let now = values.audience.saves(&audience, kept_groups);
+    let was = project.saved_audience();
+    for (key, differs) in [
+        ("specific_audience", now.specific != was.specific),
+        ("audience_groups", now.groups != was.groups),
+        ("audience", now.ages != was.ages),
+        ("limited_to", now.details != was.details),
+    ] {
+        if differs {
+            changed.insert(key.to_string());
+        }
+    }
+    project.set_audience(now);
 
     // The fields read in ways of their own.
     let mut changed_by = |key: &str, of: &dyn Fn(&FormValues) -> bool| {
@@ -477,6 +505,26 @@ pub async fn build(
                 }
             },
         };
+    }
+    // A project at one place is pinned at the place picked, as an event is.
+    // An address typed by hand is looked up once it's saved
+    // (`Built::moves_address`); any other project's point is left as it is.
+    if values.location_type == Some(DONE_AT_AN_ADDRESS) {
+        let address = [
+            Text::Address,
+            Text::City,
+            Text::State,
+            Text::Zip,
+            Text::Country,
+        ]
+        .map(|text| values.text(text).trim().to_string());
+        let saved = original.saved().map(|saved| &saved.address);
+        if let Some(point) = pinned_point(&values.latitude, &values.longitude, &address, saved)
+            && saved.is_none_or(|saved| !saved.pinned_at(&values.latitude, &values.longitude))
+        {
+            project.point = Some(point);
+            changed.insert("point".to_string());
+        }
     }
     if let Managers::Found(accounts) = managers {
         let mut accounts = accounts.clone();

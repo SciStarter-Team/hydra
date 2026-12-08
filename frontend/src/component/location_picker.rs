@@ -7,7 +7,6 @@
 use crate::{
     choice::{ChoiceList, ChoiceRadios, ChoiceValue},
     component::floating_field::FormErrors,
-    project::location::PlaceOf,
 };
 
 /// The answers to an event's "Where does it take place?", asked once it is
@@ -30,6 +29,16 @@ pub const PLACE_ANSWERS: [(&str, &str, &str); 3] = [
         "Wherever each person is, as in a worldwide bird count",
     ),
 ];
+
+/// What the fields of a place's address show while they're empty: one
+/// place, made up, field by field, as the place search asks them
+/// ([`PlaceSearch`]).
+pub const PLACE_NAME_HINT: &str = "e.g., Riverside Nature Center";
+pub const STREET_HINT: &str = "e.g., 123 Main Street";
+pub const CITY_HINT: &str = "e.g., Philadelphia";
+pub const STATE_HINT: &str = "e.g., Pennsylvania";
+pub const ZIP_HINT: &str = "e.g., 19103";
+pub const COUNTRY_HINT: &str = "e.g., United States";
 
 /// Reusable map-based area editor. Renders a MapLibre map plus the hidden
 /// field it keeps in sync; the `js/region-editor.js` module (loaded by
@@ -101,20 +110,10 @@ impl RegionEditor {
 #[template(path = "site/location_picker.stpl.html")]
 pub struct LocationPicker {
     mode: String,
-    location_name: String,
-    address: String,
-    city: String,
-    state: String,
-    zip: String,
-    country: String,
-    latitude: String,
-    longitude: String,
+    place: PlaceFields,
     location_description: String,
     /// The project's link; an event's webpage isn't asked here.
     url: String,
-    /// What was left typed in the place search, kept when the form is
-    /// refused so it can still be picked or used.
-    place_query: String,
     region_editor: RegionEditor,
     /// Whether this is an event's location: where in person is asked
     /// (`PLACE_ANSWERS`), with the mode only an event has (anywhere in the
@@ -147,17 +146,19 @@ impl LocationPicker {
     ) -> Self {
         LocationPicker {
             mode: mode.to_string(),
-            location_name: location_name.to_string(),
-            address: address.to_string(),
-            city: city.to_string(),
-            state: state.to_string(),
-            zip: zip.to_string(),
-            country: country.to_string(),
-            latitude: latitude.to_string(),
-            longitude: longitude.to_string(),
+            place: PlaceFields {
+                location_name: location_name.to_string(),
+                address: address.to_string(),
+                city: city.to_string(),
+                state: state.to_string(),
+                zip: zip.to_string(),
+                country: country.to_string(),
+                latitude: latitude.to_string(),
+                longitude: longitude.to_string(),
+                place_query: String::new(),
+            },
             location_description: location_description.to_string(),
             url: url.to_string(),
-            place_query: String::new(),
             region_editor: RegionEditor::new("regions", "regions-geojson", regions_geojson),
             for_event: false,
             venues: None,
@@ -167,7 +168,7 @@ impl LocationPicker {
 
     /// Show `query` in the place search, as it was left typed there.
     pub fn with_place_query(mut self, query: &str) -> Self {
-        self.place_query = query.to_string();
+        self.place.place_query = query.to_string();
         self
     }
 
@@ -200,13 +201,54 @@ impl LocationPicker {
         self
     }
 
-    /// Whose location this is, which says what the words typed in the place
-    /// search are used as.
-    fn place_of(&self) -> PlaceOf {
-        if self.for_event {
-            PlaceOf::Event
-        } else {
-            PlaceOf::Project
+    /// The place search, for an event at one place.
+    fn place_search(&self) -> PlaceSearch {
+        PlaceSearch::new("Add a place or address", self.place.clone(), &self.errors)
+    }
+}
+
+/// A place as a form's place search and the details under it hold it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlaceFields {
+    pub location_name: String,
+    pub address: String,
+    pub city: String,
+    pub state: String,
+    pub zip: String,
+    pub country: String,
+
+    /// Where a place picked is, or a place saved was pinned; blank for an
+    /// address typed, which the save looks up.
+    pub latitude: String,
+    pub longitude: String,
+
+    /// What was left typed in the place search, kept when the form is
+    /// refused so it can still be picked or used.
+    pub place_query: String,
+}
+
+/// The place search, as the event form asks for an event at one place and
+/// the project form for a project: a type-ahead search backed by
+/// `/add/place-search`, with the places near the visitor, and the place's
+/// name and address behind a disclosure. Backed by `js/location-picker.js`.
+#[derive(sailfish::TemplateOnce)]
+#[template(path = "site/place_search.stpl.html")]
+pub struct PlaceSearch {
+    /// What the search is labelled.
+    label: &'static str,
+    place: PlaceFields,
+
+    /// What's wrong with the form, when it was refused; marks the controls
+    /// it is about.
+    errors: FormErrors,
+}
+
+impl PlaceSearch {
+    pub fn new(label: &'static str, place: PlaceFields, errors: &FormErrors) -> Self {
+        PlaceSearch {
+            label,
+            place,
+            errors: errors.clone(),
         }
     }
 }

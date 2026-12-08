@@ -570,6 +570,25 @@
           </form>
         </div>
         
+        <div>
+          <label for="linkedin-page" class="block text-sm font-medium text-gray-700">LinkedIn Page</label>
+          <form class="mt-1 flex" hx-put="/-admin/projects/<%= self.project.id %>/field/linkedin_page" hx-target="this" hx-swap="none">
+            <input 
+                type="url" 
+                name="value"
+                id="linkedin-page"
+                value="<%= self.project.linkedin_page %>"
+                class="block w-full min-w-0 px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button 
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+        
       </div>
     </div>
 
@@ -1136,6 +1155,32 @@
               <% } %>
             </wa-select>
             <button type="submit" class="mt-2 inline-flex items-center px-3 py-2 border border-gray-300 rounded-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700">Save Audience</button>
+          </form>
+        </div>
+        <div class="flex items-center">
+          <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/specific_audience" hx-target="this" hx-swap="none">
+            <input name="value" value="true" id="specific-audience" type="checkbox"<% if self.project.specific_audience { %> checked<% } %>
+                class="h-4 w-4 text-pink-600 focus:ring-pink-500 border-gray-300 rounded">
+            <label for="specific-audience" class="ml-2 block text-sm text-gray-900">For specific audiences</label>
+            <button type="submit" class="ml-2 inline-flex items-center px-2 py-1 border border-gray-300 rounded text-xs text-gray-700 bg-gray-50 hover:bg-gray-100">Save</button>
+          </form>
+        </div>
+        <div class="md:col-span-2">
+          <form hx-put="/-admin/projects/<%= self.project.id %>/multiselect/audience_groups" hx-target="this" hx-swap="none">
+            <wa-select name="value[]" label="Audience groups" multiple with-clear>
+              <% for group in &self.project.audience_group_choices { %>
+                <wa-option value="<%= group.slug %>"<% if self.project.audience_groups.contains(&group.slug) { %> selected<% } %>><%= group.name %></wa-option>
+              <% } %>
+            </wa-select>
+            <button type="submit" class="mt-2 inline-flex items-center px-3 py-2 border border-gray-300 rounded-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700">Save Audience Groups</button>
+          </form>
+        </div>
+        <div class="md:col-span-2">
+          <label for="limited-to" class="block text-sm font-medium text-gray-700"><%= crate::audience::DETAILS_LABEL %></label>
+          <form class="mt-1 flex" hx-put="/-admin/projects/<%= self.project.id %>/field/limited_to" hx-target="this" hx-swap="none">
+            <input type="text" name="value" id="limited-to" maxlength="<%= crate::audience::DETAILS_LIMIT %>" value="<%= self.project.limited_to %>"
+                class="block w-full min-w-0 px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white">
+            <button type="submit" class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 hover:bg-gray-100 text-sm text-gray-700">Save</button>
           </form>
         </div>
       </div>

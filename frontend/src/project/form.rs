@@ -39,13 +39,14 @@ use crate::{
     add::{AddQuery, TagInput, published_on_arrival, session_exchange},
     admin::autocomplete::{AutocompleteQuery, PublishFilter, search_projects},
     api::fields::{Fixed, FixedAnswers, Listing},
+    audience::form::{AudienceAnswers, AudienceChoices},
     choice::{CheckboxOption, ChoiceCheckboxes, ChoiceLists, ChoiceValue},
     component::{
         Component, Head, StandardLayout,
         detail_page::{DetailPageKind, NEW_SUBMISSION_QUERY},
         floating_field::{CheckAnswer, FieldKind, FloatingField, FormError, FormErrors},
         image_field::{ImageField, ImageLayout, ImageUrlInput},
-        location_picker::RegionEditor,
+        location_picker::{PLACE_ANSWERS, PlaceFields, PlaceSearch, RegionEditor},
     },
     entity::{Entity, EntityKind},
     exchange::SubmissionExchange,
@@ -61,7 +62,7 @@ use crate::{
         reference::{ProjectReference, ReferenceType},
     },
     rewrite::{Described, RewriteOffer},
-    schema::fields::PROJECT,
+    schema::fields::{DONE_ANYWHERE, DONE_AT_AN_ADDRESS, DONE_IN_A_RANGE, PROJECT},
     submission::Submission,
 };
 
@@ -141,6 +142,10 @@ pub struct FormShell {
     tags: TagInput,
     image: ImageField,
     region: RegionEditor,
+    /// The lists who the project is for is chosen from, and who it was
+    /// saved for.
+    audience: AudienceChoices,
+    saved_audience: Option<AudienceAnswers>,
     /// Whether the last submission saved the edit, until the next change.
     just_saved: bool,
     /// The offer to rewrite the description.
@@ -177,7 +182,6 @@ impl FormShell {
             };
             let (help, required): (std::borrow::Cow<'static, str>, bool) = match list {
                 List::Topics => (check::topics_help().into(), true),
-                List::Audience => ("Select all that apply.".into(), true),
                 List::Practices => (
                     "Which of these scientific practices will participants experience?".into(),
                     false,
@@ -220,8 +224,9 @@ impl FormShell {
             value: values.tags.clone(),
             help: TagInput::PROJECT_HELP,
         };
-        let region =
-            RegionEditor::new("regions", "project-regions", values.regions.clone()).errors(&errors);
+        let region = RegionEditor::new("regions", "project-regions", values.regions.clone())
+            .described_by("project-regions-help")
+            .errors(&errors);
 
         // An exchange is a new project's alone.
         let (exchange, publishes) = match original {
@@ -262,6 +267,8 @@ impl FormShell {
             tags,
             image,
             region,
+            audience: AudienceChoices::load().await?,
+            saved_audience: original.saved().map(|saved| saved.values.audience.clone()),
             just_saved: false,
             rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
             action,
@@ -305,6 +312,41 @@ impl FormShell {
     /// Whether `answer` is the one `chosen`.
     fn is(chosen: Option<Fixed>, answer: &str) -> bool {
         chosen.is_some_and(|chosen| chosen.to_string() == answer)
+    }
+
+    /// The answers to "Where can people do this project?", in the event
+    /// form's words, order and notes ([`PLACE_ANSWERS`]): each as the form
+    /// submits it, its words and the note under them.
+    fn place_answers() -> impl Iterator<Item = (String, &'static str, &'static str)> {
+        let [at, area, anywhere] = PLACE_ANSWERS;
+        [
+            (DONE_AT_AN_ADDRESS, at),
+            (DONE_IN_A_RANGE, area),
+            (DONE_ANYWHERE, anywhere),
+        ]
+        .into_iter()
+        .map(|(answer, (_, words, note))| (answer.to_string(), words, note))
+    }
+
+    /// The place search, for a project at one place, as the event form's.
+    fn place_search(&self) -> PlaceSearch {
+        let values = &self.values;
+        let text = |text: Text| values.text(text).to_string();
+        PlaceSearch::new(
+            "Project location",
+            PlaceFields {
+                location_name: text(Text::LocationName),
+                address: text(Text::Address),
+                city: text(Text::City),
+                state: text(Text::State),
+                zip: text(Text::Zip),
+                country: text(Text::Country),
+                latitude: values.latitude.clone(),
+                longitude: values.longitude.clone(),
+                place_query: values.place_query.clone(),
+            },
+            &self.errors,
+        )
     }
 }
 
@@ -715,7 +757,8 @@ pub async fn save(saved: &Saved, built: &Built, editor: &BasicInfo) -> Result<()
 /// ([`CheckAnswer`]).
 async fn check_reply(values: &FormValues, original: &Original) -> Result<Response, anyhow::Error> {
     let managers = Managers::resolve(values, original).await?;
-    let errors = check::check(values, original, &managers);
+    let audience = AudienceChoices::load().await?;
+    let errors = check::check(values, original, &managers, &audience);
     Ok(Html(CheckAnswer::new(&errors).render_once()?).into_response())
 }
 

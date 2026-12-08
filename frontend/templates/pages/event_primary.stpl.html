@@ -1,0 +1,8 @@
+<%# The event's button (`action`, leading to `url`), in its panel and on the
+    bar along the window's foot alike, so that the two are one action, said
+    and counted the same way. %>
+<a class="detail__primary" href="<%= url %>" target="_blank" rel="noopener">
+  <%= action.label() %>
+  <%+ crate::component::line_icon::LineIcon::ExternalLink.with_class("detail__icon detail__icon--inline") %>
+  <span class="sr-only">(opens in a new tab)</span>
+</a>

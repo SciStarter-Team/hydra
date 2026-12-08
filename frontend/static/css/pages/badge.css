@@ -181,14 +181,20 @@
     font-weight: 700;
     line-height: 1.2;
     padding: 0.65rem 1.25rem;
-    border-radius: 6px;
+    border-radius: 4px;
     text-decoration: none;
 }
-.badge-linkedin-button:hover,
-.badge-linkedin-button:focus-visible {
+.badge-linkedin-button:active {
     background: #004182;
     color: var(--color-white);
     text-decoration: none;
+}
+@media (hover: hover) {
+    .badge-linkedin-button:hover {
+        background: #004182;
+        color: var(--color-white);
+        text-decoration: none;
+    }
 }
 .badge-linkedin-button svg {
     width: 1.25rem;
@@ -238,9 +244,13 @@
     font-weight: 700;
     cursor: pointer;
 }
-.badge-copy:hover,
-.badge-copy:focus-visible {
+.badge-copy:active {
     background: var(--color-linework);
+}
+@media (hover: hover) {
+    .badge-copy:hover {
+        background: var(--color-linework);
+    }
 }
 .badge-copy.copied {
     color: var(--color-primary-action);

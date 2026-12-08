@@ -1,7 +1,7 @@
 //! What the two finder pages share, as orrery's `src/finder/view.rs`: the
 //! addresses of their searches, how they count what they found, the chips
-//! of what narrows a search, each card's map opener, and the record of a
-//! search kept for analytics.
+//! of what narrows a search, the checkboxes of a list to narrow by, each
+//! card's map opener, and the record of a search kept for analytics.
 
 use common::{message::log::SearchEvent, timestring::TimeString};
 use sailfish::TemplateOnce;
@@ -10,10 +10,11 @@ use urlencoding::encode;
 
 use super::{
     card::Card,
+    link::choice_param,
     query::{Filter, FinderQuery},
 };
 use crate::{
-    choice::{ChoiceList, ChoiceLists},
+    choice::{ChoiceList, ChoiceLists, ChoiceValue},
     component::coverage_map::CoverageMapOpener,
     middleware::analytics::{Device, Interaction},
     number::thousands,
@@ -50,6 +51,74 @@ pub fn showing(page: u32, size: u32, total: u32) -> String {
 pub struct Chip {
     pub label: String,
     pub address: String,
+}
+
+/// A list a finder's form offers to narrow by, as a checkbox for each
+/// value: every value not retired, and any retired one the search asked
+/// for. A list longer than eight scrolls in its box.
+#[derive(TemplateOnce)]
+#[template(path = "finder/choice_checks.stpl.html")]
+pub struct ChoiceChecks<'a> {
+    pub legend: &'static str,
+
+    /// Whether the legend is only for screen readers, under a heading that
+    /// already says it.
+    pub legend_hidden: bool,
+
+    /// The parameter the form gives the values as.
+    pub name: &'static str,
+    pub offered: Vec<&'a ChoiceValue>,
+    pub chosen: &'a [String],
+}
+
+impl<'a> ChoiceChecks<'a> {
+    /// The checkboxes of `list`, the slugs in `chosen` checked.
+    pub fn of(
+        list: ChoiceList,
+        legend: &'static str,
+        lists: &'a ChoiceLists,
+        chosen: &'a [String],
+    ) -> ChoiceChecks<'a> {
+        ChoiceChecks {
+            legend,
+            legend_hidden: false,
+            name: choice_param(list),
+            offered: lists
+                .get(list)
+                .iter()
+                .filter(|value| value.deprecated.is_none() || chosen.contains(&value.slug))
+                .collect(),
+            chosen,
+        }
+    }
+
+    /// The same, its legend only for screen readers.
+    pub fn legend_hidden(self) -> ChoiceChecks<'a> {
+        ChoiceChecks {
+            legend_hidden: true,
+            ..self
+        }
+    }
+
+    /// The slugs chosen that aren't offered, for being in no list, each
+    /// with the parameter it's given as.
+    pub fn unoffered(self) -> impl Iterator<Item = (&'static str, &'a String)> {
+        let ChoiceChecks {
+            name,
+            offered,
+            chosen,
+            ..
+        } = self;
+        chosen
+            .iter()
+            .filter(move |slug| !offered.iter().any(|value| value.slug == **slug))
+            .map(move |slug| (name, slug))
+    }
+
+    /// Whether the list scrolls in its box.
+    fn is_long(&self) -> bool {
+        self.offered.len() > 8
+    }
 }
 
 /// The "View map" link for a card's area, when it has one to draw, which

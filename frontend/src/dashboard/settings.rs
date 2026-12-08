@@ -17,6 +17,7 @@ use ulid::Ulid;
 
 use crate::component::{Component, Head, StandardLayout};
 use crate::dashboard::email_addresses::EmailAddressesSection;
+use crate::dashboard::is_ambassador;
 use crate::middleware::authorization::Authenticated;
 use crate::project::linked_platform::{NamedAccount, name_account};
 
@@ -238,6 +239,11 @@ pub async fn save_ambassador(
 ) -> Result<Response, Error> {
     let user_info = user_info.ok_or_else(|| anyhow::anyhow!("Login required"))?;
 
+    // The tab is shown to Ambassadors alone, and so is its save.
+    if !is_ambassador(user_info.user_id).await? {
+        return Ok(Redirect::see_other("/dashboard/settings?tab=general").into_response());
+    }
+
     let update = AmbassadorApplicationUpdate {
         user_id: user_info.user_id,
         bio: form.bio,
@@ -285,8 +291,14 @@ async fn render_settings(
     requested_tab: SettingsTab,
     notice: Option<SettingsNotice>,
 ) -> Result<Response, Error> {
-    let ambassador: Option<AmbassadorApplication> =
-        common::service::request("user.ambassador.get", user_info.user_id.to_string()).await?;
+    // Only an Ambassador has the Ambassador tab. An applicant edits their
+    // application on the apply form until they submit it, and then it is
+    // staff's to review. Every Ambassador has an application to edit.
+    let ambassador: Option<AmbassadorApplication> = if is_ambassador(user_info.user_id).await? {
+        common::service::request("user.ambassador.get", user_info.user_id.to_string()).await?
+    } else {
+        None
+    };
 
     let mut available_tabs = vec![SettingsTab::General];
     if ambassador.is_some() {

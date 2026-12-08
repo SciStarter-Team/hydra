@@ -7,7 +7,7 @@
 //! that orrery's form makes only of a changed value takes the `stored` value,
 //! which is `None` for a new event.
 
-use std::{borrow::Cow, collections::BTreeSet};
+use std::borrow::Cow;
 
 use jiff::{Timestamp, Zoned, civil, tz::TimeZone};
 
@@ -20,17 +20,12 @@ use crate::{
     event::{
         EventInstance,
         admission::{Admission, EventAdmission},
-        attendance::{Attendance, EventAttendance},
         registration::Registration,
     },
     project::location::{LocationMode, PlaceGiven, PlaceOf, missing_place},
     upload::storage::untracked_file_id,
     web_address::is_web_address,
 };
-
-/// The most characters (code points) the audience an event is meant for may
-/// have, as orrery's `SciStarter.EVENT_LIMITED_TO_LIMIT`.
-pub const LIMITED_TO_LIMIT: usize = 140;
 
 /// The control a refusal is about. The event forms name their controls alike
 /// ([`Field::control`]).
@@ -46,7 +41,6 @@ pub enum Field {
     Admission,
     /// The price, or the suggested donation.
     Cost,
-    LimitedTo,
     LocationMode,
     Address,
     /// The area drawn on the map.
@@ -158,7 +152,6 @@ impl Field {
             Field::TicketUrl => "ticket_url".to_string(),
             Field::Admission => "admission".to_string(),
             Field::Cost => "cost".to_string(),
-            Field::LimitedTo => "limited_to".to_string(),
             Field::LocationMode => "location_mode".to_string(),
             Field::Address => "address".to_string(),
             Field::Regions => "regions".to_string(),
@@ -370,51 +363,6 @@ pub fn admission(
     Ok(EventAdmission {
         admission: answer,
         cost: cost.to_string(),
-    })
-}
-
-/// Who the event is meant for, when it is `limited` to a specific audience.
-pub fn limited_to(group: &str, limited: bool) -> Checked {
-    // An event for everyone names no audience, whatever was left typed.
-    let group = if limited { group.trim() } else { "" };
-    if limited && group.is_empty() {
-        return Err(Refusal::missing(
-            Field::LimitedTo,
-            "Say who the event is for.",
-        ));
-    }
-    // Counted in characters, as the field counts them.
-    if group.chars().count() > LIMITED_TO_LIMIT {
-        return Err(Refusal::new(
-            Field::LimitedTo,
-            format!("Shorten this to {LIMITED_TO_LIMIT} characters or fewer."),
-        ));
-    }
-    Ok(())
-}
-
-/// Who can participate, as it is saved: everyone, or the specific audience
-/// named and the `ages` picked for it, or why it can't be saved. An event for
-/// everyone names no audience, whatever was left typed, and keeps the ages
-/// it was saved with (`stored`), which it isn't asked; a new one has none.
-pub fn attendance(
-    answer: Attendance,
-    group: &str,
-    ages: BTreeSet<String>,
-    stored: Option<&EventAttendance>,
-) -> Checked<EventAttendance> {
-    let limited = answer == Attendance::Limited;
-    limited_to(group, limited)?;
-    Ok(if limited {
-        EventAttendance {
-            limited_to: group.trim().to_string(),
-            ages,
-        }
-    } else {
-        EventAttendance {
-            limited_to: String::new(),
-            ages: stored.map(|stored| stored.ages.clone()).unwrap_or_default(),
-        }
     })
 }
 
@@ -938,8 +886,6 @@ mod tests {
         check!(image("", None).unwrap_err().missing);
         check!(!image("photo.jpg", None).unwrap_err().missing);
         check!(!link("example", None).unwrap_err().missing);
-        check!(limited_to("", true).unwrap_err().missing);
-        check!(!limited_to(&"x".repeat(500), true).unwrap_err().missing);
         check!(topics(0, None).unwrap_err().missing);
         check!(!topics(4, None).unwrap_err().missing);
 
@@ -1108,14 +1054,6 @@ mod tests {
             registration_opens(None, "2027-03-12", "", "America/New_York")
                 == Ok(Some("2027-03-12T05:00:00Z".parse().unwrap()))
         );
-    }
-
-    #[test]
-    fn an_event_for_a_specific_audience_names_it() {
-        let refusal = limited_to(" ", true).unwrap_err();
-        check!(refusal.field == Field::LimitedTo);
-        check!(refusal.message == "Say who the event is for.");
-        check!(limited_to("Anything left typed", false).is_ok());
     }
 
     #[test]

@@ -18,11 +18,13 @@ use super::{
     location::{AT_AN_ADDRESS, IN_A_RANGE, StoredLocation, Where},
 };
 use crate::{
+    audience::Who,
     choice::{ChoiceList, ChoiceValue},
     component::detail_page::{PublishStatus, address::Address},
     entity::{Entity, EntityKind},
     participant_file::ParticipantFile,
     search::{link::FinderLink, query::Filter},
+    share::Handles,
 };
 
 /// The address of the site the canonical addresses of pages are on.
@@ -284,8 +286,10 @@ pub struct ProjectDetail {
 
     pub special_skills: String,
 
+    /// Who it's for: open to everyone or which audiences, and its ages.
+    pub who: Who,
+
     /// The values it picks of each list, in list order.
-    pub audience: Vec<FinderLink>,
     pub activities: Vec<FinderLink>,
     pub topics: Vec<FinderLink>,
 
@@ -322,6 +326,9 @@ pub struct ProjectDetail {
 
     /// When it last changed, else when it was added.
     pub updated: Option<Timestamp>,
+
+    /// Its accounts, as posts sharing it mention them.
+    pub handles: Handles,
 }
 
 /// See [`ProjectDetail::normalized`].
@@ -360,6 +367,7 @@ impl ProjectDetail {
                 twitter_name,
                 facebook_page,
                 instagram_page,
+                linkedin_page,
                 blog_url,
                 how_to_join,
                 prefix_how_to_logged_in,
@@ -396,6 +404,8 @@ impl ProjectDetail {
                 training_materials,
                 classroom_materials,
                 origin,
+                specific_audience as "specific_audience: bool",
+                limited_to,
                 "end" as "end_at",
                 year_completed,
                 part_of,
@@ -412,7 +422,7 @@ impl ProjectDetail {
 
         let (
             tags,
-            audience,
+            who,
             activities,
             topics,
             resources,
@@ -432,7 +442,7 @@ impl ProjectDetail {
                 .await
                 .map_err(Error::from)
             },
-            picks(ChoiceList::Audience, &id),
+            Who::read(&id, row.specific_audience, &row.limited_to),
             picks(ChoiceList::Activity, &id),
             picks(ChoiceList::Topic, &id),
             async {
@@ -524,10 +534,13 @@ impl ProjectDetail {
         // Read through the network, which takes a handle or an address for
         // either kind: `instagram_page` is an address, and `twitter_name` is
         // usually "@name" but sometimes a bare name or an address.
+        // Its social media accounts in the form's order, then its blog, as
+        // orrery's page lists them.
         let social = [
-            ("Instagram", Network::Instagram, &row.instagram_page),
-            ("X", Network::X, &row.twitter_name),
             ("Facebook", Network::Facebook, &row.facebook_page),
+            ("Instagram", Network::Instagram, &row.instagram_page),
+            ("LinkedIn", Network::Web, &row.linkedin_page),
+            ("X", Network::X, &row.twitter_name),
             ("Blog", Network::Web, &row.blog_url),
         ]
         .into_iter()
@@ -539,6 +552,13 @@ impl ProjectDetail {
             })
         })
         .collect();
+
+        let handles = Handles::of(
+            &row.twitter_name,
+            &row.instagram_page,
+            &row.facebook_page,
+            &row.linkedin_page,
+        );
 
         let (description_html, description_delta) = crate::rich_text::rendered(&row.description);
         let (how_to_join_html, how_to_join_delta) = crate::rich_text::rendered(&row.how_to_join);
@@ -588,7 +608,7 @@ impl ProjectDetail {
             ),
             materials: row.materials,
             special_skills: trimmed(&row.special_skills),
-            audience,
+            who,
             activities,
             topics,
             ways,
@@ -616,6 +636,7 @@ impl ProjectDetail {
             end: row.end_at.as_deref().and_then(|end| end.parse().ok()),
             year_completed: row.year_completed,
             updated,
+            handles,
             name: row.name,
         })
     }
@@ -885,7 +906,15 @@ pub(crate) mod tests {
             materials: "An internet-connected computer, tablet, or smartphone".into(),
             materials_html: "<p>An internet-connected computer, tablet, or smartphone</p>".into(),
             special_skills: String::new(),
-            audience: vec![project_link(ChoiceList::Audience, "adults", "Adults")],
+            who: crate::audience::Who {
+                audience: crate::audience::Audience {
+                    specific: false,
+                    groups: Vec::new(),
+                    ages: crate::audience::tests::bands().from(18),
+                    details: String::new(),
+                },
+                bands: crate::audience::tests::bands(),
+            },
             activities: Vec::new(),
             topics: vec![
                 project_link(ChoiceList::Topic, "physics", "Physics"),
@@ -904,6 +933,7 @@ pub(crate) mod tests {
             end: None,
             year_completed: None,
             updated: Some(at("2026-09-30T15:00:00Z")),
+            handles: Handles::default(),
         }
     }
 

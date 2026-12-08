@@ -1,0 +1,21 @@
+<%# The bar along the window's foot (`ProjectBar`), offering the panel's
+    button while the panel's is out of sight (detail-page.js): the project,
+    what taking part is, and the button. With no button it's empty, and
+    stays hidden, until a swap of the panel's actions gives it one: every
+    response that swaps those carries it, out of band. %>
+<%
+  use crate::component::detail_page::project::ActionLink;
+%>
+<div class="detail__bar" id="project-bar" data-action-bar hidden<% if self.out_of_band { %> hx-swap-oob="true"<% } %>>
+  <% if let Some(action) = self.primary { %>
+  <div class="detail__bar-inner">
+    <div class="detail__bar-info">
+      <p class="detail__bar-title"><%= self.name %></p>
+      <% if !self.task.is_empty() { %>
+      <p class="detail__bar-line"><%= self.task %></p>
+      <% } %>
+    </div>
+    <%+ ActionLink { action, primary: true, name: self.name } %>
+  </div>
+  <% } %>
+</div>

@@ -1,0 +1,10 @@
+<%# A list a finder's form offers to narrow by (`ChoiceChecks`,
+    src/search/view.rs). %>
+<fieldset class="finder__choices<% if self.is_long() { %> finder__choices--long<% } %>">
+  <legend<% if self.legend_hidden { %> class="sr-only"<% } %>><%= self.legend %></legend>
+  <div class="finder__choice-list">
+    <% for value in &self.offered { %>
+    <label class="finder__choice"><input type="checkbox" name="<%= self.name %>" value="<%= &value.slug %>"<% if self.chosen.contains(&value.slug) { %> checked<% } %>> <span><%= &value.name %></span></label>
+    <% } %>
+  </div>
+</fieldset>

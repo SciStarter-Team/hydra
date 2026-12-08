@@ -23,6 +23,7 @@ use crate::{
         },
         location::{ANYWHERE, AT_AN_ADDRESS, IN_A_RANGE},
     },
+    social_accounts::Account,
 };
 
 /// Whether the form insists on a field.
@@ -256,9 +257,70 @@ pub const EVENT_ADMISSIONS: FixedAnswers = &[
 const LINE: &str = "One line of text";
 const PARAGRAPHS: &str = "Text, with a blank line between paragraphs";
 const LINK: &str = "A URL, starting with https:// or http://";
+/// A social media page: Facebook's or LinkedIn's.
+const PAGE: &str = "The page's URL on the network, with or without https://";
+/// A social media account named by a handle: Instagram's or X's.
+const HANDLE: &str = "A name, such as @yourname, or the profile's URL";
+/// What the first of a form's social media accounts says of them all.
+const SOCIAL_ABOUT: &str = "Its social media accounts, under Social media, which people sharing it on social media can mention it by.";
 const EMAIL: &str = "An email address";
 const YES_OR_NO: &str = "`true` or `false`";
 const IDS: &str = "A list of ids from the table below";
+
+/// Who a project or an event is for, asked alike of both
+/// ([`crate::audience`]).
+const WHO: Section = Section {
+    id: "who",
+    title: crate::audience::WHO_TITLE,
+    fields: &[
+        Field {
+            key: "specific_audience",
+            label: Some(crate::audience::SPECIFIC_AUDIENCES),
+            holds: YES_OR_NO,
+            required: Required::No,
+            about: "Whether it's meant for specific audiences, rather than open to everyone. Sent without it, a record that names audiences, in `audience_groups` or in `limited_to`, is taken to be for them.",
+            api: Api::Same,
+            kind: Kind::Flag,
+        },
+        Field {
+            key: "audience_groups",
+            label: Some(crate::audience::GROUPS_LEGEND),
+            holds: IDS,
+            required: Required::When(
+                "it's for specific audiences and `limited_to` doesn't say who",
+            ),
+            about: "The audiences it's meant for; kept only for a record for specific audiences. Choosing Other asks for `limited_to` to say who.",
+            api: Api::Same,
+            kind: Kind::Listed {
+                from: Listing::Choice(ChoiceList::AudienceGroup),
+                max: None,
+            },
+        },
+        Field {
+            key: "audience",
+            label: Some("What ages is it suitable for?"),
+            holds: IDS,
+            required: Required::Yes,
+            about: "Every age group it suits. A new record open to everyone sent without any is taken to suit every age. The retired values Adults and Families are taken as every age group from 18, and every age group.",
+            api: Api::Same,
+            kind: Kind::Listed {
+                from: Listing::Choice(ChoiceList::Audience),
+                max: None,
+            },
+        },
+        Field {
+            key: "limited_to",
+            label: Some(crate::audience::DETAILS_LABEL),
+            holds: "Text, up to 140 characters",
+            required: Required::No,
+            about: "More about who it's for, such as \"Members only, others welcome\", whether or not it's open to everyone.",
+            api: Api::Same,
+            kind: Kind::Text {
+                limit: Some(crate::audience::DETAILS_LIMIT),
+            },
+        },
+    ],
+};
 
 pub const PROJECT: Schema = Schema {
     kind: Record::Project,
@@ -387,22 +449,11 @@ pub const PROJECT: Schema = Schema {
                 },
             ],
         },
+        WHO,
         Section {
             id: "taking-part",
             title: "Taking part",
             fields: &[
-                Field {
-                    key: "audience",
-                    label: Some("Who should take part?"),
-                    holds: IDS,
-                    required: Required::Yes,
-                    about: "Every group the project is suited to.",
-                    api: Api::Same,
-                    kind: Kind::Listed {
-                        from: Listing::Choice(ChoiceList::Audience),
-                        max: None,
-                    },
-                },
                 Field {
                     key: "how_to_join",
                     label: Some("How to get started"),
@@ -541,7 +592,7 @@ pub const PROJECT: Schema = Schema {
                 },
                 Field {
                     key: "location_name",
-                    label: Some("Name of the place"),
+                    label: Some("Venue name"),
                     holds: LINE,
                     required: Required::No,
                     about: "For a project at a specific address (AT).",
@@ -552,7 +603,9 @@ pub const PROJECT: Schema = Schema {
                     key: "address",
                     label: Some("Street address"),
                     holds: LINE,
-                    required: Required::When("the project is at a specific address (AT)"),
+                    required: Required::When(
+                        "the project is at a specific address (AT), and has no `city`",
+                    ),
                     about: "",
                     api: Api::Same,
                     kind: Kind::Text { limit: None },
@@ -561,7 +614,9 @@ pub const PROJECT: Schema = Schema {
                     key: "city",
                     label: Some("City"),
                     holds: LINE,
-                    required: Required::No,
+                    required: Required::When(
+                        "the project is at a specific address (AT), and has no `address`",
+                    ),
                     about: "",
                     api: Api::Same,
                     kind: Kind::Text { limit: None },
@@ -801,33 +856,6 @@ pub const PROJECT: Schema = Schema {
                     kind: Kind::Link,
                 },
                 Field {
-                    key: "twitter_name",
-                    label: Some("X name"),
-                    holds: LINE,
-                    required: Required::No,
-                    about: "Such as \"@my-project\".",
-                    api: Api::Differs("`twitter_name`, or PPSR Core's `ProjectTwitter`."),
-                    kind: Kind::Text { limit: None },
-                },
-                Field {
-                    key: "facebook_page",
-                    label: Some("Facebook page"),
-                    holds: LINK,
-                    required: Required::No,
-                    about: "",
-                    api: Api::Differs("`facebook_page`, or PPSR Core's `ProjectFacebook`."),
-                    kind: Kind::Link,
-                },
-                Field {
-                    key: "instagram_page",
-                    label: Some("Instagram page"),
-                    holds: LINK,
-                    required: Required::No,
-                    about: "",
-                    api: Api::Same,
-                    kind: Kind::Link,
-                },
-                Field {
                     key: "blog_url",
                     label: Some("Project blog"),
                     holds: LINK,
@@ -853,6 +881,42 @@ pub const PROJECT: Schema = Schema {
                     about: "The text of the link to the video. If it's blank, the link reads \"How to do\" followed by the project's name.",
                     api: Api::Same,
                     kind: Kind::Text { limit: None },
+                },
+                Field {
+                    key: "facebook_page",
+                    label: Some("Facebook page"),
+                    holds: PAGE,
+                    required: Required::No,
+                    about: SOCIAL_ABOUT,
+                    api: Api::Differs("`facebook_page`, or PPSR Core's `ProjectFacebook`."),
+                    kind: Kind::Account(Account::Facebook),
+                },
+                Field {
+                    key: "instagram_page",
+                    label: Some("Instagram account"),
+                    holds: HANDLE,
+                    required: Required::No,
+                    about: "Saved as the profile's URL.",
+                    api: Api::Same,
+                    kind: Kind::Account(Account::Instagram),
+                },
+                Field {
+                    key: "linkedin_page",
+                    label: Some("LinkedIn page"),
+                    holds: PAGE,
+                    required: Required::No,
+                    about: "",
+                    api: Api::Same,
+                    kind: Kind::Account(Account::LinkedIn),
+                },
+                Field {
+                    key: "twitter_name",
+                    label: Some("X account"),
+                    holds: HANDLE,
+                    required: Required::No,
+                    about: "Saved as the bare name, without its @.",
+                    api: Api::Differs("`twitter_name`, or PPSR Core's `ProjectTwitter`."),
+                    kind: Kind::Account(Account::X),
                 },
             ],
         },
@@ -1272,7 +1336,9 @@ pub const PROJECT: Schema = Schema {
   "image": "https://example.org/images/bee.jpg",
   "image_credit": "Photo: Example Network, CC-BY",
   "presenter": "Example University",
-  "audience": ["Adults", "Families"],
+  "specific_audience": false,
+  "audience": ["Ages 10–12", "Ages 13–17", "Ages 18–24", "Ages 25–34", "Ages 35–64", "Ages 65+"],
+  "limited_to": "Children under 13 take part with an adult",
   "how_to_join": "Sign up on our website, then photograph bees for ten minutes.",
   "signup_url": "https://example.org/join",
   "difficulty": "easy",
@@ -1530,33 +1596,7 @@ pub const EVENT: Schema = Schema {
                 },
             ],
         },
-        Section {
-            id: "who",
-            title: "Who can participate?",
-            fields: &[
-                Field {
-                    key: "limited_to",
-                    label: Some("Who is this event for?"),
-                    holds: "Text, up to 140 characters",
-                    required: Required::When("the event isn't open to everyone"),
-                    about: "Who the event is for, such as \"Educators\" or \"Girl Scouts\"; blank for an event open to everyone.",
-                    api: Api::Same,
-                    kind: Kind::Text { limit: Some(140) },
-                },
-                Field {
-                    key: "audience",
-                    label: Some("What ages is this event suitable for?"),
-                    holds: IDS,
-                    required: Required::No,
-                    about: "The form only asks this for an event that isn't open to everyone.",
-                    api: Api::Same,
-                    kind: Kind::Listed {
-                        from: Listing::Choice(ChoiceList::Audience),
-                        max: None,
-                    },
-                },
-            ],
-        },
+        WHO,
         Section {
             id: "links",
             title: "Event links & registration",
@@ -1596,6 +1636,42 @@ pub const EVENT: Schema = Schema {
                     about: "When registration opens, if there's a set time. Leave it out when there's no registration.",
                     api: Api::Same,
                     kind: Kind::Moment,
+                },
+                Field {
+                    key: "facebook_page",
+                    label: Some("Facebook page"),
+                    holds: PAGE,
+                    required: Required::No,
+                    about: SOCIAL_ABOUT,
+                    api: Api::Same,
+                    kind: Kind::Account(Account::Facebook),
+                },
+                Field {
+                    key: "instagram_page",
+                    label: Some("Instagram account"),
+                    holds: HANDLE,
+                    required: Required::No,
+                    about: "Saved as the profile's URL.",
+                    api: Api::Same,
+                    kind: Kind::Account(Account::Instagram),
+                },
+                Field {
+                    key: "linkedin_page",
+                    label: Some("LinkedIn page"),
+                    holds: PAGE,
+                    required: Required::No,
+                    about: "",
+                    api: Api::Same,
+                    kind: Kind::Account(Account::LinkedIn),
+                },
+                Field {
+                    key: "twitter_name",
+                    label: Some("X account"),
+                    holds: HANDLE,
+                    required: Required::No,
+                    about: "Saved as the bare name, without its @.",
+                    api: Api::Same,
+                    kind: Kind::Account(Account::X),
                 },
             ],
         },
@@ -1695,6 +1771,10 @@ pub const EVENT: Schema = Schema {
   "image_credit": "Photo: Example Network, CC-BY",
   "description": "Join us for a guided walk to find and photograph native bees.\n\nBring a phone or camera. No experience needed.",
   "presenter": "Example Network",
+  "specific_audience": true,
+  "audience_groups": ["Girl Scouts"],
+  "audience": ["Ages 6–9", "Ages 10–12"],
+  "limited_to": "Troop leaders welcome too",
   "url": "https://example.org/bee-walk",
   "registration": "optional",
   "ticket_url": "https://example.org/bee-walk/rsvp",

@@ -40,6 +40,7 @@ use crate::{
         detail::{Opening, ProjectDetail},
         visitor::{Action, Actions, Likes, ListEntry, TOOK_PART_THANKS, Visitor},
     },
+    share::{ShareControl, ShareKind, shared_url},
 };
 
 /// How long a description is, in characters of its text, before the page
@@ -297,8 +298,7 @@ pub struct ListsControl<'a> {
 #[derive(TemplateOnce)]
 #[template(path = "pages/project_actions.stpl.html")]
 pub struct PanelActions<'a> {
-    pub target_id: &'a str,
-    pub name: &'a str,
+    pub project: &'a ProjectDetail,
     pub actions: &'a Actions,
     pub saved: bool,
 
@@ -308,6 +308,63 @@ pub struct PanelActions<'a> {
     /// Whether it goes in place of the panel's actions out of band (htmx
     /// `hx-swap-oob`), beside a response that's put somewhere else.
     pub out_of_band: bool,
+}
+
+impl PanelActions<'_> {
+    /// The actions, as a response puts them in place: with the bar along
+    /// the window's foot, out of band, offering the same button, for
+    /// `project`.
+    fn with_bar(self) -> Result<String, sailfish::RenderError> {
+        let bar = ProjectBar {
+            out_of_band: true,
+            ..ProjectBar::of(self.project, self.actions)
+        };
+        Ok(self.render_once()? + &bar.render_once()?)
+    }
+
+    /// The project's Share control.
+    fn share(&self) -> ShareControl<'_> {
+        let project = self.project;
+        ShareControl {
+            kind: ShareKind::Project,
+            url: shared_url(&project.page_url(), project.updated),
+            name: &project.name,
+            description: meta_description(project),
+            image: &project.image,
+            when: None,
+            state: None,
+            handles: project.handles.clone(),
+            target: project.project_id,
+        }
+    }
+}
+
+/// The bar along the window's foot, which offers the panel's button while
+/// the panel's is out of sight: the same action, so it changes as the
+/// panel's does.
+#[derive(TemplateOnce)]
+#[template(path = "pages/project_bar.stpl.html")]
+pub struct ProjectBar<'a> {
+    pub name: &'a str,
+    /// What taking part is, the project's task.
+    pub task: &'a str,
+    pub primary: Option<&'a Action>,
+
+    /// Whether it goes in place of the page's bar out of band (htmx
+    /// `hx-swap-oob`), beside the panel's actions.
+    pub out_of_band: bool,
+}
+
+impl<'a> ProjectBar<'a> {
+    /// The bar of `project`, offering the button of `actions`.
+    pub fn of(project: &'a ProjectDetail, actions: &'a Actions) -> Self {
+        ProjectBar {
+            name: &project.name,
+            task: project.task.trim(),
+            primary: actions.primary.as_ref(),
+            out_of_band: false,
+        }
+    }
 }
 
 /// One of the panel's actions: its button, when `primary`, or a link
@@ -544,7 +601,8 @@ async fn lists_after(
 }
 
 /// POST `/-detail/:id/join`: records that the visitor has joined the
-/// project, as they say, and gives the panel's actions as they are now.
+/// project, as they say, and gives the panel's actions as they are now,
+/// with the bar that offers their button.
 #[handler]
 pub async fn took_part(
     Path(id): Path<String>,
@@ -560,14 +618,16 @@ pub async fn took_part(
 
     let (project, visitor) = now(project_id, &entity, &user).await.map_err(internal)?;
     let actions = Actions::of(&project, &visitor);
-    fragment(PanelActions {
-        target_id: &id,
-        name: &project.name,
+    let html = PanelActions {
+        project: &project,
         actions: &actions,
         saved: visitor.saved,
         note: Some(TOOK_PART_THANKS),
         out_of_band: false,
-    })
+    }
+    .with_bar()
+    .map_err(internal)?;
+    Ok(Html(html).into_response())
 }
 
 #[derive(serde::Deserialize)]
@@ -632,7 +692,8 @@ pub async fn write_review(
 
 /// What else on the page turns on the visitor's platform account, once
 /// they've connected it from the page of `project_id`: in place of the
-/// panel's actions, theirs now, which start them on the project; and in
+/// panel's actions and the bar that offers their button, theirs now, which
+/// start them on the project; and in
 /// place of the project's own "how to join", nothing, since the platform
 /// block says how. The page left that out already if their account
 /// `was_connected`, and they've changed it.
@@ -648,14 +709,13 @@ pub async fn after_connecting(
     let actions = Actions::of(&project, &visitor);
 
     let mut html = PanelActions {
-        target_id: &project_id.to_string(),
-        name: &project.name,
+        project: &project,
         actions: &actions,
         saved: visitor.saved,
         note: None,
         out_of_band: true,
     }
-    .render_once()?;
+    .with_bar()?;
     if !was_connected && !project.how_to_join_html.trim().is_empty() {
         html.push_str(r#"<div id="project-how-to" hx-swap-oob="delete"></div>"#);
     }
@@ -843,6 +903,23 @@ mod tests {
         check!(html.contains("See more"));
     }
 
+    /// Where and who are told over the description as the event page tells
+    /// them, each by its icon; the description is the details.
+    #[test]
+    fn where_and_who_are_told_as_on_an_events_page() {
+        let html = content(inspector(), visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+        let at = |text: &str| html.find(text).unwrap();
+
+        check!(html.contains("&larr;</span> Project Finder</a>"));
+        check!(!html.contains("<dt>Where</dt>"));
+        check!(at("<dt>Task</dt>") < at("Global, anywhere on the planet"));
+        check!(at("Global, anywhere on the planet") < at("<p>Ages 18 and older</p>"));
+        check!(at("<p>Ages 18 and older</p>") < at("<h2>Details</h2>"));
+        check!(html.matches(r#"<div class="detail__fact">"#).count() == 2);
+    }
+
     #[test]
     fn the_rows_link_their_choices_to_the_finder() {
         let html = content(inspector(), visitor(Standing::SignedOut))
@@ -850,7 +927,7 @@ mod tests {
             .unwrap();
 
         check!(html.contains(r#"href="/finder?topic=astronomy-space""#));
-        check!(html.contains("<dt>Who should take part</dt>"));
+        check!(!html.contains("<dt>Who can participate</dt>"));
         check!(html.contains("<dd>September 30, 2026"));
         check!(html.contains(
             r#"<a href="https://www.zooniverse.org/projects/inspector" target="_blank" rel="noopener" data-visit>Artifact InSPECtor</a>"#
@@ -948,6 +1025,55 @@ mod tests {
     }
 
     #[test]
+    fn the_bar_offers_the_panels_button_and_follows_it() {
+        let project = inspector();
+        let html = content(project.clone(), visitor(Standing::NotJoined))
+            .render_once()
+            .unwrap();
+        let bar = &html[html.find(r#"id="project-bar""#).unwrap()..];
+        check!(bar.contains(r#"<p class="detail__bar-title">Artifact InSPECtor</p>"#));
+        check!(bar.contains(&format!(
+            r#"<p class="detail__bar-line">{}</p>"#,
+            project.task.trim()
+        )));
+        check!(bar.contains(r#"class="detail__primary""#));
+        check!(!bar.contains("hx-swap-oob"));
+
+        // Beside the panel's actions, it takes the page's bar's place, and
+        // offers what the panel now does.
+        let mut connected = visitor(Standing::Joined);
+        connected.platform_username = Some("stargazer".into());
+        let actions = Actions::of(&project, &connected);
+        let html = PanelActions {
+            project: &project,
+            actions: &actions,
+            saved: false,
+            note: None,
+            out_of_band: false,
+        }
+        .with_bar()
+        .unwrap();
+        let bar = &html[html.find(r#"id="project-bar""#).unwrap()..];
+        check!(bar.contains(r#"hx-swap-oob="true""#));
+        check!(bar.contains("Start Artifact InSPECtor"));
+    }
+
+    #[test]
+    fn a_bar_with_nothing_to_offer_is_there_to_be_swapped() {
+        let html = ProjectBar {
+            name: "Birds",
+            task: "Count birds",
+            primary: None,
+            out_of_band: true,
+        }
+        .render_once()
+        .unwrap();
+        check!(html.contains(r#"id="project-bar""#));
+        check!(!html.contains("detail__primary"));
+        check!(!html.contains("Count birds"));
+    }
+
+    #[test]
     fn connecting_replaces_the_panels_actions_out_of_band() {
         let mut connected = visitor(Standing::Joined);
         connected.platform_username = Some("stargazer".into());
@@ -955,8 +1081,7 @@ mod tests {
         let actions = Actions::of(&project, &connected);
 
         let html = PanelActions {
-            target_id: "01JN83CEPG945JDYRZAJT1BQRW",
-            name: &project.name,
+            project: &project,
             actions: &actions,
             saved: false,
             note: None,

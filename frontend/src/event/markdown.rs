@@ -13,6 +13,7 @@ use super::{
     session::{Session, iso_time, long_date_text},
 };
 use crate::{
+    audience::DETAILS_LABEL,
     choice::ChoiceList,
     component::detail_page::markdown::{SUFFIX, autolink, destination, finder_links, inline, site},
 };
@@ -113,13 +114,9 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
         )?;
     }
 
-    writeln!(page, "- **Who:** {}", inline(event.who()))?;
-    if !event.ages.is_empty() {
-        writeln!(
-            page,
-            "- **Recommended ages:** {}",
-            finder_links(&event.ages)
-        )?;
+    writeln!(page, "- **Who:** {}", inline(&event.who.headline()))?;
+    if let Some(note) = event.who.note() {
+        writeln!(page, "- **{DETAILS_LABEL}:** {}", inline(note))?;
     }
 
     if let Some(admission) = event.admission.text() {
@@ -237,6 +234,7 @@ pub(crate) mod tests {
     use jiff::tz::TimeZone;
 
     use super::*;
+    use crate::audience::{Audience, Who, tests::bands};
     use crate::component::detail_page::address::Address;
     use crate::event::{
         admission::Admission,
@@ -272,7 +270,15 @@ pub(crate) mod tests {
             also_online: false,
         };
         event.location_note = "Be prepared to walk two miles on sand.".into();
-        event.ages = vec![event_link(ChoiceList::Audience, "adults", "Adults")];
+        event.who = Who {
+            audience: Audience {
+                specific: false,
+                groups: Vec::new(),
+                ages: bands().from(18),
+                details: "Hikers must be able to walk two miles.".into(),
+            },
+            bands: bands(),
+        };
         event.admission.admission = Some(Admission::Free);
         event.registration.registration = Some(Registration::Required);
         event.registration.ticket_url = "https://example.org/tickets".into();
@@ -303,8 +309,8 @@ Presented by NYS Parks Long Island Environmental Education
 - **When:** Wednesday, November 25, 2026, 11:30 AM – 12:30 PM EST (2026-11-25T11:30:00-05:00 to 2026-11-25T12:30:00-05:00)
 - **Where:** Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States
 - **Location notes:** Be prepared to walk two miles on sand.
-- **Who:** Open to everyone
-- **Recommended ages:** [Adults](<{site}/events?audience=adults>)
+- **Who:** Ages 18 and older
+- **Additional audience details:** Hikers must be able to walk two miles.
 - **Admission:** Free
 - **Registration:** Registration required
 - **Register:** [https://example.org/tickets](<https://example.org/tickets>)

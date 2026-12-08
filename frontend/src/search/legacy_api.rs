@@ -412,6 +412,9 @@ mod tests {
             position: id,
             orrery_id: Some(id),
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         }
     }
 

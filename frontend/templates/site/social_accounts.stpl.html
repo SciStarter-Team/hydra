@@ -1,0 +1,18 @@
+<%#
+  A project's or an event's social media accounts
+  (crate::social_accounts::SocialAccounts), under their own subheading,
+  which the share widget mentions it by. Each takes a handle or a profile's
+  address. As orrery's templates/detail/form/social.stpl.html.
+%>
+<h3 class="add-subsection-title">Social media</h3>
+<div class="add-stack">
+  <p id="add-social-help" class="field-help"><%= self.help %></p>
+  <div class="field-pair">
+    <%+ self.facebook %>
+    <%+ self.instagram %>
+  </div>
+  <div class="field-pair">
+    <%+ self.linkedin %>
+    <%+ self.x %>
+  </div>
+</div>

@@ -17,6 +17,9 @@ fn lists() -> ChoiceLists {
             position: 1,
             orrery_id: Some(7),
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         },
         ChoiceValue {
             list: ChoiceList::EventFormat,
@@ -25,6 +28,9 @@ fn lists() -> ChoiceLists {
             position: 2,
             orrery_id: Some(405),
             deprecated: Some(common::timestring::TimeString::now()),
+            age_from: None,
+            audience_kind: None,
+            other: false,
         },
         ChoiceValue {
             list: ChoiceList::EventVenue,
@@ -33,6 +39,20 @@ fn lists() -> ChoiceLists {
             position: 1,
             orrery_id: Some(9),
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
+        },
+        ChoiceValue {
+            list: ChoiceList::Audience,
+            slug: "ages-13-17".into(),
+            name: "Teens (13-17)".into(),
+            position: 1,
+            orrery_id: Some(113),
+            deprecated: None,
+            age_from: Some(13),
+            audience_kind: None,
+            other: false,
         },
         ChoiceValue {
             list: ChoiceList::Topic,
@@ -41,6 +61,9 @@ fn lists() -> ChoiceLists {
             position: 1,
             orrery_id: Some(3),
             deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
         },
     ])
 }
@@ -796,7 +819,7 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
             .into_iter()
             .map(|listing| listing.with_events(Vec::new()))
             .collect();
-        page_content(search, &lists(), found, listings, Timestamp::now())
+        page_content(search, lists(), found, listings, Timestamp::now())
             .unwrap()
             .render_once()
             .unwrap()
@@ -864,6 +887,29 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
     check!(everyone.contains("<summary>Who can participate</summary>"));
     check!(!everyone.contains("<details class=\"finder__more\" open>"));
 
+    // Topics in their own foldout after the Event type one, and ages under
+    // Who can participate, each counted; only what no list has is kept
+    // out of sight.
+    let topical = html("where=any&topic=birds&topic=nothing").await;
+    check!(topical.contains(
+        r#"<details class="finder__more" open>
+          <summary>Topics (2)</summary>"#
+    ));
+    check!(topical.contains(r#"<legend class="sr-only">Topics</legend>"#));
+    check!(topical.contains(r#"<input type="checkbox" name="topic" value="birds" checked>"#));
+    check!(!topical.contains(r#"type="hidden" name="topic" value="birds""#));
+    check!(
+        topical.contains(r#"<input type="hidden" name="topic" value="nothing" data-clearable>"#)
+    );
+    check!(topical.find("<summary>Event type") < topical.find("<summary>Topics"));
+    check!(topical.find("<summary>Topics") < topical.find("<summary>Who can"));
+    check!(everyone.contains("<summary>Topics</summary>"));
+    let aged = html("where=any&who=group&audience=ages-13-17").await;
+    check!(aged.contains("<summary>Who can participate (2)</summary>"));
+    check!(aged.contains("<legend>Ages</legend>"));
+    check!(aged.contains(r#"<input type="checkbox" name="audience" value="ages-13-17" checked>"#));
+    check!(aged.find(r#"name="who""#) < aged.find(r#"name="audience""#));
+
     // The form keeps a choice it doesn't usually offer.
     let this_month = r#"<option value="this-month""#;
     check!(!near.contains(this_month));
@@ -930,26 +976,25 @@ fn who_can_participate_is_everyone_unless_asked() {
     check!(chips.len() == 1);
     check!(chips[0].label == "Open to everyone");
     check!(chips[0].address == PATH);
-    check!(super::chips(&search("who=group"), &lists())[0].label == "For a specific group");
+    check!(super::chips(&search("who=group"), &lists())[0].label == "For specific audiences");
 }
 
 #[tokio::test]
-async fn an_event_for_a_group_is_one_whose_limit_names_anything() {
+async fn an_event_for_specific_audiences_is_one_that_says_it_is() {
     let pool = database(None).await;
     add_event(&pool, "open", "Open", 1, "").await;
+    // More about who an event open to everyone is for doesn't limit it.
     add_event(
         &pool,
-        "blank",
-        "Blank",
+        "details",
+        "Details",
         2,
-        "limited_to = char(32, 9, 10, 160)",
+        "limited_to = 'Children must come with an adult.'",
     )
     .await;
-    add_event(&pool, "scouts", "Scouts", 3, "limited_to = ' Girl Scouts '").await;
+    add_event(&pool, "scouts", "Scouts", 3, "specific_audience = 1").await;
 
-    check!(listed(&pool, &search("where=any")).await == ["open", "blank", "scouts"]);
-    check!(listed(&pool, &search("where=any&who=everyone")).await == ["open", "blank"]);
+    check!(listed(&pool, &search("where=any")).await == ["open", "details", "scouts"]);
+    check!(listed(&pool, &search("where=any&who=everyone")).await == ["open", "details"]);
     check!(listed(&pool, &search("where=any&who=group")).await == ["scouts"]);
-    // As the cards say it.
-    check!(crate::event::attendance::who_may_come(" \t\n\u{a0}") == "Open to everyone");
 }

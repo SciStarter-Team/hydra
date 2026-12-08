@@ -16,6 +16,7 @@ use serde::Deserialize;
 use ulid::Ulid;
 
 use crate::{
+    audience::AgeBands,
     choice::{ChoiceList, ChoiceLists},
     entity::{Entity, EntityKind, EntityTarget},
     event::{EventInstance, all::EventAll},
@@ -52,12 +53,11 @@ pub enum ImportEventLocation {
 }
 
 /// Event types the scanner may still name that are no longer event types,
-/// with the list and the names of the values that took each one's place.
-const SUPERSEDED_EVENT_TYPES: &[(&str, ChoiceList, &[&str])] = &[(
-    "kid-friendly",
-    ChoiceList::Audience,
-    &["Families", "Elementary school (6 - 10 years)"],
-)];
+/// with the list and the names of the values that took each one's place. A
+/// retired audience among them is the age bands it stood for
+/// ([`AgeBands::as_meant`]): "Families", every one.
+const SUPERSEDED_EVENT_TYPES: &[(&str, ChoiceList, &[&str])] =
+    &[("kid-friendly", ChoiceList::Audience, &["Families"])];
 
 /// Event type names the scanner may still send for values that have since
 /// been renamed, with the name each has now. Orrery's events import maps
@@ -142,6 +142,12 @@ impl ScannerChoices {
             for list in ChoiceList::EVENT_TYPES {
                 event_types.entry(list).or_default();
             }
+        }
+        if let Some(ages) = elsewhere.get_mut(&ChoiceList::Audience) {
+            *ages = AgeBands::of(lists.get(ChoiceList::Audience))
+                .as_meant(ages.iter())
+                .into_iter()
+                .collect();
         }
         event_types.extend(elsewhere);
 
@@ -407,30 +413,20 @@ mod tests {
     use crate::choice::ChoiceValue;
 
     fn value(list: ChoiceList, slug: &str, name: &str) -> ChoiceValue {
-        ChoiceValue {
-            list,
-            slug: slug.to_string(),
-            name: name.to_string(),
-            position: 0,
-            orrery_id: None,
-            deprecated: None,
-        }
+        ChoiceValue::sample(list, slug, name, None)
     }
 
     fn lists() -> ChoiceLists {
-        ChoiceLists::of([
-            value(ChoiceList::EventFormat, "bioblitz", "BioBlitz"),
-            value(ChoiceList::EventProgram, "ambassador", "Ambassador"),
-            value(ChoiceList::EventVenue, "library", "library"),
-            value(ChoiceList::EventVenue, "museum-event", "Museum"),
-            value(ChoiceList::Audience, "families", "Families"),
-            value(
-                ChoiceList::Audience,
-                "elementary-school-6-10-years",
-                "Elementary school (6 - 10 years)",
-            ),
-            value(ChoiceList::Audience, "adults", "Adults"),
-        ])
+        ChoiceLists::of(
+            [
+                value(ChoiceList::EventFormat, "bioblitz", "BioBlitz"),
+                value(ChoiceList::EventProgram, "ambassador", "Ambassador"),
+                value(ChoiceList::EventVenue, "library", "library"),
+                value(ChoiceList::EventVenue, "museum-event", "Museum"),
+            ]
+            .into_iter()
+            .chain(crate::audience::tests::audience_values()),
+        )
     }
 
     fn slugs(slugs: &[&str]) -> BTreeSet<String> {
@@ -442,11 +438,11 @@ mod tests {
     }
 
     #[test]
-    fn kid_friendly_stands_for_families_and_elementary_school() {
+    fn kid_friendly_stands_for_every_age() {
         let mut event = EventAll {
             formats: slugs(&["bioblitz"]),
             venues: slugs(&["library"]),
-            audience: slugs(&["adults"]),
+            audience: slugs(&["ages-18-24"]),
             ..Default::default()
         };
 
@@ -455,7 +451,7 @@ mod tests {
 
         check!(event.formats == slugs(&["bioblitz"]));
         check!(event.venues == slugs(&["library"]));
-        check!(event.audience == slugs(&["elementary-school-6-10-years", "families"]));
+        check!(event.audience == crate::audience::tests::bands().all().into_iter().collect());
     }
 
     #[test]
@@ -602,7 +598,7 @@ mod tests {
     fn names_match_whatever_their_case() {
         let mut event = EventAll {
             venues: slugs(&["library"]),
-            audience: slugs(&["adults"]),
+            audience: slugs(&["ages-18-24"]),
             ..Default::default()
         };
 
@@ -611,6 +607,6 @@ mod tests {
 
         check!(event.formats == slugs(&["bioblitz"]));
         check!(event.venues.is_empty());
-        check!(event.audience == slugs(&["elementary-school-6-10-years", "families"]));
+        check!(event.audience == crate::audience::tests::bands().all().into_iter().collect());
     }
 }

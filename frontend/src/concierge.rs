@@ -40,6 +40,7 @@ use crate::concierge::tools::{ConciergeCard, ToolCallResult};
 use crate::home::{ConciergePresentation, HomeSettings};
 use crate::middleware::authorization::Authenticated;
 use crate::middleware::rate_limit::{RateLimitConfig, RateLimitMiddleware};
+use crate::middleware::same_origin::SameOrigin;
 use crate::peering::LoadStorePeered;
 
 /// Maximum user-visible turns per conversation.
@@ -401,8 +402,11 @@ async fn handle_restart(
     html_response(ConciergeChat::for_viewer(session, user_info.as_deref()).await)
 }
 
+/// Each turn spends a Bedrock conversation, so one is taken only from the
+/// site's own pages ([`SameOrigin`]).
 #[handler]
 async fn handle_turn(
+    _: SameOrigin,
     RealIp(client_ip): RealIp,
     session: &Session,
     Authenticated(user_info): Authenticated,

@@ -1,5 +1,5 @@
 // Shared location section for the add forms: an "in person or virtual?"
-// toggle of radio buttons, a Photon-backed place type-ahead (via
+// toggle of radio buttons, a Geoapify-backed place type-ahead (via
 // /add/place-search, and /add/places-near for the visitor's own location),
 // and the conditionally revealed region editor. Shows only the fields for
 // the selected mode, and tells the rest of the form which mode that is (the
@@ -10,7 +10,9 @@
 // (an event's "Where does it take place?" answers, `data-mode-choice`) or by
 // links (a project's way to a region and back, `data-mode-link`), and the In
 // person radio, still checked, submits them.
-// Auto-inits every [data-location-picker].
+// The place type-ahead is its own part ([data-place-picker]), which the
+// project form asks without the rest. Auto-inits every [data-location-picker]
+// and [data-place-picker].
 (function () {
   function init(root) {
     if (root.__locationPickerInit) return;
@@ -107,21 +109,25 @@
       });
     });
 
-    initPlaceSearch(root);
     apply();
   }
 
   // --- Place type-ahead -----------------------------------------------------
-  // Debounced queries to /add/place-search; picking a suggestion copies its
-  // structured components into the address fields (kept behind the details
-  // disclosure for corrections) and pins the coordinates in the hidden
-  // latitude/longitude inputs.
+  // Each [data-place-picker]: the event form's place, in its location
+  // section, and the project form's.
+  // Debounced queries to /add/place-search; each suggestion brings its
+  // place, and picking one copies its structured components into the
+  // address fields (kept behind the details disclosure for corrections),
+  // pinning the coordinates in the hidden latitude/longitude inputs.
   function initPlaceSearch(root) {
     var wrap = root.querySelector("[data-place-search]");
     if (!wrap) return;
     var input = wrap.querySelector('input[type="search"]');
-    var list = wrap.querySelector(".place-search-results");
-    if (!input || !list) return;
+    var dropdown = wrap.querySelector("[data-place-dropdown]");
+    var list = wrap.querySelector("[data-place-results]");
+    var note = wrap.querySelector("[data-place-note]");
+    var credit = wrap.querySelector("[data-place-credit]");
+    if (!input || !dropdown || !list) return;
 
     var fields = {
       location_name: root.querySelector('input[name="location_name"]'),
@@ -143,15 +149,9 @@
     // The options on offer, and which one the arrow keys have reached (-1:
     // none; typing stays in the input either way). Each is a place
     // suggestion, except the last, `{ typed: "..." }`, which uses the words
-    // typed as `typedAs`.
+    // typed as the venue name, as orrery's forms use them.
     var current = [];
     var active = -1;
-    // What the words typed are used as, when the search doesn't know them:
-    // an event's venue name, as orrery's event forms use them, or a
-    // project's address (`data-typed-into`, the field they go in).
-    var typedInto = root.getAttribute("data-typed-into") || "address";
-    var typedAs = root.getAttribute("data-typed-as") || "address";
-    var asVenue = typedInto === "location_name";
 
     function announce(text) {
       if (status) status.textContent = text;
@@ -183,13 +183,37 @@
       if (summaryAction) summaryAction.textContent = line ? "Edit" : "Venue & address details";
     }
 
+    function setNote(text) {
+      if (!note) return;
+      note.textContent = text;
+      note.hidden = !text;
+    }
+
     function close() {
-      list.hidden = true;
+      dropdown.hidden = true;
       list.innerHTML = "";
+      setNote("");
       current = [];
       active = -1;
       input.setAttribute("aria-expanded", "false");
       input.removeAttribute("aria-activedescendant");
+    }
+
+    // Whether the list is open to choose from: not while it only says what
+    // it's waiting for.
+    function listed() {
+      return !dropdown.hidden && list.childElementCount > 0;
+    }
+
+    // Opens the list empty, saying what it's waiting for.
+    function waiting(text) {
+      list.innerHTML = "";
+      current = [];
+      active = -1;
+      input.removeAttribute("aria-activedescendant");
+      setNote(text);
+      if (credit) credit.hidden = true;
+      dropdown.hidden = false;
     }
 
     // Move the arrow-key highlight; the input keeps focus and names the
@@ -205,7 +229,18 @@
       options[active].scrollIntoView({ block: "nearest" });
     }
 
+    // Takes the picked suggestion, which brings its place.
     function pick(s) {
+      var label = s.context ? s.name + ", " + s.context : s.name;
+      input.value = label;
+      close();
+      showLocateProblem("");
+      found(s, label);
+    }
+
+    // Copies the place found for `label` into the address fields and pins
+    // its coordinates.
+    function found(s, label) {
       if (fields.location_name) fields.location_name.value = s.location_name;
       if (fields.address) fields.address.value = s.address;
       if (fields.city) fields.city.value = s.city;
@@ -214,10 +249,8 @@
       if (fields.country) fields.country.value = s.country;
       if (fields.latitude) fields.latitude.value = s.latitude;
       if (fields.longitude) fields.longitude.value = s.longitude;
-      input.value = s.context ? s.name + ", " + s.context : s.name;
       syncSummary();
-      close();
-      announce("Selected " + input.value);
+      announce("Selected " + label);
       changed();
       // A picked venue pinpoints its time zone; forms with time-zone fields
       // (the event form) listen and default any untouched selects. Regions
@@ -228,8 +261,8 @@
           detail: { timezone: s.timezone },
         }));
       }
-      // Photon's OSM feature often lacks a postcode; backfill it with one
-      // reverse lookup, unless the visitor has typed one in the meantime.
+      // The geocoder doesn't know every place's postcode; one reverse lookup
+      // fills it in, unless the visitor has typed one in the meantime.
       if (!s.zip && fields.zip) {
         fetch("/add/zip-lookup?lat=" + s.latitude + "&lon=" + s.longitude, { headers: { Accept: "application/json" } })
           .then(function (r) { return r.ok ? r.json() : null; })
@@ -243,19 +276,19 @@
       }
     }
 
-    // Use the words typed, for a place the search doesn't know, as
-    // `typedInto`: the other components and the coordinates are cleared,
+    // Use the words typed, for a place the search doesn't know, as the
+    // venue name: the other components and the coordinates are cleared,
     // since they belonged to whatever was there before (the save geocodes the
     // address), and the details open for the rest to be filled in.
     function useTyped(words) {
       ["location_name", "address", "city", "state", "zip", "country", "latitude", "longitude"].forEach(function (key) {
-        if (fields[key]) fields[key].value = key === typedInto ? words : "";
+        if (fields[key]) fields[key].value = key === "location_name" ? words : "";
       });
       syncSummary();
       close();
       var details = root.querySelector(".place-details");
       if (details) details.open = true;
-      announce("Using " + words + " as the " + typedAs + (asVenue ? "; the address details are open below" : ""));
+      announce("Using " + words + " as the venue name; the address details are open below");
       changed();
     }
 
@@ -289,10 +322,14 @@
     }
 
     // Once a search answers, the list always ends with the option to use the
-    // words typed, found places or not. The places around the
-    // visitor, found with nothing typed, have no such option.
-    function render(suggestions, words) {
+    // words typed, found places or not, under `noteText` when there's
+    // something to say of them. The places around the visitor, found with
+    // nothing typed, have no such option. Geoapify and its data are credited
+    // under the places found.
+    function render(suggestions, words, noteText) {
       list.innerHTML = "";
+      setNote(noteText || "");
+      if (credit) credit.hidden = !suggestions.length;
       var offerTyped = words.trim() !== "";
       current = offerTyped ? suggestions.concat([{ typed: words }]) : suggestions.slice();
       active = -1;
@@ -305,12 +342,12 @@
       });
       if (offerTyped) {
         var last = option(list.id + "-" + suggestions.length,
-          "Use \u201c" + words + "\u201d as the " + typedAs, asVenue ? "Then fill in its address below" : "",
+          "Use \u201c" + words + "\u201d as the venue name", "Then fill in its address below",
           function () { useTyped(words); });
         last.classList.add("place-typed");
         list.appendChild(last);
       }
-      list.hidden = false;
+      dropdown.hidden = false;
       input.setAttribute("aria-expanded", "true");
       if (!offerTyped) {
         announce(suggestions.length === 1
@@ -319,25 +356,37 @@
         return;
       }
       announce(suggestions.length === 0
-        ? "No places found; use the arrow keys to use what you typed as the " + typedAs
+        ? "No places found; use the arrow keys to use what you typed as the venue name"
         : suggestions.length === 1
-          ? "1 place found; use the arrow keys to choose it, or to use what you typed as the " + typedAs
-          : suggestions.length + " places found; use the arrow keys to choose one, or to use what you typed as the " + typedAs);
+          ? "1 place found; use the arrow keys to choose it, or to use what you typed as the venue name"
+          : suggestions.length + " places found; use the arrow keys to choose one, or to use what you typed as the venue name");
     }
 
+    // Searches for what's typed. Until the first answer comes, the list
+    // says it's searching; a later search leaves the places already listed
+    // there until its own come. A search that fails says so, and still
+    // offers the words typed.
     function search() {
       var q = input.value.trim();
       if (q.length < 3) {
         close();
         return;
       }
-      var current = ++seq;
+      var mine = ++seq;
+      if (!listed()) waiting("Searching\u2026");
       fetch("/add/place-search?q=" + encodeURIComponent(q), { headers: { Accept: "application/json" } })
-        .then(function (r) { return r.ok ? r.json() : []; })
-        .then(function (suggestions) {
-          if (current === seq) render(suggestions || [], q);
+        .then(function (r) {
+          if (!r.ok) throw new Error("search failed");
+          return r.json();
         })
-        .catch(function () {});
+        .then(function (suggestions) {
+          if (mine === seq) render(suggestions || [], q);
+        })
+        .catch(function () {
+          if (mine !== seq) return;
+          render([], q, "The place search isn\u2019t answering just now.");
+          announce("The place search isn\u2019t answering just now; use the arrow keys to use what you typed as the venue name");
+        });
     }
 
     // Typing supersedes a search of the places around the visitor still
@@ -364,13 +413,14 @@
     }
     function locate() {
       clearTimeout(timer);
-      close();
       showLocateProblem("");
       locating(true);
+      waiting("Finding places near you\u2026");
       announce("Finding places near you");
       var mine = ++seq;
       var failed = function (text) {
         if (mine !== seq) return;
+        close();
         locating(false);
         showLocateProblem(text);
         announce(text);
@@ -405,7 +455,7 @@
       locateButton.addEventListener("click", locate);
     }
     input.addEventListener("keydown", function (e) {
-      var open = !list.hidden && current.length > 0;
+      var open = listed() && current.length > 0;
       if (e.key === "ArrowDown" && open) {
         e.preventDefault();
         setActive(active + 1);
@@ -447,8 +497,21 @@
     syncSummary();
   }
 
+  function initPlaceSearchOnce(root) {
+    if (root.__placeSearchInit) return;
+    root.__placeSearchInit = true;
+    initPlaceSearch(root);
+  }
+
+  function initWithin(scope) {
+    if (scope.matches && scope.matches("[data-location-picker]")) init(scope);
+    scope.querySelectorAll("[data-location-picker]").forEach(init);
+    if (scope.matches && scope.matches("[data-place-picker]")) initPlaceSearchOnce(scope);
+    scope.querySelectorAll("[data-place-picker]").forEach(initPlaceSearchOnce);
+  }
+
   function initAll() {
-    document.querySelectorAll("[data-location-picker]").forEach(init);
+    initWithin(document);
   }
 
   if (document.readyState === "loading") {
@@ -460,7 +523,6 @@
   // this on each root of the new content once it's in the page.
   document.addEventListener("htmx:after:process", function (e) {
     if (!e.target || !e.target.querySelectorAll) return;
-    if (e.target.matches && e.target.matches("[data-location-picker]")) init(e.target);
-    e.target.querySelectorAll("[data-location-picker]").forEach(init);
+    initWithin(e.target);
   });
 })();

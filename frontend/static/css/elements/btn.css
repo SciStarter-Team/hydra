@@ -2,6 +2,23 @@
     button,a,.btn {
         cursor: pointer;
     }
+
+    /* Keyboard focus, on every control the site has: an outline and
+       nothing else, never the hover look, so that the two can't be told
+       apart. Forced-colors modes keep outlines. A control drawn on a dark
+       background keeps the ring's width but takes Aqua for its colour. The
+       design guide (static/design/design-guide.html) states these values
+       from here. */
+    :root {
+        --focus-ring: 3px solid var(--color-primary-dark);
+        --focus-ring-on-dark: 3px solid var(--color-primary);
+        --focus-ring-offset: 2px;
+    }
+
+    :is(a, button, summary, [tabindex]):focus-visible {
+        outline: var(--focus-ring);
+        outline-offset: var(--focus-ring-offset);
+    }
 }
 
 .btn {
@@ -14,19 +31,25 @@
     @apply py-2 px-4;
 }
 
+/* Tailwind's `hover:` holds only where a pointer hovers; a press shows the
+   same look everywhere (`active:`). */
 .btn-primary {
-    @apply bg-primary-action text-white hover:bg-primary-action-dark border border-linework;
+    @apply bg-primary-action text-white hover:bg-primary-action-dark active:bg-primary-action-dark border border-linework;
 }
 
 .btn-secondary {
-    @apply bg-white text-primary-action border border-primary-action hover:bg-primary-action-dark hover:text-white;
+    @apply bg-white text-primary-action border border-primary-action hover:bg-primary-action-dark hover:text-white active:bg-primary-action-dark active:text-white;
 }
 
 .btn-accent {
-    @apply bg-accent1-action text-white hover:bg-accent1-dark border border-linework;
+    @apply bg-accent1-action text-white hover:bg-accent1-dark active:bg-accent1-dark border border-linework;
 }
 
-.btn-disabled {
+/* A button that can't be used yet: gray whatever its kind, and not a
+   target. The class serves a link, which can't be disabled itself. */
+.btn-disabled,
+.btn:disabled,
+.btn[aria-disabled="true"] {
     @apply !bg-neutral-light hover:bg-neutral-light border-neutral-xlight text-neutral-mid;
     pointer-events: none;
 }
@@ -47,8 +70,14 @@
     @apply fill-primary-action;
 }
 
-.btn-icon.btn-secondary:hover svg, .btn-icon.btn-secondary:hover svg * {
+.btn-icon.btn-secondary:active svg, .btn-icon.btn-secondary:active svg * {
     @apply fill-white;
+}
+
+@media (hover: hover) {
+    .btn-icon.btn-secondary:hover svg, .btn-icon.btn-secondary:hover svg * {
+        @apply fill-white;
+    }
 }
 
 
@@ -86,8 +115,14 @@
     @apply inline-block rounded bg-accent1-action px-3 py-1 font-bold leading-tight text-white no-underline;
 }
 
-a:hover .signup-cta {
+a:active .signup-cta {
     @apply bg-accent1-dark;
+}
+
+@media (hover: hover) {
+    a:hover .signup-cta {
+        @apply bg-accent1-dark;
+    }
 }
 
 .btn-icon svg {

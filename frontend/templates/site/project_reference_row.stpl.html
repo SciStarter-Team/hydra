@@ -16,10 +16,10 @@
         </select>
       </label>
     </div>
-    <%+ FloatingField::new(FieldKind::Text, name("label"), "Title", self.row.label.as_str()).required().errors(errors) %>
+    <%+ FloatingField::new(FieldKind::Text, name("label"), "Title", self.row.label.as_str()).hint("e.g., Pollinators in city gardens").required().errors(errors) %>
   </div>
   <%+ FloatingField::new(FieldKind::Url, name("url"), "Link", self.row.url.as_str()).hint("https://…").errors(errors) %>
-  <%+ FloatingField::new(FieldKind::Text, name("citation"), "Short citation", self.row.citation.as_str()) %>
-  <%+ FloatingField::new(FieldKind::TextArea { rows: 2 }, name("detailed_citation"), "Full citation", self.row.detailed_citation.as_str()) %>
+  <%+ FloatingField::new(FieldKind::Text, name("citation"), "Short citation", self.row.citation.as_str()).hint("e.g., Chen et al. 2024") %>
+  <%+ FloatingField::new(FieldKind::TextArea { rows: 2 }, name("detailed_citation"), "Full citation", self.row.detailed_citation.as_str()).hint("e.g., Chen, M., & Lee, J. (2024). Title of the article. Journal Name, 12(3), 45–67.") %>
   <button type="button" class="link-btn" data-remove-row>Remove this publication</button>
 </fieldset>

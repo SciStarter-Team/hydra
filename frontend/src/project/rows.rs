@@ -117,10 +117,7 @@ impl ProjectDetail {
         let mut rows: Vec<Row> = Vec::new();
         let mut row = |label: &'static str, value: Shown| rows.push(Row { label, value });
 
-        // Taking part.
-        if !self.audience.is_empty() {
-            row("Who should take part", in_finder(&self.audience));
-        }
+        // Taking part; who can is told with where, over the description.
         if !self.frequency.is_empty() {
             row(
                 "How often to take part",
@@ -349,7 +346,6 @@ mod tests {
         check!(
             labels(&rows)
                 == vec![
-                    "Who should take part",
                     "How often to take part",
                     "How long each time",
                     "Difficulty",

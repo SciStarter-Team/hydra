@@ -14,9 +14,12 @@ use super::{
     linked_platform::PlatformCopy,
     rows::{Link, Shown, To},
 };
-use crate::component::detail_page::{
-    ReviewForDisplay,
-    markdown::{SUFFIX, autolink, destination, inline, site},
+use crate::{
+    audience::DETAILS_LABEL,
+    component::detail_page::{
+        ReviewForDisplay,
+        markdown::{SUFFIX, autolink, destination, inline, site},
+    },
 };
 
 /// Where the page of the project `slug` is as Markdown.
@@ -84,6 +87,10 @@ fn write_page(
     if !note.is_empty() {
         facts.push(format!("**Location notes:** {}", inline(note)));
     }
+    facts.push(format!("**Who:** {}", inline(&project.who.headline())));
+    if let Some(note) = project.who.note() {
+        facts.push(format!("**{DETAILS_LABEL}:** {}", inline(note)));
+    }
     let flavour = project.flavour();
     facts.push(format!(
         "**{}:** {}",
@@ -108,7 +115,7 @@ fn write_page(
     let description = crate::rich_text::markdown(&project.description);
     if !description.is_empty() {
         writeln!(page)?;
-        writeln!(page, "## Description")?;
+        writeln!(page, "## Details")?;
         writeln!(page)?;
         writeln!(page, "{description}")?;
     }
@@ -307,11 +314,12 @@ Presented by NASA
 - **Goal:** Help train a computer model to detect artifacts in space telescope data
 - **Task:** Review telescope data and flag artifacts
 - **Where:** Global, anywhere on the planet
+- **Who:** Ages 18 and older
 - **Off-site Project:** This project takes place outside of SciStarter. You'll have to tell us if you've joined the project in your dashboard (after clicking the visit link below) or below.
 - **SciStarter Affiliate:** Your participation in this project will be recorded and credited in your SciStarter dashboard!
 - **Visit:** [https://www.zooniverse.org/projects/inspector](<https://www.zooniverse.org/projects/inspector>)
 
-## Description
+## Details
 
 Telescope images often contain false features.
 
@@ -329,7 +337,6 @@ Only classifications made after connecting can be credited.
 
 ## More about the project
 
-- **Who should take part:** [Adults](<{site}/finder?audience=adults>)
 - **How long each time:** Fifteen minutes
 - **Topics:** [Physics](<{site}/finder?topic=physics>), [Astronomy & Space](<{site}/finder?topic=astronomy-space>)
 - **Tags:** nasa, universe

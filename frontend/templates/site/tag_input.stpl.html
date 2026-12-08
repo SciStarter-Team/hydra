@@ -5,7 +5,7 @@
     <div class="pill-field">
       <label class="pill-body">
         <span class="pill-label">Tags</span>
-        <input type="text" name="q" class="tag-input" autocomplete="off" aria-describedby="tag-input-help"
+        <input type="text" name="q" class="tag-input" placeholder="<%= Self::HINT %>" autocomplete="off" aria-describedby="tag-input-help"
           hx-get="/add/tag-search" hx-trigger="input changed delay:200ms" hx-target="next .tag-suggestions" hx-swap="innerHTML">
       </label>
     </div>

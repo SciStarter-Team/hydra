@@ -1,25 +1,12 @@
-// The answers about signing up for an event, what attending costs and who
-// can participate (site/registration_fields.stpl.html,
-// site/admission_fields.stpl.html, site/attendance_fields.stpl.html), in the
-// add event form and the event page's editors: each answer shows the fields
-// it asks for under it. Listens on the document, so fields swapped in by
+// The answers about signing up for an event and what attending costs
+// (site/registration_fields.stpl.html, site/admission_fields.stpl.html), in
+// the add event form and the event page's editors: each answer shows the
+// fields it asks for under it. Listens on the document, so fields swapped in by
 // HTMX need nothing of their own.
 (function () {
   document.addEventListener("change", function (e) {
     var target = e.target;
     if (!target.matches) return;
-
-    // Who can participate: an event for a specific audience is asked which,
-    // and what ages it suits, and moves there.
-    if (target.matches('[data-attendance] input[name="attendance"]')) {
-      var attendance = target.closest("[data-attendance]");
-      var limited = target.value === "limited";
-      attendance.querySelectorAll("[data-limited-only]").forEach(function (part) {
-        part.hidden = !limited;
-      });
-      if (limited) attendance.querySelector('input[name="limited_to"]').focus();
-      return;
-    }
 
     // Registration: where people register, and when registration opens, are
     // asked when they must or may, and the link is required when they must.

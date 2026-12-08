@@ -31,7 +31,8 @@ use super::{
 };
 use crate::{
     api::fields::{Fixed, Kind, Notes, Read, Refused, unwrap},
-    choice::{ChoiceLists, OrreryValue},
+    audience::{AgeBands, SentAudience},
+    choice::{ChoiceList, ChoiceLists, OrreryValue},
     contact::FlatContacts,
     page_change::Stored,
     peering::LoadStorePeered,
@@ -315,6 +316,11 @@ impl Sent {
     }
 
     /// The field `key`'s value as read, if it was sent.
+    /// Whether `key` was sent, and read.
+    fn sends(&self, key: &str) -> bool {
+        self.fields.iter().any(|(sent, _)| *sent == key)
+    }
+
     fn take(&mut self, key: &str) -> Option<Read> {
         let at = self.fields.iter().position(|(sent, _)| *sent == key)?;
         Some(self.fields.remove(at).1)
@@ -601,11 +607,23 @@ pub async fn project_add(body: String) -> Result<Response, Error> {
     // `address` imply, so it's saved last.
     let location_type = sent.take("location_type");
 
+    let sent_audience = SentAudience {
+        specific: sent.sends("specific_audience"),
+        groups: sent.sends("audience_groups"),
+        details: sent.sends("limited_to"),
+    };
     for (key, read) in std::mem::take(&mut sent.fields) {
         contacts_sent |= is_contact(key);
         let applied = apply(&mut proj, &mut contacts, key, read);
         debug_assert!(applied, "{key} is applied");
     }
+    let mut audience = proj.saved_audience();
+    audience.settle_sent(
+        sent_audience,
+        is_new,
+        &AgeBands::of(lists.get(ChoiceList::Audience)),
+    );
+    proj.set_audience(audience);
     if let Some(gear) = sent.gear.take() {
         proj.gear = gear;
     }
@@ -814,6 +832,7 @@ mod tests {
         Some(match kind {
             Kind::Text { .. } => json!("words"),
             Kind::Link => json!("https://example.org"),
+            Kind::Account(account) => json!(account.example()),
             Kind::Email => json!("a@example.org"),
             Kind::Flag => json!(true),
             // The last, which is never what a new project holds.
@@ -835,14 +854,11 @@ mod tests {
     }
 
     fn lists() -> ChoiceLists {
-        ChoiceLists::of(ChoiceList::ALL.iter().map(|list| ChoiceValue {
-            list: *list,
-            slug: "one".into(),
-            name: "One".into(),
-            position: 0,
-            orrery_id: Some(1),
-            deprecated: None,
-        }))
+        ChoiceLists::of(
+            ChoiceList::ALL
+                .iter()
+                .map(|list| ChoiceValue::sample(*list, "one", "One", Some(1))),
+        )
     }
 
     /// Every field the page says the API takes is saved, by the kind it

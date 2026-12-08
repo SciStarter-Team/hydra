@@ -7,12 +7,10 @@ use common::{
 
 use crate::local_time::{Clocks, TimeFormat};
 
-use crate::choice::{ChoiceCheckboxes, ChoiceList, ChoiceValue, OrreryValue};
-use crate::event::attendance::Attendance;
+use crate::choice::{ChoiceCheckboxes, ChoiceList, ChoiceValue};
 
 pub mod admission;
 pub mod all;
-pub mod attendance;
 pub mod calendar;
 pub mod description;
 pub mod detail;
@@ -45,7 +43,8 @@ pub fn pick_limit(list: ChoiceList) -> Option<usize> {
         | ChoiceList::EventProgram
         | ChoiceList::EventVenue
         | ChoiceList::Activity
-        | ChoiceList::Audience => None,
+        | ChoiceList::Audience
+        | ChoiceList::AudienceGroup => None,
     }
 }
 
@@ -298,77 +297,22 @@ pub enum EventStatus {
     Expired,
 }
 
-/// The question the event forms ask of `list`, as orrery's event form asks
-/// it. The ages are asked in words of their own; every other list by the
-/// heading it has everywhere.
-pub fn choice_question(list: ChoiceList) -> &'static str {
-    match list {
-        ChoiceList::Audience => "What ages is this event suitable for?",
-        _ => list.heading(),
-    }
-}
-
 /// What the event forms say under the question of `list`, if anything: how
-/// to choose, with how many topics may be.
+/// to choose, with how many topics may be. Who it's for is asked as a whole
+/// ([`crate::audience::form`]).
 pub fn choice_help(list: ChoiceList) -> Option<&'static str> {
     match list {
         ChoiceList::Topic => Some(TOPIC_HELP),
-        ChoiceList::Audience | ChoiceList::EventFormat | ChoiceList::EventProgram => {
-            Some("Select all that apply.")
-        }
-        ChoiceList::EventVenue | ChoiceList::Activity => None,
+        ChoiceList::EventFormat | ChoiceList::EventProgram => Some("Select all that apply."),
+        ChoiceList::EventVenue
+        | ChoiceList::Activity
+        | ChoiceList::Audience
+        | ChoiceList::AudienceGroup => None,
     }
 }
 
 /// The guidance over an event's topics, which says how many it may have.
 const TOPIC_HELP: &str = "Choose up to three topics that best describe your event.";
-
-/// The slugs of the ages to save for an event being added that picks
-/// `picked` from the audience list, with the answer `attendance` to who can
-/// participate: those it picks, or, when an event open to everyone picks
-/// none, the ages an event added with none is saved with
-/// ([`OrreryValue::EVENT_AGES_WHEN_NONE`]). An event meant for a specific
-/// audience ("Senior citizens") is asked its ages, and leaving them blank
-/// there says nothing about them, where every age would contradict the
-/// audience. Only adding an event goes through here: an edit saves exactly
-/// the ages chosen, none included, as orrery's does.
-pub async fn ages_for_new_event(
-    attendance: Attendance,
-    picked: BTreeSet<String>,
-) -> Result<BTreeSet<String>, Error> {
-    if !picked.is_empty() || attendance == Attendance::Limited {
-        return Ok(picked);
-    }
-
-    let ages = ages_when_none(&ChoiceValue::all(ChoiceList::Audience).await?);
-    if ages.len() < OrreryValue::EVENT_AGES_WHEN_NONE.len() {
-        tracing::warn!(
-            found = ?ages,
-            "Not every age an event added with none is saved with is in the audience list"
-        );
-    }
-    Ok(ages)
-}
-
-/// The slugs, among the audience list's `values`, of the ages an event
-/// added with none is saved with.
-fn ages_when_none(values: &[ChoiceValue]) -> BTreeSet<String> {
-    values
-        .iter()
-        .filter(|value| {
-            OrreryValue::EVENT_AGES_WHEN_NONE
-                .iter()
-                .any(|age| age.is(value))
-        })
-        .map(|value| value.slug.clone())
-        .collect()
-}
-
-/// Whether the event forms ask `list` as one column of boxes rather than a
-/// grid: the ages are a short list read top to bottom, youngest first.
-pub fn choice_stacked(list: ChoiceList) -> bool {
-    list == ChoiceList::Audience
-}
 
 /// Whether the event forms take one answer from `list`, or none: the kind of
 /// venue. An event saved with several shows, and is saved with, the first
@@ -381,7 +325,7 @@ pub fn one_answer(list: ChoiceList) -> bool {
 /// under it says how to choose, how many may be picked from it ("Topics (up
 /// to 3)").
 pub fn choice_legend(list: ChoiceList) -> std::borrow::Cow<'static, str> {
-    let question = choice_question(list);
+    let question = list.heading();
     match pick_limit(list) {
         _ if choice_help(list).is_some() => question.into(),
         _ if one_answer(list) => question.into(),
@@ -413,7 +357,6 @@ pub fn choice_checkboxes(
     .with_legend(choice_legend(list))
     .with_help(choice_help(list))
     .required(choice_required(list))
-    .stacked(choice_stacked(list))
 }
 
 /// The first of `picked`, slugs of `list` an event is saved with, in the
@@ -502,51 +445,5 @@ mod tests {
         // together.
         check!(TOPIC_LIMIT == 3);
         check!(TOPIC_HELP.contains("up to three topics"));
-    }
-
-    fn age(slug: &str, orrery_id: Option<i64>) -> ChoiceValue {
-        ChoiceValue {
-            list: ChoiceList::Audience,
-            slug: slug.to_string(),
-            name: slug.to_string(),
-            position: 0,
-            orrery_id,
-            deprecated: None,
-        }
-    }
-
-    #[test]
-    fn an_event_added_with_no_ages_is_saved_with_the_school_levels_and_adults() {
-        let values = [
-            age("elementary", Some(111)),
-            age("middle", Some(112)),
-            age("high", Some(113)),
-            age("families", Some(117)),
-            age("adults", Some(116)),
-            age("local", None),
-        ];
-        check!(
-            ages_when_none(&values)
-                == BTreeSet::from(["adults", "elementary", "high", "middle"].map(String::from))
-        );
-    }
-
-    #[tokio::test]
-    async fn the_ages_an_event_is_added_with_are_saved_as_picked() {
-        let picked = BTreeSet::from(["families".to_string()]);
-        for attendance in Attendance::ALL {
-            check!(
-                ages_for_new_event(attendance, picked.clone())
-                    .await
-                    .unwrap()
-                    == picked
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn an_event_for_a_specific_audience_added_without_ages_gets_none() {
-        let ages = ages_for_new_event(Attendance::Limited, BTreeSet::new()).await;
-        check!(ages.unwrap().is_empty());
     }
 }

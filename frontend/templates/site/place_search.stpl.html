@@ -1,0 +1,85 @@
+<% use crate::component::floating_field::{FieldKind, FieldProblems, FloatingField}; %>
+<% use crate::component::location_picker::{CITY_HINT, COUNTRY_HINT, PLACE_NAME_HINT, STATE_HINT, STREET_HINT, ZIP_HINT}; %>
+<%# The place search (`PlaceSearch`, src/component/location_picker.rs):
+    the event form's in-person place and the project form's, alike. The
+    words typed and not picked are used as the venue name
+    (js/location-picker.js). %>
+<% let error = &self.errors; %>
+<%# Attributes marking a hand-written control one of the form's errors is
+    about. %>
+<% let invalid_attrs = |field: &str| match error.described_by(field) { Some(problem) => format!(r#" aria-invalid="true" aria-describedby="{problem}""#), None => String::new() }; %>
+<div class="add-stack" data-place-picker>
+  <%# The address's problems are told under the search that sets it. %>
+  <div class="place-search field-group" data-place-search data-problem-holder>
+    <div class="place-search-row">
+      <div class="pill-field">
+        <%+ crate::component::line_icon::LineIcon::Pin.with_class("pill-icon") %>
+        <label class="pill-body">
+          <%# An address or a city is required, but not as `required`:
+              typing them into the details below does as well as picking
+              here. %>
+          <span class="pill-label"><%= self.label %><span class="pill-required" aria-hidden="true"> *</span></span>
+          <%# The address the in-person check wants is set by picking here, so
+              an error about it marks this, the control a visitor sees. What
+              is left typed here is submitted only so that the refusal can
+              say it went unused, and so it is still here to pick from. A
+              problem told as the visitor goes marks it too
+              (`data-problem-for`, js/detail-form.js). %>
+          <input id="place-search-input" type="search" name="place_query" value="<%= self.place.place_query %>" placeholder="Venue name or address" aria-required="true" data-problem-for="address"
+            autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false"
+            aria-controls="place-search-results"<%- invalid_attrs("address") %>>
+        </label>
+      </div>
+      <%# The places around the visitor, for a place added from where it
+          is, as Facebook's location button finds them. Shown by
+          js/location-picker.js where the browser can say where the
+          visitor is. %>
+      <button type="button" class="locate-btn" data-locate aria-label="Find places near my location" title="Find places near my location" hidden>
+        <%+ crate::component::line_icon::LineIcon::Locate.with_class("") %>
+      </button>
+    </div>
+    <%# The places found, then the words typed, for a place the search
+        doesn't know; over them, while a search is on its way or when it
+        failed, a word saying so. Under the places, Geoapify, whose geocoder
+        found them, and the open data they come from are credited, as its
+        terms ask (`crate::place::PLACE_CREDIT`). %>
+    <div class="place-search-results" hidden data-place-dropdown>
+      <p class="place-note" hidden data-place-note></p>
+      <ul id="place-search-results" role="listbox" aria-label="Places" data-place-results></ul>
+      <p class="place-credit" hidden data-place-credit><%- crate::place::PLACE_CREDIT %></p>
+    </div>
+    <span class="sr-only" aria-live="polite" data-place-status></span>
+    <p class="field-help" data-locate-problem hidden></p>
+    <%+ FieldProblems::under(error, "address") %>
+  </div>
+
+  <input type="hidden" name="latitude" value="<%= self.place.latitude %>">
+  <input type="hidden" name="longitude" value="<%= self.place.longitude %>">
+
+  <%# Collapsed even once filled: `syncSummary` in js/location-picker.js states
+      on the summary what a picked place put in the fields, so it can be checked
+      without opening them, and the link beside it then reads "Edit". It
+      composes that line from the fields themselves — the values are the
+      browser's until they are submitted — leaving this the label a visitor
+      without JavaScript gets. %>
+  <%# The venue's address, not the visitor's: `autocomplete="off"` keeps
+      browsers from offering to fill in their own. %>
+  <details class="place-details">
+    <summary>
+      <span class="place-summary" data-place-summary hidden></span>
+      <span class="place-summary-action" data-place-summary-action>Venue &amp; address details</span>
+    </summary>
+    <div class="add-stack">
+      <%+ FloatingField::new(FieldKind::Text, "location_name", "Venue name", self.place.location_name.as_str()).hint(PLACE_NAME_HINT).autocomplete("off").errors(error) %>
+      <%+ FloatingField::new(FieldKind::Text, "address", "Street address", self.place.address.as_str()).hint(STREET_HINT).autocomplete("off").marked_by(error) %>
+      <div class="field-pair">
+        <%+ FloatingField::new(FieldKind::Text, "city", "City", self.place.city.as_str()).hint(CITY_HINT).autocomplete("off").errors(error) %>
+        <%+ FloatingField::new(FieldKind::Text, "state", "State / Province", self.place.state.as_str()).hint(STATE_HINT).autocomplete("off").errors(error) %>
+      </div>
+      <div class="field-pair">
+        <%+ FloatingField::new(FieldKind::Text, "zip", "ZIP / Postal code", self.place.zip.as_str()).hint(ZIP_HINT).autocomplete("off").errors(error) %>
+        <%+ FloatingField::new(FieldKind::Text, "country", "Country", self.place.country.as_str()).hint(COUNTRY_HINT).autocomplete("off").errors(error) %>
+      </div>
+    </div>
+  </details>
+</div>

@@ -3,8 +3,7 @@ use std::sync::Arc;
 use anyhow::Error;
 use common::message::dashboard::{EntitySummary, UserPlace, UserProfile};
 use common::message::user::{
-    BasicInfo, CertificateInfo, ProgramStatusRequest, ProgramStatusResponse, UserBadge,
-    UserCertificatesRequest, UserCertificatesResponse,
+    BasicInfo, CertificateInfo, UserBadge, UserCertificatesRequest, UserCertificatesResponse,
 };
 use poem::web::{Html, Path, Query};
 use poem::{IntoResponse, Response, handler, session::Session, web::RealIp};
@@ -15,7 +14,7 @@ use crate::dashboard::interests::{InterestKind, labels_for};
 use crate::dashboard::main::SectionQuery;
 use crate::dashboard::{
     EntityCardModel, EntityGridSection, Pager, SECTION_PAGE_SIZE, clamp_page, entity_grid_section,
-    fetch_bookmarked, fetch_joined, fetch_owned,
+    fetch_bookmarked, fetch_joined, fetch_owned, is_ambassador,
 };
 use crate::entity_list::EntityList;
 use crate::middleware::authorization::Authenticated;
@@ -207,17 +206,8 @@ async fn render_profile(
     joined: Vec<EntitySummary>,
     bookmarked_projects: Vec<EntitySummary>,
 ) -> Result<Response, Error> {
-    // Asked of the directory's own definition of an Ambassador, so the card
-    // links to the Ambassador profile of exactly those who have one. A member
-    // whose listing staff hid still sees their own.
-    let status: ProgramStatusResponse = common::service::request(
-        "user.certificates.program_status",
-        ProgramStatusRequest {
-            user_id: user_info.user_id,
-        },
-    )
-    .await?;
-    let card = ProfileCard::from_user_profile(&profile, status.is_ambassador);
+    // A member whose listing staff hid still sees their own profile.
+    let card = ProfileCard::from_user_profile(&profile, is_ambassador(user_info.user_id).await?);
 
     let badges: Vec<BadgeView> = badges
         .iter()

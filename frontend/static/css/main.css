@@ -162,3 +162,6 @@ footer a {
 footer a:hover {
   text-decoration: underline;
 }
+.bg-opacity-75 {
+  opacity: .75;
+}

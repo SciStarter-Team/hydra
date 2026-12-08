@@ -18,6 +18,10 @@ use super::{
 use crate::{
     add::TagInput,
     api::fields::{Fixed, Listing},
+    audience::{
+        form::{AudienceAnswers, AudienceChoices},
+        tests::{audience_values, bands, group_values},
+    },
     choice::{CheckboxOption, ChoiceCheckboxes, ChoiceLists, ChoiceValue},
     component::{
         detail_page::name::NAME_LIMIT,
@@ -48,12 +52,21 @@ fn first_name(list: List) -> String {
 
 /// The lists the form picks from: a value or two in each staff keep.
 fn lists() -> ChoiceLists {
-    ChoiceLists::of([
-        ChoiceValue::sample(choice_list(List::Topics), "birds", "Birds", Some(1)),
-        ChoiceValue::sample(choice_list(List::Topics), "water", "Water", Some(2)),
-        ChoiceValue::sample(choice_list(List::Audience), "families", "Families", Some(3)),
-        ChoiceValue::sample(choice_list(List::Activities), "hiking", "Hiking", Some(4)),
-    ])
+    ChoiceLists::of(
+        [
+            ChoiceValue::sample(choice_list(List::Topics), "birds", "Birds", Some(1)),
+            ChoiceValue::sample(choice_list(List::Topics), "water", "Water", Some(2)),
+            ChoiceValue::sample(choice_list(List::Activities), "hiking", "Hiking", Some(4)),
+        ]
+        .into_iter()
+        .chain(audience_values())
+        .chain(group_values()),
+    )
+}
+
+/// The lists who a project is for is chosen from.
+fn audience() -> AudienceChoices {
+    AudienceChoices::of(&lists())
 }
 
 /// Everything a new project's form requires, filled in, and more besides.
@@ -76,10 +89,16 @@ fn filled() -> FormValues {
     values.flags = BTreeSet::from([Flag::Outdoors, Flag::OnDemand]);
     values.lists = BTreeMap::from([
         (List::Topics, vec!["birds".to_string()]),
-        (List::Audience, vec!["families".to_string()]),
         (List::Activities, vec!["hiking".to_string()]),
         (List::Practices, vec![first_name(List::Practices)]),
     ]);
+    values.audience = AudienceAnswers::submitted(
+        "limited",
+        vec!["girl-scouts".to_string()],
+        "13",
+        Vec::new(),
+        "Troop leaders welcome too".to_string(),
+    );
     values.image = "https://example.org/fern.jpg".to_string();
     values.location_type = Some(DONE_ANYWHERE);
     values.contact_is_manager = Some(true);
@@ -122,9 +141,10 @@ fn saved(project: ProjectAll) -> Saved {
         manager_emails: Vec::new(),
         owner: "owner@example.org".to_string(),
         related_names: HashMap::new(),
+        address: crate::event::location::SavedAddress::default(),
         values: FormValues::default(),
     };
-    saved.values = FormValues::of_saved(&saved, false);
+    saved.values = FormValues::of_saved(&saved, false, &bands());
     saved
 }
 
@@ -158,10 +178,21 @@ async fn a_new_project_reads_back_as_it_was_given() {
     let mut saved = saved(built.project.clone());
     saved.references = built.references.clone().unwrap();
     saved.investigators = built.investigators.clone().unwrap();
-    let again = FormValues::of_saved(&saved, false);
+    let again = FormValues::of_saved(&saved, false, &bands());
 
     check!(record(&again) == record(&values));
     check!(again.name == values.name);
+    // The ages a minimum age stands for are ticked too, for asking them
+    // one by one.
+    check!(again.audience.reach == values.audience.reach);
+    check!(again.audience.ages == bands().from(13));
+    check!(
+        again.audience.saves(&audience(), &BTreeSet::new())
+            == values.audience.saves(&audience(), &BTreeSet::new())
+    );
+    check!(built.project.specific_audience);
+    check!(built.project.audience == bands().from(13).into_iter().collect());
+    check!(built.project.limited_to == "Troop leaders welcome too");
     check!(again.image == values.image);
     check!(again.status == values.status);
     check!(again.contact_is_manager == values.contact_is_manager);
@@ -341,13 +372,12 @@ fn a_submission_is_read_whole() {
 #[test]
 fn a_new_project_is_asked_what_orrery_asks() {
     let values = FormValues::blank(String::new());
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged);
+    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
     let told = messages(&errors);
     for message in [
         "Enter the project's name.",
         "Describe the project.",
         "Add an image for the project.",
-        "Choose who should take part.",
         "Explain how to get started.",
         "Choose where the project can be done.",
         "Choose at least one topic.",
@@ -363,7 +393,7 @@ fn a_new_project_is_asked_what_orrery_asks() {
     check!(problem(&errors, "goal").is_some());
     check!(problem(&errors, "task").is_some());
 
-    check!(check_form(&filled(), &Original::New, &Managers::Unchanged).is_empty());
+    check!(check_form(&filled(), &Original::New, &Managers::Unchanged, &audience()).is_empty());
 }
 
 #[test]
@@ -377,10 +407,10 @@ fn an_edit_is_checked_only_where_it_changes() {
     };
     let original = Original::Saved(Box::new(saved(project)));
     let mut values = original.saved().unwrap().values.clone();
-    check!(check_form(&values, &original, &Managers::Unchanged).is_empty());
+    check!(check_form(&values, &original, &Managers::Unchanged, &audience()).is_empty());
 
     values.texts.insert(Text::Url, "ferns".to_string());
-    let errors = check_form(&values, &original, &Managers::Unchanged);
+    let errors = check_form(&values, &original, &Managers::Unchanged, &audience());
     check!(messages(&errors) == ["Enter the whole link, starting with https:// or http://."]);
 }
 
@@ -389,9 +419,9 @@ fn a_name_is_held_to_the_limit_unless_kept_as_saved() {
     let longer = "é".repeat(NAME_LIMIT + 1);
     let mut values = filled();
     values.name = "é".repeat(NAME_LIMIT);
-    check!(check_form(&values, &Original::New, &Managers::Unchanged).is_empty());
+    check!(check_form(&values, &Original::New, &Managers::Unchanged, &audience()).is_empty());
     values.name = longer.clone();
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged);
+    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
     check!(messages(&errors) == ["Shorten the name to 80 characters or fewer."]);
 
     // A project saved with a longer name keeps it through an edit, but not
@@ -403,9 +433,9 @@ fn a_name_is_held_to_the_limit_unless_kept_as_saved() {
     };
     let original = Original::Saved(Box::new(saved(project)));
     let mut values = original.saved().unwrap().values.clone();
-    check!(check_form(&values, &original, &Managers::Unchanged).is_empty());
+    check!(check_form(&values, &original, &Managers::Unchanged, &audience()).is_empty());
     values.name = format!("{longer}!");
-    let errors = check_form(&values, &original, &Managers::Unchanged);
+    let errors = check_form(&values, &original, &Managers::Unchanged, &audience());
     check!(messages(&errors) == ["Shorten the name to 80 characters or fewer."]);
 }
 
@@ -421,7 +451,7 @@ fn links_addresses_dates_and_numbers_are_checked_as_such() {
     values.month_completed = "13".to_string();
     values.year_completed = "26".to_string();
     values.total_expense = "a lot".to_string();
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged);
+    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
 
     check!(
         problem(&errors, "notification_email").as_deref()
@@ -449,9 +479,12 @@ fn an_address_and_rows_are_checked_where_they_are_given() {
     });
     values.references[0].label = String::new();
     values.investigators[0].name = String::new();
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged);
+    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
 
-    check!(problem(&errors, "address").as_deref() == Some("Enter the street address."));
+    check!(
+        problem(&errors, "address").as_deref()
+            == Some("Enter the address or city where the project takes place.")
+    );
     check!(
         problem(&errors, "resources[9][name]").as_deref()
             == Some("Another resource has this name. Give each its own.")
@@ -476,7 +509,7 @@ fn a_manager_without_an_account_is_refused_only_when_typed() {
     values.managers = "nobody@example.org".to_string();
     let refused =
         Managers::Refused("No SciStarter account has the address nobody@example.org.".to_string());
-    let errors = check_form(&values, &Original::New, &refused);
+    let errors = check_form(&values, &Original::New, &refused, &audience());
     check!(
         problem(&errors, "managers").as_deref()
             == Some("No SciStarter account has the address nobody@example.org.")
@@ -540,6 +573,8 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
         exchange: None,
         publishes: false,
         lists,
+        audience: audience(),
+        saved_audience: original.saved().map(|saved| saved.values.audience.clone()),
         just_saved: false,
         rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
         action,
@@ -591,12 +626,18 @@ fn each_section_heading_leads_with_its_icon() {
     let html = shell(&Original::New, filled(), FormErrors::new())
         .render_once()
         .unwrap();
-    check!(html.matches(r#"<h2 id="add-section-"#).count() == 11);
+    check!(html.matches(r#"<h2 id="add-section-"#).count() == 12);
     check!(
         html.matches(r#"class="add-section-title"><svg class="line-icon add-section-icon""#)
             .count()
-            == 11
+            == 12
     );
+    // Who can participate comes between the project's details and taking
+    // part, as on the event form.
+    let at = |text: &str| html.find(text).unwrap();
+    check!(at("<span>Project details</span>") < at(">Who can participate?<span"));
+    check!(at(">Who can participate?<span") < at("<span>Taking part</span>"));
+    check!(html.contains("What ages is this project suitable for?"));
 }
 
 #[test]
@@ -690,4 +731,180 @@ fn every_problem_is_told_under_its_field() {
         check!(html.contains(">Fix the field marked in red above, then submit again.</p>"));
     }
     check!(missing == Vec::<(&str, usize)>::new());
+}
+
+/// What a project at one place must give, as an event at one place must: a
+/// street address or a city, told under the place search.
+#[test]
+fn a_project_at_one_place_gives_its_address_or_city() {
+    let mut values = filled();
+    values.location_type = Some(DONE_AT_AN_ADDRESS);
+    let told = |values: &FormValues| {
+        problem(
+            &check_form(values, &Original::New, &Managers::Unchanged, &audience()),
+            "address",
+        )
+    };
+
+    values
+        .texts
+        .insert(Text::LocationName, "Fern Hall".to_string());
+    check!(told(&values).as_deref() == Some("Add the venue\u{2019}s city or street address."));
+
+    values.texts.remove(&Text::LocationName);
+    values.place_query = "Fern Ha".to_string();
+    check!(
+        told(&values).as_deref()
+            == Some("Choose a place from the list, or use what you typed as the venue name.")
+    );
+
+    values.texts.insert(Text::City, "Springfield".to_string());
+    check!(told(&values) == None);
+}
+
+/// A project at one place is pinned at the place picked for it, as an event
+/// is, and one typed by hand is looked up once it's saved; a project at
+/// no one place keeps whatever point it has.
+#[tokio::test]
+async fn a_project_is_pinned_where_its_place_was_picked() {
+    let made = async |values: &FormValues, original: &Original| {
+        build(
+            values,
+            original,
+            &Managers::Unchanged,
+            &lists(),
+            Ulid::new(),
+            false,
+        )
+        .await
+        .unwrap()
+    };
+    let mut values = filled();
+    values.location_type = Some(DONE_AT_AN_ADDRESS);
+    values.texts.insert(Text::City, "Springfield".to_string());
+    values.latitude = "39.8".to_string();
+    values.longitude = "-89.65".to_string();
+
+    let picked = made(&values, &Original::New).await;
+    check!(picked.project.point == crate::event::location::picked_point("39.8", "-89.65"));
+    check!(!picked.moves_address());
+
+    let mut typed = values.clone();
+    typed.latitude.clear();
+    typed.longitude.clear();
+    let typed = made(&typed, &Original::New).await;
+    check!(typed.project.point == None);
+    check!(typed.moves_address());
+
+    let mut anywhere = values.clone();
+    anywhere.location_type = Some(DONE_ANYWHERE);
+    check!(made(&anywhere, &Original::New).await.project.point == None);
+
+    // Edited, the place is given back where it was saved pinned: kept as
+    // it is, until the address is typed over.
+    let mut saved = saved(picked.project);
+    saved.address = crate::event::location::SavedAddress {
+        parts: [
+            String::new(),
+            "Springfield".to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ],
+        coordinates: Some((39.8, -89.65)),
+    };
+    saved.values = FormValues::of_saved(&saved, false, &bands());
+    check!(saved.values.latitude == "39.8");
+    let original = Original::Saved(Box::new(saved));
+    let unchanged = made(&original.saved().unwrap().values, &original).await;
+    check!(unchanged.changed.is_empty());
+
+    let mut moved = original.saved().unwrap().values.clone();
+    moved.texts.insert(Text::City, "Shelbyville".to_string());
+    let moved = made(&moved, &original).await;
+    check!(!moved.changed.contains("point"));
+    check!(moved.moves_address());
+}
+
+/// Where a project is done is asked in the event form's words and order,
+/// and a project at one place is found with the event form's place search,
+/// its other details asked under it.
+#[test]
+fn where_a_project_is_done_is_asked_as_an_events_place_is() {
+    let mut values = filled();
+    values.location_type = Some(DONE_AT_AN_ADDRESS);
+    values
+        .texts
+        .insert(Text::LocationName, "Fern Hall".to_string());
+    values.latitude = "39.8".to_string();
+    let html = shell(&Original::New, values, FormErrors::new())
+        .render_once()
+        .unwrap();
+    let at = |text: &str| html.find(text).unwrap();
+
+    check!(at(r#"value="AT" checked"#) < at(r#"value="NEAR""#));
+    check!(at(r#"value="NEAR""#) < at(r#"value="ANY""#));
+    check!(html.contains(
+        r#"<span>At one place<span class="radio-option-note">A venue, park, or other address people come to</span></span>"#
+    ));
+    check!(
+        html.contains(r#"<span class="pill-label">Project location<span class="pill-required""#)
+    );
+    check!(html.contains("data-place-picker"));
+    check!(html.contains(r#"Powered by <a href="https://www.geoapify.com/""#));
+    check!(html.contains(r#"<input type="hidden" name="latitude" value="39.8">"#));
+    check!(html.contains(r#"value="Fern Hall""#));
+    check!(at("Venue &amp; address details") < at("Other location details"));
+    check!(html.contains(
+        r#"<p id="project-regions-help" class="field-help">Mark the area on the map.</p>"#
+    ));
+}
+
+/// Social media accounts are saved in one form whichever way they were
+/// typed; one that can't be read is refused once it's changed, and kept as
+/// it was saved until then, as orrery's form does.
+#[tokio::test]
+async fn social_accounts_are_saved_as_handles_or_addresses_and_old_ones_kept() {
+    let mut values = filled();
+    values
+        .texts
+        .insert(Text::InstagramPage, "@scistarter".to_string());
+    values
+        .texts
+        .insert(Text::TwitterName, "twitter.com/SciStarter".to_string());
+    values.texts.insert(
+        Text::LinkedinPage,
+        "linkedin.com/company/scistarter".to_string(),
+    );
+    let built = build(
+        &values,
+        &Original::New,
+        &Managers::Unchanged,
+        &lists(),
+        Ulid::new(),
+        false,
+    )
+    .await
+    .unwrap();
+    check!(built.project.instagram_page == "https://www.instagram.com/scistarter/");
+    check!(built.project.twitter_name == "SciStarter");
+    check!(built.project.linkedin_page == "https://linkedin.com/company/scistarter");
+
+    let project = ProjectAll {
+        project_id: Ulid::new(),
+        name: "Old Ferns".to_string(),
+        twitter_name: "an old name with spaces".to_string(),
+        ..ProjectAll::default()
+    };
+    let original = Original::Saved(Box::new(saved(project)));
+    let mut values = original.saved().unwrap().values.clone();
+    check!(check_form(&values, &original, &Managers::Unchanged, &audience()).is_empty());
+    values
+        .texts
+        .insert(Text::TwitterName, "@also not a name".to_string());
+    let errors = check_form(&values, &original, &Managers::Unchanged, &audience());
+    check!(
+        problem(&errors, "twitter_name").as_deref()
+            == Some("Enter the name on X, such as @yourname, or the profile's address.")
+    );
 }

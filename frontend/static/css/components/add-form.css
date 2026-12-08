@@ -8,8 +8,9 @@
     max-width: 40rem;
     margin-inline: auto;
 }
+/* Left-aligned, as the event and project pages' titles and the finders' are. */
 .add-form-title {
-    @apply text-center mb-6;
+    @apply mb-6;
     font-size: var(--text-xl);
 }
 /* Editing, the way back to the finder and on to the page, on one line at
@@ -18,7 +19,7 @@
     @apply flex flex-wrap justify-between gap-x-6 gap-y-2 mb-4 text-base;
 }
 .add-form-crumbs a {
-    @apply text-primary-action no-underline hover:underline;
+    @apply text-primary-action no-underline hover:underline active:underline;
 }
 /* How far apart things are says how closely they belong together: a field
    and what's about it (its help, its problem, its links) are close; the
@@ -355,12 +356,21 @@ form .when-chips {
     @apply flex flex-wrap items-start gap-2;
 }
 form .chip {
-    @apply inline-flex items-center gap-2 m-0 px-3.5 border-0 rounded-lg text-sm font-semibold text-neutral-dark cursor-pointer;
+    @apply inline-flex items-center gap-2 m-0 px-3.5 border-0 rounded text-sm font-semibold text-neutral-dark cursor-pointer;
     min-height: 2.5rem;
     background-color: #e4e6eb;
 }
-form .chip:hover {
+/* Pressed, or hovered where a pointer hovers: on a touch screen a hover
+   look would stay after a tap, until the next tap elsewhere. Focus shows
+   as an outline (below), never as this look. */
+form .chip:active {
     background-color: var(--color-neutral-light);
+}
+
+@media (hover: hover) {
+    form .chip:hover {
+        background-color: var(--color-neutral-light);
+    }
 }
 form .chip-icon {
     @apply w-5 h-5 shrink-0;
@@ -402,13 +412,6 @@ form .link-btn {
     width: fit-content;
 }
 
-/* Keyboard focus on the form's links, summaries and buttons: a visible ring
-   that forced-colors modes keep. */
-form :is(.link-btn, summary, .add-form-submit, .add-form-cancel, .tag-suggestion, button):focus-visible {
-    outline: 2px solid var(--color-primary-action);
-    outline-offset: 2px;
-}
-
 /* A "+ Add something" link that reveals its fields in place of itself. */
 form .quiet-disclosure > summary {
     @apply inline-flex items-center text-sm text-primary-action underline cursor-pointer;
@@ -445,8 +448,14 @@ form .place-details > summary::after {
 form .place-details[open] > summary::after {
     transform: translateY(25%) rotate(-135deg);
 }
-form .place-details > summary:hover .place-summary-action {
+form .place-details > summary:active .place-summary-action {
     text-decoration-thickness: 2px;
+}
+
+@media (hover: hover) {
+    form .place-details > summary:hover .place-summary-action {
+        text-decoration-thickness: 2px;
+    }
 }
 form .place-details .place-summary {
     @apply text-neutral-dark;
@@ -511,7 +520,7 @@ form .image-cover:has(input[type="file"][aria-invalid="true"]) {
 form .checkbox-grid {
     display: grid;
     grid-template-columns: 1fr;
-    gap: calc(var(--spacing) * 2) 1rem;
+    column-gap: 1rem;
 }
 @media (min-width: 640px) {
     form .checkbox-grid {
@@ -554,13 +563,13 @@ form .choice-group > .field-help:first-of-type {
     @apply m-0;
 }
 form .choice-options {
-    @apply flex flex-wrap gap-x-6 gap-y-2;
+    @apply flex flex-wrap gap-x-6;
 }
 
 /* A question answered by one of a few radio buttons, one to a row
    ("Is it in person or virtual?", "Who can attend?"). */
 form .radio-options {
-    @apply flex flex-col gap-2;
+    @apply flex flex-col;
 }
 /* An answer explained under its words (where an in-person event takes
    place): the button level with the answer's first line. */
@@ -584,7 +593,48 @@ form .radio-option-field {
 /* Boxes in one column, read top to bottom (an event's ages), where the other
    lists are a grid. */
 form .stacked-options {
-    @apply flex flex-col gap-2;
+    @apply flex flex-col;
+}
+
+/* On a phone each answer is a 44px tap target, made by equal room above and
+   below its words rather than by centring one line in 44px. So an answer
+   with a note under it sits as far from its neighbours as a one-line answer
+   does, and every box's words start and end as far from its border. Each
+   list gives the room back at its edges, so its edges stay where its words
+   are however its answers are laid out: one to a row, wrapped side by side,
+   or in a grid. From 768px, where a pointer is the likelier way in, there is
+   no room to give. `1lh` is read where the room is used: each answer and
+   each list measures against its own line. */
+form {
+    --choice-room: calc((44px - 1lh) / 2);
+}
+@media (min-width: 768px) {
+    form {
+        --choice-room: 0px;
+    }
+}
+form :is(.checkbox-option, .radio-option) {
+    padding-block: var(--choice-room);
+}
+form :is(.radio-options, .choice-options, .checkbox-grid, .stacked-options) {
+    margin-block: calc(-1 * var(--choice-room));
+}
+/* Answers one above another are a small gap apart, less the room above and
+   below each one's words, which counts toward it: where answers reach a
+   finger's height their rows meet, and their words are as far apart in
+   every list, noted or not. */
+form :is(.radio-options, .choice-options, .checkbox-grid, .stacked-options) {
+    row-gap: max(0px, calc(var(--spacing) * 2 - 2 * var(--choice-room)));
+}
+/* What the last answer goes on to ask, shown last in its list, keeps its
+   full gap below. */
+form :is(.radio-options, .choice-options) > .radio-option-field:last-child {
+    padding-bottom: var(--choice-room);
+}
+/* An answer in no list gives its own room back. */
+form :not(.radio-options, .choice-options, .checkbox-grid, .stacked-options)
+    > :is(.checkbox-option, .radio-option) {
+    margin-block: calc(-1 * var(--choice-room));
 }
 
 /* A question with a problem is marked at its border: an outline would go
@@ -682,9 +732,9 @@ form .rewrite-icon {
 .image-cover-upload {
     @apply absolute inset-0 flex flex-col items-center justify-center gap-2 mb-0 cursor-pointer text-neutral-dark;
 }
-.image-cover-upload:focus-within {
-    outline: 2px solid var(--color-primary-action);
-    outline-offset: -2px;
+.image-cover-upload:has(:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 .image-cover-icon {
     @apply w-8 h-8;
@@ -697,7 +747,7 @@ form .rewrite-icon {
 }
 /* With an image showing, the upload control shrinks to a button in the corner. */
 .image-cover:has(.image-cover-preview img) .image-cover-upload {
-    @apply inset-auto right-3 bottom-3 flex-row gap-2 px-3 py-2 rounded-md bg-white shadow;
+    @apply inset-auto right-3 bottom-3 flex-row gap-2 px-3 py-2 rounded bg-white shadow;
 }
 .image-cover:has(.image-cover-preview img) .image-cover-icon {
     @apply w-5 h-5;
@@ -750,8 +800,14 @@ form .locate-btn {
 form .locate-btn svg {
     @apply w-5 h-5;
 }
-form .locate-btn:hover {
+form .locate-btn:active {
     background-color: var(--color-neutral-light);
+}
+
+@media (hover: hover) {
+    form .locate-btn:hover {
+        background-color: var(--color-neutral-light);
+    }
 }
 form .locate-btn:disabled {
     opacity: 0.6;
@@ -781,8 +837,8 @@ form .option-card:has(input:checked) {
     background-color: var(--color-primary-light);
 }
 form .option-card:has(input:focus-visible) {
-    outline: 2px solid var(--color-primary-action);
-    outline-offset: 2px;
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
 }
 form .option-card-icon {
     @apply inline-flex items-center justify-center rounded-full;
@@ -812,12 +868,37 @@ form .option-card-description {
     margin-left: 0;
     padding-left: 0;
 }
+/* The location picker's list sits in the dropdown (`data-place-dropdown`)
+   between a note, while it waits or when the search failed, and the
+   geocoder's credit. */
+.place-search-results > [role="listbox"] {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.place-search-results .place-note,
+.place-search-results .place-credit {
+    @apply m-0 px-4 py-2 text-sm text-neutral-mid;
+}
+.place-search-results .place-credit {
+    @apply border-t border-linework text-right;
+}
+/* Its links name the geocoder and its data, in the credit's own colour. */
+.place-search-results .place-credit a {
+    color: inherit;
+    text-decoration: underline;
+}
 .place-search-results [role="option"] {
     @apply block w-full px-4 py-2 cursor-pointer;
 }
-.place-search-results [role="option"]:hover,
+.place-search-results [role="option"]:active,
 .place-search-results [role="option"][aria-selected="true"] {
     @apply bg-primary-light;
+}
+@media (hover: hover) {
+    .place-search-results [role="option"]:hover {
+        @apply bg-primary-light;
+    }
 }
 /* The arrow-key highlight is also drawn as an edge, which forced-colors modes
    keep where they drop the background. */
@@ -859,6 +940,37 @@ form fieldset.instance-row + fieldset.instance-row {
     border-top: 1px solid var(--color-neutral-light);
 }
 
+/* Who it's for, as either form asks it (site/audience_question.stpl.html):
+   the audiences, asked only of one for specific audiences, and the age
+   groups, asked only once they're to be chosen one by one, each shown while
+   that's the answer. */
+form[data-detail-form]:not(:has(input[name="limited"][value="limited"]:checked)) [data-when="limited"],
+form[data-detail-form]:not(:has(select[name="ages"] option[value="chosen"]:checked)) [data-when="chosen-ages"] {
+    display: none !important;
+}
+
+/* The audiences, under the kinds they are: each a heading of its own over
+   its choices, inside the one question's box. */
+form .audience-groups-kind {
+    @apply m-0 p-0 border-0;
+    min-width: 0;
+}
+form .audience-groups-kind + .audience-groups-kind {
+    margin-top: calc(var(--spacing) * 2);
+}
+form .audience-groups-title {
+    @apply p-0 font-semibold;
+    margin-bottom: var(--spacing);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--color-neutral-dark);
+}
+
+/* The age groups, once asked one by one, sit just under the question. */
+form .audience-ages > .choice-group {
+    margin-top: calc(var(--spacing) * 2);
+}
+
 /* The project form's own (src/project/form.rs). */
 
 /* Parts of the form only some answers need (`data-when`), shown while those
@@ -871,8 +983,8 @@ form fieldset.instance-row + fieldset.instance-row {
     display: none !important;
 }
 
-/* A section's parts, under their own headings. */
-#project-form .add-subsection-title {
+/* A section's parts, under their own headings, on either form. */
+:is(#project-form, #event-form-shell) .add-subsection-title {
     @apply text-lg font-semibold;
     margin: calc(var(--form-sections) - var(--form-apart)) 0 calc(var(--form-near) - var(--form-apart));
 }
@@ -927,9 +1039,17 @@ form fieldset.instance-row + fieldset.instance-row {
 #project-form .place-search-result {
     @apply block w-full px-4 py-2 text-left cursor-pointer;
 }
-#project-form .place-search-result:hover,
-#project-form .place-search-result:focus-visible {
+#project-form .place-search-result:active {
     @apply bg-primary-light;
+}
+/* Inside the list, so that its edge doesn't clip the ring. */
+#project-form .place-search-result:focus-visible {
+    outline-offset: calc(-1 * var(--focus-ring-offset) - 3px);
+}
+@media (hover: hover) {
+    #project-form .place-search-result:hover {
+        @apply bg-primary-light;
+    }
 }
 #project-form .place-search-empty {
     @apply px-4 py-2 text-sm text-neutral-mid;

@@ -7,8 +7,9 @@
 //! is always said in words beside it.
 
 use sailfish::TemplateOnce;
+use strum::{EnumIter, IntoStaticStr};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, IntoStaticStr)]
 pub enum LineIcon {
     Calendar,
     /// A calendar with a plus: adding a date to the reader's calendar.
@@ -31,6 +32,8 @@ pub enum LineIcon {
     Heart,
     Bookmark,
     Share,
+    /// Closing a dialog or a panel.
+    Close,
     /// The device's own position. A solid arrow, not a line drawing.
     Locate,
     /// A page of writing: what a project or event is about.
@@ -56,6 +59,11 @@ pub enum LineIcon {
 }
 
 impl LineIcon {
+    /// The icon's name, which orrery's set gives it too.
+    pub fn name(self) -> &'static str {
+        self.into()
+    }
+
     /// The icon's drawing, on a 24 by 24 grid.
     fn paths(self) -> &'static str {
         match self {
@@ -101,6 +109,7 @@ impl LineIcon {
             LineIcon::Share => {
                 r#"<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>"#
             }
+            LineIcon::Close => r#"<path d="M6 6l12 12M18 6L6 18"/>"#,
             LineIcon::Locate => {
                 r#"<path d="M21.7 2.3a1 1 0 0 0-1.06-.23l-18 7a1 1 0 0 0 .05 1.88l7.6 2.55 2.56 7.6a1 1 0 0 0 .92.68h.03a1 1 0 0 0 .93-.64l7-18a1 1 0 0 0-.03-.84z"/>"#
             }
@@ -137,7 +146,7 @@ impl LineIcon {
     }
 
     /// Whether it's a solid shape rather than lines.
-    fn solid(self) -> bool {
+    pub fn solid(self) -> bool {
         matches!(self, LineIcon::Locate)
     }
 

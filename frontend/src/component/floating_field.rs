@@ -109,8 +109,8 @@ impl FloatingField {
         self
     }
 
-    /// Show `hint` in the empty field while it has focus: what a value looks
-    /// like, such as "https://".
+    /// Show `hint` in the field while it's empty: what a value looks like,
+    /// such as "https://" or "e.g., Philadelphia".
     pub fn hint(mut self, hint: &'static str) -> Self {
         self.hint = Some(hint);
         self

@@ -8,7 +8,7 @@
   edited.
 %>
 <%
-  use crate::component::detail_page::project::{LikeButton, ListsControl, PanelActions, ReviewsSection};
+  use crate::component::detail_page::project::{LikeButton, ListsControl, PanelActions, ProjectBar, ReviewsSection};
   use crate::project::editor_nav::{EditorNav, EditorPage};
   use crate::project::{detail::Opening, rows::{Shown, To}};
 
@@ -30,7 +30,7 @@
     <%+ EditorNav::new(&project.slug, EditorPage::Project, project.data_form) %>
     <% } else { %>
     <nav class="detail__crumbs" aria-label="Breadcrumb">
-      <a href="/finder"><span aria-hidden="true">&larr;</span> Find more projects</a>
+      <a href="/finder"><span aria-hidden="true">&larr;</span> Project Finder</a>
     </nav>
     <% } %>
 
@@ -82,11 +82,15 @@
             <% if !project.task.is_empty() { %>
             <div><dt>Task</dt><dd><%= &project.task %></dd></div>
             <% } %>
+          </dl>
+
+          <%# Where and who can participate, as an event's page has them. %>
+          <div class="project__where-who">
             <% let place = project.place_lines(); %>
             <% if !place.is_empty() { %>
-            <div>
-              <dt>Where</dt>
-              <dd>
+            <div class="detail__fact">
+              <%+ crate::component::line_icon::LineIcon::Pin.with_class("detail__icon") %>
+              <div>
                 <p><% for (index, line) in place.iter().enumerate() { %><% if index > 0 { %><br><% } %><%= line %><% } %></p>
                 <% let note = project.separate_location_note(); %>
                 <% if !note.is_empty() { %>
@@ -95,16 +99,25 @@
                 <% if let Some(geojson) = &project.coverage { %>
                 <div class="detail__map" id="detail-region-map" data-region="<%= geojson %>"></div>
                 <% } %>
-              </dd>
+              </div>
             </div>
             <% } %>
-          </dl>
+            <div class="detail__fact">
+              <%+ crate::component::line_icon::LineIcon::People.with_class("detail__icon") %>
+              <div>
+                <p><%= project.who.headline() %></p>
+                <% if let Some(note) = project.who.note() { %>
+                <p class="detail__note"><%= note %></p>
+                <% } %>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="project__body">
           <% if !project.description_html.trim().is_empty() { %>
           <section class="detail__section">
-            <h2>Description</h2>
+            <h2>Details</h2>
             <div class="detail__prose<% if collapses { %> project__collapsible<% } %>" id="project-description"><%- &project.description_html %></div>
             <% if collapses { %>
             <button type="button" class="detail__link-action project__more" aria-controls="project-description" aria-expanded="false" hidden>See more</button>
@@ -160,7 +173,7 @@
             <button type="button" class="project__question" data-open-dialog="project-affiliate" aria-haspopup="dialog" title="What is a SciStarter Affiliate?"><span aria-hidden="true">?</span><span class="sr-only">What is a SciStarter Affiliate?</span></button>
           </p>
           <% } %>
-          <%+ PanelActions { target_id: &target_id, name: &project.name, actions: &self.actions, saved: visitor.saved, note: None, out_of_band: false } %>
+          <%+ PanelActions { project, actions: &self.actions, saved: visitor.saved, note: None, out_of_band: false } %>
         </aside>
 
         <aside class="project__related" aria-labelledby="project-related-title">
@@ -176,6 +189,8 @@
       </div>
     </div>
   </div>
+
+  <%+ ProjectBar::of(project, &self.actions) %>
 
   <% if let Some(href) = leaving { %>
   <dialog class="detail__dialog" id="project-leaving" aria-labelledby="project-leaving-title">

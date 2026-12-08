@@ -105,13 +105,7 @@ fn described(event: &EventDetail) -> Map<String, Value> {
         set("offers", offer);
     }
 
-    let mut audiences: Vec<Value> = Vec::new();
-    if !event.limited_to.is_empty() {
-        audiences.push(json!({"@type": "Audience", "audienceType": event.limited_to}));
-    }
-    for ages in &event.ages {
-        audiences.push(json!({"@type": "Audience", "audienceType": ages.name}));
-    }
+    let audiences = event.who.schema_org();
     if !audiences.is_empty() {
         set("audience", Value::Array(audiences));
     }

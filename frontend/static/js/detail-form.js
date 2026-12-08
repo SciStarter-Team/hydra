@@ -618,11 +618,36 @@
     }
   });
 
+  // ---------------------------------------------------------------------
+  // Who it's for (site/audience_question.stpl.html). What's shown for which
+  // answer is the stylesheet's (add-form.css, `data-when`).
+
+  // Choosing specific audiences moves on to which, or, where there's no
+  // list, to saying who.
+  function audienceLimited(form) {
+    var first = form.querySelector('input[name="audience_groups[]"]') || form.elements.limited_to;
+    if (first) requestAnimationFrame(function () { first.focus(); });
+  }
+
+  // "All ages", or a minimum age, chosen ticks the age groups it stands for
+  // (`data-from`, the age each starts at), so that asking them one by one
+  // starts from it.
+  function audienceAges(form, value) {
+    if (value === "chosen") return;
+    var from = value === "all" ? -Infinity : parseInt(value, 10);
+    if (isNaN(from)) return;
+    form.querySelectorAll('input[name="audience[]"][data-from]').forEach(function (box) {
+      box.checked = parseInt(box.dataset.from, 10) >= from;
+    });
+  }
+
   function edited(e) {
     var form = e.target.form;
     if (!isForm(form) || !e.isTrusted) return;
     changed(form);
     if (e.type === "input" && e.target === rewriteField(form)) keepRewrite(form);
+    if (e.type === "change" && e.target.name === "limited" && e.target.value === "limited") audienceLimited(form);
+    if (e.type === "change" && e.target.name === "ages") audienceAges(form, e.target.value);
     paused(form, e.target);
   }
   document.addEventListener("input", edited);
