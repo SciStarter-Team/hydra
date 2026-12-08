@@ -17,7 +17,7 @@ use super::{
     view::{Chip, ChoiceChecks, SearchLog, address},
 };
 use crate::{
-    choice::{ChoiceList, ChoiceLists, ChoiceValue},
+    choice::{ChoiceList, ChoiceLists},
     component::{
         Head,
         detail_page::{PageHead, page_response},
@@ -531,6 +531,7 @@ mod tests {
     use assert2::check;
 
     use super::*;
+    use crate::choice::ChoiceValue;
 
     #[test]
     fn a_goals_chip_names_it() {
