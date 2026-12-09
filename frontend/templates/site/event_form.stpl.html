@@ -2,6 +2,7 @@
 <% use crate::component::floating_field::{FieldKind, FloatingField}; %>
 <% use crate::component::date_row::DateRowFields; %>
 <% use crate::component::detail_page::PublishStatus; %>
+<% use crate::rewrite::Described; %>
 <% let errors = &self.errors; %>
 <% let online = self.values.location_mode == "online"; %>
 <% let check_path = self.check_path(); %>
@@ -75,7 +76,7 @@
     <%# The event's name comes first, on its own, and then when and where
         it is, before what it's about. %>
     <div class="add-area add-area-name">
-      <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint("Enter event name").required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
+      <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint(crate::add::words::name_hint(Described::Event)).required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
     </div>
 
     <section class="add-section" aria-labelledby="add-section-when">
@@ -111,14 +112,14 @@
       </div>
 
       <div class="field-group">
-        <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", "Event description", self.values.description.as_str()).id("event-description").hint("e.g., Band songbirds with our naturalists and see how it tracks their migration. Wear closed-toe shoes.").required().described_by("description-help").errors(errors) %>
-        <p id="description-help" class="field-help">What is your event about? What will people learn or do? Why should they attend? Include anything people need to know to take part, such as where to meet or what to bring.</p>
+        <%+ FloatingField::new(FieldKind::TextArea { rows: 4 }, "description", crate::add::words::description_label(Described::Event), self.values.description.as_str()).id("event-description").hint(crate::add::words::description_hint(Described::Event)).required().described_by("description-help").errors(errors) %>
+        <p id="description-help" class="field-help"><%= crate::add::words::description_help(Described::Event) %></p>
         <%+ self.rewrite %>
       </div>
 
       <div class="field-group">
-        <%+ FloatingField::new(FieldKind::Text, "presenter", crate::event::PRESENTER_LABEL, self.values.presenter.as_str()).hint("Organization name").described_by("presenter-help") %>
-        <p id="presenter-help" class="field-help">Who is hosting this event? This information will appear publicly.</p>
+        <%+ FloatingField::new(FieldKind::Text, "presenter", crate::add::words::PRESENTER_LABEL, self.values.presenter.as_str()).hint("Organization name").described_by("presenter-help") %>
+        <p id="presenter-help" class="field-help"><%= crate::add::words::presenter_help(Described::Event) %></p>
       </div>
     </section>
 
@@ -128,7 +129,7 @@
         event is about, as Darlene's review places it. %>
     <section class="add-section" aria-labelledby="add-section-who">
       <h2 id="add-section-who" class="add-section-title"><%+ LineIcon::People.with_class("add-section-icon") %><span><%= crate::audience::WHO_TITLE %><span class="pill-required" aria-hidden="true"> *</span></span></h2>
-      <%+ crate::audience::form::AudienceQuestion::of(crate::rewrite::Described::Event, &self.values.audience, self.saved_audience.as_ref(), &self.audience, errors) %>
+      <%+ crate::audience::form::AudienceQuestion::of(Described::Event, &self.values.audience, self.saved_audience.as_ref(), &self.audience, errors) %>
     </section>
 
     <%# The event's webpage, and where people register or get tickets, then
@@ -138,8 +139,8 @@
       <h2 id="add-section-links" class="add-section-title"><%+ LineIcon::Clipboard.with_class("add-section-icon") %><span>Event links &amp; registration</span></h2>
 
       <div class="field-group">
-        <%+ FloatingField::new(FieldKind::Url, "url", "Event webpage", self.values.url.as_str()).hint("https://…").described_by("add-url-help").errors(errors) %>
-        <p id="add-url-help" class="field-help">Link to the official webpage with more information about this event.<span data-online-only <% if !online { %>hidden<% } %>> A virtual event needs this, or a registration link, so people can find out how to join.</span></p>
+        <%+ FloatingField::new(FieldKind::Url, "url", crate::add::words::webpage_label(Described::Event), self.values.url.as_str()).hint("https://…").described_by("add-url-help").errors(errors) %>
+        <p id="add-url-help" class="field-help"><%= crate::add::words::webpage_help(Described::Event) %><span data-online-only <% if !online { %>hidden<% } %>> A virtual event needs this, or a registration link, so people can find out how to join.</span></p>
       </div>
 
       <%+ crate::component::event_answers::RegistrationFields { registration: self.values.registration, ticket_url: &self.values.ticket_url, ticketing_date: &self.values.ticketing_date, ticketing_time: &self.values.ticketing_time, ticketing_timezone: &self.values.ticketing_timezone, errors } %>
@@ -179,7 +180,7 @@
       <%# Leaving with changes unsaved asks first (js/detail-form.js). %>
       <a class="add-form-cancel" href="<%= crate::event::detail::path(&editing.slug) %>" data-discard>Back to the event</a>
       <% } else { %>
-      <p id="review-note" class="field-help">Once you submit your event, SciStarter staff will review it before publishing it on the public calendar.</p>
+      <p id="review-note" class="field-help"><%= crate::add::words::review_note(Described::Event) %></p>
       <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note">Submit event for review</button>
       <a class="add-form-cancel" href="/add">Cancel</a>
       <% } %>

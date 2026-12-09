@@ -1,4 +1,4 @@
-<% let base = format!("/-admin/choice-lists/{}", self.list.path()); let event_type = crate::choice::ChoiceList::EVENT_TYPES.contains(&self.list); let ages = self.list == crate::choice::ChoiceList::Audience; let groups = self.list == crate::choice::ChoiceList::AudienceGroup; let field = "rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"; %>
+<% let base = format!("/-admin/choice-lists/{}", self.list.path()); let event_type = crate::choice::ChoiceList::EVENT_TYPES.contains(&self.list); let ages = self.list == crate::choice::ChoiceList::Audience; let groups = self.list == crate::choice::ChoiceList::AudienceGroup; let stored = self.list.order() == crate::choice::order::Order::Stored; let field = "rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"; %>
 <div id="choice-list" class="space-y-6">
     <nav aria-label="Choice lists" class="flex flex-wrap gap-2">
         <% for list in crate::choice::ChoiceList::ALL { %>
@@ -19,6 +19,12 @@
                 it off everything that picks it. A deprecated value is offered only to what is already
                 saved with it, so that an edit never drops it; everywhere else it shows as before.
             </p>
+            <% if !stored { %>
+                <p class="mt-1 text-sm text-gray-500">
+                    The forms and finders offer this list by name, with any value whose first word is
+                    &ldquo;Other&rdquo; last, so it has no order to set here.
+                </p>
+            <% } %>
             <p class="mt-1 text-sm text-gray-500">
                 Until the switch from orrery, this list is copied from orrery&rsquo;s every hour. Each
                 value orrery has takes orrery&rsquo;s name and place, and is deprecated when orrery&rsquo;s
@@ -68,7 +74,7 @@
                         value="<%= self.name %>"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                     >
-                    <p class="mt-1 text-xs text-gray-500">Added at the end of the list.</p>
+                    <p class="mt-1 text-xs text-gray-500"><% if stored { %>Added at the end of the list.<% } else { %>Placed by its name.<% } %></p>
                 </div>
                 <% if ages { %>
                     <div>
@@ -152,7 +158,7 @@
                                     <% } %>
                                 </div>
                                 <div class="flex gap-3">
-                                    <% if index > 0 { %>
+                                    <% if stored && index > 0 { %>
                                         <button
                                             hx-post="<%= base %>/<%= value.slug %>/move/up"
                                             hx-target="#choice-list"
@@ -162,7 +168,7 @@
                                             Up<span class="sr-only">, <%= value.name %></span>
                                         </button>
                                     <% } %>
-                                    <% if index < last { %>
+                                    <% if stored && index < last { %>
                                         <button
                                             hx-post="<%= base %>/<%= value.slug %>/move/down"
                                             hx-target="#choice-list"

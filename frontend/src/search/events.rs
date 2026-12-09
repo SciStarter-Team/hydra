@@ -12,7 +12,8 @@
 //! The types an address asks for are given by list (`format`, `venue`,
 //! `program`, by slug), since a slug names a value only within its list;
 //! orrery's `type`, an orrery id or a name, is read too, so that its links
-//! ask for the same here. The topics and ages are given as the Project
+//! ask for the same here. A type orrery merged into another asks for the
+//! one it became. The topics and ages are given as the Project
 //! Finder's are, and offered as its are.
 
 use std::net::IpAddr;
@@ -36,7 +37,7 @@ use super::{
         held_somewhere, push_event_phrase, push_in_state, push_search_point, push_tag_condition,
     },
     view::{Chip, ChoiceChecks, SearchLog, address},
-    when::{Month, When},
+    when::When,
 };
 use crate::{
     choice::{ChoiceList, ChoiceLists, ChoiceValue, OrreryValue, ValueKey, push_picks_any},
@@ -138,14 +139,21 @@ pub enum Whereabouts {
 
     /// Online, and nothing else.
     Online,
+
+    /// In person, in all locations: what's held anywhere, and what can be
+    /// done wherever the visitor is, but nothing virtual.
+    InPerson,
 }
 
 impl Whereabouts {
-    pub const ALL: [Whereabouts; 4] = [
-        Whereabouts::NearMe,
-        Whereabouts::AtPlace,
+    /// In the order the form offers them (Darlene's Event Finder
+    /// simplification, Dec 2026).
+    pub const ALL: [Whereabouts; 5] = [
         Whereabouts::AllLocations,
+        Whereabouts::NearMe,
         Whereabouts::Online,
+        Whereabouts::InPerson,
+        Whereabouts::AtPlace,
     ];
 
     fn from_param(param: &str) -> Option<Whereabouts> {
@@ -160,6 +168,7 @@ impl Whereabouts {
             Whereabouts::Online => "online",
             Whereabouts::NearMe => "near",
             Whereabouts::AtPlace => "place",
+            Whereabouts::InPerson => "in-person",
         }
     }
 
@@ -169,6 +178,7 @@ impl Whereabouts {
             Whereabouts::Online => "Virtual only",
             Whereabouts::NearMe => "Near me",
             Whereabouts::AtPlace => "Other location…",
+            Whereabouts::InPerson => "In person anywhere",
         }
     }
 
@@ -176,7 +186,7 @@ impl Whereabouts {
     pub fn is_near_somewhere(self) -> bool {
         match self {
             Whereabouts::NearMe | Whereabouts::AtPlace => true,
-            Whereabouts::AllLocations | Whereabouts::Online => false,
+            Whereabouts::AllLocations | Whereabouts::Online | Whereabouts::InPerson => false,
         }
     }
 }
@@ -307,8 +317,22 @@ impl EventSearch {
     /// type Online ([`OrreryValue::EVENT_ONLINE`]), which is never a type
     /// searched for, as orrery's finder reads it.
     pub fn of(params: &FinderParams, lists: &ChoiceLists) -> EventSearch {
+        // A type orrery merged into another asks for the one it became
+        // ([`ChoiceLists::merged_into`]), as older links name it.
         let mut types: Vec<EventType> = Vec::new();
         let mut add = |kind: EventType| {
+            let into = lists
+                .get(kind.list)
+                .iter()
+                .find(|value| value.slug == kind.slug)
+                .and_then(|value| lists.merged_into(value));
+            let kind = match into {
+                Some(into) => EventType {
+                    list: into.list,
+                    slug: into.slug.clone(),
+                },
+                None => kind,
+            };
             if !types.contains(&kind) {
                 types.push(kind);
             }
@@ -386,6 +410,8 @@ impl EventSearch {
             when: When::from_params(
                 params.last("when").unwrap_or_default(),
                 params.last("month").unwrap_or_default(),
+                params.last("from").unwrap_or_default(),
+                params.last("to").unwrap_or_default(),
             ),
             zone,
             who: Who::from_param(params.last("who").unwrap_or_default()),
@@ -421,6 +447,10 @@ impl EventSearch {
         }
         if self.when != When::Any {
             params.push(("when", self.when.param()));
+            if let Some((from, to)) = self.when.chosen_days() {
+                params.push(("from", from));
+                params.push(("to", to));
+            }
             if self.zone != DEFAULT_ZONE {
                 params.push(("tz", self.zone.clone()));
             }
@@ -552,10 +582,13 @@ impl EventSearch {
     }
 
     /// The lists the search's cards are shown in. A search of only what's
-    /// online has the one.
+    /// online has the one; one in person anywhere has every list but that.
     fn sections(&self) -> Vec<Section> {
         match (self.whereabouts, self.only) {
             (Whereabouts::Online, _) => vec![Section::Virtual],
+            (Whereabouts::InPerson, Some(Section::Virtual) | None) => {
+                vec![Section::Held, Section::Anywhere]
+            }
             (_, Some(section)) => vec![section],
             (_, None) => Section::ALL.to_vec(),
         }
@@ -565,7 +598,10 @@ impl EventSearch {
     fn mapped_section(&self) -> Section {
         match self.whereabouts {
             Whereabouts::Online => Section::Virtual,
-            Whereabouts::NearMe | Whereabouts::AtPlace | Whereabouts::AllLocations => Section::Held,
+            Whereabouts::NearMe
+            | Whereabouts::AtPlace
+            | Whereabouts::AllLocations
+            | Whereabouts::InPerson => Section::Held,
         }
     }
 
@@ -598,6 +634,7 @@ impl EventSearch {
     pub fn heading(&self) -> String {
         match self.whereabouts {
             Whereabouts::Online => "Virtual events".to_owned(),
+            Whereabouts::InPerson => "In-person events in all locations".to_owned(),
             Whereabouts::NearMe | Whereabouts::AtPlace if !self.place_unknown() => {
                 format!("Events {}", self.location.nearness())
             }
@@ -875,7 +912,7 @@ fn push_area(qb: &mut QueryBuilder<Sqlite>, area: Area) {
             push_search_point(qb, latitude, longitude);
             qb.push(", 1) <= ");
             qb.push_bind(NEAR_METRES);
-            qb.push(") OR (ev.regions IS NOT NULL AND ST_Intersects(ST_MakeValid(ev.regions), ");
+            qb.push(") OR (ev.regions IS NOT NULL AND ST_Intersects(ev.regions, ");
             push_search_point(qb, latitude, longitude);
             qb.push(") = 1))");
         }
@@ -1020,7 +1057,7 @@ impl Found {
                 Display::Cards => nothing_held,
                 Display::Map => mapped.is_empty(),
             },
-            Whereabouts::AllLocations => false,
+            Whereabouts::AllLocations | Whereabouts::InPerson => false,
         };
         let offer = if widens {
             // Its phrase matched as the shown lists' is.
@@ -1175,7 +1212,6 @@ fn page_content(
     listings: Vec<Listing<Card>>,
     now: Timestamp,
 ) -> Result<EventFinder, Error> {
-    let today = search.today(now);
     let span = search.span(now);
     Ok(EventFinder {
         chips: chips(&search, &lists),
@@ -1188,7 +1224,6 @@ fn page_content(
             })
             .flatten(),
         type_groups: type_groups(&lists, &search),
-        months: Month::offered(today, search.when.month()),
         mapped: serde_json::to_string(&found.mapped)?.replace("</", "<\\/"),
         change_location: ChangeLocation {
             address: search_address(&search.elsewhere(), 1),
@@ -1234,14 +1269,16 @@ async fn whereabouts_located(
             )
             .await
         }
-        Whereabouts::NearMe | Whereabouts::AllLocations | Whereabouts::Online => {
-            Location::default()
-        }
+        Whereabouts::NearMe
+        | Whereabouts::AllLocations
+        | Whereabouts::Online
+        | Whereabouts::InPerson => Location::default(),
     }
 }
 
-/// The event types the form offers, under the question each list answers:
-/// every value that isn't retired, and any other the search asked for. Only the lists that offer
+/// The event types the form offers, under each list's heading, as the event
+/// form and page name it ([`ChoiceList::heading`]): every value that isn't
+/// retired, and any other the search asked for. Only the lists that offer
 /// any.
 fn type_groups(lists: &ChoiceLists, search: &EventSearch) -> Vec<TypeGroup> {
     OFFERED_TYPE_LISTS
@@ -1305,6 +1342,7 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
         Whereabouts::NearMe => None,
         Whereabouts::AllLocations => Some("All locations".to_owned()),
         Whereabouts::Online => Some("Virtual only".to_owned()),
+        Whereabouts::InPerson => Some("In person anywhere".to_owned()),
         Whereabouts::AtPlace if search.location.name.is_empty() => None,
         Whereabouts::AtPlace => Some(capitalized(&search.location.nearness())),
     };
@@ -1418,11 +1456,8 @@ struct EventFinder {
     /// The event types offered, under the question each list answers.
     type_groups: Vec<TypeGroup>,
 
-    /// The lists the topics and ages are offered from.
+    /// The lists the topics are offered from.
     lists: ChoiceLists,
-
-    /// The months offered by name.
-    months: Vec<Month>,
 
     /// The events on the map, as JSON for its script.
     mapped: String,
@@ -1435,13 +1470,18 @@ struct EventFinder {
 
 impl EventFinder {
     /// The picks the form doesn't offer, each as its parameter and value:
-    /// any topic or age not in its list, and the types of the lists it
+    /// any topic not in its list, every age, and the types of the lists it
     /// doesn't offer.
     fn kept_picks(&self) -> Vec<(&'static str, &String)> {
-        let mut kept: Vec<_> = [self.topic_checks(), self.age_checks()]
-            .into_iter()
-            .flat_map(ChoiceChecks::unoffered)
-            .collect();
+        let mut kept: Vec<_> = self.topic_checks().unoffered().collect();
+        // Ages are searched by, but not offered (Daniel, 2026-12-09): the
+        // Project Finder keeps its Ages filter.
+        kept.extend(
+            self.search
+                .ages
+                .iter()
+                .map(|slug| (choice_param(ChoiceList::Audience), slug)),
+        );
         kept.extend(
             self.search
                 .types
@@ -1452,7 +1492,7 @@ impl EventFinder {
         kept
     }
 
-    /// The topics the form's Topics foldout offers.
+    /// The topics the form's More filters foldout offers.
     fn topic_checks(&self) -> ChoiceChecks<'_> {
         ChoiceChecks::of(
             ChoiceList::Topic,
@@ -1460,29 +1500,25 @@ impl EventFinder {
             &self.lists,
             &self.search.topics,
         )
-        .legend_hidden()
     }
 
-    /// The ages the form's Who can participate foldout offers, as the
-    /// Project Finder's.
-    fn age_checks(&self) -> ChoiceChecks<'_> {
-        ChoiceChecks::of(ChoiceList::Audience, "Ages", &self.lists, &self.search.ages)
-    }
-
-    /// How many of the types the form's Event type foldout offers the search
-    /// chose.
-    fn types_chosen(&self) -> usize {
-        self.search
-            .types
+    /// How many of the choices the form's More filters foldout offers the
+    /// search made, each a box it shows ticked: the types and topics it
+    /// offers, and only events open to everyone. Those it keeps without offering (`kept_picks`, and
+    /// `who=group`) are chips, not counted.
+    fn more_chosen(&self) -> usize {
+        let types = self
+            .type_groups
             .iter()
-            .filter(|kind| OFFERED_TYPE_LISTS.contains(&kind.list))
-            .count()
-    }
-
-    /// How many choices the form's Who can participate foldout has made: one
-    /// for whom, unless it's everyone, and each age.
-    fn who_chosen(&self) -> usize {
-        usize::from(self.search.who != Who::All) + self.search.ages.len()
+            .flat_map(|group| {
+                group
+                    .chosen
+                    .iter()
+                    .filter(|slug| group.offered.iter().any(|(offered, _)| offered == *slug))
+            })
+            .count();
+        let topics = self.search.topics.len() - self.topic_checks().unoffered().count();
+        types + topics + usize::from(self.search.who == Who::Everyone)
     }
 
     /// Each list with its cards, which are told apart by their place on the

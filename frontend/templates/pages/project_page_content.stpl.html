@@ -10,7 +10,7 @@
 <%
   use crate::component::detail_page::project::{LikeButton, ListsControl, PanelActions, ProjectBar, ReviewsSection};
   use crate::project::editor_nav::{EditorNav, EditorPage};
-  use crate::project::{detail::Opening, rows::{Shown, To}};
+  use crate::{component::detail_page::link::{Chips, To}, project::{detail::Opening, rows::Shown}};
 
   let project = &self.project;
   let visitor = &self.visitor;

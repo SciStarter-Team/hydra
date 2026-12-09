@@ -622,10 +622,11 @@
   // Who it's for (site/audience_question.stpl.html). What's shown for which
   // answer is the stylesheet's (add-form.css, `data-when`).
 
-  // Choosing specific audiences moves on to which, or, where there's no
-  // list, to saying who.
+  // Choosing a specific audience moves on to the first field it shows:
+  // which audiences, where they're offered, else who they are.
   function audienceLimited(form) {
-    var first = form.querySelector('input[name="audience_groups[]"]') || form.elements.limited_to;
+    var first = form.querySelector('[data-audience] [data-when="limited"] :is(input, select, textarea)') ||
+      form.elements.limited_to;
     if (first) requestAnimationFrame(function () { first.focus(); });
   }
 

@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use crate::audience::AudienceKind;
-use crate::choice::{ChoiceList, ChoiceValue};
+use crate::choice::{ChoiceList, ChoiceValue, order::Order};
 use crate::component::{AdminLayout, Component};
 use crate::middleware::authorization::Authenticated;
 use crate::peering::LoadStorePeered;
@@ -376,6 +376,10 @@ async fn move_value(
     Authenticated(user_info): Authenticated,
 ) -> poem::Result<poem::Response> {
     let list = list_at(&list)?;
+    // A list offered by name has no order to set.
+    if list.order() == Order::ByName {
+        return Ok(ChoiceListPanel::current(list).await?);
+    }
     let mut values = ChoiceValue::all(list).await?;
 
     if let Some(index) = values.iter().position(|value| value.slug == slug) {
@@ -628,6 +632,35 @@ mod tests {
 
     #[test]
     fn the_ends_of_the_list_cannot_move_past_them() {
+        // The audience groups keep the order they're stored in.
+        let group = |slug: &str, name: &str, position: i64| ValueRow {
+            value: ChoiceValue {
+                position,
+                ..ChoiceValue::sample(ChoiceList::AudienceGroup, slug, name, None)
+            },
+            uses: 0,
+        };
+        let html = ChoiceListPanel {
+            list: ChoiceList::AudienceGroup,
+            rows: vec![group("teachers", "Teachers", 0), group("other", "Other", 1)],
+            name: String::new(),
+            refusal: None,
+        }
+        .render_once()
+        .unwrap();
+
+        let base = "/-admin/choice-lists/audience-groups";
+        check!(html.contains(&format!(r#"hx-post="{base}/teachers/move/down""#)));
+        check!(!html.contains(&format!(r#"hx-post="{base}/teachers/move/up""#)));
+        check!(html.contains(&format!(r#"hx-post="{base}/other/move/up""#)));
+        check!(!html.contains(&format!(r#"hx-post="{base}/other/move/down""#)));
+        check!(html.contains(&format!(r#"hx-delete="{base}/teachers""#)));
+        check!(!html.contains(r#"role="alert""#));
+        check!(html.contains("Added at the end of the list."));
+    }
+
+    #[test]
+    fn a_list_offered_by_name_has_no_order_to_set() {
         let html = ChoiceListPanel {
             list: ChoiceList::EventFormat,
             rows: vec![
@@ -640,12 +673,10 @@ mod tests {
         .render_once()
         .unwrap();
 
-        check!(html.contains(r#"hx-post="/-admin/choice-lists/event-formats/bioblitz/move/down""#));
-        check!(!html.contains(r#"hx-post="/-admin/choice-lists/event-formats/bioblitz/move/up""#));
-        check!(html.contains(r#"hx-post="/-admin/choice-lists/event-formats/other/move/up""#));
-        check!(!html.contains(r#"hx-post="/-admin/choice-lists/event-formats/other/move/down""#));
+        check!(!html.contains("/move/"));
+        check!(html.contains("offer this list by name"));
+        check!(html.contains("Placed by its name."));
         check!(html.contains(r#"hx-delete="/-admin/choice-lists/event-formats/bioblitz""#));
-        check!(!html.contains(r#"role="alert""#));
     }
 
     #[test]

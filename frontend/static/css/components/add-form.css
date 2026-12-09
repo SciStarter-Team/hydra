@@ -23,14 +23,20 @@
 }
 /* How far apart things are says how closely they belong together: a field
    and what's about it (its help, its problem, its links) are close; the
-   fields of one subject are near each other; one subject is apart from the
-   next; and one section is set apart from another. A field's title takes up
-   the top of the distance above it. */
+   fields of a section are near each other; a part of a section under its
+   own heading is apart from what's before it, as a section's first field
+   is from its title; and one section is set apart from another. A wider
+   gap always comes with a heading: without one to say why, it reads as a
+   mistake. A field's title takes up the top of the distance above it. */
 form {
     --form-close: calc(var(--spacing) * 1.5);
     --form-near: calc(var(--spacing) * 4.5);
     --form-apart: calc(var(--spacing) * 9);
     --form-sections: calc(var(--spacing) * 14);
+
+    /* How far a title in a border stands above it: half the title's line
+       (a question's legend, `.choice-group > legend`). */
+    --form-title-over: calc(1.125rem / 2);
 }
 form.add-form {
     @apply flex flex-col;
@@ -54,8 +60,24 @@ form .add-area-note {
 /* A title in a border needs room from what's above it: from help, so as not
    to look like the same field's; from an answer it follows; and from the
    words over a disclosure's fields. */
-form .add-stack > .field-group:has(> .field-help, > .problem-holder > .region-editor) + * {
+form :is(.add-stack > .field-group:has(> .field-help, > .problem-holder > .region-editor), .add-section > .field-help) + * {
     margin-top: var(--form-close);
+}
+/* A question's title is in its border as a field's is, but a fieldset's box
+   starts at the top of its title, not at its border: the box moves up, so
+   that its title takes up the top of the distance above it, as a field's
+   does. */
+form.add-form .choice-group:not(:has(> legend.sr-only)) {
+    margin-top: calc(-1 * var(--form-title-over));
+}
+form.add-form :is(.add-stack > .field-group:has(> .field-help, > .problem-holder > .region-editor), .add-section > .field-help) + .choice-group:not(:has(> legend.sr-only)) {
+    margin-top: calc(var(--form-close) - var(--form-title-over));
+}
+/* The tags picked are over the field that adds more, whose title is in its
+   border, half of it above the box: they're as close to the title as a
+   field's help is to its box. */
+form .tag-pills {
+    margin-bottom: var(--form-title-over);
 }
 form .field-group > .problem-holder > .region-editor {
     margin-top: calc(var(--form-near) - var(--form-close));
@@ -96,14 +118,15 @@ form :is(.link-btn, .chip, .add-form-submit, .rewrite-action) {
     font-family: inherit;
 }
 
-/* The submit button and its note centred under the column, once there's
-   room around them. */
+/* What's said beside the submit button is centred on it at every width;
+   the button itself is centred under the column once there's room around
+   it. */
+form .add-area-actions .field-help {
+    @apply text-center;
+}
 @media (min-width: 40rem) {
     form .add-area-actions {
         @apply items-center;
-    }
-    form .add-area-actions .field-help {
-        @apply text-center;
     }
     form .add-form-submit {
         max-width: 22rem;
@@ -468,7 +491,7 @@ form .place-details .place-summary-action {
 form section.add-section {
     @apply flex flex-col m-0 px-6 pb-7 rounded-lg;
     padding-top: var(--form-apart);
-    gap: var(--form-apart);
+    gap: var(--form-near);
     border: 1px solid var(--color-neutral-light);
 }
 /* Each section's heading leads with its icon, the one the published page
@@ -478,7 +501,7 @@ form section.add-section {
    to suit. */
 form section.add-section > .add-section-title {
     @apply self-start px-2 bg-white text-neutral-dark font-bold;
-    margin: calc(-0.875rem - var(--form-apart)) 0 -0.875rem calc(var(--spacing) * -2);
+    margin: calc(-0.875rem - var(--form-apart)) 0 calc(var(--form-apart) - var(--form-near) - 0.875rem) calc(var(--spacing) * -2);
     display: flex;
     align-items: flex-start;
     gap: 10px;
@@ -676,7 +699,7 @@ form .add-form-submit:disabled {
 }
 /* How much is left, and the way to it. Nothing left, it takes no room. */
 form .left-to-do {
-    @apply flex flex-wrap items-baseline gap-x-3 gap-y-1;
+    @apply flex flex-wrap justify-center items-baseline gap-x-3 gap-y-1;
 }
 form .left-to-do:has(> [data-left-to-do]:empty) {
     margin-bottom: calc(var(--form-near) * -1);
@@ -974,19 +997,20 @@ form .audience-ages > .choice-group {
 /* The project form's own (src/project/form.rs). */
 
 /* Parts of the form only some answers need (`data-when`), shown while those
-   answers are chosen. */
+   answers are chosen. Status 4 is Complete (`PROJECT_STATUSES`). */
 #project-form:not(:has(input[name="location_type"][value="NEAR"]:checked)) [data-when="near"],
 #project-form:not(:has(input[name="location_type"][value="AT"]:checked)) [data-when="at"],
 #project-form:not(:has(input[name="location_type"]:is([value="NEAR"], [value="ANY"]):checked)) [data-when="near-or-any"],
 #project-form:not(:has(input[name="contact_is_manager"][value="no"]:checked)) [data-when="manager"],
-#project-form:not(:has(input[name="promotion_time"][value="SPECIFIC"]:checked)) [data-when="specific"] {
+#project-form:not(:has(input[name="promotion_time"][value="SPECIFIC"]:checked)) [data-when="specific"],
+#project-form:not(:has(select[name="status"] option[value="4"]:checked)) [data-when="complete"] {
     display: none !important;
 }
 
 /* A section's parts, under their own headings, on either form. */
 :is(#project-form, #event-form-shell) .add-subsection-title {
     @apply text-lg font-semibold;
-    margin: calc(var(--form-sections) - var(--form-apart)) 0 calc(var(--form-near) - var(--form-apart));
+    margin: calc(var(--form-apart) - var(--form-near)) 0 0;
 }
 
 /* Lists of rows (publications, investigators, resources): each row a box

@@ -145,7 +145,9 @@
               smaller, in text color <span data-measure="spec-fact-note" data-prop="color"></span>.</li>
             <li><strong>The date</strong> is the panel’s one bold line, in <span data-measure="spec-event-date"
                 data-prop="color"></span>, and its calendar icon is the panel’s one coral mark: <span
-                data-measure="spec-date-icon" data-prop="stroke"></span>. Every other icon is Aqua.</li>
+                data-measure="spec-date-icon" data-prop="stroke"></span>. Every other icon is Aqua. Where an event
+              has several dates, only the first has the calendar and clock icons; the dates after it have none, and
+              their words line up with the first date’s.</li>
             <li><strong>The button</strong> fills the panel’s width: background <span data-measure="spec-event-button"
                 data-prop="backgroundColor"></span>, at least <span data-measure="spec-event-button"
                 data-prop="minHeight"></span> tall, font size <span data-measure="spec-event-button"
@@ -273,11 +275,12 @@
         <!-- ============================================================ -->
         <section id="action-bar">
           <h2>Action bar on phones</h2>
-          <p>An event’s page keeps its button within reach: a bar along the bottom of the window (shown with the panel
+          <p>An event’s or a project’s page keeps its button within reach: a bar along the bottom of the window (shown with the panel
             above) carries the event’s name, its cost and next date, and the same button as the panel.</p>
           <ul class="bullets">
-            <li>On phones (screens under 768px) the bar is always there. On larger screens it slides up only once the
-              panel’s own button has scrolled out of sight.</li>
+            <li>On phones (screens under 768px) the bar is always there. On tablets, where the page is still one
+              column, it slides up only once the panel’s own button has scrolled out of sight. Once the page has
+              two columns (960px and wider), there’s no bar: the panel sits beside the description.</li>
             <li>White, with a <span data-measure="spec-bar" data-prop="borderTop"></span> line along its top. The
               name, in <span data-measure="spec-bar-title" data-prop="color"></span>, and the line under it, in
               <span data-measure="spec-bar-line" data-prop="color"></span>, are cut short with “…” rather than wrapped.

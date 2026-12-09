@@ -439,6 +439,36 @@ mod tests {
     }
 
     #[test]
+    fn only_the_first_date_has_the_calendar_and_clock_icons() {
+        let mut event = hike();
+        let first = event.sessions[0].clone();
+        event.sessions = (0..5)
+            .map(|days: i64| {
+                let mut session = first.clone();
+                session.begin += jiff::SignedDuration::from_hours(24 * days);
+                session.end += jiff::SignedDuration::from_hours(24 * days);
+                session
+            })
+            .collect();
+        let html = content(event).render_once().unwrap();
+        let dates: Vec<&str> = html
+            .split(r#"<li class="event__session">"#)
+            .skip(1)
+            .map(|rest| rest.split("</li>").next().unwrap())
+            .collect();
+        let clock = r#"<path d="M12 7v5l3 2"/>"#;
+
+        check!(dates.len() == 5);
+        check!(dates[0].contains("event__icon--date"));
+        check!(dates[0].contains(clock));
+        for date in &dates[1..] {
+            check!(!date.contains("event__icon--date"));
+            check!(!date.contains(clock));
+            check!(date.contains(r#"<span class="event__date">"#));
+        }
+    }
+
+    #[test]
     fn an_editor_is_shown_the_way_to_the_form() {
         let mut page = content(hike());
         page.can_edit = true;

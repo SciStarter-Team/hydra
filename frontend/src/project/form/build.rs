@@ -497,10 +497,7 @@ pub async fn build(
                 Ok(regions) => Some(regions),
                 Err(err) => {
                     tracing::warn!(?err, "A project form's area couldn't be read");
-                    errors.push(FormError::at(
-                        "regions",
-                        "Mark the project's area on the map, or find it by name.",
-                    ));
+                    errors.push(FormError::at("regions", super::AREA_HELP));
                     None
                 }
             },

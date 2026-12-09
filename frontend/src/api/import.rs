@@ -40,9 +40,9 @@ pub struct ImportEvent {
     pub location: Option<ImportEventLocation>,
     pub tags: Vec<String>,
 
-    /// The names of the event's types, as the event type lists have them, as
-    /// [`RENAMED_EVENT_TYPES`] had them, or as [`SUPERSEDED_EVENT_TYPES`]
-    /// does, in any case.
+    /// The names of the event's types, by any name each goes by
+    /// ([`crate::choice::ChoiceValue::goes_by`]), or as [`SUPERSEDED_EVENT_TYPES`] has them,
+    /// in any case.
     pub event_types: Vec<String>,
 }
 
@@ -58,25 +58,6 @@ pub enum ImportEventLocation {
 /// ([`AgeBands::as_meant`]): "Families", every one.
 const SUPERSEDED_EVENT_TYPES: &[(&str, ChoiceList, &[&str])] =
     &[("kid-friendly", ChoiceList::Audience, &["Families"])];
-
-/// Event type names the scanner may still send for values that have since
-/// been renamed, with the name each has now. Orrery's events import maps
-/// the same names (its core 0294, 0301 and 0302 renamed them).
-const RENAMED_EVENT_TYPES: &[(&str, &str)] = &[
-    ("Museum event", "Museum"),
-    ("School event", "School"),
-    ("Nature monitoring", "Hands-on Citizen Science"),
-    ("BioBlitz", "BioBlitz / Field Event"),
-    ("Talk/science cafe", "Lecture / Presentation"),
-    ("Training", "Workshop / Training"),
-    ("Science festival", "Festival / Community Gathering"),
-    ("Do NASA Science Live", "Do NASA Science LIVE!"),
-    ("SciStarter Library Network", "Hosted by a Library"),
-    (
-        "Ambassador",
-        "Hosted by a SciStarter Ambassador or Champion",
-    ),
-];
 
 /// What the scanner's event type names stand for, as orrery reads them: an
 /// event type is named as it is called, in any case, in whichever of the
@@ -96,20 +77,15 @@ impl ScannerChoices {
         let mut elsewhere: BTreeMap<ChoiceList, BTreeSet<String>> = BTreeMap::new();
 
         for name in names {
-            // A renamed value is found by its old name until hydra's copy of
-            // the lists has the new one, and by its new name after.
-            let renamed = RENAMED_EVENT_TYPES
-                .iter()
-                .find(|(old, _)| same_name(old, name))
-                .map(|(_, new)| *new);
+            // A renamed value goes by its former names and its current one,
+            // whichever hydra's copy of the lists has; one merged into
+            // another is the one it became, as orrery's import reads them.
             if let Some(value) = ChoiceList::EVENT_TYPES
                 .iter()
                 .flat_map(|list| lists.get(*list))
-                .find(|value| {
-                    same_name(&value.name, name)
-                        || renamed.is_some_and(|new| same_name(&value.name, new))
-                })
+                .find(|value| value.goes_by().any(|own| same_name(own, name)))
             {
+                let value = lists.merged_into(value).unwrap_or(value);
                 // A retired value (Online, which the event's location says
                 // now) is never picked.
                 if value.deprecated.is_none() {
@@ -416,13 +392,25 @@ mod tests {
         ChoiceValue::sample(list, slug, name, None)
     }
 
+    /// Orrery's value `id`, as the copy here has it.
+    fn orrery(list: ChoiceList, slug: &str, name: &str, id: i64) -> ChoiceValue {
+        ChoiceValue::sample(list, slug, name, Some(id))
+    }
+
+    /// Orrery's value `id`, deprecated, as core 0320 leaves one it merged.
+    fn merged(list: ChoiceList, slug: &str, name: &str, id: i64) -> ChoiceValue {
+        let mut value = orrery(list, slug, name, id);
+        value.deprecated = Some(common::timestring::TimeString::now());
+        value
+    }
+
     fn lists() -> ChoiceLists {
         ChoiceLists::of(
             [
                 value(ChoiceList::EventFormat, "bioblitz", "BioBlitz"),
                 value(ChoiceList::EventProgram, "ambassador", "Ambassador"),
                 value(ChoiceList::EventVenue, "library", "library"),
-                value(ChoiceList::EventVenue, "museum-event", "Museum"),
+                orrery(ChoiceList::EventVenue, "museum-event", "Museum", 190),
             ]
             .into_iter()
             .chain(crate::audience::tests::audience_values()),
@@ -482,10 +470,11 @@ mod tests {
 
     #[test]
     fn a_renamed_venue_is_found_by_its_old_name_before_the_copy_renames_it() {
-        let lists = ChoiceLists::of([value(
+        let lists = ChoiceLists::of([orrery(
             ChoiceList::EventVenue,
             "school-event",
             "School event",
+            463,
         )]);
         let mut event = EventAll::default();
 
@@ -495,47 +484,71 @@ mod tests {
         check!(event.venues == slugs(&["school-event"]));
     }
 
-    /// Darlene's names for the formats (orrery core 0301), which the scanner
-    /// doesn't know yet.
+    /// The formats' names before Darlene's simpler ones (orrery core 0301,
+    /// 0320), which the scanner doesn't know yet, and the format merged
+    /// into another (BioBlitz), which is the one it became.
     #[test]
-    fn a_format_renamed_to_darlenes_label_is_found_by_its_old_name() {
+    fn a_renamed_or_merged_format_is_found_by_an_old_name() {
         let lists = ChoiceLists::of([
-            value(
+            orrery(
+                ChoiceList::EventFormat,
+                "nature-monitoring",
+                "Hands-on activities",
+                404,
+            ),
+            merged(
                 ChoiceList::EventFormat,
                 "bioblitz",
                 "BioBlitz / Field Event",
+                187,
             ),
-            value(
+            orrery(
                 ChoiceList::EventFormat,
                 "talk-science-cafe",
-                "Lecture / Presentation",
+                "Talks and presentations",
+                193,
             ),
         ]);
-        let mut event = EventAll::default();
-
-        let read = ScannerChoices::read(&lists, &names(&["bioblitz", "Talk/Science Cafe"]), "e");
-        read.apply(&mut event);
-
-        check!(event.formats == slugs(&["bioblitz", "talk-science-cafe"]));
+        for given in [
+            &["bioblitz", "Talk/Science Cafe"][..],
+            &["Hands-on Citizen Science", "Lecture / Presentation"],
+            &["BioBlitz / Field Event", "talks and presentations"],
+        ] {
+            let mut event = EventAll::default();
+            ScannerChoices::read(&lists, &names(given), "e").apply(&mut event);
+            check!(
+                event.formats == slugs(&["nature-monitoring", "talk-science-cafe"]),
+                "{given:?}"
+            );
+        }
     }
 
     #[test]
-    fn a_program_renamed_to_darlenes_label_is_found_by_its_old_name() {
+    fn a_renamed_or_merged_program_is_found_by_an_old_name() {
         let lists = ChoiceLists::of([
-            value(
+            orrery(
                 ChoiceList::EventProgram,
                 "do-nasa-science-live",
                 "Do NASA Science LIVE!",
+                458,
             ),
-            value(
+            orrery(
                 ChoiceList::EventProgram,
                 "scistarter-library-network",
-                "Hosted by a Library",
+                "Library events",
+                462,
             ),
-            value(
+            orrery(
                 ChoiceList::EventProgram,
                 "ambassador",
-                "Hosted by a SciStarter Ambassador or Champion",
+                "Ambassador / Champion events",
+                424,
+            ),
+            merged(
+                ChoiceList::EventProgram,
+                "professional-development-for-ambassadors-or-champions",
+                "Professional Development for Ambassadors or Champions",
+                495,
             ),
         ]);
         let mut event = EventAll::default();
@@ -545,7 +558,8 @@ mod tests {
             &names(&[
                 "Do NASA Science Live",
                 "scistarter library network",
-                "Ambassador",
+                "Hosted by a SciStarter Ambassador or Champion",
+                "Professional Development for Ambassadors or Champions",
             ]),
             "e",
         );
@@ -559,6 +573,29 @@ mod tests {
                     "scistarter-library-network"
                 ])
         );
+    }
+
+    /// The venue Library was merged into the program Library events.
+    #[test]
+    fn a_type_merged_into_another_list_is_picked_there() {
+        let lists = ChoiceLists::of([
+            merged(ChoiceList::EventVenue, "library", "Library", 406),
+            orrery(
+                ChoiceList::EventProgram,
+                "scistarter-library-network",
+                "Library events",
+                462,
+            ),
+        ]);
+        let mut event = EventAll {
+            venues: slugs(&["library"]),
+            ..Default::default()
+        };
+
+        ScannerChoices::read(&lists, &names(&["library"]), "e").apply(&mut event);
+
+        check!(event.venues.is_empty());
+        check!(event.programs == slugs(&["scistarter-library-network"]));
     }
 
     #[test]

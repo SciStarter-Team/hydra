@@ -173,6 +173,27 @@ fn keywords_must_all_appear() {
     check!(query.fts_term(PhraseMatch::Prefix) == r#""bird"* AND "migration"*"#);
 }
 
+#[test]
+fn a_phrase_with_synonyms_matches_any_of_them() {
+    let query = FinderQuery {
+        phrase: "Osher".into(),
+        ..FinderQuery::default()
+    };
+    check!(
+        query.fts_term(PhraseMatch::WholeWord)
+            == r#"(("osher" OR "oshers") OR ("olli" OR "ollis") OR ("lifelong learning" OR "lifelong learnings"))"#
+    );
+    check!(
+        query.fts_term(PhraseMatch::Prefix) == r#"("osher"* OR "olli"* OR "lifelong learning"*)"#
+    );
+
+    let owls = FinderQuery {
+        phrase: "owls".into(),
+        ..FinderQuery::default()
+    };
+    check!(owls.fts_term(PhraseMatch::Prefix) == r#""owl"*"#);
+}
+
 /// Where the searcher stands, in Manhattan.
 const NYC: (f64, f64) = (40.78, -73.97);
 

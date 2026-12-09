@@ -15,6 +15,7 @@ use super::{
     values::{FormValues, List, Text, TextKind},
 };
 use crate::{
+    add::words::{description_missing, image_missing, name_missing},
     api::fields::Kind,
     audience::form::AudienceChoices,
     component::{
@@ -48,6 +49,9 @@ pub fn investigator_field(key: u32) -> String {
 pub fn resource_field(key: u32, part: &str) -> String {
     format!("resources[{key}][{part}]")
 }
+
+/// The earliest and latest years a project can have been completed in.
+pub const COMPLETION_YEARS: std::ops::RangeInclusive<i64> = 1900..=2100;
 
 /// What a link that isn't one is told.
 const NOT_A_LINK: &str = "Enter the whole link, starting with https:// or http://.";
@@ -92,16 +96,83 @@ pub fn check(
     let changed_text = |text: Text| original.changed(values, |v| v.text(text));
     let text = |text: Text| values.text(text).trim();
 
-    // What the project is.
+    // Its name.
     let name_changed = original.changed(values, |v| v.name.trim());
     match NameProblem::of(&values.name, name_changed) {
         None => {}
         Some(problem @ NameProblem::Missing) => {
-            errors.require("name", &problem.message("Enter the project's name."))
+            errors.require("name", &problem.message(name_missing(Described::Project)))
         }
         Some(problem @ NameProblem::TooLong) => {
-            errors.refuse("name", &problem.message("Enter the project's name."))
+            errors.refuse("name", &problem.message(name_missing(Described::Project)))
         }
+    }
+
+    // When and where.
+    let begin_changed = original.changed(values, |v| &v.begin);
+    let end_changed = original.changed(values, |v| &v.end);
+    let begin = date(&values.begin);
+    let end = date(&values.end);
+    if begin_changed && begin.is_err() {
+        errors.refuse("begin", "Enter the date as year, month and day.");
+    }
+    if end_changed && end.is_err() {
+        errors.refuse("end", "Enter the date as year, month and day.");
+    }
+    if let (Ok(Some(begin)), Ok(Some(end))) = (begin, end)
+        && (begin_changed || end_changed)
+        && end < begin
+    {
+        errors.push(FormError::at("end", "The project can't end before it begins.").also("begin"));
+    }
+    if original.changed(values, |v| &v.month_completed)
+        && !matches!(whole(&values.month_completed), Ok(None) | Ok(Some(1..=12)))
+    {
+        errors.refuse("month_completed", "Choose a month.");
+    }
+    if original.changed(values, |v| &v.year_completed)
+        && !match whole(&values.year_completed) {
+            Ok(None) => true,
+            Ok(Some(year)) => COMPLETION_YEARS.contains(&year),
+            Err(()) => false,
+        }
+    {
+        errors.refuse("year_completed", "Choose a year.");
+    }
+    let location_changed = original.changed(values, |v| &v.location_type);
+    if location_changed && values.location_type.is_none() {
+        errors.require("location_type", "Choose where the project can be done.");
+    }
+    if values.location_type == Some(DONE_IN_A_RANGE)
+        && (location_changed || original.changed(values, |v| &v.regions))
+        && values.regions.trim().is_empty()
+    {
+        errors.require("regions", super::AREA_HELP);
+    }
+    // At one place, as an event's: an address or a city, told under the
+    // place search.
+    let place_changed = [Text::LocationName, Text::Address, Text::City]
+        .into_iter()
+        .any(changed_text)
+        || original.changed(values, |v| &v.place_query);
+    if values.location_type == Some(DONE_AT_AN_ADDRESS)
+        && (location_changed || place_changed)
+        && let Some(problem) = missing_place(
+            PlaceGiven {
+                location_name: text(Text::LocationName),
+                address: text(Text::Address),
+                city: text(Text::City),
+                place_query: &values.place_query,
+            },
+            PlaceOf::Project,
+        )
+    {
+        errors.require(Text::Address.name(), &problem);
+    }
+
+    // The project's details.
+    if original.changed(values, |v| &v.image) && values.image.trim().is_empty() {
+        errors.require(ImageUrlInput::NAME, image_missing(Described::Project));
     }
     for (summary, field) in [(Summary::Goal, Text::Goal), (Summary::Task, Text::Task)] {
         if changed_text(field)
@@ -116,10 +187,10 @@ pub fn check(
         }
     }
     if changed_text(Text::Description) && text(Text::Description).is_empty() {
-        errors.require(Text::Description.name(), "Describe the project.");
-    }
-    if original.changed(values, |v| &v.image) && values.image.trim().is_empty() {
-        errors.require(ImageUrlInput::NAME, "Add an image for the project.");
+        errors.require(
+            Text::Description.name(),
+            description_missing(Described::Project),
+        );
     }
 
     // Who can participate.
@@ -130,6 +201,28 @@ pub fn check(
         original.saved().map(|saved| &saved.values.audience),
     );
 
+    // Its links and sign-up.
+    check_texts(
+        &mut errors,
+        values,
+        original,
+        &[Text::Url, Text::SignupUrl, Text::VideoUrl],
+    );
+    let account_text = |account: Account| match account {
+        Account::Facebook => Text::FacebookPage,
+        Account::Instagram => Text::InstagramPage,
+        Account::LinkedIn => Text::LinkedinPage,
+        Account::X => Text::TwitterName,
+    };
+    values
+        .accounts()
+        .check(&mut errors, |account| changed_text(account_text(account)));
+
+    // What it costs.
+    if original.changed(values, |v| &v.total_expense) && amount(&values.total_expense).is_err() {
+        errors.refuse("total_expense", "Enter an amount, such as 12.50.");
+    }
+
     // Taking part.
     if changed_text(Text::HowToJoin) && text(Text::HowToJoin).is_empty() {
         errors.require(Text::HowToJoin.name(), "Explain how to get started.");
@@ -138,11 +231,7 @@ pub fn check(
         &mut errors,
         values,
         original,
-        &[
-            Text::SignupUrl,
-            Text::TrainingMaterials,
-            Text::ClassroomMaterials,
-        ],
+        &[Text::TrainingMaterials, Text::ClassroomMaterials],
     );
     let mut names: Vec<&str> = Vec::new();
     for resource in values.resources.iter().filter(|row| !row.is_blank()) {
@@ -171,69 +260,13 @@ pub fn check(
         }
     }
 
-    // Where and when.
-    let location_changed = original.changed(values, |v| &v.location_type);
-    if location_changed && values.location_type.is_none() {
-        errors.require("location_type", "Choose where the project can be done.");
-    }
-    if values.location_type == Some(DONE_IN_A_RANGE)
-        && (location_changed || original.changed(values, |v| &v.regions))
-        && values.regions.trim().is_empty()
-    {
-        errors.require(
-            "regions",
-            "Mark the project's area on the map, or find it by name.",
-        );
-    }
-    // At one place, as an event's: an address or a city, told under the
-    // place search.
-    let place_changed = [Text::LocationName, Text::Address, Text::City]
-        .into_iter()
-        .any(changed_text)
-        || original.changed(values, |v| &v.place_query);
-    if values.location_type == Some(DONE_AT_AN_ADDRESS)
-        && (location_changed || place_changed)
-        && let Some(problem) = missing_place(
-            PlaceGiven {
-                location_name: text(Text::LocationName),
-                address: text(Text::Address),
-                city: text(Text::City),
-                place_query: &values.place_query,
-            },
-            PlaceOf::Project,
-        )
-    {
-        errors.require(Text::Address.name(), &problem);
-    }
-    let begin_changed = original.changed(values, |v| &v.begin);
-    let end_changed = original.changed(values, |v| &v.end);
-    let begin = date(&values.begin);
-    let end = date(&values.end);
-    if begin_changed && begin.is_err() {
-        errors.refuse("begin", "Enter the date as year, month and day.");
-    }
-    if end_changed && end.is_err() {
-        errors.refuse("end", "Enter the date as year, month and day.");
-    }
-    if let (Ok(Some(begin)), Ok(Some(end))) = (begin, end)
-        && (begin_changed || end_changed)
-        && end < begin
-    {
-        errors.push(FormError::at("end", "The project can't end before it begins.").also("begin"));
-    }
-    if original.changed(values, |v| &v.month_completed)
-        && !matches!(whole(&values.month_completed), Ok(None) | Ok(Some(1..=12)))
-    {
-        errors.refuse("month_completed", "Choose a month.");
-    }
-    if original.changed(values, |v| &v.year_completed)
-        && !matches!(
-            whole(&values.year_completed),
-            Ok(None) | Ok(Some(1900..=2100))
-        )
-    {
-        errors.refuse("year_completed", "Enter a year, such as 2024.");
-    }
+    // What participants need.
+    check_texts(
+        &mut errors,
+        values,
+        original,
+        &[Text::AndroidApp, Text::IosApp],
+    );
 
     // Helping people find it.
     let topics = values.list(List::Topics);
@@ -243,34 +276,6 @@ pub fn check(
         } else if topics_max().is_some_and(|max| max > 0 && topics.len() > max) {
             errors.refuse(List::Topics.name(), &topics_help());
         }
-    }
-
-    // Online.
-    check_texts(
-        &mut errors,
-        values,
-        original,
-        &[
-            Text::Url,
-            Text::BlogUrl,
-            Text::VideoUrl,
-            Text::AndroidApp,
-            Text::IosApp,
-        ],
-    );
-    let account_text = |account: Account| match account {
-        Account::Facebook => Text::FacebookPage,
-        Account::Instagram => Text::InstagramPage,
-        Account::LinkedIn => Text::LinkedinPage,
-        Account::X => Text::TwitterName,
-    };
-    values
-        .accounts()
-        .check(&mut errors, |account| changed_text(account_text(account)));
-
-    // What participants need.
-    if original.changed(values, |v| &v.total_expense) && amount(&values.total_expense).is_err() {
-        errors.refuse("total_expense", "Enter an amount, such as 12.50.");
     }
 
     // Who's behind it.

@@ -820,16 +820,30 @@ pub fn push_event_phrase(
 }
 
 /// `phrase` as an FTS5 query, read as `style` says, matching as `how` says.
+/// A phrase finds what any phrase taken as it is in ([`super::synonyms`]).
 fn fts_term(phrase: &str, style: PhraseStyle, how: PhraseMatch) -> String {
     let words: Vec<&str> = phrase.split_whitespace().collect();
 
     match style {
-        PhraseStyle::Phrase => fts_phrase(&words.join(" "), how),
+        PhraseStyle::Phrase => either(
+            super::synonyms::phrases_for(&words.join(" "))
+                .iter()
+                .map(|phrase| fts_phrase(phrase, how)),
+        ),
         PhraseStyle::AllWords => words
             .iter()
             .map(|word| fts_phrase(word, how))
             .collect::<Vec<_>>()
             .join(" AND "),
+    }
+}
+
+/// An FTS5 query matching any of `alternatives`.
+pub(super) fn either(alternatives: impl Iterator<Item = String>) -> String {
+    let alternatives: Vec<String> = alternatives.collect();
+    match alternatives.as_slice() {
+        [one] => one.clone(),
+        _ => format!("({})", alternatives.join(" OR ")),
     }
 }
 
@@ -1008,8 +1022,7 @@ pub(super) fn done_anywhere() -> String {
 /// Push SQL true when the footprint of `table` lies in the box around
 /// `state`: its point within the box, or its area reaching into it. Exact
 /// tests against the box, so that a sloppy or antimeridian-wide bounding box
-/// can't pull in a region that doesn't reach the state; `ST_MakeValid` keeps
-/// the invalid geometries the data holds from failing the test.
+/// can't pull in a region that doesn't reach the state.
 pub(super) fn push_in_state(qb: &mut QueryBuilder<Sqlite>, table: Located, state: &UsState) {
     let t = table.alias();
     let bbox = state.bbox;
@@ -1032,7 +1045,7 @@ pub(super) fn push_in_state(qb: &mut QueryBuilder<Sqlite>, table: Located, state
     ));
     push_box(qb);
     qb.push(format!(
-        ") = 1) OR ({t}.regions IS NOT NULL AND ST_Intersects(ST_MakeValid({t}.regions), "
+        ") = 1) OR ({t}.regions IS NOT NULL AND ST_Intersects({t}.regions, "
     ));
     push_box(qb);
     qb.push(") = 1)), 0)");
@@ -1162,12 +1175,12 @@ pub(super) fn push_distance(
     }
     qb.push(format!(
         "COALESCE(CASE WHEN {t}.location_type != '{ANYWHERE}' AND {measurable} THEN \
-         ST_Distance(ST_MakeValid({t}.regions), "
+         ST_Distance({t}.regions, "
     ));
     push_search_point(qb, latitude, longitude);
     qb.push(format!(
         ", 1) / 1000.0 + COALESCE((SELECT {online:.1} * s / ({online:.1} + s) \
-         FROM (SELECT SQRT(ST_Area(ST_MakeValid({t}.regions), 1)) / 1000.0 AS s) WHERE s > 0), 0.0) END, \
+         FROM (SELECT SQRT(ST_Area({t}.regions, 1)) / 1000.0 AS s) WHERE s > 0), 0.0) END, \
          CASE WHEN {t}.location_type != '{ANYWHERE}' AND {t}.point IS NOT NULL \
          AND NOT (ST_X({t}.point) = 0 AND ST_Y({t}.point) = 0) THEN ST_Distance({t}.point, "
     ));
@@ -1216,7 +1229,7 @@ fn push_area(qb: &mut QueryBuilder<Sqlite>, state: &UsState) {
         qb.push(format!(
             " THEN {SENTINEL_AREA:.1} \
              WHEN {t}.regions IS NOT NULL THEN CASE WHEN {measurable} \
-               THEN COALESCE(ST_Area(ST_MakeValid({t}.regions), 1), {SENTINEL_AREA:.1}) \
+               THEN COALESCE(ST_Area({t}.regions, 1), {SENTINEL_AREA:.1}) \
                ELSE {SENTINEL_AREA:.1} END \
              WHEN {t}.point IS NOT NULL THEN 0.0 \
              ELSE {SENTINEL_AREA:.1} END"

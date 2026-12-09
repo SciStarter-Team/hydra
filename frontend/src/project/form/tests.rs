@@ -16,7 +16,6 @@ use super::{
     values::{Flag, FormValues, Investigator, List, Reference, Related, Resource, Text},
 };
 use crate::{
-    add::TagInput,
     api::fields::{Fixed, Listing},
     audience::{
         form::{AudienceAnswers, AudienceChoices},
@@ -26,7 +25,7 @@ use crate::{
     component::{
         detail_page::name::NAME_LIMIT,
         floating_field::{FormError, FormErrors},
-        image_field::{ImageField, ImageLayout, ImageUrlInput},
+        image_field::ImageUrlInput,
         location_picker::RegionEditor,
     },
     project::{ProjectStatus, all::ProjectAll, field::ProjectFieldType},
@@ -375,11 +374,11 @@ fn a_new_project_is_asked_what_orrery_asks() {
     let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
     let told = messages(&errors);
     for message in [
-        "Enter the project's name.",
-        "Describe the project.",
-        "Add an image for the project.",
-        "Explain how to get started.",
+        "Enter a name for your project.",
         "Choose where the project can be done.",
+        "Add a cover image for your project.",
+        "Add a description of your project.",
+        "Explain how to get started.",
         "Choose at least one topic.",
         "Enter the contact person's name.",
         "Enter the contact person's email address.",
@@ -387,6 +386,14 @@ fn a_new_project_is_asked_what_orrery_asks() {
     ] {
         check!(told.iter().any(|told| told == message), "{message}");
     }
+    // Told in the order the form asks them.
+    let at = |message: &str| told.iter().position(|told| told == message).unwrap();
+    check!(at("Enter a name for your project.") < at("Choose where the project can be done."));
+    check!(at("Choose where the project can be done.") < at("Add a cover image for your project."));
+    check!(at("Add a cover image for your project.") < at("Add a description of your project."));
+    check!(at("Add a description of your project.") < at("Explain how to get started."));
+    check!(at("Explain how to get started.") < at("Choose at least one topic."));
+    check!(at("Choose at least one topic.") < at("Enter the contact person's name."));
     // All of them are fields left unfilled, which hold the submit button.
     check!(errors.missing() == errors.len());
     check!(problem(&errors, ImageUrlInput::NAME).is_some());
@@ -464,7 +471,7 @@ fn links_addresses_dates_and_numbers_are_checked_as_such() {
     check!(problem(&errors, "end").as_deref() == Some("The project can't end before it begins."));
     check!(problem(&errors, "begin").as_deref() == Some("The project can't end before it begins."));
     check!(problem(&errors, "month_completed").as_deref() == Some("Choose a month."));
-    check!(problem(&errors, "year_completed").as_deref() == Some("Enter a year, such as 2024."));
+    check!(problem(&errors, "year_completed").as_deref() == Some("Choose a year."));
     check!(problem(&errors, "total_expense").as_deref() == Some("Enter an amount, such as 12.50."));
 }
 
@@ -521,13 +528,7 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
     let mut lists = BTreeMap::new();
     for list in List::ALL {
         let options: Vec<CheckboxOption> = match list.listing() {
-            Listing::Vocabulary(vocabulary) => vocabulary
-                .names()
-                .map(|name| CheckboxOption {
-                    value: name.to_string(),
-                    label: name.to_string(),
-                })
-                .collect(),
+            Listing::Vocabulary(vocabulary) => super::vocabulary_options(*list, vocabulary),
             _ => Vec::new(),
         };
         let picked = values.list(*list).iter().cloned().collect();
@@ -552,21 +553,8 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
     };
     FormShell {
         editing,
-        image: ImageField {
-            label: "Image link".to_string(),
-            value: values.image.clone(),
-            credit: Some(String::new()),
-            layout: ImageLayout::Cover,
-            heading: Some("Project image"),
-            required: true,
-            problem: errors.described_by(ImageUrlInput::NAME),
-            errors: Some(errors.clone()),
-            help: None,
-        },
-        tags: TagInput {
-            value: values.tags.clone(),
-            help: TagInput::PROJECT_HELP,
-        },
+        image: super::cover_image(&values, &errors),
+        tags: super::tag_input(&values),
         region: RegionEditor::new("regions", "project-regions", values.regions.clone()),
         errors,
         values,
@@ -622,6 +610,28 @@ fn a_retired_way_of_taking_part_is_kept_but_not_offered() {
 }
 
 #[test]
+fn what_participants_did_is_kept_but_not_asked() {
+    let mut values = filled();
+    values.lists.insert(
+        List::ParticipationTasks,
+        vec!["Joined the project".into(), "Data collection".into()],
+    );
+    let html = shell(&Original::New, values, FormErrors::new())
+        .render_once()
+        .unwrap();
+    check!(html.contains(r#"value="Data collection" checked"#));
+    check!(html.contains(r#"value="Classification / Transcription""#));
+    check!(!html.contains(r#"type="checkbox" name="participation_tasks[]" value="Participated""#));
+    check!(
+        !html
+            .contains(r#"type="checkbox" name="participation_tasks[]" value="Joined the project""#)
+    );
+    check!(html.contains(
+        r#"<input type="hidden" name="participation_tasks[]" value="Joined the project">"#
+    ));
+}
+
+#[test]
 fn each_section_heading_leads_with_its_icon() {
     let html = shell(&Original::New, filled(), FormErrors::new())
         .render_once()
@@ -632,12 +642,115 @@ fn each_section_heading_leads_with_its_icon() {
             .count()
             == 12
     );
-    // Who can participate comes between the project's details and taking
-    // part, as on the event form.
+    // In the event form's order: when and where, what it is, who can take
+    // part, its links, then what it costs, as an event's admission.
     let at = |text: &str| html.find(text).unwrap();
-    check!(at("<span>Project details</span>") < at(">Who can participate?<span"));
-    check!(at(">Who can participate?<span") < at("<span>Taking part</span>"));
+    let order = [
+        "<span>When and where</span>",
+        "<span>Project details</span>",
+        ">Who can participate?<span",
+        "<span>Project links &amp; sign-up</span>",
+        "<span>Total cost to the participant</span>",
+        "<span>Taking part</span>",
+        "<span>What participants need</span>",
+        "<span>Help people discover your project</span>",
+        "<span>Related projects</span>",
+        "<span>Contact information</span>",
+        "<span>Promoting your project</span>",
+        "<span>Reputation and research</span>",
+    ];
+    for pair in order.windows(2) {
+        check!(at(pair[0]) < at(pair[1]), "{} before {}", pair[0], pair[1]);
+    }
+    // Within them, as orrery's form asks.
+    check!(at(r#"name="begin""#) < at(r#"name="location_type""#));
+    check!(at("Project cover image") < at(r#"name="goal""#));
+    check!(at(r#"name="url""#) < at(r#"name="signup_url""#));
+    check!(at(r#"name="topics[]""#) < at(r#"name="tags""#));
     check!(html.contains("What ages is this project suitable for?"));
+    check!(html.contains(r#"<fieldset class="choice-group" data-when="complete">"#));
+    check!(html.contains(r#"<option value="4""#));
+}
+
+#[test]
+fn fixed_lists_are_offered_by_name_unless_their_order_means_something() {
+    let labels = |list: List| match list.listing() {
+        Listing::Vocabulary(vocabulary) => super::vocabulary_options(list, vocabulary)
+            .into_iter()
+            .map(|option| option.label)
+            .collect::<Vec<_>>(),
+        _ => panic!("{} is a fixed list", list.name()),
+    };
+
+    let practices = labels(List::Practices);
+    check!(practices.first().map(String::as_str) == Some("Analyzing and interpreting data"));
+    check!(
+        practices.last().map(String::as_str)
+            == Some("Using mathematics and computational thinking")
+    );
+    // The catch-all comes last.
+    let sponsors = labels(List::Sponsors);
+    check!(sponsors.last().map(String::as_str) == Some("Other/none"));
+    check!(sponsors.first().map(String::as_str) != Some("Other/none"));
+    // Consent, from least to most, as stored.
+    check!(
+        labels(List::DataConsent)
+            == [
+                "Not at all",
+                "Through a generic terms of use agreement",
+                "Through signature of an informed consent form",
+                "Other",
+            ]
+    );
+}
+
+#[test]
+fn the_completion_year_is_picked_latest_first() {
+    let this_year = jiff::Zoned::now().year().to_string();
+    let years = FormShell::completion_years("");
+    check!(years.first() == Some(&this_year));
+    check!(years.last().map(String::as_str) == Some("1900"));
+    check!(years.windows(2).all(|pair| pair[0] > pair[1]));
+
+    // A year saved outside the range is offered where it falls, so an edit
+    // keeps it.
+    let years = FormShell::completion_years("2101");
+    check!(years.first().map(String::as_str) == Some("2101"));
+    check!(years.len() == FormShell::completion_years("").len() + 1);
+    check!(FormShell::completion_years("1999").len() == FormShell::completion_years("").len());
+
+    let mut values = filled();
+    values.status = Some(Fixed::Code(4));
+    values.year_completed = "1999".to_string();
+    let html = shell(&Original::New, values, FormErrors::new())
+        .render_once()
+        .unwrap();
+    check!(html.contains(r#"<select name="year_completed">"#));
+    check!(html.contains(r#"<option value="1999" selected>1999</option>"#));
+}
+
+#[test]
+fn a_saved_blog_is_kept_though_no_longer_asked() {
+    let project = ProjectAll {
+        project_id: Ulid::new(),
+        name: "Fern Watch".to_string(),
+        blog_url: "https://ferns.example.org/blog".to_string(),
+        ..ProjectAll::default()
+    };
+    let original = Original::Saved(Box::new(saved(project)));
+    let values = original.saved().unwrap().values.clone();
+    let html = shell(&original, values, FormErrors::new())
+        .render_once()
+        .unwrap();
+    check!(html.contains(
+        r#"<input type="hidden" name="blog_url" value="https://ferns.example.org/blog">"#
+    ));
+    check!(!html.contains("Project blog"));
+
+    let html = shell(&Original::New, filled(), FormErrors::new())
+        .render_once()
+        .unwrap();
+    check!(!html.contains(r#"name="blog_url""#));
 }
 
 #[test]
@@ -711,7 +824,13 @@ fn every_problem_is_told_under_its_field() {
         "promotion_target",
     ]
     .into_iter()
-    .chain(Text::ALL.iter().map(|text| text.name()))
+    // The blog is kept, not asked for, so nothing is told of it.
+    .chain(
+        Text::ALL
+            .iter()
+            .filter(|text| **text != Text::BlogUrl)
+            .map(|text| text.name()),
+    )
     .chain(List::ALL.iter().map(|list| list.name()));
     let mut missing = Vec::new();
     for control in controls {
@@ -856,7 +975,7 @@ fn where_a_project_is_done_is_asked_as_an_events_place_is() {
     check!(html.contains(r#"value="Fern Hall""#));
     check!(at("Venue &amp; address details") < at("Other location details"));
     check!(html.contains(
-        r#"<p id="project-regions-help" class="field-help">Mark the area on the map.</p>"#
+        r#"<p id="project-regions-help" class="field-help">Mark the area on the map, or find it by name.</p>"#
     ));
 }
 

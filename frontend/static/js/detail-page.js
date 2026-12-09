@@ -40,16 +40,19 @@
   }
 
   // The bar along the window's foot (`data-action-bar`) offers the panel's
-  // button. On a phone it's always shown, from the moment the page opens.
-  // Wider, it's shown while the panel's own button is out of sight, and goes
-  // while it's in sight, so the two are never seen together there: it's
-  // shown (`data-shown`) by sliding into view (pages/detail.css). It comes
-  // `hidden`, which holds
-  // for a bar with nothing to offer and for a visitor without scripts, who
-  // has the panel's button. A swap that puts in new ones (a project's, once
-  // it's joined) has those watched instead, and a bar put in place of one
-  // on show is shown at once, rather than sliding in again.
+  // button where the page is one column, as on a phone or a tablet. On a
+  // phone it's always shown, from the moment the page opens. Wider, it's
+  // shown while the panel's own button is out of sight, and goes while it's
+  // in sight, so the two are never seen together there: it's shown
+  // (`data-shown`) by sliding into view (pages/detail.css). In two columns
+  // (`columns`, as pages/detail.css has them), on a desktop, there's no bar.
+  // It comes `hidden`, which holds there, for a bar with nothing to offer,
+  // and for a visitor without scripts, who has the panel's button. A swap
+  // that puts in new ones (a project's, once it's joined) has those watched
+  // instead, and a bar put in place of one on show is shown at once, rather
+  // than sliding in again.
   var wide = window.matchMedia('(min-width: 768px)');
+  var columns = window.matchMedia('(min-width: 960px)');
   var watching = null;
   var shown = false;
   function watchBar() {
@@ -60,9 +63,11 @@
     var bar = document.querySelector('#detail-page [data-action-bar]');
     if (!bar) return;
     var button = document.querySelector('#detail-page .detail__panel .detail__primary');
-    if (!button || !bar.querySelector('a, button') || (wide.matches && !window.IntersectionObserver)) {
+    if (columns.matches || !button || !bar.querySelector('a, button') ||
+        (wide.matches && !window.IntersectionObserver)) {
       bar.hidden = true;
       shown = false;
+      bar.removeAttribute('data-shown');
       return;
     }
     if (!wide.matches) shown = true;
@@ -88,6 +93,7 @@
     collapse();
     watchBar();
     wide.addEventListener('change', watchBar);
+    columns.addEventListener('change', watchBar);
   }
 
   if (document.readyState === 'loading') {

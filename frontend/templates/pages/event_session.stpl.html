@@ -1,13 +1,14 @@
 <%# One of the dates the event's page lists: `session`, its days, then its
-    hours, unless its days say them. %>
+    hours, unless its days say them. Only the `first` has the calendar and
+    clock icons; the rest line up beside where they are. %>
 <li class="event__session">
   <div class="detail__fact">
-    <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %>
+    <% if first { %><%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %><% } %>
     <span><span class="event__date"><%- session.dates(crate::local_time::TimeFormat::LongDate, self.clocks()) %></span><% if session.is_over(now) { %> <span class="event__over">(ended)</span><% } %></span>
   </div>
   <% if let Some(hours) = session.hours(self.clocks()) { %>
   <div class="detail__fact">
-    <%+ crate::component::line_icon::LineIcon::Clock.with_class("detail__icon") %>
+    <% if first { %><%+ crate::component::line_icon::LineIcon::Clock.with_class("detail__icon") %><% } %>
     <span><%- hours %></span>
   </div>
   <% } %>

@@ -1,4 +1,5 @@
-//! The test databases' projects and events, shared by the finders' tests.
+//! The test databases' projects and events, shared by the finders' tests
+//! and the tests of what is stored with them.
 
 use sqlx::SqlitePool;
 

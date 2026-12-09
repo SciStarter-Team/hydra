@@ -34,14 +34,15 @@ use common::{shared::db, transaction::Immediate};
 pub const MIN_OVERLAP: f64 = 0.005;
 
 /// What the caches were built under, as the region sync records it: the
-/// rule's threshold, and which kinds of footprint they cover.
+/// rule's threshold, which kinds of footprint they cover, and that the
+/// shapes are matched as stored, valid (migration 20261209183336).
 ///
 /// The sync rebuilds the caches whenever this differs from what it last
-/// recorded, so a change to either -- a new [`MIN_OVERLAP`], or a kind of
-/// footprint the caches did not cover before -- fills them without anybody
-/// running anything.
+/// recorded, so a change to any of them -- a new [`MIN_OVERLAP`], a kind of
+/// footprint the caches did not cover before, shapes repaired differently --
+/// fills them without anybody running anything.
 pub fn rule() -> String {
-    format!("{MIN_OVERLAP}; projects, events; global has no footprint")
+    format!("{MIN_OVERLAP}; projects, events; global has no footprint; stored valid")
 }
 
 /// A project's or event's stored location: what it says about where it
@@ -317,7 +318,7 @@ async fn matching_regions(
     Ok(sqlx::query_scalar!(
         r#"
         with footprint as (
-          select MakeValid(?1) as "coverage", ?2 as "pt"
+          select ?1 as "coverage", ?2 as "pt"
         )
         select r."region_id" as "region_id!"
         from footprint, regions r
@@ -542,5 +543,158 @@ mod tests {
     #[test]
     fn without_shapes_there_is_no_footprint() {
         check!(placement(IN_A_RANGE, false, false).footprint().is_none());
+    }
+
+    /// The migration that makes every polygon valid when it is stored.
+    const VALID_POLYGONS: i64 = 20261209183336;
+
+    /// A ring crossing itself: two triangles meeting at (1 1).
+    const BOWTIE: &str = "MULTIPOLYGON(((0 0, 2 2, 2 0, 0 2, 0 0)))";
+    const TWO_TRIANGLES: &str = "MULTIPOLYGON(((1 1, 0 0, 0 2, 1 1)), ((1 1, 2 2, 2 0, 1 1)))";
+
+    /// A ring with no area at all.
+    const FLAT: &str = "MULTIPOLYGON(((0 0, 1 1, 2 2, 0 0)))";
+
+    const SQUARE: &str = "MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)))";
+
+    fn shape(text: &str) -> String {
+        format!("MultiPolygonFromText('{text}', 4326)")
+    }
+
+    /// The shape stored in `column` of the row of `table` whose `key` is
+    /// `id`, as WKT.
+    async fn stored(
+        pool: &sqlx::SqlitePool,
+        table: &str,
+        column: &str,
+        key: &str,
+        id: &str,
+    ) -> Option<String> {
+        // The tests' own fixed SQL.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT AsText({column}) FROM {table} WHERE {key} = ?"
+        )))
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn add_region(pool: &sqlx::SqlitePool, region_id: i64, text: &str) {
+        // The tests' own fixed SQL.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO regions (region_id, name, digest, value) VALUES (?, ?, '', {})",
+            shape(text)
+        )))
+        .bind(region_id)
+        .bind(format!("region {region_id}"))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_polygons_already_stored_are_made_valid() {
+        use crate::search::fixtures::{add_event, add_project};
+
+        let pool = crate::test_db::database(Some(VALID_POLYGONS)).await;
+        add_project(
+            &pool,
+            "bowtie",
+            "Bowtie",
+            &format!("regions = {}", shape(BOWTIE)),
+        )
+        .await;
+        add_project(&pool, "flat", "Flat", &format!("regions = {}", shape(FLAT))).await;
+        add_event(
+            &pool,
+            "bowtie-event",
+            "Bowtie",
+            1,
+            &format!("regions = {}", shape(BOWTIE)),
+        )
+        .await;
+        add_region(&pool, 1, BOWTIE).await;
+
+        crate::test_db::migrate(&pool, |version| version >= VALID_POLYGONS).await;
+
+        let regions = |table, key, id| stored(&pool, table, "regions", key, id);
+        check!(regions("projects", "project_id", "bowtie").await.as_deref() == Some(TWO_TRIANGLES));
+        check!(regions("projects", "project_id", "flat").await == None);
+        check!(
+            regions("events", "event_id", "bowtie-event")
+                .await
+                .as_deref()
+                == Some(TWO_TRIANGLES)
+        );
+        check!(
+            stored(&pool, "regions", "value", "region_id", "1")
+                .await
+                .as_deref()
+                == Some(TWO_TRIANGLES)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_polygon_is_made_valid_whoever_stores_it() {
+        use crate::search::fixtures::{add_event, add_project, update};
+
+        let pool = crate::test_db::database(None).await;
+
+        // Written whole, as the sync and the API do.
+        add_project(
+            &pool,
+            "bowtie",
+            "Bowtie",
+            &format!("regions = {}", shape(BOWTIE)),
+        )
+        .await;
+        add_region(&pool, 1, BOWTIE).await;
+        // Changed afterwards, as an edit does.
+        add_event(
+            &pool,
+            "bowtie-event",
+            "Bowtie",
+            1,
+            &format!("regions = {}", shape(SQUARE)),
+        )
+        .await;
+        update(
+            &pool,
+            "events",
+            "event_id",
+            "bowtie-event",
+            &format!("regions = {}", shape(BOWTIE)),
+        )
+        .await;
+        add_project(&pool, "flat", "Flat", &format!("regions = {}", shape(FLAT))).await;
+        // A valid one is kept exactly as written.
+        add_project(
+            &pool,
+            "square",
+            "Square",
+            &format!("regions = {}", shape(SQUARE)),
+        )
+        .await;
+
+        let regions = |table, key, id| stored(&pool, table, "regions", key, id);
+        check!(regions("projects", "project_id", "bowtie").await.as_deref() == Some(TWO_TRIANGLES));
+        check!(
+            regions("events", "event_id", "bowtie-event")
+                .await
+                .as_deref()
+                == Some(TWO_TRIANGLES)
+        );
+        check!(regions("projects", "project_id", "flat").await == None);
+        check!(
+            regions("projects", "project_id", "square").await.as_deref()
+                == Some("MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)))")
+        );
+        check!(
+            stored(&pool, "regions", "value", "region_id", "1")
+                .await
+                .as_deref()
+                == Some(TWO_TRIANGLES)
+        );
     }
 }

@@ -37,6 +37,7 @@ use crate::project::linked_platform::{NamedAccount, name_account};
 
 pub mod address;
 pub mod event;
+pub mod link;
 pub mod markdown;
 pub mod name;
 pub mod project;

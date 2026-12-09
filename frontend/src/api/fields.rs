@@ -144,11 +144,19 @@ impl Listing {
         self.find_among(lists, item, Offered::Only)
     }
 
-    /// The values `item` names, as [`Listing::find`] finds one, or, where
-    /// it names a retired audience ("Adults", "Families"), the age bands
-    /// that stand for it ([`AgeBands::as_meant`]). Nothing for anything
-    /// else.
+    /// The values `item` names, as [`Listing::find`] finds one; or, where it
+    /// names a value orrery merged into another (an event type, core 0320),
+    /// the one it became ([`ChoiceLists::merged_into`]), offered or not
+    /// yet deprecated here; or, where it names a retired audience
+    /// ("Adults", "Families"), the age bands that stand for it
+    /// ([`AgeBands::as_meant`]). Nothing for anything else.
     fn find_meant(self, lists: &ChoiceLists, item: &Value) -> Vec<Picked> {
+        if let Some(Picked::Choice(value)) = self.find_among(lists, item, Offered::OrNot)
+            && let Some(into) = lists.merged_into(&value)
+            && self.lists().contains(&into.list)
+        {
+            return vec![Picked::Choice(into.clone())];
+        }
         if let Some(found) = self.find(lists, item) {
             return vec![found];
         }
@@ -938,6 +946,76 @@ mod tests {
         let mut tags: Vec<String> = tags.into_iter().map(String::from).collect();
         tags.sort();
         tags
+    }
+
+    /// The event types as orrery's core 0320 left them: BioBlitz and the
+    /// venue Library merged into Hands-on activities and the program
+    /// Library events, the latter not yet deprecated in the copy here.
+    fn event_types() -> ChoiceLists {
+        let mut bioblitz = ChoiceValue::sample(
+            ChoiceList::EventFormat,
+            "bioblitz",
+            "BioBlitz / Field Event",
+            Some(187),
+        );
+        bioblitz.deprecated = Some(TimeString::now());
+        ChoiceLists::of([
+            ChoiceValue::sample(
+                ChoiceList::EventFormat,
+                "nature-monitoring",
+                "Hands-on Citizen Science",
+                Some(404),
+            ),
+            bioblitz,
+            ChoiceValue::sample(
+                ChoiceList::EventProgram,
+                "scistarter-library-network",
+                "Library events",
+                Some(462),
+            ),
+            ChoiceValue::sample(ChoiceList::EventVenue, "library", "Library", Some(406)),
+        ])
+    }
+
+    fn slugs_meant(from: Listing, lists: &ChoiceLists, item: Value) -> Vec<String> {
+        from.find_meant(lists, &item)
+            .into_iter()
+            .map(|picked| match picked {
+                Picked::Choice(value) => value.slug,
+                Picked::Entry(_, name) => name.to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_event_type_merged_into_another_is_the_one_it_became() {
+        let lists = event_types();
+        for sent in [
+            json!(187),
+            json!("187"),
+            json!("BioBlitz"),
+            json!("bioblitz / field event"),
+        ] {
+            check!(
+                slugs_meant(Listing::EventTypes, &lists, sent.clone()) == ["nature-monitoring"],
+                "{sent}"
+            );
+        }
+        // Whatever the copy here has called it yet.
+        for sent in [json!("Hands-on activities"), json!("Nature monitoring")] {
+            check!(slugs_meant(Listing::EventTypes, &lists, sent) == ["nature-monitoring"]);
+        }
+        for sent in [json!(406), json!("Library"), json!("Hosted by a Library")] {
+            check!(
+                slugs_meant(Listing::EventTypes, &lists, sent.clone())
+                    == ["scistarter-library-network"],
+                "{sent}"
+            );
+        }
+        // A field of the venues alone can't pick the program it became.
+        check!(
+            slugs_meant(Listing::Choice(ChoiceList::EventVenue), &lists, json!(406)) == ["library"]
+        );
     }
 
     #[test]

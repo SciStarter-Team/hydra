@@ -33,7 +33,7 @@ pub const EVERYONE_WELCOME: &str = "Open to everyone";
 
 /// The answer that it's meant for specific audiences, which are then chosen
 /// ([`GROUPS_LEGEND`]) or described ([`DETAILS_LABEL`]).
-pub const SPECIFIC_AUDIENCES: &str = "Specific audiences";
+pub const SPECIFIC_AUDIENCES: &str = "For a specific audience";
 
 /// The question of which audiences it's for.
 pub const GROUPS_LEGEND: &str = "Which audiences?";
@@ -45,14 +45,16 @@ pub const GROUPS_HELP: &str = "Select all that apply, or describe your audience 
 pub const AGES_HELP: &str = "Select all that apply.";
 
 /// The title of more about who it's for (`limited_to`).
-pub const DETAILS_LABEL: &str = "Additional audience details";
+pub const DETAILS_LABEL: &str = "Audience details";
 
 /// The help under more about who it's for: what it may say, which is too
-/// long for the field to show while it's empty on a phone.
-pub const DETAILS_HELP: &str = "Optional. Exact age limits, who belongs, or who else is welcome, such as children accompanied by an adult.";
+/// long for the field to show while it's empty on a phone. It's needed for
+/// specific audiences, which it describes, and the form says so when it's
+/// missing.
+pub const DETAILS_HELP: &str = "Say who can take part. Include any professional roles, membership requirements, or age limits the question below doesn't cover.";
 
 /// What the field for more about who it's for shows while it's empty.
-pub const DETAILS_HINT: &str = "e.g., Members only, others welcome";
+pub const DETAILS_HINT: &str = "e.g., Girl Scout members ages 13 and older";
 
 /// The problem with "Other" chosen and not described.
 pub const OTHER_MISSING: &str = "Say who the other audience is.";
@@ -61,7 +63,7 @@ pub const OTHER_MISSING: &str = "Say who the other audience is.";
 /// orrery's `LIMITED_TO_LIMIT`.
 pub const DETAILS_LIMIT: usize = 140;
 
-/// The question of the ages it suits, asked of everything, whoever it's for.
+/// The question of the ages it suits, asked only for specific audiences.
 pub fn ages_legend(of: Described) -> &'static str {
     match of {
         Described::Event => "What ages is this event suitable for?",
@@ -83,6 +85,15 @@ pub fn audience_missing(of: Described) -> &'static str {
     match of {
         Described::Event => "Choose who the event is for, or describe them here.",
         Described::Project => "Choose who the project is for, or describe them here.",
+    }
+}
+
+/// The problem with specific audiences that aren't described, where they
+/// aren't chosen from a list ([`form::OFFER_GROUPS`]).
+pub fn audience_undescribed(of: Described) -> &'static str {
+    match of {
+        Described::Event => "Describe who the event is for.",
+        Described::Project => "Describe who the project is for.",
     }
 }
 

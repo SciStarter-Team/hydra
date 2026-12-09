@@ -1,0 +1,94 @@
+//! A link on a project's or an event's page, or a name with nowhere to go
+//! (orrery's `detail::Link`), and the row of chips their choices and tags
+//! are shown as.
+
+use sailfish::TemplateOnce;
+
+use crate::search::link::FinderLink;
+
+/// A link, or a name with nowhere to go.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    pub text: String,
+    pub to: Option<To>,
+}
+
+impl Link {
+    pub fn site(text: &str, path: &str) -> Link {
+        Link {
+            text: text.to_owned(),
+            to: Some(To::Site(path.to_owned())),
+        }
+    }
+
+    pub fn elsewhere(text: &str, url: &str) -> Link {
+        Link {
+            text: text.to_owned(),
+            to: Some(To::Elsewhere(url.to_owned())),
+        }
+    }
+
+    /// Choices, each a link to what the finder finds with it.
+    pub fn in_finder(links: &[FinderLink]) -> Vec<Link> {
+        links
+            .iter()
+            .map(|link| Link::site(&link.name, &link.path))
+            .collect()
+    }
+
+    /// Tags, which go nowhere.
+    pub fn tags(tags: &[String]) -> Vec<Link> {
+        tags.iter()
+            .map(|tag| Link {
+                text: tag.clone(),
+                to: None,
+            })
+            .collect()
+    }
+}
+
+/// Where a link goes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum To {
+    /// A page on this site, by its path, opened in place.
+    Site(String),
+
+    /// A page elsewhere, opened in a new tab.
+    Elsewhere(String),
+
+    /// The project's own site, opened in a new tab: following it counts as
+    /// a visit to the project.
+    Visit(String),
+
+    /// A file, to download.
+    Download(String),
+}
+
+/// A row's chips (Darlene, Dec 2026): links as the design guide's small
+/// buttons, and names that go nowhere, such as tags, as quieter chips of
+/// the same size.
+#[derive(TemplateOnce)]
+#[template(path = "component/chips.stpl.html")]
+pub struct Chips<'a> {
+    pub chips: &'a [Link],
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+
+    use super::*;
+    use crate::{choice::ChoiceList, search::link::tests::event_link};
+
+    #[test]
+    fn choices_are_buttons_and_tags_are_quieter() {
+        let mut chips =
+            Link::in_finder(&[event_link(ChoiceList::Topic, "space", "Astronomy & Space")]);
+        chips.extend(Link::tags(&["night".into()]));
+        let html = Chips { chips: &chips }.render_once().unwrap();
+        check!(
+            html.trim()
+                == r#"<ul class="detail__chips"><li><a class="detail__small-button" href="/events?topic=space">Astronomy &amp; Space</a></li><li><span class="detail__tag">night</span></li></ul>"#
+        );
+    }
+}

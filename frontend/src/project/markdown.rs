@@ -12,12 +12,13 @@ use jiff::Timestamp;
 use super::{
     detail::{Opening, ProjectDetail},
     linked_platform::PlatformCopy,
-    rows::{Link, Shown, To},
+    rows::Shown,
 };
 use crate::{
     audience::DETAILS_LABEL,
     component::detail_page::{
         ReviewForDisplay,
+        link::{Link, To},
         markdown::{SUFFIX, autolink, destination, inline, site},
     },
 };
@@ -223,7 +224,7 @@ fn write_page(
                     "- **{label}:** {}",
                     markdown.split_whitespace().collect::<Vec<_>>().join(" ")
                 )?,
-                Shown::Links(links) => writeln!(
+                Shown::Links(links) | Shown::Chips(links) => writeln!(
                     page,
                     "- **{label}:** {}",
                     links.iter().map(link).collect::<Vec<_>>().join(", ")
@@ -337,12 +338,12 @@ Only classifications made after connecting can be credited.
 
 ## More about the project
 
+- **Project webpage:** [Artifact InSPECtor](<https://www.zooniverse.org/projects/inspector>)
+- **How-to video:** [How to do Artifact InSPECtor](<https://example.org/video>)
 - **How long each time:** Fifteen minutes
+- **Materials and instruments:** An internet-connected computer, tablet, or smartphone
 - **Topics:** [Physics](<{site}/finder?topic=physics>), [Astronomy & Space](<{site}/finder?topic=astronomy-space>)
 - **Tags:** nasa, universe
-- **Project website:** [Artifact InSPECtor](<https://www.zooniverse.org/projects/inspector>)
-- **How-to video:** [How to do Artifact InSPECtor](<https://example.org/video>)
-- **Materials and instruments:** An internet-connected computer, tablet, or smartphone
 - **Last updated:** September 30, 2026
 
 ## Reviews (1)

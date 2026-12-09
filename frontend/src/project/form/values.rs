@@ -16,6 +16,7 @@ use serde::Deserialize;
 use crate::{
     api::fields::{Fixed, Listing, posted_answer},
     audience::{AgeBands, form::AudienceAnswers},
+    choice::order::Order,
     contact::FlatContacts,
     project::{ProjectStatus, all::ProjectAll, record, reference::ReferenceType},
     schema::fields::{
@@ -294,6 +295,32 @@ impl List {
             .field(self.name())
             .and_then(|field| field.kind.listing())
             .unwrap_or_else(|| panic!("{} is a listed project field", self.name()))
+    }
+
+    /// The order the form offers its values in: a list staff keep in its
+    /// own list order ([`ChoiceList::order`](crate::choice::ChoiceList::order)),
+    /// and a fixed list as orrery's project form offers it, by name, but for
+    /// the data's consent and aggregation, whose order means something.
+    pub fn order(self) -> Order {
+        match self.listing() {
+            Listing::Choice(list) => list.order(),
+            _ => match self {
+                List::DataConsent | List::DataAggregation => Order::Stored,
+                _ => Order::ByName,
+            },
+        }
+    }
+
+    /// The ids of its fixed list's values that record what a participant
+    /// did, which affiliate projects send, rather than describe the project
+    /// (Daniel, Dec 2026; orrery's `recorded_not_asked`): "Joined the
+    /// project" and "Participated". The form never offers them, but one
+    /// saved with them keeps them, as it keeps any value it doesn't offer.
+    pub fn recorded_not_asked(self) -> &'static [i64] {
+        match self {
+            List::ParticipationTasks => &[194, 202],
+            _ => &[],
+        }
     }
 
     /// What `project` picks from it, as the form submits picks: a list

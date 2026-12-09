@@ -5,8 +5,13 @@
 
 use super::detail::ProjectDetail;
 use crate::{
-    component::detail_page::long_date,
-    search::{link::FinderLink, projects::filter_path},
+    add::words::webpage_label,
+    component::detail_page::{
+        link::{Link, To},
+        long_date,
+    },
+    rewrite::Described,
+    search::projects::filter_path,
 };
 
 /// A row: what it is, and the project's answer.
@@ -31,6 +36,9 @@ pub enum Shown {
     /// Links in a line, between commas.
     Links(Vec<Link>),
 
+    /// Choices and tags, as chips ([`Chips`](crate::component::detail_page::link::Chips)).
+    Chips(Vec<Link>),
+
     /// Links, or names without one, a line each.
     List(Vec<Link>),
 
@@ -40,56 +48,6 @@ pub enum Shown {
     /// The day the page last changed, which staff can open the history of
     /// the edits to.
     LastChanged(String),
-}
-
-/// A link, or a name with nowhere to go.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Link {
-    pub text: String,
-    pub to: Option<To>,
-}
-
-/// Where a link goes.
-#[derive(Debug, Clone, PartialEq)]
-pub enum To {
-    /// A page on this site, by its path, opened in place.
-    Site(String),
-
-    /// A page elsewhere, opened in a new tab.
-    Elsewhere(String),
-
-    /// The project's own site, opened in a new tab: following it counts as
-    /// a visit to the project.
-    Visit(String),
-
-    /// A file, to download.
-    Download(String),
-}
-
-impl Link {
-    fn site(text: &str, path: &str) -> Link {
-        Link {
-            text: text.to_owned(),
-            to: Some(To::Site(path.to_owned())),
-        }
-    }
-
-    fn elsewhere(text: &str, url: &str) -> Link {
-        Link {
-            text: text.to_owned(),
-            to: Some(To::Elsewhere(url.to_owned())),
-        }
-    }
-}
-
-/// Choices, each a link to what the finder finds with it.
-fn in_finder(links: &[FinderLink]) -> Shown {
-    Shown::Links(
-        links
-            .iter()
-            .map(|link| Link::site(&link.name, &link.path))
-            .collect(),
-    )
 }
 
 /// A cost in US dollars, which the form asks for: thousands set apart, and
@@ -117,7 +75,52 @@ impl ProjectDetail {
         let mut rows: Vec<Row> = Vec::new();
         let mut row = |label: &'static str, value: Shown| rows.push(Row { label, value });
 
-        // Taking part; who can is told with where, over the description.
+        // When and where; who can take part is told with where, over the
+        // description.
+        if !self.ways.is_empty() {
+            row(
+                "How people take part",
+                Shown::Chips(
+                    self.ways
+                        .iter()
+                        .map(|way| Link {
+                            text: way.name.to_owned(),
+                            to: way.filter.map(|filter| To::Site(filter_path(filter))),
+                        })
+                        .collect(),
+                ),
+            );
+        }
+
+        // Its links.
+        if let Some(url) = &self.url {
+            row(
+                webpage_label(Described::Project),
+                Shown::Links(vec![Link {
+                    text: self.name.clone(),
+                    to: Some(To::Visit(url.clone())),
+                }]),
+            );
+        }
+        if !self.social.is_empty() {
+            row(
+                "Social media",
+                Shown::Links(
+                    self.social
+                        .iter()
+                        .map(|social| Link::elsewhere(social.network, &social.url))
+                        .collect(),
+                ),
+            );
+        }
+        if let (Some((_, url)), Some(text)) = (&self.video, self.video_text()) {
+            row(
+                "How-to video",
+                Shown::Links(vec![Link::elsewhere(&text, url)]),
+            );
+        }
+
+        // Taking part.
         if !self.frequency.is_empty() {
             row(
                 "How often to take part",
@@ -151,61 +154,6 @@ impl ProjectDetail {
             );
         }
 
-        // Where.
-        if !self.ways.is_empty() {
-            row(
-                "How people take part",
-                Shown::Links(
-                    self.ways
-                        .iter()
-                        .map(|way| Link {
-                            text: way.name.to_owned(),
-                            to: way.filter.map(|filter| To::Site(filter_path(filter))),
-                        })
-                        .collect(),
-                ),
-            );
-        }
-
-        // Helping people discover it.
-        if !self.topics.is_empty() {
-            row("Topics", in_finder(&self.topics));
-        }
-        if !self.tags.is_empty() {
-            row("Tags", Shown::Text(self.tags.join(", ")));
-        }
-        if !self.activities.is_empty() {
-            row("Related activities", in_finder(&self.activities));
-        }
-
-        // The project online.
-        if let Some(url) = &self.url {
-            row(
-                "Project website",
-                Shown::Links(vec![Link {
-                    text: self.name.clone(),
-                    to: Some(To::Visit(url.clone())),
-                }]),
-            );
-        }
-        if !self.social.is_empty() {
-            row(
-                "Social media",
-                Shown::Links(
-                    self.social
-                        .iter()
-                        .map(|social| Link::elsewhere(social.network, &social.url))
-                        .collect(),
-                ),
-            );
-        }
-        if let (Some((_, url)), Some(text)) = (&self.video, self.video_text()) {
-            row(
-                "How-to video",
-                Shown::Links(vec![Link::elsewhere(&text, url)]),
-            );
-        }
-
         // What participants need.
         if let Some(expense) = self.total_expense {
             row(
@@ -236,6 +184,20 @@ impl ProjectDetail {
         }
         if !self.special_skills.is_empty() {
             row("Special skills", Shown::Text(self.special_skills.clone()));
+        }
+
+        // Helping people discover it.
+        if !self.topics.is_empty() {
+            row("Topics", Shown::Chips(Link::in_finder(&self.topics)));
+        }
+        if !self.activities.is_empty() {
+            row(
+                "Related activities",
+                Shown::Chips(Link::in_finder(&self.activities)),
+            );
+        }
+        if !self.tags.is_empty() {
+            row("Tags", Shown::Chips(Link::tags(&self.tags)));
         }
 
         // Related projects.
@@ -346,17 +308,17 @@ mod tests {
         check!(
             labels(&rows)
                 == vec![
+                    "How people take part",
+                    "Project webpage",
+                    "How-to video",
                     "How often to take part",
                     "How long each time",
                     "Difficulty",
                     "Additional resources",
-                    "How people take part",
-                    "Topics",
-                    "Tags",
-                    "Project website",
-                    "How-to video",
                     "Total cost to the participant",
                     "Materials and instruments",
+                    "Topics",
+                    "Tags",
                     "Connected projects",
                     "Media mentions and publications",
                     "Last updated",
@@ -370,7 +332,7 @@ mod tests {
         };
         check!(
             value("How people take part")
-                == Some(Shown::Links(vec![
+                == Some(Shown::Chips(vec![
                     Link {
                         text: "Virtual".into(),
                         to: Some(To::Site("/finder?filters=1".into())),

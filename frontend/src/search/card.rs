@@ -281,7 +281,7 @@ async fn distances_in(
         ));
         push_search_point(&mut qb, point.latitude, point.longitude);
         qb.push(format!(
-            ", 1) / 1000.0 WHEN {} THEN ST_Distance(ST_MakeValid({alias}.regions), ",
+            ", 1) / 1000.0 WHEN {} THEN ST_Distance({alias}.regions, ",
             measurable_footprint(located)
         ));
         push_search_point(&mut qb, point.latitude, point.longitude);

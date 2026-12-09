@@ -19,11 +19,12 @@ pub mod pager;
 pub mod params;
 pub mod projects;
 pub mod query;
+mod synonyms;
 pub mod view;
 pub mod when;
 
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 
 /// A search result for public entity search
 #[derive(Debug, Clone)]
@@ -76,6 +77,16 @@ pub fn fts5_prefix_query(input: &str) -> String {
     format!("\"{}\"*", escaped)
 }
 
+/// What the site's search looks for when `input` is typed: it as a prefix
+/// ([`fts5_prefix_query`]), or any phrase taken as it ([`synonyms`]).
+fn site_search_query(input: &str) -> String {
+    query::either(
+        synonyms::phrases_for(input.trim())
+            .iter()
+            .map(|phrase| fts5_prefix_query(phrase)),
+    )
+}
+
 /// Whether an `entities_fts` match is in the entity's name: bm25 counting only
 /// the title column is negative exactly when the title matched. Name matches
 /// rank ahead of matches found only in the rest of the text, as on orrery.
@@ -93,7 +104,7 @@ pub async fn search_entities(query: &str) -> Result<Vec<SearchResult>, Error> {
     }
 
     // Use FTS5 MATCH with prefix search
-    let search_term = fts5_prefix_query(query);
+    let search_term = site_search_query(query);
 
     // This selects columns directly from an FTS5 virtual table. The compile-time
     // `query!` macro cannot describe FTS5 virtual-table columns under sqlx 0.9
@@ -210,7 +221,7 @@ mod tests {
     }
 
     /// A scratch database with the columns `entities_fts_documents` reads and
-    /// the index, view and triggers as the migration that defines them leaves
+    /// the index, view and triggers as the migrations that define them leave
     /// them.
     async fn fts_database() -> SqlitePool {
         let pool = SqlitePoolOptions::new()
@@ -226,7 +237,16 @@ mod tests {
                  search_terms TEXT DEFAULT '', tags_text TEXT DEFAULT '', url TEXT DEFAULT '');
              CREATE TABLE events (event_id TEXT, name TEXT, presenter TEXT DEFAULT '',
                  entirely_online INTEGER DEFAULT 0, location_name TEXT DEFAULT '',
-                 description TEXT DEFAULT '', tags_text TEXT DEFAULT '');
+                 description TEXT DEFAULT '', tags_text TEXT DEFAULT '',
+                 limited_to TEXT NOT NULL DEFAULT '');
+             CREATE TABLE choice_assignments (target TEXT, list TEXT, value TEXT);
+             CREATE TABLE choice_values (list TEXT, slug TEXT, name TEXT, position INTEGER);
+             CREATE VIEW choice_names (target, list, value, name, position) AS
+                 SELECT a.target, a.list, a.value, v.name, v.position
+                 FROM choice_assignments a
+                 JOIN choice_values v ON v.list = a.list AND v.slug = a.value;
+             CREATE VIEW event_type_lists (list, rank) AS
+                 VALUES ('EventFormat', 0), ('EventProgram', 1), ('EventVenue', 2);
              CREATE TABLE pagecontent (pagecontent_id TEXT, content BLOB, name TEXT, kind TEXT);
              CREATE VIRTUAL TABLE entities_fts USING fts5(
                  slug UNINDEXED, entity_type UNINDEXED, entity_id UNINDEXED, title, summary);",
@@ -235,12 +255,14 @@ mod tests {
         .await
         .unwrap();
 
-        sqlx::raw_sql(include_str!(
-            "../migrations/20261029192813_entities_fts_documents.sql"
-        ))
-        .execute(&pool)
-        .await
-        .unwrap();
+        for migration in [
+            include_str!("../migrations/20261029192813_entities_fts_documents.sql"),
+            include_str!(
+                "../migrations/20261209112705_entities_fts_event_audience_and_choices.sql"
+            ),
+        ] {
+            sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+        }
 
         pool
     }
@@ -271,6 +293,65 @@ mod tests {
             .fetch_all(pool)
             .await
             .unwrap()
+    }
+
+    /// The site's search finds what any phrase taken as the one typed is
+    /// in; other lookups take what's typed literally.
+    #[tokio::test]
+    async fn the_site_search_finds_synonyms() {
+        let pool = fts_database().await;
+        add_project(&pool, "olli", "OLLI Stargazers", "", "").await;
+        add_project(&pool, "osher", "Osher Moths", "", "").await;
+        add_project(&pool, "owls", "Owl Watch", "", "").await;
+        assert_eq!(
+            fts_matches(&pool, &super::site_search_query("osher")).await,
+            ["olli", "osher"]
+        );
+        assert_eq!(
+            fts_matches(&pool, &super::fts5_prefix_query("osher")).await,
+            ["osher"]
+        );
+        assert_eq!(
+            fts_matches(&pool, &super::site_search_query("owl")).await,
+            ["owls"]
+        );
+    }
+
+    /// An event is found by more about who it's for, and by the names of
+    /// its event types and topics, which follow its picks and their names.
+    #[tokio::test]
+    async fn an_event_is_found_by_its_audience_types_and_topics() {
+        let pool = fts_database().await;
+        sqlx::raw_sql(
+            "INSERT INTO choice_values VALUES ('EventFormat', 'hands-on', 'Hands-on Citizen Science', 1),
+                                              ('Topic', 'birds', 'Birds', 1),
+                                              ('Activity', 'hiking', 'Hiking', 1);
+             INSERT INTO events (event_id, name, limited_to) VALUES ('owl', 'Owl Prowl', 'Girl Scout troops');
+             INSERT INTO entities (slug, kind, target) VALUES ('owl-prowl', 'Event', 'owl');
+             INSERT INTO choice_assignments VALUES ('owl', 'EventFormat', 'hands-on'),
+                                                   ('owl', 'Topic', 'birds'),
+                                                   ('owl', 'Activity', 'hiking');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for term in ["troops", "birds", "\"citizen science\""] {
+            assert_eq!(fts_matches(&pool, term).await, ["owl-prowl"], "{term}");
+        }
+        // Only an event's types and topics are its words.
+        assert!(fts_matches(&pool, "hiking").await.is_empty());
+
+        sqlx::raw_sql(
+            "UPDATE choice_values SET name = 'Hands-on activities' WHERE slug = 'hands-on';
+             DELETE FROM choice_assignments WHERE list = 'Topic';",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(fts_matches(&pool, "activities").await, ["owl-prowl"]);
+        assert!(fts_matches(&pool, "\"citizen science\"").await.is_empty());
+        assert!(fts_matches(&pool, "birds").await.is_empty());
     }
 
     #[tokio::test]

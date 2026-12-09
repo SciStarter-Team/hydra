@@ -163,11 +163,10 @@ impl FormShell {
             value: values.image.clone(),
             credit: Some(values.image_credit.clone()),
             layout: ImageLayout::Cover,
-            heading: Some("Event cover image"),
+            heading: Some(crate::add::words::image_label(Described::Event)),
             required: true,
             problem: errors.described_by(ImageUrlInput::NAME),
             errors: Some(errors.clone()),
-            help: None,
         };
         // Whether the event is online, and the kind of venue it's held at,
         // are asked with its location, and who it's for in a section of its
@@ -200,7 +199,7 @@ impl FormShell {
         ];
         let tags = TagInput {
             value: values.tags.clone(),
-            help: TagInput::EVENT_HELP,
+            help: crate::add::words::tags_help(Described::Event),
         };
 
         // An exchange is a new event's alone.

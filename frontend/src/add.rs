@@ -1,3 +1,5 @@
+pub mod words;
+
 use poem::{
     IntoResponse, Response, handler,
     session::Session,
@@ -75,16 +77,6 @@ pub(crate) struct TagInput {
     pub(crate) value: String,
     /// What the tags are for, under the field.
     pub(crate) help: &'static str,
-}
-
-impl TagInput {
-    /// What a project's tags are for, as orrery's project form says it.
-    pub(crate) const PROJECT_HELP: &'static str = "Add keywords that help people find your project, such as birds, water quality, or astronomy. Press Enter or type a comma after each one. They're shown on your project's page.";
-    /// What an event's tags are for, as orrery's event form says it.
-    pub(crate) const EVENT_HELP: &'static str = "Add keywords that help people find your event, such as birds, stargazing, or water quality. Press Enter or type a comma after each one.";
-    /// What the field that adds a tag shows while it's empty: one not
-    /// among those either help names.
-    pub(crate) const HINT: &'static str = "e.g., pollinators";
 }
 
 // ---------------------------------------------------------------------------

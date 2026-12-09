@@ -284,6 +284,70 @@ fn orrerys_addresses_still_ask_for_the_same() {
 }
 
 #[test]
+fn in_person_anywhere_lists_everything_but_the_virtual() {
+    let given = search("where=in-person");
+    check!(given.whereabouts == Whereabouts::InPerson);
+    check!(given.sections() == vec![Section::Held, Section::Anywhere]);
+    check!(given.heading() == "In-person events in all locations");
+    check!(search_address(&given, 1) == format!("{PATH}?where=in-person"));
+    check!(chips(&given, &lists())[0].label == "In person anywhere");
+
+    check!(search("where=in-person&list=in-person").sections() == vec![Section::Held]);
+    check!(
+        search("where=in-person&list=virtual").sections() == vec![Section::Held, Section::Anywhere]
+    );
+}
+
+#[test]
+fn the_days_chosen_read_back_from_the_address() {
+    let given = search("when=dates&from=2027-04-10&to=2027-04-03");
+    check!(search_address(&given, 1) == format!("{PATH}?when=dates&from=2027-04-03&to=2027-04-10"));
+    check!(chips(&given, &lists())[0].label == "Apr 3 – 10, 2027");
+}
+
+/// Links made before orrery's core 0320 merged some event types into
+/// others ask for the ones they became, once each.
+#[test]
+fn a_merged_type_asks_for_the_type_it_became() {
+    let lists = ChoiceLists::of([
+        ChoiceValue::sample(
+            ChoiceList::EventFormat,
+            "nature-monitoring",
+            "Hands-on activities",
+            Some(404),
+        ),
+        ChoiceValue::sample(
+            ChoiceList::EventFormat,
+            "bioblitz",
+            "BioBlitz / Field Event",
+            Some(187),
+        ),
+        ChoiceValue::sample(
+            ChoiceList::EventProgram,
+            "scistarter-library-network",
+            "Library events",
+            Some(462),
+        ),
+        ChoiceValue::sample(ChoiceList::EventVenue, "library", "Library", Some(406)),
+    ]);
+    let search = |query| EventSearch::of(&FinderParams::parse(query), &lists);
+    let wanted = vec![
+        EventType {
+            list: ChoiceList::EventFormat,
+            slug: "nature-monitoring".into(),
+        },
+        EventType {
+            list: ChoiceList::EventProgram,
+            slug: "scistarter-library-network".into(),
+        },
+    ];
+    check!(search("type=187&type=404&type=406").types == wanted);
+    check!(
+        search("format=bioblitz&venue=library&program=scistarter-library-network").types == wanted
+    );
+}
+
+#[test]
 fn topics_and_ages_are_searched_by_slug_name_or_orrery_id() {
     for topic in ["birds", "Birds", "3"] {
         check!(search(&format!("topic={topic}")).topics == ["birds"]);
@@ -864,57 +928,83 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
     check!(!only_online.contains("Back to all results"));
 
     // A kind of venue asked for is still asked for, though the form doesn't
-    // offer it, and isn't counted among the types the form offers.
+    // offer it, and isn't counted among the choices the form offers.
     let park = html("where=any&venue=park").await;
     check!(park.contains(r#"<input type="hidden" name="venue" value="park" data-clearable>"#));
-    check!(park.contains("<summary>Event type</summary>"));
+    check!(park.contains("<summary>More filters</summary>"));
     check!(park.contains(">Park <span"));
     let bioblitz = html("where=any&venue=park&format=bioblitz").await;
-    check!(bioblitz.contains("<summary>Event type (1)</summary>"));
+    check!(bioblitz.contains("<summary>More filters (1)</summary>"));
+    // Under the list's heading, as the event form and page name it.
+    check!(bioblitz.contains("<legend>Event format</legend>"));
+    // One that names no value has no box, and isn't counted.
+    let unknown = html("where=any&format=nothing").await;
+    check!(unknown.contains("<summary>More filters</summary>"));
 
-    // Who can participate, in its own foldout after the Event type one,
-    // which is open and counts it when it's chosen.
-    let group = html("where=any&who=group").await;
-    check!(group.contains(r#"<input type="radio" name="who" value="group" checked>"#));
-    check!(group.contains("<summary>Event type</summary>"));
-    check!(group.contains(
-        r#"<details class="finder__more" open>
-          <summary>Who can participate (1)</summary>"#
-    ));
-    check!(group.find(r#"name="format""#) < group.find(r#"name="who""#));
+    // Everything but where and when is in the one foldout, open and
+    // counted when something in it is chosen: the types, the topics, then
+    // only events open to everyone.
     let everyone = html("where=any").await;
-    check!(everyone.contains(r#"<input type="radio" name="who" value="" checked>"#));
-    check!(everyone.contains("<summary>Who can participate</summary>"));
+    check!(everyone.contains("<summary>More filters</summary>"));
     check!(!everyone.contains("<details class=\"finder__more\" open>"));
-
-    // Topics in their own foldout after the Event type one, and ages under
-    // Who can participate, each counted; only what no list has is kept
-    // out of sight.
-    let topical = html("where=any&topic=birds&topic=nothing").await;
-    check!(topical.contains(
-        r#"<details class="finder__more" open>
-          <summary>Topics (2)</summary>"#
+    check!(everyone.contains(
+        r#"<input type="checkbox" name="who" value="everyone"> <span>Only events open to everyone</span>"#
     ));
-    check!(topical.contains(r#"<legend class="sr-only">Topics</legend>"#));
+    let open = html("where=any&who=everyone").await;
+    check!(open.contains(r#"<input type="checkbox" name="who" value="everyone" checked>"#));
+    check!(open.contains(
+        r#"<details class="finder__more" open>
+          <summary>More filters (1)</summary>"#
+    ));
+
+    // Specific audiences, which the form doesn't offer, are still searched
+    // for, kept by the form and taken away by a chip.
+    let group = html("where=any&who=group").await;
+    check!(group.contains(r#"<input type="hidden" name="who" value="group" data-clearable>"#));
+    check!(!group.contains(r#"name="who" value="everyone" checked"#));
+    check!(group.contains("<summary>More filters</summary>"));
+
+    // Only topics no list has are kept out of sight.
+    let topical = html("where=any&topic=birds&topic=nothing").await;
+    check!(topical.contains("<summary>More filters (1)</summary>"));
+    check!(topical.contains("<legend>Topics</legend>"));
     check!(topical.contains(r#"<input type="checkbox" name="topic" value="birds" checked>"#));
     check!(!topical.contains(r#"type="hidden" name="topic" value="birds""#));
     check!(
         topical.contains(r#"<input type="hidden" name="topic" value="nothing" data-clearable>"#)
     );
-    check!(topical.find("<summary>Event type") < topical.find("<summary>Topics"));
-    check!(topical.find("<summary>Topics") < topical.find("<summary>Who can"));
-    check!(everyone.contains("<summary>Topics</summary>"));
+    check!(topical.find(r#"name="format""#) < topical.find(r#"name="topic""#));
+    check!(topical.find(r#"name="topic""#) < topical.find(r#"name="who""#));
+    // Ages aren't offered, but an address that asks for one is still searched
+    // by it, which the form keeps and a chip can take away.
     let aged = html("where=any&who=group&audience=ages-13-17").await;
-    check!(aged.contains("<summary>Who can participate (2)</summary>"));
-    check!(aged.contains("<legend>Ages</legend>"));
-    check!(aged.contains(r#"<input type="checkbox" name="audience" value="ages-13-17" checked>"#));
-    check!(aged.find(r#"name="who""#) < aged.find(r#"name="audience""#));
+    check!(!aged.contains("<legend>Ages</legend>"));
+    check!(!aged.contains(r#"type="checkbox" name="audience""#));
+    check!(
+        aged.contains(r#"<input type="hidden" name="audience" value="ages-13-17" data-clearable>"#)
+    );
+    check!(aged.contains(r#"href="/events?where=any&amp;who=group""#));
 
-    // The form keeps a choice it doesn't usually offer.
-    let this_month = r#"<option value="this-month""#;
-    check!(!near.contains(this_month));
-    let monthly = html("when=this-month").await;
-    check!(monthly.contains(&format!("{this_month} selected")));
+    // Where offers In person anywhere, and starts from Near me.
+    check!(everyone.contains(r#"<option value="any" selected>All locations</option>"#));
+    check!(everyone.contains(r#"<option value="near" data-default>Near me</option>"#));
+    check!(everyone.contains(r#"<option value="in-person">In person anywhere</option>"#));
+    check!(everyone.find(r#"value="any""#) < everyone.find(r#"value="near""#));
+
+    // When offers the usual spans and the days chosen, and keeps a choice it
+    // doesn't usually offer.
+    check!(near.contains(r#"<option value="any" selected>Upcoming events</option>"#));
+    check!(near.contains(r#"<option value="this-month">This month</option>"#));
+    check!(near.contains(r#"<option value="dates">Custom dates…</option>"#));
+    check!(!near.contains(r#"<optgroup"#));
+    let tomorrow = r#"<option value="tomorrow""#;
+    check!(!near.contains(tomorrow));
+    let soon = html("when=tomorrow").await;
+    check!(soon.contains(&format!("{tomorrow} selected")));
+    let chosen = html("when=dates&from=2031-04-10&to=2031-04-03").await;
+    check!(chosen.contains(r#"<option value="dates" selected>Custom dates…</option>"#));
+    check!(chosen.contains(r#"<input type="date" name="from" value="2031-04-03">"#));
+    check!(chosen.contains(r#"<input type="date" name="to" value="2031-04-10">"#));
 
     // A month is chosen however its address spells it.
     for query in ["when=2031-04", "when=in-month&month=2031-04"] {

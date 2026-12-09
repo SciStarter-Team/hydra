@@ -304,26 +304,32 @@ fn audience() -> AudienceChoices {
     AudienceChoices {
         bands: bands(),
         groups: groups(),
+        offer_groups: crate::audience::form::OFFER_GROUPS,
     }
 }
 
 #[test]
-fn more_about_who_its_for_is_kept_whoever_its_for() {
+fn more_about_who_its_for_is_kept_only_for_specific_audiences() {
+    // Open to everyone, what the hidden field holds isn't saved.
     let event = submit_event(&[("limited_to", "  Members only, others welcome ")]).unwrap();
     check!(!event.specific_audience);
-    check!(event.limited_to == "Members only, others welcome");
+    check!(event.limited_to.is_empty());
     check!(event.audience.len() == 7);
     check!(event.audience_groups.is_empty());
 
+    // The audiences aren't offered to choose (`OFFER_GROUPS`), so one sent
+    // anyway isn't saved.
     let event = submit_event(&[
         ("limited", "limited"),
         ("audience_groups[]", "girl-scouts"),
         ("ages", "chosen"),
         ("audience[]", "ages-6-9"),
+        ("limited_to", "Scouts and their families"),
     ])
     .unwrap();
     check!(event.specific_audience);
-    check!(event.audience_groups == BTreeSet::from(["girl-scouts".to_string()]));
+    check!(event.audience_groups.is_empty());
+    check!(event.limited_to == "Scouts and their families");
     check!(event.audience == BTreeSet::from(["ages-6-9".to_string()]));
 }
 
@@ -335,10 +341,16 @@ fn the_audiences_are_kept_only_for_an_event_for_them() {
 }
 
 #[test]
-fn specific_audiences_are_chosen_or_described_briefly() {
-    let refused = submit_event(&[("limited", "limited")]).unwrap_err();
-    check!(refused.is_about("limited_to"));
-    check!(refused.message == "Choose who the event is for, or describe them here.");
+fn specific_audiences_are_described_briefly() {
+    // The audiences aren't offered to choose (`OFFER_GROUPS`), so they're
+    // described, and one sent anyway doesn't describe them.
+    for groups in [None, Some("girl-scouts")] {
+        let mut fields = vec![("limited", "limited")];
+        fields.extend(groups.map(|group| ("audience_groups[]", group)));
+        let refused = submit_event(&fields).unwrap_err();
+        check!(refused.is_about("limited_to"));
+        check!(refused.message == "Describe who the event is for.");
+    }
 
     let event = submit_event(&[
         ("limited", "limited"),
@@ -348,29 +360,39 @@ fn specific_audiences_are_chosen_or_described_briefly() {
     check!(event.specific_audience);
 
     let at_limit = "é".repeat(DETAILS_LIMIT);
-    let event = submit_event(&[("limited_to", &at_limit)]).unwrap();
+    let event = submit_event(&[("limited", "limited"), ("limited_to", &at_limit)]).unwrap();
     check!(event.limited_to == at_limit);
 
     let over = format!("{at_limit}!");
-    let refused = submit_event(&[("limited_to", &over)]).unwrap_err();
+    let refused = submit_event(&[("limited", "limited"), ("limited_to", &over)]).unwrap_err();
     check!(refused.is_about("limited_to"));
     check!(refused.message == "Shorten this to 140 characters or fewer.");
 }
 
 #[test]
-fn ages_are_asked_whoever_its_for() {
-    let refused = submit_event(&[("ages", "chosen")]).unwrap_err();
+fn ages_are_asked_only_of_an_event_for_specific_audiences() {
+    let refused = submit_event(&[
+        ("limited", "limited"),
+        ("limited_to", "Teens"),
+        ("ages", "chosen"),
+    ])
+    .unwrap_err();
     check!(refused.is_about("audience"));
     check!(refused.message == "Choose the ages your event is suitable for.");
 
-    for limited in ["everyone", "limited"] {
-        let event = submit_event(&[
-            ("limited", limited),
-            ("limited_to", "Teens and adults"),
-            ("ages", "13"),
-        ])
-        .unwrap();
-        check!(event.audience == bands().from(13).into_iter().collect::<BTreeSet<_>>());
+    let teens = submit_event(&[
+        ("limited", "limited"),
+        ("limited_to", "Teens and adults"),
+        ("ages", "13"),
+    ])
+    .unwrap();
+    check!(teens.audience == bands().from(13).into_iter().collect::<BTreeSet<_>>());
+
+    // Open to everyone, it's for all ages, whatever the hidden question
+    // sent.
+    for ages in ["13", "chosen"] {
+        let event = submit_event(&[("limited", "everyone"), ("ages", ages)]).unwrap();
+        check!(event.audience == bands().all().into_iter().collect::<BTreeSet<_>>());
     }
 }
 
@@ -408,7 +430,7 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
         ],
         tags: TagInput {
             value: String::new(),
-            help: TagInput::EVENT_HELP,
+            help: crate::add::words::tags_help(crate::rewrite::Described::Event),
         },
         audience: audience(),
         saved_audience: None,
@@ -424,7 +446,6 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
             required: true,
             problem: image_problem,
             errors: Some(errors.clone()),
-            help: None,
         },
         just_saved: false,
         kept_admission: None,
@@ -484,19 +505,26 @@ fn each_section_heading_leads_with_its_icon() {
 }
 
 #[test]
-fn the_audiences_are_asked_only_of_an_event_for_them() {
+fn who_its_for_is_asked_without_a_list_of_audiences() {
     let html = event_form(fresh_event(), None);
     check!(html.contains(r#"name="limited" value="everyone" checked>"#));
     check!(html.contains("<span>Open to everyone</span>"));
-    check!(html.contains("<span>Specific audiences</span>"));
-    check!(html.contains(r#"data-when="limited""#));
-    check!(html.contains("Which audiences?"));
-    check!(html.contains("<legend class=\"audience-groups-title\">Partner communities</legend>"));
-    // Ages are asked whoever it's for, all ages to begin with.
+    check!(html.contains("<span>For a specific audience</span>"));
+    // The audiences aren't offered to choose (`OFFER_GROUPS`).
+    check!(!html.contains("Which audiences?"));
+    check!(!html.contains("audience_groups"));
+    // Who, then the ages, all ages to begin with, are asked only of an
+    // event for a specific audience.
     check!(html.contains(r#"<option value="all" selected>All ages</option>"#));
     check!(html.contains(r#"data-when="chosen-ages""#));
-    check!(html.contains("Additional audience details"));
-    check!(html.contains(r#"<p id="limited-to-help" class="field-help">"#));
+    check!(html.contains("Audience details"));
+    check!(html.contains(
+        r#"<p id="limited-to-help" class="field-help">Say who can take part. Include any professional roles, membership requirements, or age limits the question below"#
+    ));
+    let details = html.find(r#"<div class="field-group" data-when="limited">"#);
+    let ages = html.find(r#"<div class="field-group audience-ages" data-when="limited">"#);
+    check!(details.is_some());
+    check!(details < ages);
 }
 
 #[test]

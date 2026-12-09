@@ -30,10 +30,6 @@ pub mod zone;
 /// The most topics an event may pick, as orrery allows.
 pub const TOPIC_LIMIT: usize = 3;
 
-/// What the event forms and page call an event's presenter (Darlene's
-/// review): the organization hosting it.
-pub const PRESENTER_LABEL: &str = "Host organization";
-
 /// The most values an event may pick from `list`, or `None` for a list it
 /// may pick any number from. Only its topics are limited.
 pub fn pick_limit(list: ChoiceList) -> Option<usize> {

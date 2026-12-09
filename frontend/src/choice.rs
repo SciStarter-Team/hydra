@@ -15,6 +15,11 @@
 //! the copy, the syncs and the orrery-compatible APIs find it; orrery's names
 //! can change, so nothing matches on them once a value is here. Orrery keeps
 //! the three lists of event types as one ([`OrreryList`]).
+//!
+//! A list's values are offered in "list order" ([`ChoiceList::order`]): by
+//! name for most, as stored for those whose order means something.
+
+pub mod order;
 
 use std::{
     borrow::Cow,
@@ -24,6 +29,7 @@ use std::{
 use anyhow::Error;
 use common::{shared::db, timestring::TimeString, transaction::Immediate};
 
+use self::order::Order;
 use crate::{
     audience::AudienceKind,
     component::floating_field::{FieldProblems, FormErrors},
@@ -89,6 +95,20 @@ impl ChoiceList {
         ChoiceList::EventProgram,
         ChoiceList::EventVenue,
     ];
+
+    /// The order the list is offered in, its "list order": the ages from
+    /// youngest, and the audiences, as stored; the rest by name, as orrery
+    /// offers them, so a value is found where it's looked for.
+    pub fn order(self) -> Order {
+        match self {
+            ChoiceList::Audience | ChoiceList::AudienceGroup => Order::Stored,
+            ChoiceList::EventFormat
+            | ChoiceList::EventProgram
+            | ChoiceList::EventVenue
+            | ChoiceList::Topic
+            | ChoiceList::Activity => Order::ByName,
+        }
+    }
 
     /// What the list is called, for staff.
     pub fn label(self) -> &'static str {
@@ -276,11 +296,119 @@ impl OrreryValue {
         id: 34,
     };
 
-    /// Values orrery renamed, each with the names it goes by: partners send
-    /// the former name, and the latter may be sent before the copy here has
-    /// it. Orrery's `RENAMED_CHOICE_VALUES` has the same, and is empty too
-    /// while no rename is under way.
-    const RENAMED: &'static [(OrreryValue, [&'static str; 2])] = &[];
+    /// Values orrery renamed, each with every name it goes by: partners,
+    /// older records and the events scanner send former names, and the
+    /// current one may be sent before the copy here has it. Orrery's
+    /// `RENAMED_CHOICE_VALUES` (core models) has the same, by former name:
+    /// the Audience values were school levels and the like until core 0316
+    /// made them age bands, and the Event type values were renamed by core
+    /// 0294, 0301, 0302 and 0320. A value merged into another
+    /// ([`OrreryValue::MERGED`]) keeps its own names, which find it, and so
+    /// the value it became.
+    const RENAMED: &'static [(OrreryValue, &'static [&'static str])] = &[
+        (
+            Self::audience(111),
+            &["Ages 6–9", "Elementary School (6 - 10 years)"],
+        ),
+        (
+            Self::audience(112),
+            &["Ages 10–12", "Middle School (11 - 13 years)"],
+        ),
+        (
+            Self::audience(113),
+            &["Ages 13–17", "High School (14 - 17 years)"],
+        ),
+        (Self::audience(114), &["Ages 18–24", "College"]),
+        (Self::audience(115), &["Ages 25–34", "Graduate Students"]),
+        (Self::audience(118), &["Ages 65+", "Seniors"]),
+        (
+            Self::event_type(404),
+            &[
+                "Hands-on activities",
+                "Hands-on Citizen Science",
+                "Nature monitoring",
+            ],
+        ),
+        (
+            Self::event_type(187),
+            &["BioBlitz / Field Event", "BioBlitz"],
+        ),
+        (
+            Self::event_type(193),
+            &[
+                "Talks and presentations",
+                "Lecture / Presentation",
+                "Talk/science cafe",
+            ],
+        ),
+        (
+            Self::event_type(207),
+            &["Workshops and training", "Workshop / Training", "Training"],
+        ),
+        (
+            Self::event_type(192),
+            &[
+                "Festivals and community events",
+                "Festival / Community Gathering",
+                "Science festival",
+            ],
+        ),
+        (
+            Self::event_type(462),
+            &[
+                "Library events",
+                "Hosted by a Library",
+                "SciStarter Library Network",
+            ],
+        ),
+        (
+            Self::event_type(424),
+            &[
+                "Ambassador / Champion events",
+                "Hosted by a SciStarter Ambassador or Champion",
+                "Ambassador",
+            ],
+        ),
+        (Self::event_type(190), &["Museum", "Museum event"]),
+        (Self::event_type(463), &["School", "School event"]),
+        (
+            Self::event_type(458),
+            &["Do NASA Science LIVE!", "Do NASA Science Live"],
+        ),
+    ];
+
+    /// Event type values orrery retired by merging them into others (core
+    /// 0320, Darlene's simpler Event Finder), each with the value its events
+    /// have now: one still sent or asked for is taken as the value it
+    /// became ([`ChoiceLists::merged_into`]). Orrery's `MERGED_EVENT_TYPES`
+    /// (core models) and `event::detail::MERGED_TYPES` have the same.
+    pub const MERGED: [(OrreryValue, OrreryValue); 5] = [
+        // BioBlitz / Field Event → Hands-on activities
+        (Self::event_type(187), Self::event_type(404)),
+        // Professional Development → Workshops and training
+        (Self::event_type(191), Self::event_type(207)),
+        // Library (a venue) → Library events (a program)
+        (Self::event_type(406), Self::event_type(462)),
+        // Professional Development for Libraries → Library events
+        (Self::event_type(494), Self::event_type(462)),
+        // Professional Development for Ambassadors or Champions →
+        // Ambassador / Champion events
+        (Self::event_type(495), Self::event_type(424)),
+    ];
+
+    const fn audience(id: i64) -> OrreryValue {
+        OrreryValue {
+            from: OrreryList::Audience,
+            id,
+        }
+    }
+
+    const fn event_type(id: i64) -> OrreryValue {
+        OrreryValue {
+            from: OrreryList::EventType,
+            id,
+        }
+    }
 
     /// Whether `value` is this one.
     pub fn is(self, value: &ChoiceValue) -> bool {
@@ -362,7 +490,7 @@ impl ChoiceValue {
 
 impl ChoiceValue {
     /// The names the value may be given by: its own, and for one orrery
-    /// renamed, the others it has gone by ([`OrreryValue::RENAMED`]).
+    /// renamed, the others it goes by ([`OrreryValue::RENAMED`]).
     pub fn goes_by(&self) -> impl Iterator<Item = &str> {
         self.goes_by_in(OrreryValue::RENAMED)
     }
@@ -371,7 +499,7 @@ impl ChoiceValue {
     /// orrery renamed.
     fn goes_by_in<'a>(
         &'a self,
-        renamed: &'static [(OrreryValue, [&'static str; 2])],
+        renamed: &'static [(OrreryValue, &'static [&'static str])],
     ) -> impl Iterator<Item = &'a str> {
         let others = renamed
             .iter()
@@ -410,7 +538,7 @@ impl ChoiceValue {
         executor: impl sqlx::SqliteExecutor<'e>,
         list: ChoiceList,
     ) -> Result<Vec<ChoiceValue>, Error> {
-        Ok(sqlx::query_as!(
+        let mut values = sqlx::query_as!(
             ChoiceValue,
             r#"SELECT "list" AS "list: ChoiceList", "slug", "name", "position", "orrery_id",
                       "deprecated" AS "deprecated: TimeString", "age_from",
@@ -419,7 +547,9 @@ impl ChoiceValue {
             list
         )
         .fetch_all(executor)
-        .await?)
+        .await?;
+        list.order().arrange(&mut values, |value| &value.name);
+        Ok(values)
     }
 
     /// The value of the list named `name`, ignoring case.
@@ -654,7 +784,7 @@ impl ChoiceValue {
     /// The values of the list that at least one project or event picks, in
     /// list order.
     pub async fn in_use(list: ChoiceList) -> Result<Vec<ChoiceValue>, Error> {
-        Ok(sqlx::query_as!(
+        let mut values = sqlx::query_as!(
             ChoiceValue,
             r#"SELECT v."list" AS "list: ChoiceList", v."slug", v."name", v."position", v."orrery_id",
                       v."deprecated" AS "deprecated: TimeString", v."age_from",
@@ -667,7 +797,9 @@ impl ChoiceValue {
             list
         )
         .fetch_all(db())
-        .await?)
+        .await?;
+        list.order().arrange(&mut values, |value| &value.name);
+        Ok(values)
     }
 
     /// The value among `values` that a partner names, as orrery's APIs accept
@@ -806,6 +938,20 @@ impl ChoiceLists {
     /// The values of `list`, in list order.
     pub fn get(&self, list: ChoiceList) -> &[ChoiceValue] {
         self.0.get(&list).map_or(&[], Vec::as_slice)
+    }
+
+    /// The value orrery merged `value` into ([`OrreryValue::MERGED`]), as
+    /// these lists have it, wherever the copy put it; `None` for a value
+    /// that wasn't merged.
+    pub fn merged_into(&self, value: &ChoiceValue) -> Option<&ChoiceValue> {
+        let (_, into) = OrreryValue::MERGED
+            .iter()
+            .find(|(merged, _)| merged.is(value))?;
+        into.from
+            .lists()
+            .iter()
+            .flat_map(|list| self.get(*list))
+            .find(|candidate| into.is(candidate))
     }
 }
 
@@ -2105,12 +2251,12 @@ mod tests {
     /// the copy here has; no other value does.
     #[test]
     fn a_renamed_value_goes_by_either_name_whichever_it_has() {
-        const RENAMED: &[(OrreryValue, [&str; 2])] = &[(
+        const RENAMED: &[(OrreryValue, &[&str])] = &[(
             OrreryValue {
                 from: OrreryList::Activities,
                 id: 30,
             },
-            ["At night", "After dark"],
+            &["At night", "After dark"],
         )];
         for name in ["At night", "After dark"] {
             let value = ChoiceValue::sample(ChoiceList::Activity, "at-night", name, Some(30));
@@ -2127,6 +2273,26 @@ mod tests {
         // The id is only orrery's activity's.
         let topic = ChoiceValue::sample(ChoiceList::Topic, "birds", "Birds", Some(30));
         check!(topic.goes_by_in(RENAMED).eq(["Birds"]));
+    }
+
+    /// A merged value is the one it became, wherever the copy put that;
+    /// the ids are only orrery's event types'.
+    #[test]
+    fn a_merged_value_is_the_one_it_became() {
+        let library = ChoiceValue::sample(ChoiceList::EventVenue, "library", "Library", Some(406));
+        let topic = ChoiceValue::sample(ChoiceList::Topic, "libraries", "Libraries", Some(406));
+        let events = ChoiceValue::sample(
+            ChoiceList::EventProgram,
+            "scistarter-library-network",
+            "Library events",
+            Some(462),
+        );
+        let lists = ChoiceLists::of([library.clone(), topic.clone(), events.clone()]);
+        check!(lists.merged_into(&library) == Some(&events));
+        check!(lists.merged_into(&events) == None);
+        check!(lists.merged_into(&topic) == None);
+        // Nothing, where the copy hasn't the value it became.
+        check!(ChoiceLists::of([library.clone()]).merged_into(&library) == None);
     }
 
     /// A deprecated value is offered only to what is saved with it, so an
@@ -2284,5 +2450,33 @@ mod tests {
     fn a_limited_heading_says_how_many_may_be_picked() {
         check!(limited_heading("Topics", Some(3)) == "Topics (up to 3)");
         check!(limited_heading("Topics", None) == "Topics");
+    }
+
+    #[tokio::test]
+    async fn a_list_is_offered_by_name_unless_its_order_means_something() {
+        let pool = database(None).await;
+        for statement in [
+            r#"DELETE FROM choice_values WHERE "list" IN ('Topic', 'Audience')"#,
+            r#"INSERT INTO choice_values ("list", "slug", "name", "position") VALUES
+                 ('Topic', 'other', 'Other', 0),
+                 ('Topic', 'water', 'water', 1),
+                 ('Topic', 'birds', 'Birds', 2),
+                 ('Audience', 'children', 'Children', 0),
+                 ('Audience', 'adults', 'Adults', 1)"#,
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        let pool = &pool;
+        let names = |list| async move {
+            ChoiceValue::all_from(pool, list)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|value| value.name)
+                .collect::<Vec<_>>()
+        };
+
+        check!(names(ChoiceList::Topic).await == ["Birds", "water", "Other"]);
+        check!(names(ChoiceList::Audience).await == ["Children", "Adults"]);
     }
 }

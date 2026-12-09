@@ -56,7 +56,7 @@ use crate::{
     project::{
         all::persist_new_project,
         editor_nav::{EditorHead, EditorPage, Gate, gate},
-        field::TIME_PER_PARTICIPATION,
+        field::{TIME_PER_PARTICIPATION, Vocabulary},
         field_source::FieldSource,
         investigator::ProjectInvestigator,
         reference::{ProjectReference, ReferenceType},
@@ -68,6 +68,10 @@ use crate::{
 
 /// The id of the description's field.
 pub const DESCRIPTION_ID: &str = "project-description";
+
+/// The help under the map of a project's area, which is also the problem
+/// told when it's missing.
+pub const AREA_HELP: &str = "Mark the area on the map, or find it by name.";
 
 /// Where the form adds a project.
 pub const ADD_PATH: &str = "/add/project";
@@ -90,10 +94,6 @@ const EDIT_NOT_SAVED: &str = "Your changes couldn't be saved. Try again in a mom
 
 /// What a new project that couldn't be saved says.
 const ADD_NOT_SAVED: &str = "Your project couldn't be saved. Try again in a moment.";
-
-/// What the image field says of the image, as orrery's project form says
-/// it.
-pub const IMAGE_HELP: &str = "A photo or graphic, not a logo: a JPEG or PNG. A wide one at least 1200 pixels across looks best, since cards show only the middle of a tall one.";
 
 /// The label the schema page gives the field `key`, which the form gives it
 /// too.
@@ -122,6 +122,45 @@ pub struct Editing {
     /// The address of the account that owns it, which may always edit it;
     /// blank when it can't be found.
     pub owner: String,
+}
+
+/// The project's cover image, as the form asks for it.
+fn cover_image(values: &FormValues, errors: &FormErrors) -> ImageField {
+    ImageField {
+        label: "Image link (instead of uploading)".to_string(),
+        value: values.image.clone(),
+        credit: Some(values.text(values::Text::ImageCredit).to_string()),
+        layout: ImageLayout::Cover,
+        heading: Some(crate::add::words::image_label(Described::Project)),
+        required: true,
+        problem: errors.described_by(ImageUrlInput::NAME),
+        errors: Some(errors.clone()),
+    }
+}
+
+/// The project's tags, as the form asks for them.
+fn tag_input(values: &FormValues) -> TagInput {
+    TagInput {
+        value: values.tags.clone(),
+        help: crate::add::words::tags_help(Described::Project),
+    }
+}
+
+/// The checkboxes the form offers for `list`, which picks from the fixed
+/// `vocabulary`, each submitted as its value's name: all but those it
+/// records and doesn't ask ([`List::recorded_not_asked`]).
+fn vocabulary_options(list: List, vocabulary: Vocabulary) -> Vec<CheckboxOption> {
+    let mut options: Vec<CheckboxOption> = vocabulary
+        .0
+        .iter()
+        .filter(|(id, _)| !list.recorded_not_asked().contains(id))
+        .map(|&(_, name)| CheckboxOption {
+            value: name.to_string(),
+            label: name.to_string(),
+        })
+        .collect();
+    list.order().arrange(&mut options, |option| &option.label);
+    options
 }
 
 /// The form, with its heading and notices: what a submission swaps in place,
@@ -171,13 +210,7 @@ impl FormShell {
                     .into_iter()
                     .map(CheckboxOption::from)
                     .collect(),
-                Listing::Vocabulary(vocabulary) => vocabulary
-                    .names()
-                    .map(|name| CheckboxOption {
-                        value: name.to_string(),
-                        label: name.to_string(),
-                    })
-                    .collect(),
+                Listing::Vocabulary(vocabulary) => vocabulary_options(*list, vocabulary),
                 Listing::EventTypes => unreachable!("a project picks no event types"),
             };
             let (help, required): (std::borrow::Cow<'static, str>, bool) = match list {
@@ -209,21 +242,8 @@ impl FormShell {
             lists.insert(*list, checkboxes);
         }
 
-        let image = ImageField {
-            label: "Image link (instead of uploading)".to_string(),
-            value: values.image.clone(),
-            credit: Some(values.text(values::Text::ImageCredit).to_string()),
-            layout: ImageLayout::Cover,
-            heading: Some("Project image"),
-            required: true,
-            problem: errors.described_by(ImageUrlInput::NAME),
-            errors: Some(errors.clone()),
-            help: Some(IMAGE_HELP),
-        };
-        let tags = TagInput {
-            value: values.tags.clone(),
-            help: TagInput::PROJECT_HELP,
-        };
+        let image = cover_image(&values, &errors);
+        let tags = tag_input(&values);
         let region = RegionEditor::new("regions", "project-regions", values.regions.clone())
             .described_by("project-regions-help")
             .errors(&errors);
@@ -299,6 +319,23 @@ impl FormShell {
             .iter()
             .enumerate()
             .map(|(index, name)| ((index + 1).to_string(), *name))
+    }
+
+    /// The years a project may have been completed in, as the form offers
+    /// them, latest first: this year back to the earliest the form takes,
+    /// and `saved`, the year a project has, if it's another.
+    fn completion_years(saved: &str) -> Vec<String> {
+        let this_year = i64::from(jiff::Zoned::now().year());
+        let mut years: Vec<i64> = (*check::COMPLETION_YEARS.start()..=this_year)
+            .rev()
+            .collect();
+        if let Ok(saved) = saved.trim().parse::<i64>()
+            && !years.contains(&saved)
+        {
+            years.push(saved);
+            years.sort_unstable_by(|a, b| b.cmp(a));
+        }
+        years.into_iter().map(|year| year.to_string()).collect()
     }
 
     /// "Time per participation"'s values, as its select offers them.

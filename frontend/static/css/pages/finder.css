@@ -160,6 +160,7 @@
 
 #finder-page input[type="search"],
 #finder-page input[type="text"],
+#finder-page input[type="date"],
 #finder-page select {
     display: block;
     width: 100%;
@@ -313,6 +314,24 @@
 }
 
 #finder-page [data-whereabouts].is-enhanced:not(.is-at-place) .finder__field--place {
+    display: none;
+}
+
+/* The days chosen, side by side, show only while "Custom dates" is
+   chosen. */
+#finder-page .finder__dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+}
+
+#finder-page .finder__dates label {
+    font-size: 15px;
+    color: var(--detail-text);
+}
+
+#finder-page [data-when-field]:not(:has(option[value="dates"]:checked)) .finder__dates {
     display: none;
 }
 
@@ -946,12 +965,10 @@
     stroke: var(--detail-accent);
 }
 
-/* Who may come: a group's name may be long. */
+/* Who may come, in full however long (at most `DETAILS_LIMIT` characters,
+   crate::audience): a restriction is never cut short (Darlene, Dec 2026). */
 #finder-page .finder-card__who {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: hidden;
+    overflow-wrap: anywhere;
 }
 
 #finder-page .finder-card__icon--date {

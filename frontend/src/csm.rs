@@ -876,7 +876,7 @@ fn push_near(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, lat: f64, lng: f64) {
     qb.push(") OR (ev.regions IS NOT NULL AND ST_Intersects(");
     push_searcher(qb);
     qb.push(
-        ", ST_MakeValid(ev.regions)) = 1) \
+        ", ev.regions) = 1) \
          OR (ev.point IS NULL AND ev.regions IS NULL \
              AND (ev.entirely_online = 1 OR ev.also_online = 1)) \
          OR ev.location_type = ",

@@ -14,6 +14,8 @@
     <dd class="detail__prose"><%- html %></dd>
     <% } Shown::Links(links) => { %>
     <dd><% for (index, link) in links.iter().enumerate() { %><% if index > 0 { %>, <% } %><% include!("./project_row_link.stpl.html"); %><% } %></dd>
+    <% } Shown::Chips(chips) => { %>
+    <dd><%+ Chips { chips } %></dd>
     <% } Shown::List(links) => { %>
     <dd><ul><% for link in links.iter() { %><li><% include!("./project_row_link.stpl.html"); %></li><% } %></ul></dd>
     <% } Shown::Address(url) => { %>

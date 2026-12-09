@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use jiff::{Timestamp, Zoned, civil, tz::TimeZone};
 
 use crate::{
+    add::words::{description_missing, image_missing, name_missing},
     choice::ChoiceList,
     component::{
         detail_page::name::NameProblem, floating_field::FormError, image_field::ImageUrlInput,
@@ -23,6 +24,7 @@ use crate::{
         registration::Registration,
     },
     project::location::{LocationMode, PlaceGiven, PlaceOf, missing_place},
+    rewrite::Described,
     upload::storage::untracked_file_id,
     web_address::is_web_address,
 };
@@ -190,11 +192,11 @@ pub fn name(name: &str, stored: Option<&str>) -> Checked {
         None => Ok(()),
         Some(problem @ NameProblem::Missing) => Err(Refusal::missing(
             Field::Name,
-            problem.message("Enter a name for your event."),
+            problem.message(name_missing(Described::Event)),
         )),
         Some(problem @ NameProblem::TooLong) => Err(Refusal::new(
             Field::Name,
-            problem.message("Enter a name for your event."),
+            problem.message(name_missing(Described::Event)),
         )),
     }
 }
@@ -203,7 +205,7 @@ pub fn description(description: &str) -> Checked {
     if description.trim().is_empty() {
         return Err(Refusal::missing(
             Field::Description,
-            "Add a description of your event.",
+            description_missing(Described::Event),
         ));
     }
     Ok(())
@@ -220,7 +222,7 @@ pub fn image(image: &str, stored: Option<&str>) -> Checked {
     if image.is_empty() {
         return Err(Refusal::missing(
             Field::ImageLink,
-            "Add a cover image for your event.",
+            image_missing(Described::Event),
         ));
     }
     if !is_web_address(image) {

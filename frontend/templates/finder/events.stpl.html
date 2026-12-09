@@ -12,7 +12,7 @@
   use crate::number::thousands;
   use crate::search::events::{Display, PAGE_SIZE, PATH, Section, Whereabouts};
   use crate::search::view::{LocationBox, showing};
-  use crate::search::when::When;
+  use crate::search::when::{DATES, When};
 
   let search = &self.search;
   let (location_name, longitude, latitude) = self.location_box();
@@ -36,15 +36,15 @@
     <div class="finder__columns">
       <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-get="<%= PATH %>" data-finder-form>
         <div class="finder__field">
-          <label for="finder-phrase">Search by word or phrase</label>
-          <input type="search" id="finder-phrase" name="phrase" value="<%= &search.phrase %>" placeholder="birds, stargazing, etc">
+          <label for="finder-phrase">Search events</label>
+          <input type="search" id="finder-phrase" name="phrase" value="<%= &search.phrase %>" placeholder="Birds, librarians, Girl Scouts…">
         </div>
 
         <div class="finder__field" data-whereabouts>
           <label for="finder-where">Where</label>
           <select id="finder-where" name="where">
             <% for whereabouts in Whereabouts::ALL { %>
-            <option value="<%= whereabouts.param() %>"<% if search.whereabouts == whereabouts { %> selected<% } %>><%= whereabouts.label() %></option>
+            <option value="<%= whereabouts.param() %>"<% if whereabouts == Whereabouts::default() { %> data-default<% } %><% if search.whereabouts == whereabouts { %> selected<% } %>><%= whereabouts.label() %></option>
             <% } %>
           </select>
           <div class="finder__field finder__field--place" data-place-field>
@@ -58,24 +58,31 @@
           </div>
         </div>
 
-        <div class="finder__field">
+        <%# When: the usual spans, or the days chosen ("Custom dates"), whose
+            fields show only while that's chosen (finder.css). %>
+        <% let chosen_days = search.when.chosen_days(); %>
+        <div class="finder__field" data-when-field>
           <label for="finder-when">When</label>
           <select id="finder-when" name="when">
             <% for when in When::offered(search.when) { %>
             <option value="<%= when.param() %>"<% if search.when == when { %> selected<% } %>><%= when.label() %></option>
             <% } %>
-            <optgroup label="Months">
-              <% for when in self.months.iter().copied().map(When::In) { %>
-              <option value="<%= when.param() %>"<% if search.when == when { %> selected<% } %>><%= when.label() %></option>
-              <% } %>
-            </optgroup>
+            <option value="<%= DATES %>"<% if chosen_days.is_some() { %> selected<% } %>>Custom dates…</option>
           </select>
+          <div class="finder__dates">
+            <label>From <input type="date" name="from" value="<%= chosen_days.as_ref().map_or("", |(from, _)| from.as_str()) %>"></label>
+            <label>To <input type="date" name="to" value="<%= chosen_days.as_ref().map_or("", |(_, to)| to.as_str()) %>"></label>
+          </div>
           <input type="hidden" name="tz" value="<%= &search.zone %>" data-time-zone>
         </div>
 
-        <% let chosen = self.types_chosen(); %>
+        <%# Everything else, folded away until something in it is chosen:
+            the event types, the programs, the topics, and whether only
+            events open to everyone are wanted. %>
+        <% let topics = self.topic_checks(); %>
+        <% let chosen = self.more_chosen(); %>
         <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
-          <summary>Event type<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
+          <summary>More filters<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
           <div class="finder__more-body">
             <% for group in &self.type_groups { %>
             <fieldset class="finder__choices">
@@ -85,29 +92,11 @@
               <% } %>
             </fieldset>
             <% } %>
-          </div>
-        </details>
-
-        <% let topics = self.topic_checks(); %>
-        <% if !topics.offered.is_empty() { let chosen = self.search.topics.len(); %>
-        <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
-          <summary>Topics<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
-          <div class="finder__more-body"><%+ topics %></div>
-        </details>
-        <% } %>
-
-        <% let chosen = self.who_chosen(); %>
-        <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
-          <summary>Who can participate<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
-          <div class="finder__more-body">
+            <% if !topics.offered.is_empty() { %><%+ topics %><% } %>
             <fieldset class="finder__choices">
               <legend class="sr-only">Who can participate</legend>
-              <% for who in Who::ALL { %>
-              <label class="finder__choice"><input type="radio" name="who" value="<%= who.param() %>"<% if search.who == who { %> checked<% } %>> <span><%= who.label() %></span></label>
-              <% } %>
+              <label class="finder__choice"><input type="checkbox" name="who" value="<%= Who::Everyone.param() %>"<% if search.who == Who::Everyone { %> checked<% } %>> <span>Only events open to everyone</span></label>
             </fieldset>
-            <% let ages = self.age_checks(); %>
-            <% if !ages.offered.is_empty() { %><%+ ages %><% } %>
           </div>
         </details>
 
@@ -115,6 +104,7 @@
             (until Clear form clears them). %>
         <% if let Some(section) = search.only { %><input type="hidden" name="list" value="<%= section.param() %>" data-clearable><% } %>
         <% for (name, slug) in self.kept_picks() { %><input type="hidden" name="<%= name %>" value="<%= slug %>" data-clearable><% } %>
+        <% if search.who == Who::Group { %><input type="hidden" name="who" value="<%= Who::Group.param() %>" data-clearable><% } %>
         <% if !search.tag.is_empty() { %><input type="hidden" name="tag" value="<%= &search.tag %>" data-clearable><% } %>
         <% if search.display == Display::Map { %><input type="hidden" name="map" value=""><% } %>
 

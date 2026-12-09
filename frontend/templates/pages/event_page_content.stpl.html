@@ -6,7 +6,7 @@
   way to the event form; the page itself isn't edited.
 %>
 <%
-  use crate::search::link::FinderLinks;
+  use crate::component::detail_page::link::{Chips, Link};
 
   let event = &self.event;
   let now = self.now;
@@ -62,7 +62,8 @@
       <aside class="detail__panel" aria-label="When and where">
         <% if !listed.is_empty() { %>
         <ul class="event__sessions">
-          <% for session in soonest.iter() { %>
+          <% for (index, session) in soonest.iter().enumerate() { %>
+          <% let first = index == 0; %>
           <% include!("./event_session.stpl.html"); %>
           <% } %>
         </ul>
@@ -71,6 +72,7 @@
           <summary class="detail__link-action"><span class="event__later-show">Show all <%= listed.len() %> dates</span><span class="event__later-hide">Show fewer dates</span></summary>
           <ul class="event__sessions">
             <% for session in later.iter() { %>
+            <% let first = false; %>
             <% include!("./event_session.stpl.html"); %>
             <% } %>
           </ul>
@@ -142,7 +144,7 @@
         <% } %>
         <% if let Some(url) = event.webpage_beside(action) { %>
         <a class="detail__link-action event__webpage" href="<%= url %>" target="_blank" rel="noopener">
-          Event webpage
+          <%= crate::add::words::webpage_label(crate::rewrite::Described::Event) %>
           <%+ crate::component::line_icon::LineIcon::ExternalLink.with_class("detail__icon") %>
           <span class="sr-only">(opens in a new tab)</span>
         </a>
@@ -197,22 +199,22 @@
 
         <dl class="detail__rows">
           <% if !event.formats.is_empty() { %>
-          <div><dt><%= crate::choice::ChoiceList::EventFormat.heading() %></dt><dd><%+ FinderLinks { links: &event.formats } %></dd></div>
+          <div><dt><%= crate::choice::ChoiceList::EventFormat.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.formats) } %></dd></div>
           <% } %>
           <% if !event.venues.is_empty() { %>
-          <div><dt><%= crate::choice::ChoiceList::EventVenue.heading() %></dt><dd><%+ FinderLinks { links: &event.venues } %></dd></div>
+          <div><dt><%= crate::choice::ChoiceList::EventVenue.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.venues) } %></dd></div>
           <% } %>
           <% if !event.programs.is_empty() { %>
-          <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%+ FinderLinks { links: &event.programs } %></dd></div>
+          <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.programs) } %></dd></div>
           <% } %>
           <% if let Some(larger) = &event.part_of { %>
           <div><dt>Part of</dt><dd><a href="<%= &larger.path %>"><%= &larger.name %></a></dd></div>
           <% } %>
           <% if !event.topics.is_empty() { %>
-          <div><dt>Topics</dt><dd><%+ FinderLinks { links: &event.topics } %></dd></div>
+          <div><dt>Topics</dt><dd><%+ Chips { chips: &Link::in_finder(&event.topics) } %></dd></div>
           <% } %>
           <% if !event.tags.is_empty() { %>
-          <div><dt>Tags</dt><dd><%= event.tags.join(", ") %></dd></div>
+          <div><dt>Tags</dt><dd><%+ Chips { chips: &Link::tags(&event.tags) } %></dd></div>
           <% } %>
           <% if let Some(url) = event.ticket_url().filter(|_| action != Some(Action::Register)) { %>
           <div><dt>Registration link</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>

@@ -1,8 +1,6 @@
 //! The links from a project's or an event's page into a finder: each choice
 //! it made from a list, linked to what else the finder finds with it.
 
-use sailfish::TemplateOnce;
-
 use super::{events, projects, query::Filter, view::address};
 use crate::choice::{ChoiceList, ChoiceValue};
 
@@ -55,13 +53,6 @@ pub fn choice_param(list: ChoiceList) -> &'static str {
     }
 }
 
-/// Choices, each linked to the finder, in a sentence's list.
-#[derive(TemplateOnce)]
-#[template(path = "component/finder_links.stpl.html")]
-pub struct FinderLinks<'a> {
-    pub links: &'a [FinderLink],
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use assert2::check;
@@ -96,18 +87,5 @@ pub(crate) mod tests {
         check!(event_link(ChoiceList::Topic, "birds", "Birds").path == "/events?topic=birds");
         check!(project_link(ChoiceList::Topic, "birds", "Birds").path == "/finder?topic=birds");
         check!(FinderLink::to_filter(Filter::Indoors, "Indoors").path == "/finder?filters=11");
-    }
-
-    #[test]
-    fn links_are_listed_with_commas() {
-        let links = [
-            event_link(ChoiceList::Topic, "birds", "Birds"),
-            event_link(ChoiceList::Topic, "space", "Astronomy & Space"),
-        ];
-        let html = FinderLinks { links: &links }.render_once().unwrap();
-        check!(
-            html.trim()
-                == r#"<a href="/events?topic=birds">Birds</a>, <a href="/events?topic=space">Astronomy &amp; Space</a>"#
-        );
     }
 }

@@ -220,11 +220,16 @@
             } else if (input.type === 'radio') {
                 const first = form.querySelector('input[type="radio"][name="' + input.name + '"]');
                 input.checked = input === first;
-            } else if (input.type === 'text' || input.type === 'search') {
+            } else if (input.type === 'text' || input.type === 'search' || input.type === 'date') {
                 input.value = '';
             }
         });
-        form.querySelectorAll('select').forEach(function (select) { select.selectedIndex = 0; });
+        /* Each choice back to what a new search has: the one marked so,
+           else the first. */
+        form.querySelectorAll('select').forEach(function (select) {
+            const usual = select.querySelector('option[data-default]');
+            if (usual) { usual.selected = true; } else { select.selectedIndex = 0; }
+        });
         form.querySelectorAll('[data-clearable]').forEach(function (input) { input.remove(); });
 
         const box = form.querySelector('[data-location-box]');

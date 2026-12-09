@@ -13,9 +13,11 @@ use super::{
     session::{Session, iso_time, long_date_text},
 };
 use crate::{
+    add::words::webpage_label,
     audience::DETAILS_LABEL,
     choice::ChoiceList,
     component::detail_page::markdown::{SUFFIX, autolink, destination, finder_links, inline, site},
+    rewrite::Described,
 };
 
 /// Where the page of the event `slug` is as Markdown.
@@ -197,7 +199,11 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
         .as_deref()
         .filter(|_| action != Some(Action::LearnMore))
     {
-        rows.push(format!("**Event webpage:** {}", autolink(url)));
+        rows.push(format!(
+            "**{}:** {}",
+            webpage_label(Described::Event),
+            autolink(url)
+        ));
     }
     if let Some(url) = event
         .ticket_url()
@@ -310,7 +316,7 @@ Presented by NYS Parks Long Island Environmental Education
 - **Where:** Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States
 - **Location notes:** Be prepared to walk two miles on sand.
 - **Who:** Ages 18 and older
-- **Additional audience details:** Hikers must be able to walk two miles.
+- **Audience details:** Hikers must be able to walk two miles.
 - **Admission:** Free
 - **Registration:** Registration required
 - **Register:** [https://example.org/tickets](<https://example.org/tickets>)

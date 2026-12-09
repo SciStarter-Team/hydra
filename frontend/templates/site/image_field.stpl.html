@@ -1,4 +1,4 @@
-<% use crate::component::image_field::{IMAGE_HELP_ID, ImageLayout, ImageUrlInput}; %>
+<% use crate::component::image_field::{COVER_HELP, IMAGE_HELP_ID, ImageLayout, ImageUrlInput}; %>
 <% let url_input = ImageUrlInput { value: &self.value, layout: self.layout, oob: false, problem: self.problem.as_deref() }; %>
 <%# A field that tells its own problems holds them under the image; the
     holder takes no part in the layout. %>
@@ -55,7 +55,7 @@
   <span id="add-image-status" class="image-cover-status" aria-live="polite"></span>
 </div>
 <% if let Some(told) = told.clone() { %><%+ told %><% } %>
-<p id="<%= IMAGE_HELP_ID %>" class="field-help"><%= self.help() %></p>
+<p id="<%= IMAGE_HELP_ID %>" class="field-help"><%= COVER_HELP %></p>
 <%# Said of an image too narrow to look sharp, as the preview shows it
     (js/detail-form.js); it's still the image, as asked. %>
 <p class="field-help image-small" aria-live="polite" data-image-small hidden></p>

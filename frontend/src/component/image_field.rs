@@ -31,20 +31,10 @@ pub struct ImageField {
     /// image's are then told under the image, which holds them, and its
     /// credit's under the credit.
     pub errors: Option<crate::component::floating_field::FormErrors>,
-    /// The guidance on the image under a [`ImageLayout::Cover`] field's
-    /// cover, where the form says more than [`COVER_HELP`].
-    pub help: Option<&'static str>,
 }
 
-impl ImageField {
-    /// The guidance on the image under a cover.
-    fn help(&self) -> &'static str {
-        self.help.unwrap_or(COVER_HELP)
-    }
-}
-
-/// What a [`ImageLayout::Cover`] field says of the image, unless its form
-/// says more.
+/// What a [`ImageLayout::Cover`] field says of the image, on the event and
+/// project forms alike.
 pub const COVER_HELP: &str = "A JPEG or PNG. A wide one at least 1200 pixels across looks best, since cards show only the middle of a tall one.";
 
 /// The id of the guidance on the image under a [`ImageLayout::Cover`]
