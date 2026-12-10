@@ -8,7 +8,7 @@
 //! given, an event saved without ages, deprecated event types and
 //! audiences, staff's own tags, and when registration opens.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use common::{
     message::user::{UserEmailInfo, UserEmailInfoRequest},
@@ -20,6 +20,7 @@ use ulid::Ulid;
 
 use super::values::EventForm;
 use crate::{
+    add::related::Finds,
     audience::form::{AudienceAnswers, AudienceChoices},
     choice::{ChoiceList, ChoiceValue, NOTHING_KEPT},
     component::floating_field::{FormError, FormErrors},
@@ -59,6 +60,11 @@ pub struct Saved {
     pub zone: Option<TimeZone>,
     /// The address it's saved at, and where it's pinned.
     pub address: SavedAddress,
+    /// The events under it, part of it or of one under it, which it can't
+    /// be part of.
+    pub below: Vec<Ulid>,
+    /// The names of the larger event and the projects it links to, by id.
+    pub related_names: HashMap<Ulid, String>,
 }
 
 impl Saved {
@@ -79,9 +85,17 @@ impl Saved {
             .instances
             .sort_by(|a, b| (&*a.begin, &*a.end).cmp(&(&*b.begin, &*b.end)));
         let id = event_id.to_string();
+        let linked: Vec<Ulid> = event
+            .part_of
+            .iter()
+            .chain(event.projects.iter())
+            .copied()
+            .collect();
         Ok(Saved {
             zone: crate::event::zone::of_event(&id).await?,
             address: SavedAddress::of_event(&id).await?,
+            below: crate::event::part_of::below(event_id).await?,
+            related_names: crate::add::related::names(&linked).await?,
             event,
             slug,
             published,
@@ -297,6 +311,21 @@ pub fn build(
         .map_err(refused),
     );
 
+    // Related projects and events, the section after "Help people discover
+    // your event".
+    let part_of = form.part_of();
+    errors.take(
+        rules::part_of(
+            part_of
+                .as_ref()
+                .and_then(|picked| Some((picked.ulid()?, picked.name.as_str()))),
+            original
+                .saved()
+                .map(|saved| (saved.event.event_id, saved.below.as_slice())),
+        )
+        .map_err(refused),
+    );
+
     // A check that settles a value told what was wrong with it.
     let (Some(mode), Some(admission)) = (mode, admission) else {
         return Err(errors);
@@ -363,8 +392,33 @@ pub fn build(
     .apply_to(&mut event);
 
     event.instances = instances.into_boxed_slice();
+    event.part_of = part_of.and_then(|picked| picked.ulid());
+    event.projects = Vec::new();
+    for project in form.projects().iter().filter_map(|picked| picked.ulid()) {
+        if !event.projects.contains(&project) {
+            event.projects.push(project);
+        }
+    }
 
     Ok(event)
+}
+
+/// What `event` links to, as its form picked it, held to what's saved: the
+/// larger event, an event, and the projects. What it was saved linking to
+/// (`original`) is kept, whatever it is now.
+pub async fn settle_links(event: &mut EventAll, original: &Original) -> Result<(), anyhow::Error> {
+    let saved = original.saved().map(|saved| &saved.event);
+    if let Some(part_of) = event.part_of
+        && saved.and_then(|saved| saved.part_of) != Some(part_of)
+        && Finds::Events.existing(&[part_of]).await?.is_empty()
+    {
+        event.part_of = None;
+    }
+    let existing = Finds::Projects.existing(&event.projects).await?;
+    event.projects.retain(|project| {
+        existing.contains(project) || saved.is_some_and(|saved| saved.projects.contains(project))
+    });
+    Ok(())
 }
 
 /// What `event` picks from each of its lists, as `form` ticks them: only the

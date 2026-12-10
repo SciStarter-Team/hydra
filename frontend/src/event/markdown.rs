@@ -16,7 +16,10 @@ use crate::{
     add::words::webpage_label,
     audience::DETAILS_LABEL,
     choice::ChoiceList,
-    component::detail_page::markdown::{SUFFIX, autolink, destination, finder_links, inline, site},
+    component::detail_page::{
+        events,
+        markdown::{SUFFIX, autolink, destination, finder_links, inline, site, site_link},
+    },
     rewrite::Described,
     search::link::FinderLink,
 };
@@ -47,6 +50,10 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
 
     writeln!(page, "# {}", inline(&event.name))?;
     writeln!(page)?;
+    if let Some(parent) = &event.part_of {
+        writeln!(page, "Part of {}", site_link(&parent.name, &parent.path))?;
+        writeln!(page)?;
+    }
     if !event.publish_status.is_published() {
         writeln!(page, "**{}**", event.publish_status.label())?;
         writeln!(page)?;
@@ -172,11 +179,21 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
     choices(ChoiceList::Topic, &event.topics, &mut rows);
     choices(ChoiceList::EventFormat, &event.formats, &mut rows);
     choices(ChoiceList::EventProgram, &event.programs, &mut rows);
-    if let Some(parent) = &event.part_of {
+    if !event.projects.is_empty() {
         rows.push(format!(
-            "**Part of:** [{}]({})",
-            inline(&parent.name),
-            destination(&format!("{site}{}", parent.path))
+            "**Take part through:** {}",
+            event
+                .projects
+                .iter()
+                .map(|project| site_link(&project.name, &project.path))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if !event.parts.is_empty() {
+        rows.push(format!(
+            "**Events in it:** {}",
+            events::markdown_links(&event.parts, now)
         ));
     }
     if !event.tags.is_empty() {
@@ -229,11 +246,10 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::audience::{Audience, Who, tests::bands};
-    use crate::component::detail_page::address::Address;
+    use crate::component::detail_page::{address::Address, parent::Parent};
     use crate::event::{
         admission::Admission,
         detail::{Point, tests::hike},
-        part_of::Parent,
         registration::Registration,
         session::tests::{at, session},
     };
@@ -368,54 +384,41 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
     }
 
     #[test]
-    fn the_larger_event_is_linked_at_its_whole_address() {
+    fn the_larger_event_is_named_under_its_title_at_its_whole_address() {
         let mut event = beach_hike();
         event.part_of = Some(ocean_week());
         let site = site();
 
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
 
-        check!(markdown.contains(&format!(
-            "- **Part of:** [Ocean Week](<{site}/events/ocean-week>)\n"
+        check!(markdown.starts_with(&format!(
+            "# Beach Hike: Citizen Science\n\nPart of [Ocean Week](<{site}/events/ocean-week>)\n\n"
         )));
-    }
-
-    #[test]
-    fn programs_have_their_own_row_apart_from_the_larger_event() {
-        let mut event = beach_hike();
-        event.programs = vec![event_link(
-            ChoiceList::EventProgram,
-            "citizen-science-month",
-            "Citizen Science Month",
-        )];
-        let row = format!(
-            "- **Featured events & programs:** [Citizen Science Month](<{}/events?program=citizen-science-month>)\n",
-            site()
-        );
-        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
-        check!(markdown.contains(&row));
         check!(!markdown.contains("**Part of:**"));
-
-        event.part_of = Some(ocean_week());
-        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
-        check!(markdown.contains(&row));
-        check!(markdown.contains("- **Part of:** [Ocean Week]("));
     }
 
     #[test]
-    fn a_project_it_is_part_of_is_linked_at_its_page() {
+    fn its_projects_and_own_events_are_links_to_their_pages() {
         let mut event = beach_hike();
-        event.part_of = Some(Parent {
-            name: "Marine Debris Tracker".into(),
-            path: "/projects/marine-debris-tracker".into(),
-            is_event: false,
-        });
+        event.projects = vec![crate::event::detail::LinkedProject {
+            name: "Land Cover".into(),
+            path: "/projects/land-cover".into(),
+            picture: None,
+            goal: String::new(),
+        }];
+        event.parts = vec![
+            crate::component::detail_page::events::tests::listed("Lately", Some(20)),
+            crate::component::detail_page::events::tests::listed("Soon", Some(26)),
+        ];
+        let site = site();
 
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
 
         check!(markdown.contains(&format!(
-            "- **Part of:** [Marine Debris Tracker](<{}/projects/marine-debris-tracker>)\n",
-            site()
+            "- **Take part through:** [Land Cover](<{site}/projects/land-cover>)\n"
+        )));
+        check!(markdown.contains(&format!(
+            "- **Events in it:** [Soon](<{site}/events/soon>), [Lately](<{site}/events/lately>)\n"
         )));
     }
 
@@ -429,7 +432,16 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
             "citizen-science-month",
             "Citizen Science Month",
         )];
-        event.part_of = Some(ocean_week());
+        event.projects = vec![crate::event::detail::LinkedProject {
+            name: "Land Cover".into(),
+            path: "/projects/land-cover".into(),
+            picture: None,
+            goal: String::new(),
+        }];
+        event.parts = vec![crate::component::detail_page::events::tests::listed(
+            "Soon",
+            Some(26),
+        )];
 
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
         let at = |row: &str| markdown.find(row).unwrap();
@@ -437,7 +449,8 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
         check!(at("**Kind of venue:**") < at("**Topics:**"));
         check!(at("**Topics:**") < at("**Event format:**"));
         check!(at("**Event format:**") < at("**Featured events & programs:**"));
-        check!(at("**Featured events & programs:**") < at("**Part of:**"));
-        check!(at("**Part of:**") < at("**Tags:**"));
+        check!(at("**Featured events & programs:**") < at("**Take part through:**"));
+        check!(at("**Take part through:**") < at("**Events in it:**"));
+        check!(at("**Events in it:**") < at("**Tags:**"));
     }
 }

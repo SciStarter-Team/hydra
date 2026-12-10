@@ -40,6 +40,9 @@ pub enum EventFieldValue {
     LinkedinPage(String),
     HowToJoin(String),
     PartOf(Option<Ulid>),
+    /// The projects people take part in the event through, in the order
+    /// they were picked, replaced all together.
+    Projects(Vec<Ulid>),
     LocationType(String),
     EntirelyOnline(bool),
     /// Whether an event held at its address can also be joined online. Never
@@ -165,6 +168,7 @@ impl EventField {
             EventFieldValue::LinkedinPage(_) => EventFieldType::LinkedinPage,
             EventFieldValue::HowToJoin(_) => EventFieldType::HowToJoin,
             EventFieldValue::PartOf(_) => EventFieldType::PartOf,
+            EventFieldValue::Projects(_) => EventFieldType::Projects,
             EventFieldValue::LocationType(_) => EventFieldType::LocationType,
             EventFieldValue::EntirelyOnline(_) => EventFieldType::EntirelyOnline,
             EventFieldValue::AlsoOnline(_) => EventFieldType::AlsoOnline,
@@ -777,6 +781,16 @@ impl EventField {
 
         let mut tx = Immediate::begin_with_retry(db(), None, None).await?;
         crate::event::write_instances(&mut tx, &self.event_id.to_string(), instances).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save_projects(&self, projects: &[Ulid]) -> Result<(), Error> {
+        use common::shared::db;
+        use common::transaction::Immediate;
+
+        let mut tx = Immediate::begin_with_retry(db(), None, None).await?;
+        crate::event::write_projects(&mut tx, &self.event_id.to_string(), projects).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1661,6 +1675,7 @@ impl LoadStorePeered for EventField {
             }
             EventFieldValue::HowToJoin(how_to_join) => self.save_how_to_join(how_to_join).await,
             EventFieldValue::PartOf(part_of) => self.save_part_of(part_of).await,
+            EventFieldValue::Projects(projects) => self.save_projects(projects).await,
             EventFieldValue::LocationType(location_type) => {
                 self.save_location_type(location_type).await
             }
@@ -1770,6 +1785,13 @@ impl LoadStorePeered for EventField {
             EventFieldType::LinkedinPage => Self::read_linkedin_page(event_id).await,
             EventFieldType::HowToJoin => Self::read_how_to_join(event_id).await,
             EventFieldType::PartOf => Self::read_part_of(event_id).await,
+            EventFieldType::Projects => Ok(EventField::new(
+                event_id,
+                EventFieldValue::Projects(
+                    crate::event::read_projects(common::shared::db(), &event_id.to_string())
+                        .await?,
+                ),
+            )),
             EventFieldType::LocationType => Self::read_location_type(event_id).await,
             EventFieldType::EntirelyOnline => Self::read_entirely_online(event_id).await,
             EventFieldType::AlsoOnline => Self::read_also_online(event_id).await,

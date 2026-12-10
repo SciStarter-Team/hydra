@@ -104,6 +104,10 @@ pub fn routes() -> impl poem::Endpoint {
             get(import_review::review_origin).post(import_review::approve),
         )
         .at(
+            "/import-review/duplicates",
+            get(import_review::duplicates::page).post(import_review::duplicates::decide),
+        )
+        .at(
             "/interested",
             get(interested::slug_form).post(interested::interested),
         )

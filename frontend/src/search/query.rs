@@ -21,10 +21,9 @@ use crate::{
     geocode::us_states::{self, UsState},
     lazy_cache::{LazyCached, get_cached, push_cached_value},
     project::{
-        ProjectStatus,
         linked_platform::{push_zooniverse_affiliate_filter, zooniverse_affiliates},
         location::ANYWHERE,
-        push_listing_rule,
+        push_listed_project,
     },
 };
 
@@ -550,7 +549,7 @@ impl FinderQuery {
     }
 
     /// A project flagged, marked a duplicate or a test is never listed, nor
-    /// is a hidden one: [`push_listing_rule`]. "Any status" lists what's
+    /// is a hidden one: [`push_listed_project`]. "Any status" lists what's
     /// inactive as well, as unchecking "active" does. Orrery's drops the
     /// status condition altogether, which would list hidden projects too,
     /// against the rule both servers document.
@@ -561,12 +560,7 @@ impl FinderQuery {
         }
         qb.push("1");
 
-        if self.active && !self.has(Filter::AllStatuses) {
-            qb.push(" AND (p.\"end\" IS NULL OR p.\"end\" = '' OR p.\"end\" >= datetime('now'))");
-            push_listing_rule(qb, &ProjectStatus::LISTED_BY_FINDER);
-        } else {
-            push_listing_rule(qb, &ProjectStatus::LISTED_WHEN_INACTIVE);
-        }
+        push_listed_project(qb, self.active && !self.has(Filter::AllStatuses));
 
         if !self.tag.is_empty() {
             push_tag_condition(qb, "project_tags", "project_id", "p.project_id", &self.tag);

@@ -3,6 +3,7 @@
 <% use crate::component::date_row::DateRowFields; %>
 <% use crate::component::detail_page::PublishStatus; %>
 <% use crate::rewrite::Described; %>
+<% use crate::add::related::{Finds, RelatedList, RelatedPicker}; %>
 <% let errors = &self.errors; %>
 <% let online = self.values.location_mode == "online"; %>
 <% let check_path = self.check_path(); %>
@@ -170,6 +171,19 @@
       <% } %>
 
       <%+ self.tags %>
+    </section>
+
+    <%# What else on SciStarter the event belongs with: the projects people
+        take part in it through, and the larger event it's part of, which is
+        offered among published events and the person's own, but not among
+        those already under it. %>
+    <% let not = self.editing.as_ref().map(|editing| editing.event_id.to_string()).unwrap_or_default(); %>
+    <section class="add-section" aria-labelledby="add-section-related">
+      <h2 id="add-section-related" class="add-section-title"><%+ LineIcon::Link.with_class("add-section-icon") %><span>Related projects and events</span></h2>
+      <div class="add-stack">
+        <%+ RelatedPicker { list: RelatedList::Projects, finds: Finds::Projects, label: "Projects people take part through", help: "The SciStarter projects people use at your event, such as the one they send their observations to. Your event's page links to them.", picked: self.values.projects.iter().collect(), not: &not, errors } %>
+        <%+ RelatedPicker { list: RelatedList::PartOf, finds: Finds::Events, label: "Part of a larger event", help: "If your event belongs to a campaign, series or festival on SciStarter, pick it. Your event's page links to it, and its page lists yours.", picked: self.values.part_of.iter().collect(), not: &not, errors } %>
+      </div>
     </section>
 
     <%# Submitting: what happens to something new once it's submitted; how

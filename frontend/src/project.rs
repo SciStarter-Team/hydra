@@ -12,6 +12,7 @@ pub mod linked_platform;
 pub mod location;
 pub mod markdown;
 pub mod participants;
+pub mod possible_duplicate;
 pub mod publish;
 pub mod record;
 pub mod reference;
@@ -152,6 +153,22 @@ pub fn push_listing_rule(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, statuses: &[
         separated.push_bind(*status);
     }
     qb.push(")");
+}
+
+/// Narrow a query over `projects p` to the projects the project finder lists
+/// ([`push_listing_rule`]): when `active`, as it lists them unless asked for
+/// any status, only those still going, of a status they can still be joined
+/// in ([`ProjectStatus::LISTED_BY_FINDER`]) and not past their end; else
+/// those of any status but Hidden ([`ProjectStatus::LISTED_WHEN_INACTIVE`]).
+/// The finder and the forms' project pickers share it, as orrery's
+/// `push_listed_project` is shared.
+pub fn push_listed_project(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, active: bool) {
+    if active {
+        qb.push(" AND (p.\"end\" IS NULL OR p.\"end\" = '' OR p.\"end\" >= datetime('now'))");
+        push_listing_rule(qb, &ProjectStatus::LISTED_BY_FINDER);
+    } else {
+        push_listing_rule(qb, &ProjectStatus::LISTED_WHEN_INACTIVE);
+    }
 }
 
 #[derive(

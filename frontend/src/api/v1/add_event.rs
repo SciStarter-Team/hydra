@@ -422,6 +422,8 @@ fn apply(event: &mut EventAll, key: &str, read: Read) -> bool {
         ("cost", Text(v)) => event.cost = v,
         ("topics", Listed(v)) => event.topics = slugs(v),
         ("tags", Tags(v)) => event.tags = v.replacing(&event.tags),
+        ("projects", Related(v)) => event.projects = v,
+        ("part_of", Related(v)) => event.part_of = v.first().copied(),
         _ => return false,
     }
     true
@@ -558,6 +560,22 @@ pub async fn event_add(body: String) -> Result<Response, Error> {
         debug_assert!(applied, "{key} is applied");
     }
     event.instances = instances;
+
+    // Not part of itself, or of an event under it, as the form refuses it.
+    if let Some(part_of) = event.part_of
+        && existing.is_some()
+    {
+        let below = crate::event::part_of::below(event.event_id).await?;
+        if crate::event::rules::part_of(Some((part_of, "")), Some((event.event_id, &below)))
+            .is_err()
+        {
+            return Ok(api_field_refusal(
+                "part_of",
+                "part_of must not be the event itself, or an event part of it.",
+            ));
+        }
+    }
+
     let mut audience = event.saved_audience();
     audience.settle_sent(
         sent_audience,
@@ -816,6 +834,22 @@ mod tests {
                             Read::Geometry(Some("POINT(1 2)".into()))
                         ),
                         "{} isn't saved",
+                        field.key
+                    );
+                    continue;
+                }
+                // Reading one looks it up among those saved.
+                Kind::Related { .. } => {
+                    let mut event = EventAll::default();
+                    let before = format!("{event:?}");
+                    assert!(
+                        apply(&mut event, field.key, Read::Related(vec![Ulid::new()])),
+                        "{} isn't saved",
+                        field.key
+                    );
+                    assert!(
+                        format!("{event:?}") != before,
+                        "{} changes nothing",
                         field.key
                     );
                     continue;

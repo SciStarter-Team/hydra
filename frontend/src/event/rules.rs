@@ -332,6 +332,36 @@ pub fn topics(picked: usize, stored: Option<usize>) -> Checked {
     Ok(())
 }
 
+/// The larger event an event is part of, picked as `part_of` (its id, and
+/// the name the form shows), when the event is a saved one (`saved`, its id
+/// and the events under it, [`crate::event::part_of::below`]): neither the
+/// event itself nor one under it, which would make a loop, as orrery's form
+/// checks it. A new event has nothing under it.
+pub fn part_of(
+    part_of: Option<(ulid::Ulid, &str)>,
+    saved: Option<(ulid::Ulid, &[ulid::Ulid])>,
+) -> Checked {
+    let (Some((part_of, name)), Some((event_id, below))) = (part_of, saved) else {
+        return Ok(());
+    };
+    if part_of == event_id {
+        return Err(Refusal::new(
+            Field::PartOf,
+            "An event can't be part of itself.",
+        ));
+    }
+    if below.contains(&part_of) {
+        return Err(Refusal::new(
+            Field::PartOf,
+            format!(
+                "{} is part of this event, so this event can't be part of it.",
+                name.trim()
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// What attending costs, as it is saved: the answer to "Admission", with the
 /// price or the suggested donation when the answer asks for one (a free
 /// event saves none), or why it can't be saved. Admission is asked of every
@@ -649,6 +679,35 @@ mod tests {
     use assert2::check;
 
     use super::*;
+
+    #[test]
+    fn an_event_cant_be_part_of_itself_or_of_one_under_it() {
+        let id = |n: u128| ulid::Ulid::from(n);
+        let (me, other, under, further) = (id(7), id(12), id(30), id(31));
+        let below = [under, further];
+        let saved = Some((me, &below[..]));
+        let told = |part_of| part_of_message(part_of, saved);
+
+        check!(told(None).is_none());
+        check!(told(Some((other, "Snow Week"))).is_none());
+        check!(told(Some((me, "Me"))).as_deref() == Some("An event can't be part of itself."));
+        check!(
+            told(Some((further, " Workshop "))).as_deref()
+                == Some("Workshop is part of this event, so this event can't be part of it.")
+        );
+        // A new event has nothing under it, nor any id to be.
+        check!(part_of(Some((me, "Me")), None).is_ok());
+    }
+
+    fn part_of_message(
+        picked: Option<(ulid::Ulid, &str)>,
+        saved: Option<(ulid::Ulid, &[ulid::Ulid])>,
+    ) -> Option<String> {
+        part_of(picked, saved).err().map(|refusal| {
+            check!(refusal.field == Field::PartOf);
+            refusal.message.into_owned()
+        })
+    }
 
     #[test]
     fn topics_are_asked_of_every_new_event_but_kept_unanswered_by_one_without() {

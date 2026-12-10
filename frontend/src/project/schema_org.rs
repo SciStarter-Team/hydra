@@ -7,10 +7,7 @@ use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
 use super::{detail::ProjectDetail, location::Where};
-use crate::{
-    component::detail_page::{ReviewForDisplay, markdown::site},
-    entity::EntityKind,
-};
+use crate::component::detail_page::{ReviewForDisplay, markdown::site};
 
 /// The most reviews the description names.
 pub const REVIEWS_DESCRIBED: usize = 5;
@@ -83,7 +80,7 @@ pub fn project(project: &ProjectDetail, reviews: &[ReviewForDisplay]) -> Value {
         set(
             "memberOf",
             json!({
-                "@type": if parent.kind == EntityKind::Event { "Event" } else { "ResearchProject" },
+                "@type": if parent.is_event { "Event" } else { "ResearchProject" },
                 "name": parent.name,
                 "url": format!("{}{}", site(), parent.path),
             }),
@@ -118,10 +115,8 @@ mod tests {
     use common::timestring::TimeString;
 
     use super::*;
-    use crate::project::detail::{
-        PartOf,
-        tests::{at, inspector},
-    };
+    use crate::component::detail_page::parent::Parent;
+    use crate::project::detail::tests::{at, inspector};
 
     #[test]
     fn a_project_is_a_research_project() {
@@ -167,10 +162,10 @@ mod tests {
     #[test]
     fn a_project_belongs_to_the_one_it_is_part_of() {
         let mut described = inspector();
-        described.part_of = Some(PartOf {
+        described.part_of = Some(Parent {
             name: "Ocean Week".into(),
-            kind: EntityKind::Event,
             path: "/events/ocean-week".into(),
+            is_event: true,
         });
 
         let value = project(&described, &[]);

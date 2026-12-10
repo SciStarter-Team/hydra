@@ -17,6 +17,10 @@
         Projects added by hand on SciStarter are not listed, and are never approved here.
       </p>
 
+      <% if self.possible_duplicates > 0 { %>
+      <p><strong><a href="<%= duplicates::PAGE %>"><%= self.possible_duplicates %> project<% if self.possible_duplicates != 1 { %>s<% } %> may duplicate one already listed</a></strong>. An unpublished one is held back from its batch until you decide.</p>
+      <% } %>
+
       <form method="get">
         <label>Show projects added since
           <input type="date" name="since" value="<%= self.since_date %>">

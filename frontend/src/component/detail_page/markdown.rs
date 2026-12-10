@@ -55,18 +55,20 @@ pub fn destination(url: &str) -> String {
     written
 }
 
+/// A link, reading `text`, to the page at `href` on the site.
+pub fn site_link(text: &str, href: &str) -> String {
+    format!(
+        "[{}]({})",
+        inline(text),
+        destination(&format!("{}{href}", site()))
+    )
+}
+
 /// Choices, each linked to the finder, in a sentence's list.
 pub fn finder_links(links: &[FinderLink]) -> String {
-    let site = site();
     links
         .iter()
-        .map(|link| {
-            format!(
-                "[{}]({})",
-                inline(&link.name),
-                destination(&format!("{site}{}", link.path))
-            )
-        })
+        .map(|link| site_link(&link.name, &link.path))
         .collect::<Vec<_>>()
         .join(", ")
 }

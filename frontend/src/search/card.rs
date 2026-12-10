@@ -109,10 +109,7 @@ impl EventCard {
     /// hasn't ended by then, else the last it held. None for an event that
     /// never gave its dates.
     pub fn session_from(&self, from: Timestamp) -> Option<&Session> {
-        self.sessions
-            .iter()
-            .find(|session| session.end >= from)
-            .or(self.sessions.last())
+        crate::event::session::session_from(&self.sessions, from)
     }
     /// The event's clocks, its venue's, or the viewer's when it has none, as
     /// its page tells its dates on.
@@ -185,7 +182,7 @@ impl Card {
     pub fn place_label(&self) -> String {
         match &self.kind {
             CardKind::Project(project) => project.place.label().to_owned(),
-            CardKind::Event(event) => event.place.lines().join(", "),
+            CardKind::Event(event) => event.place.line(),
         }
     }
 

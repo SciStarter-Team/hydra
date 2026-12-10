@@ -73,14 +73,14 @@
 
       <% if !self.held.is_empty() { %>
       <h2>Held back</h2>
-      <p>Unpublished projects that a batch approval leaves alone, because somebody already made a decision about them.</p>
+      <p>Unpublished projects that a batch approval leaves alone, because somebody already made a decision about them, or one is still to be made.</p>
       <table>
         <thead><tr><th>Project</th><th>Why</th><th>Added</th></tr></thead>
         <tbody>
           <% for project in &self.held { %>
           <tr>
             <td><a href="<%= project.admin_url %>" target="_blank"><%= project.name %></a></td>
-            <td><%= project.reasons %></td>
+            <td><%= project.reasons %><% if project.possible_duplicate { %> (<a href="<%= duplicates::PAGE %>">decide</a>)<% } %></td>
             <td><%= project.added %></td>
           </tr>
           <% } %>

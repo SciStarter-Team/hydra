@@ -13,6 +13,7 @@ mod exchange;
 mod forgotten;
 mod foundations;
 mod handlers;
+mod http;
 mod project_ids;
 mod project_stats;
 mod sync;

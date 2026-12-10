@@ -25,6 +25,9 @@
 <% if self.enable_combobox { %>
   <script src="/-static/js/combobox.js" defer></script>
 <% } %>
+<% if self.enable_related_picker { %>
+  <script src="/-static/js/related-picker.js" defer></script>
+<% } %>
 <% if self.enable_region_editor { %>
   <%# https://github.com/mapbox/mapbox-gl-draw (ISC), drawing on MapLibre.
       A module, so that the names its bundle declares at its top (`e`, `t`)

@@ -12,7 +12,10 @@
 //! Prose here is plain text, with `code` in backticks (`super::prose`).
 
 use crate::{
-    add::words::{PRESENTER_LABEL, description_label, webpage_label},
+    add::{
+        related::Finds,
+        words::{PRESENTER_LABEL, description_label, webpage_label},
+    },
     api::fields::{Fixed, FixedAnswers, Kind, Listing},
     choice::ChoiceList,
     project::{
@@ -994,7 +997,10 @@ pub const PROJECT: Schema = Schema {
                     api: Api::Differs(
                         "`part_of`: the umbrella project's id. If your API key is tied to an umbrella project, that one is used instead.",
                     ),
-                    kind: Kind::Related { many: false },
+                    kind: Kind::Related {
+                        many: false,
+                        finds: Finds::Projects,
+                    },
                 },
                 Field {
                     key: "associated_projects",
@@ -1003,7 +1009,10 @@ pub const PROJECT: Schema = Schema {
                     required: Required::No,
                     about: "",
                     api: Api::Same,
-                    kind: Kind::Related { many: true },
+                    kind: Kind::Related {
+                        many: true,
+                        finds: Finds::Projects,
+                    },
                 },
             ],
         },
@@ -1735,6 +1744,36 @@ pub const EVENT: Schema = Schema {
                         "`tags`: a list, or a single comma-separated string. Each tag is lowercased, with any `#` at either end dropped. They replace the event's tags, except SciStarter's reserved ones, which are kept; reserved tags you send are dropped and listed in `left_out`.",
                     ),
                     kind: Kind::Tags,
+                },
+            ],
+        },
+        Section {
+            id: "related",
+            title: "Related projects and events",
+            fields: &[
+                Field {
+                    key: "projects",
+                    label: Some("Projects people take part through"),
+                    holds: "A list of SciStarter project ids",
+                    required: Required::No,
+                    about: "The SciStarter projects people use at the event, such as the one they send their observations to. The event's page links to them.",
+                    api: Api::Same,
+                    kind: Kind::Related {
+                        many: true,
+                        finds: Finds::Projects,
+                    },
+                },
+                Field {
+                    key: "part_of",
+                    label: Some("Part of a larger event"),
+                    holds: "A SciStarter event's id",
+                    required: Required::No,
+                    about: "The campaign, series or festival the event belongs to. The event's page links to it, and its page lists the events part of it. An event can't be part of itself, or of an event that's part of it.",
+                    api: Api::Same,
+                    kind: Kind::Related {
+                        many: false,
+                        finds: Finds::Events,
+                    },
                 },
             ],
         },

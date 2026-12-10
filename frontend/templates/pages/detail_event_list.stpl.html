@@ -1,0 +1,28 @@
+<%#
+  The events that belong with what the page is about (`EventList`,
+  src/component/detail_page/events.rs): those to come, soonest first, then,
+  out of the way, those that are over, folded as the event page folds its
+  later dates. Each is a row that's one link: when it is, in its own time
+  zone, as listings say it; its name; and where it's held. Nothing when
+  there are none.
+%>
+<% if !self.ahead.is_empty() || !self.over.is_empty() { %>
+<section class="detail__section" aria-labelledby="<%= self.id %>">
+  <h2 id="<%= self.id %>"><%= &self.title %></h2>
+  <% if !self.ahead.is_empty() { %>
+  <ul class="detail__link-list">
+    <% for event in &self.ahead { %><% include!("./detail_event_row.stpl.html"); %><% } %>
+  </ul>
+  <% } else { %>
+  <p class="detail__note">None are coming up.</p>
+  <% } %>
+  <% if !self.over.is_empty() { %>
+  <details class="detail__events-over">
+    <summary class="detail__link-action"><span class="detail__events-show">Show <% if self.over.len() == 1 { %>the past event<% } else { %><%= self.over.len() %> past events<% } %></span><span class="detail__events-hide">Hide past events</span></summary>
+    <ul class="detail__link-list">
+      <% for event in &self.over { %><% include!("./detail_event_row.stpl.html"); %><% } %>
+    </ul>
+  </details>
+  <% } %>
+</section>
+<% } %>

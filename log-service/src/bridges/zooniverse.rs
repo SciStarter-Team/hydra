@@ -420,7 +420,7 @@ pub async fn zooniverse_sync_projects(cancellation_token: CancellationToken) {
         return;
     }
 
-    let client = reqwest::Client::new();
+    let client = crate::http::client();
 
     loop {
         if cancellation_token.is_cancelled() {
@@ -530,7 +530,7 @@ pub async fn zooniverse_synchronize(
             }
         }
 
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
         let mut tokens = Tokens::default();
 
         for project in projects {

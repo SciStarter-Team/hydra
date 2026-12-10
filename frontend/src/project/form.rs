@@ -33,11 +33,10 @@ use ulid::Ulid;
 use self::{
     build::{Built, Managers, Original, Saved, build},
     check::topics_max,
-    values::{FormValues, Investigator, List, Reference, Related, Resource, Text, TextKind},
+    values::{FormValues, Investigator, List, Reference, Resource, Text, TextKind},
 };
 use crate::{
     add::{AddQuery, TagInput, published_on_arrival, session_exchange},
-    admin::autocomplete::{AutocompleteQuery, PublishFilter, search_projects},
     api::fields::{Fixed, FixedAnswers, Listing},
     audience::form::{AudienceAnswers, AudienceChoices},
     choice::{CheckboxOption, ChoiceCheckboxes, ChoiceLists, ChoiceValue},
@@ -85,9 +84,6 @@ pub fn edit_path(slug: &str) -> String {
 fn check_path(action: &str) -> String {
     format!("{action}/check")
 }
-
-/// Where the projects to relate one to are searched for.
-pub const RELATED_SEARCH_PATH: &str = "/add/project/related";
 
 /// What an edit that couldn't be saved says, as orrery's form says it.
 const EDIT_NOT_SAVED: &str = "Your changes couldn't be saved. Try again in a moment.";
@@ -868,131 +864,6 @@ pub async fn edit_check(
     Ok(check_reply(&values, &original).await?)
 }
 
-/// The related-project pickers, by the field their picks are submitted as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RelatedList {
-    PartOf,
-    AssociatedProjects,
-}
-
-impl RelatedList {
-    const ALL: [RelatedList; 2] = [RelatedList::PartOf, RelatedList::AssociatedProjects];
-
-    /// The picker named `name`.
-    fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|list| list.name() == name)
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            RelatedList::PartOf => "part_of",
-            RelatedList::AssociatedProjects => "associated_projects",
-        }
-    }
-
-    /// The id of the list of what its search found, whose options are
-    /// numbered after it.
-    pub fn results_id(self) -> String {
-        format!("{}-results", self.name())
-    }
-
-    /// The id of what says aloud how many its search found.
-    pub fn status_id(self) -> String {
-        format!("{}-status", self.name())
-    }
-}
-
-/// What the related-project search is asked: the words typed, which picker
-/// asks, and what it's to leave out, so that they don't take up the
-/// matches: the project being edited, which isn't offered as related to
-/// itself, and those already picked (each picked one's `[id]`, as the
-/// picker submits it). What isn't a project's id is ignored.
-#[derive(Debug)]
-pub struct RelatedQuery {
-    q: String,
-    picker: Option<RelatedList>,
-    leave_out: Vec<Ulid>,
-}
-
-impl RelatedQuery {
-    fn of(pairs: Vec<(String, String)>) -> Self {
-        let mut query = RelatedQuery {
-            q: String::new(),
-            picker: None,
-            leave_out: Vec::new(),
-        };
-        for (key, value) in pairs {
-            match key.as_str() {
-                "q" => query.q = value,
-                "picker" => query.picker = RelatedList::named(&value),
-                key if key == "not" || key.ends_with("[id]") => {
-                    query.leave_out.extend(value.trim().parse::<Ulid>().ok());
-                }
-                _ => {}
-            }
-        }
-        query
-    }
-}
-
-/// One project the related-project search found.
-pub struct Found {
-    pub id: String,
-    pub name: String,
-}
-
-/// The projects found, as the picker's options, and, out of band, how many,
-/// said aloud.
-#[derive(TemplateOnce)]
-#[template(path = "site/project_related_results.stpl.html")]
-struct RelatedResults {
-    picker: RelatedList,
-    found: Vec<Found>,
-}
-
-/// GET `/add/project/related?q=` -- the published projects whose names hold
-/// the words typed, to relate a project to: the related-project picker's
-/// options. Only for those signed in, who are the only ones the form is
-/// shown to.
-#[handler]
-#[tracing::instrument]
-pub async fn related_search(
-    Authenticated(user_info): Authenticated,
-    Query(pairs): Query<Vec<(String, String)>>,
-) -> poem::Result<Response> {
-    if user_info.is_none() {
-        return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
-    }
-    let query = RelatedQuery::of(pairs);
-    let q = query.q.trim();
-    let Some(picker) = query.picker else {
-        return Err(poem::Error::from_status(StatusCode::BAD_REQUEST));
-    };
-    if q.is_empty() {
-        return Ok(Html(String::new()).into_response());
-    }
-    let search = AutocompleteQuery {
-        search: Some(q.to_string()),
-        publish: Some(PublishFilter::Published),
-        field_name: None,
-        kind: None,
-    };
-    let found = search_projects(&search, &query.leave_out)
-        .await?
-        .into_iter()
-        .map(|result| Found {
-            id: result.id.to_string(),
-            name: result.name,
-        })
-        .collect();
-    Ok(Html(
-        RelatedResults { picker, found }
-            .render_once()
-            .map_err(anyhow::Error::from)?,
-    )
-    .into_response())
-}
-
 /// The form's value for the text `text`, as a field of its kind, with its
 /// problem marked.
 pub fn text_field(
@@ -1008,32 +879,6 @@ pub fn text_field(
         TextKind::Email => FieldKind::Email,
     };
     FloatingField::new(kind, text.name(), label, values.text(text)).errors(errors)
-}
-
-/// Related projects: those picked, over the search that adds them.
-#[derive(TemplateOnce)]
-#[template(path = "site/project_related_picker.stpl.html")]
-pub struct RelatedPicker<'a> {
-    /// The field they're submitted as.
-    pub list: RelatedList,
-    pub label: &'static str,
-    pub help: &'static str,
-    pub picked: Vec<&'a Related>,
-    /// Whether only one may be picked, which a new pick replaces.
-    pub single: bool,
-    /// The id of the project being edited, which isn't offered; blank for a
-    /// new one.
-    pub not: &'a str,
-}
-
-/// One related project picked, submitted under `prefix`: blank in the
-/// template the form's script copies.
-#[derive(TemplateOnce)]
-#[template(path = "site/project_related_item.stpl.html")]
-pub struct RelatedItem<'a> {
-    pub prefix: String,
-    pub id: &'a str,
-    pub name: &'a str,
 }
 
 /// One publication's row.

@@ -96,6 +96,40 @@ const FTS_TITLE_MATCH: &str = "(bm25(entities_fts, 0.0, 0.0, 0.0, 1.0, 0.0) < 0.
 /// title weighted ten times the summary, which holds far more text.
 const FTS_RELEVANCE: &str = "bm25(entities_fts, 0.0, 0.0, 0.0, 10.0, 1.0)";
 
+/// What the site's search finds for the FTS5 query `search_term`: published
+/// entities, best first, but what's tagged
+/// [`NOT_IN_SEARCH`](crate::tag::NOT_IN_SEARCH), as orrery's header search
+/// keeps it out.
+///
+/// This selects columns directly from an FTS5 virtual table. The
+/// compile-time `query!` macro cannot describe FTS5 virtual-table columns
+/// under sqlx 0.9 (the describe path recurses without terminating), so it's
+/// the runtime builder, read with an explicit row type ([`EntityFtsRow`]).
+fn entities_query(search_term: String) -> sqlx::QueryBuilder<sqlx::Sqlite> {
+    let mut qb: sqlx::QueryBuilder<sqlx::Sqlite> = sqlx::QueryBuilder::new(
+        "SELECT f.slug, f.entity_type, f.title \
+         FROM entities_fts f \
+         JOIN entities e ON f.slug = e.slug \
+         WHERE entities_fts MATCH ",
+    );
+    qb.push_bind(search_term);
+    qb.push(" AND e.publish = 1");
+    crate::tag::push_not_kept_from_search(&mut qb, "project_tags", "project_id", "e.target");
+    crate::tag::push_not_kept_from_search(&mut qb, "event_tags", "event_id", "e.target");
+    qb.push(format!(
+        " ORDER BY {FTS_TITLE_MATCH} DESC, {FTS_RELEVANCE} LIMIT 20"
+    ));
+    qb
+}
+
+/// A row [`entities_query`] finds.
+#[derive(sqlx::FromRow)]
+struct EntityFtsRow {
+    slug: Option<String>,
+    entity_type: Option<String>,
+    title: Option<String>,
+}
+
 /// Search published entities using FTS
 pub async fn search_entities(query: &str) -> Result<Vec<SearchResult>, Error> {
     let query = query.trim();
@@ -106,29 +140,10 @@ pub async fn search_entities(query: &str) -> Result<Vec<SearchResult>, Error> {
     // Use FTS5 MATCH with prefix search
     let search_term = site_search_query(query);
 
-    // This selects columns directly from an FTS5 virtual table. The compile-time
-    // `query!` macro cannot describe FTS5 virtual-table columns under sqlx 0.9
-    // (the describe path recurses without terminating), so use the runtime
-    // builder with an explicit row type instead.
-    #[derive(sqlx::FromRow)]
-    struct EntityFtsRow {
-        slug: Option<String>,
-        entity_type: Option<String>,
-        title: Option<String>,
-    }
-
-    let mut qb: sqlx::QueryBuilder<sqlx::Sqlite> = sqlx::QueryBuilder::new(
-        "SELECT f.slug, f.entity_type, f.title \
-         FROM entities_fts f \
-         JOIN entities e ON f.slug = e.slug \
-         WHERE entities_fts MATCH ",
-    );
-    qb.push_bind(search_term);
-    qb.push(format!(
-        " AND e.publish = 1 ORDER BY {FTS_TITLE_MATCH} DESC, {FTS_RELEVANCE} LIMIT 20"
-    ));
-
-    let rows = qb.build_query_as::<EntityFtsRow>().fetch_all(db()).await?;
+    let rows = entities_query(search_term)
+        .build_query_as::<EntityFtsRow>()
+        .fetch_all(db())
+        .await?;
 
     let results = rows
         .into_iter()
@@ -248,6 +263,8 @@ mod tests {
              CREATE VIEW event_type_lists (list, rank) AS
                  VALUES ('EventFormat', 0), ('EventProgram', 1), ('EventVenue', 2);
              CREATE TABLE pagecontent (pagecontent_id TEXT, content BLOB, name TEXT, kind TEXT);
+             CREATE TABLE project_tags (project_id TEXT, tag TEXT);
+             CREATE TABLE event_tags (event_id TEXT, tag TEXT);
              CREATE VIRTUAL TABLE entities_fts USING fts5(
                  slug UNINDEXED, entity_type UNINDEXED, entity_id UNINDEXED, title, summary);",
         )
@@ -315,6 +332,30 @@ mod tests {
             fts_matches(&pool, &super::site_search_query("owl")).await,
             ["owls"]
         );
+    }
+
+    /// What's tagged to be kept out of searches isn't found by the site's.
+    #[tokio::test]
+    async fn the_site_search_leaves_out_what_is_kept_from_it() {
+        let pool = fts_database().await;
+        add_project(&pool, "moths", "Moth Night", "", "").await;
+        add_project(&pool, "moth-training", "Moth Night Training", "", "").await;
+        sqlx::raw_sql(
+            "INSERT INTO project_tags VALUES ('moth-training', '_Internal-Not-In-Search'),
+                                             ('moths', 'insects');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let found: Vec<String> = super::entities_query(super::site_search_query("moth"))
+            .build_query_as::<super::EntityFtsRow>()
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter_map(|row| row.slug)
+            .collect();
+        check!(found == ["moths"]);
     }
 
     /// An event is found by more about who it's for, and by the names of

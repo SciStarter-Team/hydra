@@ -11,6 +11,12 @@
 //!
 //! Projects created by hand on SciStarter carry the origin "SciStarter", and
 //! are never approved this way.
+//!
+//! An import that may duplicate a project SciStarter already lists is held
+//! back until staff decide, on the duplicates page ([`duplicates`]), whether
+//! it is one (`crate::project::possible_duplicate`).
+
+pub mod duplicates;
 
 use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
@@ -55,8 +61,9 @@ pub fn is_import(origin: &str) -> bool {
 }
 
 /// A reason an unpublished import is left out of a batch approval. Each is a
-/// decision somebody already made about that one project, and publishing the
-/// batch must not overrule it.
+/// decision somebody already made about that one project, which publishing
+/// the batch must not overrule, or one still to make (whether it's a project
+/// SciStarter already lists).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hold {
     Rejected,
@@ -64,6 +71,10 @@ pub enum Hold {
     Flagged,
     Test,
     Draft,
+
+    /// An undecided pair names it as the later project
+    /// (`undecided_possible_duplicates`).
+    PossibleDuplicate,
 }
 
 impl Hold {
@@ -74,6 +85,7 @@ impl Hold {
             Hold::Flagged => "Flagged",
             Hold::Test => "Test",
             Hold::Draft => "Draft",
+            Hold::PossibleDuplicate => "Possible duplicate",
         }
     }
 }
@@ -92,6 +104,7 @@ pub struct Arrival {
     pub flagged: bool,
     pub is_test: bool,
     pub draft: bool,
+    pub possible_duplicate: bool,
 }
 
 impl Arrival {
@@ -105,6 +118,7 @@ impl Arrival {
             (self.flagged, Hold::Flagged),
             (self.is_test, Hold::Test),
             (self.draft, Hold::Draft),
+            (self.possible_duplicate, Hold::PossibleDuplicate),
         ]
         .into_iter()
         .filter_map(|(holds, hold)| holds.then_some(hold))
@@ -135,7 +149,9 @@ async fn arrivals(since: Timestamp, until: Timestamp) -> Result<Vec<Arrival>, Er
                   p.created AS "created: TimeString",
                   COALESCE(ent.publish, 0) AS "published!: bool",
                   p.rejection_reason AS "rejection_reason: ProjectRejectionReason",
-                  p.duplicate, p.flagged, p.is_test, p.draft
+                  p.duplicate, p.flagged, p.is_test, p.draft,
+                  EXISTS (SELECT 1 FROM undecided_possible_duplicates u
+                          WHERE u.project_id = p.project_id) AS "possible_duplicate!: bool"
            FROM projects p
            LEFT JOIN entities ent ON ent.target = p.project_id AND ent.kind = 'Project'
            WHERE unixepoch(p.created, 'subsec') >= unixepoch(?, 'subsec')
@@ -174,6 +190,7 @@ async fn arrivals(since: Timestamp, until: Timestamp) -> Result<Vec<Arrival>, Er
                 flagged: row.flagged,
                 is_test: row.is_test,
                 draft: row.draft,
+                possible_duplicate: row.possible_duplicate,
             })
         })
         .collect())
@@ -377,6 +394,10 @@ struct IndexPage {
     source: SinceSource,
     lookback_days: i64,
     origins: Vec<OriginRow>,
+
+    /// How many projects may duplicate one already listed, decided on at
+    /// [`duplicates::PAGE`].
+    possible_duplicates: i64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -435,6 +456,7 @@ pub async fn index(
             source,
             lookback_days: FIRST_VISIT_LOOKBACK_DAYS,
             origins,
+            possible_duplicates: duplicates::undecided_projects().await?,
         }
         .render_once()?,
     ))
@@ -514,6 +536,9 @@ struct HeldRow {
     admin_url: String,
     reasons: String,
     added: String,
+
+    /// Whether it waits on a decision on the duplicates page.
+    possible_duplicate: bool,
 }
 
 #[derive(TemplateOnce)]
@@ -600,6 +625,7 @@ pub async fn review_origin(Query(query): Query<OriginQuery>) -> Result<Response,
                 .collect::<Vec<_>>()
                 .join(", "),
             added: utc(arrival.created),
+            possible_duplicate: arrival.possible_duplicate,
         })
         .collect();
 
@@ -714,6 +740,7 @@ mod tests {
             flagged: false,
             is_test: false,
             draft: false,
+            possible_duplicate: false,
         }
     }
 
@@ -746,6 +773,14 @@ mod tests {
             ..open.clone()
         };
         check!(twice.holds() == vec![Hold::Duplicate, Hold::Flagged]);
+
+        let undecided = Arrival {
+            possible_duplicate: true,
+            ..open.clone()
+        };
+        check!(undecided.holds() == vec![Hold::PossibleDuplicate]);
+        check!(undecided.held());
+        check!(Hold::PossibleDuplicate.label() == "Possible duplicate");
 
         let published = Arrival {
             published: true,

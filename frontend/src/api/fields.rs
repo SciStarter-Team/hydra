@@ -22,6 +22,7 @@ use serde_json::Value;
 use ulid::Ulid;
 
 use crate::{
+    add::related::Finds,
     audience::AgeBands,
     choice::{ChoiceList, ChoiceLists, ChoiceValue},
     project::field::Vocabulary,
@@ -321,9 +322,9 @@ pub enum Kind {
     /// "$1,250.00", or blank.
     Amount,
 
-    /// SciStarter projects, by orrery's id for each, or hydra's for one
-    /// made here: one, or a list when `many`.
-    Related { many: bool },
+    /// SciStarter's own projects or events, as `finds` says, by orrery's id
+    /// for each, or hydra's for one made here: one, or a list when `many`.
+    Related { many: bool, finds: Finds },
 
     /// Files or links, each a name and a link.
     Resources,
@@ -412,7 +413,9 @@ impl Kind {
             Kind::Moment => moment(field, value).map(Read::Time),
             Kind::Whole { low, high } => whole(field, value, low, high).map(Read::Whole),
             Kind::Amount => amount(field, value).map(Read::Amount),
-            Kind::Related { many } => related(field, value, many).await.map(Read::Related),
+            Kind::Related { many, finds } => {
+                related(field, value, many, finds).await.map(Read::Related)
+            }
             Kind::Resources => resources(field, value).map(Read::Resources),
             Kind::Tags => SentTags::read(value)
                 .inspect(|sent| sent.note(field, notes))
@@ -718,54 +721,62 @@ fn amount(field: &str, value: &Value) -> Result<Option<f64>, Refused> {
     Ok(Some(amount))
 }
 
-/// A project, as a request names it.
-enum SentProject {
-    /// By orrery's id for it (hydra's `legacy_v2_project_id`).
+/// A project or an event, as a request names it.
+enum SentEntry {
+    /// By orrery's id for it: a project's `legacy_v2_project_id`, an
+    /// event's `legacy_id`.
     Orrery(i64),
     /// By hydra's own, for one made here, which orrery has no id for.
     Hydra(Ulid),
 }
 
-impl SentProject {
-    /// The project `text` names: digits are orrery's id, a ULID hydra's.
-    fn read(text: &str) -> Option<SentProject> {
+impl SentEntry {
+    /// The one `text` names: digits are orrery's id, a ULID hydra's.
+    fn read(text: &str) -> Option<SentEntry> {
         let text = text.trim();
         match text.parse::<i64>() {
-            Ok(id) => Some(SentProject::Orrery(id)),
-            Err(_) => text.parse::<Ulid>().ok().map(SentProject::Hydra),
+            Ok(id) => Some(SentEntry::Orrery(id)),
+            Err(_) => text.parse::<Ulid>().ok().map(SentEntry::Hydra),
         }
     }
 
-    /// Hydra's id for the project, if there is one.
-    async fn find(self) -> Result<Option<Ulid>, sqlx::Error> {
-        let found = match self {
-            SentProject::Orrery(id) => {
+    /// Hydra's id for the project, or the event, as `finds` says, if there
+    /// is one.
+    async fn find(self, finds: Finds) -> Result<Option<Ulid>, anyhow::Error> {
+        let found = match (self, finds) {
+            (SentEntry::Orrery(id), Finds::Projects) => {
                 sqlx::query_scalar!(
-                    r#"SELECT project_id AS "project_id!" FROM projects
+                    r#"SELECT project_id AS "id!" FROM projects
                        WHERE legacy_v2_project_id = ? LIMIT 1"#,
                     id
                 )
                 .fetch_optional(db())
                 .await?
             }
-            SentProject::Hydra(id) => {
-                let id = id.to_string();
+            (SentEntry::Orrery(id), Finds::Events) => {
                 sqlx::query_scalar!(
-                    r#"SELECT project_id AS "project_id!" FROM projects
-                       WHERE project_id = ?"#,
+                    r#"SELECT event_id AS "id!" FROM events WHERE legacy_id = ? LIMIT 1"#,
                     id
                 )
                 .fetch_optional(db())
                 .await?
             }
+            (SentEntry::Hydra(id), finds) => {
+                return Ok(finds.existing(&[id]).await?.first().copied());
+            }
         };
-        Ok(found.and_then(|project_id| project_id.parse::<Ulid>().ok()))
+        Ok(found.and_then(|id| id.parse::<Ulid>().ok()))
     }
 }
 
-/// The projects `value` names, by orrery's id for each (hydra's
-/// `legacy_v2_project_id`), or, for one made here, hydra's.
-async fn related(field: &str, value: &Value, many: bool) -> Result<Vec<Ulid>, Refused> {
+/// The projects or events, as `finds` says, that `value` names, by orrery's
+/// id for each, or, for one made here, hydra's.
+async fn related(
+    field: &str,
+    value: &Value,
+    many: bool,
+    finds: Finds,
+) -> Result<Vec<Ulid>, Refused> {
     if !many && value.is_array() {
         return Err(Refused::new(field, format!("{field} takes one id.")));
     }
@@ -783,28 +794,28 @@ async fn related(field: &str, value: &Value, many: bool) -> Result<Vec<Ulid>, Re
         )
     };
 
-    let mut projects = Vec::new();
+    let mut found = Vec::new();
     for item in items {
         let item = match item {
             Value::Object(object) => object.get("id").or_else(|| object.get("value")),
             item => Some(item),
         };
-        let found = match item {
-            Some(Value::Number(number)) => number.as_i64().map(SentProject::Orrery),
-            Some(Value::String(text)) => SentProject::read(text),
+        let entry = match item {
+            Some(Value::Number(number)) => number.as_i64().map(SentEntry::Orrery),
+            Some(Value::String(text)) => SentEntry::read(text),
             _ => None,
         }
         .ok_or_else(refused)?
-        .find()
+        .find(finds)
         .await
         .map_err(|_| refused())?
         .ok_or_else(refused)?;
 
-        if !projects.contains(&found) {
-            projects.push(found);
+        if !found.contains(&entry) {
+            found.push(entry);
         }
     }
-    Ok(projects)
+    Ok(found)
 }
 
 /// The longest name a project's file or link may have.

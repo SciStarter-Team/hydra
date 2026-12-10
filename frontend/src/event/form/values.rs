@@ -3,11 +3,14 @@
 //! from the saved event for an edit, or as submitted when a submission comes
 //! back.
 
+use std::collections::BTreeMap;
+
 use jiff::tz::TimeZone;
 use serde::Deserialize;
 
 use super::build::Saved;
 use crate::{
+    add::related::{Related, RelatedSubmission},
     audience::{AgeBands, form::AudienceAnswers},
     choice::ChoiceList,
     component::date_row::DateRowValues,
@@ -127,9 +130,27 @@ pub struct EventForm {
     /// offers it, to take the event out of the listings.
     #[serde(default)]
     pub publish: Option<String>,
+    /// The larger event it's part of, as picked (`part_of[id]`,
+    /// `part_of[name]`).
+    #[serde(default)]
+    pub part_of: Option<RelatedSubmission>,
+    /// The projects people take part in it through, as picked, by their
+    /// places (`projects[<n>][id]`).
+    #[serde(default)]
+    pub projects: BTreeMap<u32, RelatedSubmission>,
 }
 
 impl EventForm {
+    /// The larger event picked.
+    pub fn part_of(&self) -> Option<Related> {
+        self.part_of.clone().and_then(RelatedSubmission::read)
+    }
+
+    /// The projects picked, in the order they were picked.
+    pub fn projects(&self) -> Vec<Related> {
+        RelatedSubmission::read_list(&self.projects)
+    }
+
     /// Its social media accounts, as typed.
     pub fn accounts(&self) -> Accounts<'_> {
         Accounts {
@@ -246,6 +267,10 @@ pub struct FormValues {
     pub instances: Vec<InstanceValues>,
     /// Whether the publish switch is on, for a published event's form.
     pub publish: bool,
+    /// The larger event it's part of: a campaign, a series, a festival.
+    pub part_of: Option<Related>,
+    /// The projects people take part in it through.
+    pub projects: Vec<Related>,
 }
 
 /// One of the form's date/time rows, as submitted or as shown: the date,
@@ -350,6 +375,8 @@ impl FormValues {
             cost: form.cost.clone(),
             instances,
             publish: form.publish.is_some(),
+            part_of: form.part_of(),
+            projects: form.projects(),
         }
     }
 
@@ -429,6 +456,14 @@ impl FormValues {
             cost: event.cost.clone(),
             instances,
             publish: saved.published,
+            part_of: event
+                .part_of
+                .map(|id| Related::saved(&id, &saved.related_names)),
+            projects: event
+                .projects
+                .iter()
+                .map(|id| Related::saved(id, &saved.related_names))
+                .collect(),
         })
     }
 }

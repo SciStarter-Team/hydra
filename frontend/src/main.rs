@@ -367,10 +367,7 @@ fn user_facing() -> impl Endpoint {
         )
         .at("/add/project/check", post(project::form::add_check))
         .at("/add/project/draft", post(project::form::add_draft))
-        .at(
-            project::form::RELATED_SEARCH_PATH,
-            get(project::form::related_search),
-        )
+        .at(add::related::SEARCH_PATH, get(add::related::related_search))
         .at("/demo-forum", get(demo_forum))
         .at("/go/*friendly_url", get(gourl::handle_go_url))
         .at("/-link/:link_id", get(external_link::handle_external_link))
@@ -491,27 +488,6 @@ fn user_facing() -> impl Endpoint {
         .at(
             "/-detail/:id/field/:field_type/display",
             get(component::detail_page_edit::get_display),
-        )
-        .at(
-            "/-detail/:id/part_of",
-            get(component::detail_page_edit::get_part_of_display)
-                .put(component::detail_page_edit::save_part_of),
-        )
-        .at(
-            "/-detail/:id/part_of/edit",
-            get(component::detail_page_edit::edit_part_of),
-        )
-        .at(
-            "/-detail/:id/part_of/search",
-            get(component::detail_page_edit::search_part_of),
-        )
-        .at(
-            "/-detail/:id/part_of/pick",
-            get(component::detail_page_edit::pick_part_of),
-        )
-        .at(
-            "/-detail/:id/part_of/clear",
-            get(component::detail_page_edit::clear_part_of),
         )
         .at(
             "/-detail/:id/contacts",
@@ -852,6 +828,8 @@ async fn main() -> Result<(), Error> {
     let _project_investigator_updates =
         tokio::spawn(project::investigator::ProjectInvestigator::peering_task());
     let _ala_import_updates = tokio::spawn(project::ala::AlaImport::peering_task());
+    let _possible_duplicate_updates =
+        tokio::spawn(project::possible_duplicate::PossibleDuplicate::peering_task());
     let _import_review_visit_updates =
         tokio::spawn(staff::import_review::ImportReviewVisit::peering_task());
     let _entity_list_updates = tokio::spawn(entity_list::EntityList::peering_task());
@@ -892,6 +870,8 @@ async fn main() -> Result<(), Error> {
     let _synchronize_go_urls = tokio::spawn(sync::synchronize_go_urls());
     let _synchronize_regions = tokio::spawn(sync::synchronize_regions());
     let _synchronize_exchanges = tokio::spawn(sync::synchronize_exchanges());
+    let _synchronize_possible_duplicates =
+        tokio::spawn(project::possible_duplicate::mirror::synchronize());
     let _update_expired_statuses = tokio::spawn(sync::update_expired_statuses());
     let _ala_import = tokio::spawn(project::ala::import_periodically());
     let _inat_linking = tokio::spawn(project::inaturalist::link_periodically());
@@ -2333,7 +2313,13 @@ mod sync {
         image: String,
         image_credit: String,
         how_to_join: String,
-        part_of: Option<String>, // Option<Ulid>,
+        /// The larger event it's part of, by its ULID.
+        part_of: Option<String>,
+        /// The projects people take part in it through, their ULIDs joined
+        /// by commas in the order they were picked; "" for none. Absent from
+        /// an orrery that predates them, which leaves those saved as they
+        /// are.
+        projects: Option<String>,
         location_type: String,
         entirely_online: bool,
         /// Whether the event, held at its address, can also be joined online.
@@ -2466,6 +2452,18 @@ mod sync {
                 end: end.into(),
             })
             .collect()
+    }
+
+    /// The projects an orrery event names, as its feed joins their ULIDs:
+    /// each once, in the order given, what isn't a ULID left out.
+    pub(crate) fn synced_projects(joined: &str) -> Vec<Ulid> {
+        let mut projects = Vec::new();
+        for project in joined.split(',').filter_map(|id| id.trim().parse().ok()) {
+            if !projects.contains(&project) {
+                projects.push(project);
+            }
+        }
+        projects
     }
 
     #[tracing::instrument]
@@ -2638,6 +2636,22 @@ mod sync {
                 evt.image_credit = data.image_credit;
                 evt.how_to_join = data.how_to_join;
                 evt.part_of = data.part_of.and_then(|s| s.parse().ok());
+                evt.projects = match data.projects.as_deref() {
+                    Some(projects) => synced_projects(projects),
+                    None => match crate::event::read_projects(
+                        common::shared::db(),
+                        &evt.event_id.to_string(),
+                    )
+                    .await
+                    {
+                        Ok(projects) => projects,
+                        Err(err) => {
+                            tracing::error!("Error reading the projects of {}: {}", &evt.name, err);
+                            continue;
+                        }
+                    },
+                };
+                evt.legacy_id = Some(legacy_id.into());
                 evt.location_type = data.location_type;
                 evt.entirely_online = data.entirely_online;
                 evt.also_online = data.also_online;
@@ -3911,6 +3925,24 @@ mod sync {
             );
             check!(rows[1].deprecated.is_none());
             check!(rows[2].deprecated.is_none());
+        }
+
+        /// An event's projects come in the order they were picked, each once;
+        /// "" is none, and a feed that predates them doesn't send them.
+        #[test]
+        fn an_events_projects_are_read_in_their_order() {
+            let (a, b) = ("01ARZ3NDEKTSV4RRFFQ69G5FAV", "01BX5ZZKBKACTAV9WEVGEMMVRZ");
+            check!(
+                synced_projects(&format!("{b}, {a},{b},not-one"))
+                    == [b.parse::<Ulid>().unwrap(), a.parse().unwrap()]
+            );
+            check!(synced_projects("").is_empty());
+
+            let sent: EventData =
+                serde_json::from_str(&format!(r#"{{"projects": "{a}"}}"#)).unwrap();
+            check!(sent.projects.as_deref() == Some(a));
+            let older: EventData = serde_json::from_str("{}").unwrap();
+            check!(older.projects == None);
         }
 
         #[test]

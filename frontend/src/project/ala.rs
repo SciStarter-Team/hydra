@@ -54,6 +54,7 @@ use super::{
     field::{FIELDS_OF_SCIENCE_VOCABULARY, ProjectFieldType},
     field_source::FieldSource,
     location::{ANYWHERE, IN_A_RANGE},
+    possible_duplicate::note_possible_duplicates,
 };
 use crate::{
     audience::{AgeBands, Reach},
@@ -632,7 +633,16 @@ async fn write(
         last_updated: updated.map(TimeString::from),
     }
     .store()
-    .await
+    .await?;
+
+    // A project new to the catalog may be one SciStarter already lists,
+    // sent by another catalog or added by hand; staff decide before it's
+    // published.
+    if is_new {
+        note_possible_duplicates(project_id).await?;
+    }
+
+    Ok(())
 }
 
 /// BioCollect coverages sometimes give a point as latitude, longitude. A pair

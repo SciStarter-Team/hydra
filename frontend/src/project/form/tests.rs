@@ -277,75 +277,6 @@ async fn an_unchanged_edit_changes_nothing() {
     check!(!edit.changes_project());
 }
 
-/// The related-project search is sent the words typed, which picker asks,
-/// and what's not to be offered: the project being edited and those
-/// picked.
-#[test]
-fn the_related_search_is_sent_what_it_reads() {
-    let picker = super::RelatedPicker {
-        list: super::RelatedList::PartOf,
-        label: "Part of a larger project",
-        help: "",
-        picked: Vec::new(),
-        single: true,
-        not: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    };
-    let html = picker.render_once().unwrap();
-    check!(html.contains(r#"<input type="search" name="q" form="""#));
-    check!(html.contains("?picker=part_of&amp;not=01ARZ3NDEKTSV4RRFFQ69G5FAV"));
-    check!(html.contains(r#"hx-include="previous [data-related-picked]""#));
-    check!(html.contains(r#"role="combobox""#));
-    let me = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-    let them = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
-    let pairs: Vec<(String, String)> = serde_urlencoded::from_str(&format!(
-        "picker=associated_projects&not={me}&associated_projects%5B1%5D%5Bid%5D={them}\
-         &associated_projects%5B1%5D%5Bname%5D=Them&associated_projects%5B2%5D%5Bid%5D=Them&q=fern"
-    ))
-    .unwrap();
-    let query = super::RelatedQuery::of(pairs);
-    check!(query.q == "fern");
-    check!(query.picker == Some(super::RelatedList::AssociatedProjects));
-    // Left out by the search itself, so that they don't take up the
-    // matches; what isn't an id is ignored.
-    check!(query.leave_out == [me.parse::<Ulid>().unwrap(), them.parse().unwrap()]);
-
-    // A new project's picker leaves out only what's picked.
-    let pairs: Vec<(String, String)> =
-        serde_urlencoded::from_str("picker=part_of&not=&q=fern").unwrap();
-    check!(super::RelatedQuery::of(pairs).leave_out.is_empty());
-}
-
-/// What a related-project search found is the picker's options, numbered
-/// for the arrow keys, and how many is said aloud.
-#[test]
-fn the_related_search_offers_options_and_says_how_many() {
-    let found = |names: &[&str]| {
-        super::RelatedResults {
-            picker: super::RelatedList::AssociatedProjects,
-            found: names
-                .iter()
-                .map(|name| super::Found {
-                    id: format!("id-{name}"),
-                    name: name.to_string(),
-                })
-                .collect(),
-        }
-        .render_once()
-        .unwrap()
-    };
-    let html = found(&[]);
-    check!(html.contains(
-        r#"<span id="associated_projects-status" hx-swap-oob="innerHTML">Nothing found</span>"#
-    ));
-    check!(!html.contains("<li"));
-    check!(found(&["Fern"]).contains(">1 found<"));
-    let html = found(&["Fern", "Moss"]);
-    check!(html.contains(">2 found<"));
-    check!(html.contains(
-        r#"<li id="associated_projects-results-1" role="option" aria-selected="false" data-id="id-Moss" data-name="Moss"><span class="place-name">Moss</span></li>"#
-    ));
-}
-
 /// A name sent twice makes a submission unreadable, unless it's a list's
 /// (`topics[]`), so each control that's always sent has a name of its own.
 #[test]
@@ -358,6 +289,14 @@ fn the_form_sends_no_name_twice() {
     .render_once()
     .unwrap();
     let (form, _) = html.split_once("</form>").unwrap();
+    // What a `<template>` holds, a blank pick the script copies, isn't sent.
+    let form: String = form
+        .split("<template")
+        .map(|part| {
+            part.split_once("</template>")
+                .map_or(part, |(_, after)| after)
+        })
+        .collect();
     let mut sent = BTreeSet::new();
     for tag in form.split('<').filter(|tag| {
         ["input ", "select ", "textarea "]
@@ -645,7 +584,7 @@ fn a_new_projects_form_is_the_add_form() {
     // The saved rows keep their keys; the blank rows the script copies are
     // the page's, not the form's.
     check!(html.contains(r#"name="references[2][label]""#));
-    check!(!html.contains("<template"));
+    check!(!html.contains(r#"<template id="project-row-"#));
     check!(html.contains(r#"value="ANY" checked"#));
     check!(html.contains(r#"data-when="near""#));
     check!(html.contains(r#"data-related="part_of" data-single"#));
@@ -858,7 +797,7 @@ fn the_rows_the_script_copies_are_keyed_zero() {
     check!(html.contains(r#"name="references[0][label]""#));
     check!(html.contains(r#"name="investigators[0][name]""#));
     check!(html.contains(r#"name="resources[0][url]""#));
-    check!(html.contains(r#"<template id="project-related-item">"#));
+    check!(!html.contains("related"));
 }
 
 /// Every field the form refuses tells its problem under it, once, in the

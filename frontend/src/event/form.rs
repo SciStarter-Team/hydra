@@ -11,11 +11,10 @@
 //! form as it stands, for the page's script to show as the person goes
 //! (`js/detail-form.js`).
 //!
-//! What orrery's form doesn't ask -- the event's contacts, managers, the
-//! larger event it's part of, its Facebook answers and its status -- are
-//! edited on the edit page under the form, each on its own
-//! ([`EventEditPanels`]), as staff edit them in the admin, whose event page
-//! is this same form.
+//! What orrery's form doesn't ask -- the event's contacts, managers, its
+//! Facebook answers and its status -- are edited on the edit page under the
+//! form, each on its own ([`EventEditPanels`]), as staff edit them in the
+//! admin, whose event page is this same form.
 
 pub mod build;
 pub mod values;
@@ -36,7 +35,7 @@ use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use self::{
-    build::{Original, Saved, account_contact, build, pick_choices},
+    build::{Original, Saved, account_contact, build, pick_choices, settle_links},
     values::{EventForm, FormValues},
 };
 use crate::{
@@ -287,11 +286,10 @@ pub struct FormContent {
 
 impl FormContent {
     /// The form `shell` on its page: for an edit, with the edit page's
-    /// panels under it, for someone who may edit the event, staff or not
-    /// (`is_staff`).
-    pub async fn around(shell: FormShell, is_staff: bool) -> Result<Self, anyhow::Error> {
+    /// panels under it, for someone who may edit the event.
+    pub async fn around(shell: FormShell) -> Result<Self, anyhow::Error> {
         let panels = match &shell.editing {
-            Some(editing) => Some(EventEditPanels::load(editing.event_id, is_staff).await?),
+            Some(editing) => Some(EventEditPanels::load(editing.event_id).await?),
             None => None,
         };
         Ok(FormContent { shell, panels })
@@ -303,7 +301,7 @@ impl FormContent {
         let values = FormValues::of_saved(&saved, is_staff).await?;
         let original = Original::Saved(Box::new(saved));
         let shell = FormShell::new(&original, values, FormErrors::new(), None).await?;
-        Self::around(shell, is_staff).await
+        Self::around(shell).await
     }
 }
 
@@ -319,9 +317,8 @@ async fn respond(
         return Ok(Html(shell.render_once()?).into_response());
     }
 
-    let is_staff = user_info.as_deref().is_some_and(|user| user.is_staff());
     let title = shell.title();
-    let content = FormContent::around(shell, is_staff).await?;
+    let content = FormContent::around(shell).await?;
     let layout = StandardLayout::new(path, content)
         .prepare(user_info)
         .await?;
@@ -448,6 +445,7 @@ async fn add(
     user: &BasicInfo,
 ) -> Result<String, anyhow::Error> {
     pick_choices(&mut event, form, original).await?;
+    settle_links(&mut event, original).await?;
     event.page_creator_id = user.user_id;
     event.contacts = Box::new([account_contact(user.user_id).await?]);
 
@@ -541,6 +539,7 @@ pub async fn edit_submit(
 
     let saved_edit = async {
         pick_choices(&mut event, &form, &original).await?;
+        settle_links(&mut event, &original).await?;
         let saved = original.saved().expect("an edit is of a saved event");
         save(saved, event, form.publish.is_some(), &user).await
     }

@@ -499,24 +499,34 @@ fn the_sections_come_in_orrerys_order() {
         "<span>Help people discover your event</span></h2>",
         "<legend>Topics<span",
         "Press Enter or type a comma",
+        "<span>Related projects and events</span></h2>",
+        "Projects people take part through",
+        "Part of a larger event",
         "Once you submit your event, SciStarter staff will review it",
         "Submit event for review",
     ];
     for pair in order.windows(2) {
         check!(at(pair[0]) < at(pair[1]), "{} before {}", pair[0], pair[1]);
     }
-    check!(!html.contains("Is this part of a larger event?"));
-    check!(!html.contains(r#"name="part_of""#));
+    // Orrery's form asks the larger event again, at Darlene's request, with
+    // the projects people take part through.
+    check!(html.contains(r#"data-related="projects" data-problem-holder"#));
+    check!(html.contains("/add/related?kind=project&amp;picker=projects&amp;not="));
+    check!(html.contains(r#"data-related="part_of" data-single data-problem-holder"#));
+    check!(html.contains("/add/related?kind=event&amp;picker=part_of&amp;not="));
+    check!(html.contains(
+        "If your event belongs to a campaign, series or festival on SciStarter, pick it."
+    ));
 }
 
 #[test]
 fn each_section_heading_leads_with_its_icon() {
     let html = event_form(fresh_event(), None);
-    check!(html.matches(r#"<h2 id="add-section-"#).count() == 6);
+    check!(html.matches(r#"<h2 id="add-section-"#).count() == 7);
     check!(
         html.matches(r#"class="add-section-title"><svg class="line-icon add-section-icon""#)
             .count()
-            == 6
+            == 7
     );
 }
 
@@ -1093,7 +1103,100 @@ fn saved_event(changes: &[(&str, &str)], begins: &[&str]) -> Original {
         published: true,
         zone: Some(TimeZone::get("America/Chicago").unwrap()),
         address: SavedAddress::default(),
+        below: Vec::new(),
+        related_names: std::collections::HashMap::new(),
     }))
+}
+
+const LARGER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const FIRST_PROJECT: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
+const SECOND_PROJECT: &str = "01CX5ZZKBKACTAV9WEVGEMMVRZ";
+
+/// The larger event and the projects are saved by id, the projects in the
+/// order they were picked, each once; a pick without an id is none.
+#[test]
+fn the_larger_event_and_the_projects_are_saved_by_id_in_order() {
+    let event = submit_event(&[
+        ("part_of[id]", LARGER),
+        ("part_of[name]", "NASA GLOBE Snow Campaign"),
+        ("projects[2][id]", FIRST_PROJECT),
+        ("projects[2][name]", "Land Cover"),
+        ("projects[1][id]", SECOND_PROJECT),
+        ("projects[1][name]", "Bumble Bee Watch"),
+        ("projects[3][id]", SECOND_PROJECT),
+        ("projects[4][id]", ""),
+    ])
+    .unwrap();
+    check!(event.part_of == Some(LARGER.parse().unwrap()));
+    check!(
+        event.projects
+            == [
+                SECOND_PROJECT.parse::<Ulid>().unwrap(),
+                FIRST_PROJECT.parse().unwrap()
+            ]
+    );
+
+    let event = submit_event(&[]).unwrap();
+    check!(event.part_of.is_none());
+    check!(event.projects.is_empty());
+
+    // As the form shows them back when a submission is refused.
+    let form = event_form_submitted(&[
+        ("projects[1][id]", FIRST_PROJECT),
+        ("projects[1][name]", "Land Cover"),
+    ]);
+    let values = FormValues::submitted(&form, None);
+    let html = event_form(values, None);
+    check!(html.contains(&format!(
+        r#"<input type="hidden" name="projects[1][id]" value="{FIRST_PROJECT}" data-related-id>"#
+    )));
+    check!(html.contains(r#"aria-label="Remove Land Cover""#));
+}
+
+/// An event can't be part of itself, nor of an event under it, which is
+/// told under the larger event's picker.
+#[test]
+fn an_edited_event_cant_be_part_of_itself_or_of_one_under_it() {
+    let mut original = saved_event(&[], &["2099-11-01T15:00:00Z"]);
+    let Original::Saved(saved) = &mut original else {
+        unreachable!()
+    };
+    let me = saved.event.event_id.to_string();
+    saved.below = vec![LARGER.parse().unwrap()];
+
+    let refused = |id: &str, name: &str| {
+        submit_edit(
+            &original,
+            &[
+                ("part_of[id]".to_string(), id),
+                ("part_of[name]".to_string(), name),
+            ],
+        )
+        .unwrap_err()
+    };
+    let errors = refused(&me, "Bioblitz");
+    check!(errors.len() == 1);
+    check!(errors.first().unwrap().is_about("part_of"));
+    check!(errors.first().unwrap().message == "An event can't be part of itself.");
+    let errors = refused(LARGER, "Workshop");
+    check!(
+        errors.first().unwrap().message
+            == "Workshop is part of this event, so this event can't be part of it."
+    );
+
+    // The problem is told under the picker, which it describes.
+    let mut shell = new_event_form(fresh_event(), None);
+    shell.errors = errors;
+    let html = shell.render_once().unwrap();
+    check!(html.contains(
+        r#"aria-describedby="part_of-problem part_of-help" aria-invalid="true" data-problem-for="part_of""#
+    ));
+    check!(
+        html.contains("Workshop is part of this event, so this event can&#039;t be part of it.")
+    );
+
+    // Any other larger event may be picked.
+    check!(submit_edit(&original, &[("part_of[id]".to_string(), FIRST_PROJECT)]).is_ok());
 }
 
 /// An edit of `original`, submitting the new event's fields with `changes`.

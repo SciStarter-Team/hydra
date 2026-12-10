@@ -9,6 +9,7 @@ pub struct Head {
     enable_maplibre: bool,
     enable_region_editor: bool,
     enable_combobox: bool,
+    enable_related_picker: bool,
     enable_slick: bool,
     enable_jquery: bool,
     enable_geosearch: bool,
@@ -26,6 +27,7 @@ impl Default for Head {
             enable_maplibre: false,
             enable_region_editor: false,
             enable_combobox: false,
+            enable_related_picker: false,
             enable_slick: false,
             enable_jquery: false,
             enable_geosearch: false,
@@ -143,8 +145,12 @@ impl Head {
     #[tracing::instrument]
     pub fn with_event_form(mut self) -> Self {
         self.enable_event_form = true;
-        // Where an event is held is picked on a map, as an area or a place.
-        self.with_region_editor().with_image_upload()
+        // Where an event is held is picked on a map, as an area or a place;
+        // the projects and the larger event it's linked to are found by
+        // searches.
+        self.with_region_editor()
+            .with_image_upload()
+            .with_related_picker()
     }
 
     /// Enable the scripts that drive the project form, adding a project and
@@ -156,7 +162,15 @@ impl Head {
         // projects are found by searches.
         self.with_region_editor()
             .with_image_upload()
-            .with_combobox()
+            .with_related_picker()
+    }
+
+    /// Enable the script that picks the projects or events a form links to
+    /// (`crate::add::related::RelatedPicker`), each found by a combobox.
+    #[tracing::instrument]
+    pub fn with_related_picker(mut self) -> Self {
+        self.enable_related_picker = true;
+        self.with_combobox()
     }
 
     /// Enable the script that shrinks a picture chosen for an image field
@@ -194,6 +208,7 @@ mod tests {
             "event-form.js",
             "image-upload.js",
             "combobox.js",
+            "related-picker.js",
             "mapbox-gl-draw.js",
             "mapbox-gl-draw.css",
             "region-editor.js",
@@ -220,6 +235,7 @@ mod tests {
             "project-form.js",
             "image-upload.js",
             "combobox.js",
+            "related-picker.js",
             "mapbox-gl-draw.js",
             "mapbox-gl-draw.css",
             "region-editor.js",

@@ -1,6 +1,6 @@
 //! What an event's edit page changes besides its form, which orrery's event
-//! form doesn't ask: the larger event it's part of, its contacts, its
-//! managers, its Facebook answers and its status, each changed on its own as
+//! form doesn't ask: its contacts, its managers, its Facebook answers and
+//! its status, each changed on its own as
 //! it's changed, through its own requests. The admin's event page shows the
 //! same, under the same form, so staff change everything an organizer does
 //! without a copy of either.
@@ -11,8 +11,8 @@ use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use super::{
-    AdditionalFieldsDisplay, ContactsDisplay, DetailPageKind, EventPartOfDisplay,
-    FacebookEventDisplay, ManagersDisplay, load_manager_ids, units::EventUnit,
+    AdditionalFieldsDisplay, ContactsDisplay, DetailPageKind, FacebookEventDisplay,
+    ManagersDisplay, load_manager_ids,
 };
 use crate::event::facebook::FacebookEvent;
 
@@ -20,7 +20,6 @@ use crate::event::facebook::FacebookEvent;
 #[derive(TemplateOnce)]
 #[template(path = "site/event_edit_panels.stpl.html")]
 pub struct EventEditPanels {
-    part_of: EventPartOfDisplay,
     contacts: ContactsDisplay,
     managers: ManagersDisplay,
     facebook: FacebookEventDisplay,
@@ -29,8 +28,8 @@ pub struct EventEditPanels {
 
 impl EventEditPanels {
     /// The panels of the event `event_id`, as it now stands, for someone
-    /// who may edit it, staff or not (`is_staff`).
-    pub async fn load(event_id: Ulid, is_staff: bool) -> Result<Self, Error> {
+    /// who may edit it.
+    pub async fn load(event_id: Ulid) -> Result<Self, Error> {
         let id = event_id.to_string();
         let facebook = sqlx::query!(
             r#"SELECT facebook_event AS "facebook_event: bool",
@@ -44,7 +43,6 @@ impl EventEditPanels {
         let managers = load_manager_ids(event_id).await?;
 
         Ok(EventEditPanels {
-            part_of: EventPartOfDisplay::load(&id, true, is_staff).await?,
             contacts: ContactsDisplay {
                 target_id: id.clone(),
                 contacts: crate::component::detail_page::contacts(DetailPageKind::Event, &id)

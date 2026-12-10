@@ -42,6 +42,7 @@ use crate::{
         field_source::FieldSource,
         investigator::ProjectInvestigator,
         location::{ANYWHERE, AT_AN_ADDRESS, IN_A_RANGE},
+        possible_duplicate::note_possible_duplicates,
         record::{apply, investigators, is_contact, references, resolve_accounts},
         reference::ProjectReference,
     },
@@ -792,6 +793,13 @@ pub async fn project_add(body: String) -> Result<Response, Error> {
     }
     if let Some(investigators) = sent.investigators.take() {
         ProjectInvestigator::replace_for(project_id, investigators).await?;
+    }
+
+    // A project new to this catalog may be one SciStarter already lists,
+    // sent by another catalog or added by hand; staff decide before it's
+    // published.
+    if is_new {
+        note_possible_duplicates(project_id).await?;
     }
 
     let project_id_str = project_id.to_string();

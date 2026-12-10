@@ -12,7 +12,6 @@ use super::{
     EventStatus,
     admission::{Admission, EventAdmission},
     description::{whole_description, whole_html, whole_markdown},
-    part_of::Parent,
     registration::{EventRegistration, Registration},
     session::Session,
     zone::EventVenue,
@@ -21,7 +20,12 @@ use crate::{
     audience::Who,
     choice::{ChoiceList, ChoiceValue},
     component::{
-        detail_page::{PublishStatus, address::Address},
+        detail_page::{
+            PublishStatus,
+            address::Address,
+            events::{self, ListedEvent, Naming},
+            parent::Parent,
+        },
         line_icon::LineIcon,
     },
     project::location::LocationMode,
@@ -229,6 +233,11 @@ impl Place {
         }
     }
 
+    /// Where it's held, on one line, as a listing of events says it.
+    pub fn line(&self) -> String {
+        self.lines().join(", ")
+    }
+
     /// Its area as GeoJSON, when it's held across one with a map to draw.
     pub fn coverage(&self) -> Option<&str> {
         match self {
@@ -268,6 +277,67 @@ impl Action {
             Action::Register => "Register",
             Action::LearnMore => "Learn more",
         }
+    }
+}
+
+/// The side a project people take part in an event through is shown at, in
+/// CSS pixels: the event page's square picture of it.
+const PROJECT_PICTURE: u32 = 64;
+
+/// A project people take part in an event through, as the event's page
+/// links it: a row with its picture, name and goal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedProject {
+    pub name: String,
+
+    /// The address of its page.
+    pub path: String,
+
+    /// Its picture, sized for the row, when it has one.
+    pub picture: Option<String>,
+
+    /// What it sets out to do.
+    pub goal: String,
+}
+
+impl LinkedProject {
+    /// The published projects the event `event_id` names in `projects`, in
+    /// the order they were picked.
+    pub async fn of_event(event_id: &str) -> Result<Vec<LinkedProject>, Error> {
+        let rows = sqlx::query!(
+            r#"SELECT p.name, e.slug AS "slug!", p.image, p.goal
+               FROM event_projects ep
+               JOIN projects p ON p.project_id = ep.project_id
+               JOIN entities e ON e.kind = 'Project' AND e.target = p.project_id
+               WHERE ep.event_id = ? AND e.publish = 1
+               ORDER BY ep.position"#,
+            event_id
+        )
+        .fetch_all(db())
+        .await?;
+        let mut linked = Vec::with_capacity(rows.len());
+        for row in rows {
+            let image = row.image.trim();
+            // Twice the size shown, to stay sharp on dense screens.
+            let picture = match image.is_empty() {
+                true => None,
+                false => Some(
+                    crate::thumbnail::thumbnail_url(
+                        image,
+                        2 * PROJECT_PICTURE,
+                        2 * PROJECT_PICTURE,
+                    )
+                    .await,
+                ),
+            };
+            linked.push(LinkedProject {
+                name: row.name,
+                path: crate::project::detail::path(&row.slug),
+                picture,
+                goal: row.goal.trim().to_owned(),
+            });
+        }
+        Ok(linked)
     }
 }
 
@@ -326,8 +396,16 @@ pub struct EventDetail {
     /// The tags the viewer is shown, in the order they were given.
     pub tags: Vec<String>,
 
-    /// The event or project it's part of, while that one is published.
+    /// The larger event it's part of, while that one is published, which
+    /// its page names over its name.
     pub part_of: Option<Parent>,
+
+    /// The published projects people take part in it through, in the order
+    /// they were picked.
+    pub projects: Vec<LinkedProject>,
+
+    /// The published events part of it, as its page lists them.
+    pub parts: Vec<ListedEvent>,
 
     /// The label and address of what came of it, which staff add after it.
     pub outcomes: Option<(String, String)>,
@@ -426,10 +504,11 @@ impl EventDetail {
             crate::component::detail_page::last_updated(event_id, &row.created),
         )?;
 
-        let part_of = match row.part_of.as_deref().map(str::parse::<Ulid>).transpose()? {
-            Some(part_of) => Parent::published(part_of).await?,
-            None => None,
-        };
+        let (part_of, projects, parts) = tokio::try_join!(
+            Parent::of_stored(row.part_of.as_deref()),
+            LinkedProject::of_event(&id),
+            events::naming(event_id, Naming::PartOf),
+        )?;
 
         let zone = EventVenue {
             latitude: row.latitude,
@@ -510,6 +589,8 @@ impl EventDetail {
                 .filter(|tag| crate::tag::shown_to(tag, is_staff))
                 .collect(),
             part_of,
+            projects,
+            parts,
             outcomes,
             status: row.status,
             updated,
@@ -696,6 +777,8 @@ pub(crate) mod tests {
             location_note: String::new(),
             tags: Vec::new(),
             part_of: None,
+            projects: Vec::new(),
+            parts: Vec::new(),
             outcomes: None,
             status: EventStatus::Active,
             updated: None,

@@ -114,7 +114,7 @@ pub async fn participation_synchronize(
     database: Arc<Database>,
     cancellation_token: CancellationToken,
 ) {
-    let client = reqwest::Client::new();
+    let client = crate::http::client();
 
     loop {
         if cancellation_token.is_cancelled() {
@@ -342,7 +342,7 @@ pub async fn bookmark_synchronize(database: Arc<Database>, cancellation_token: C
         println!("Syncing bookmarks since {} with last_id {}", last, last_id);
 
         let sync_token = env!("SYNC_TOKEN");
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
 
         let bookmarks: Vec<BookmarkData> = match client
             .get("https://scistarter.org/staff/sync/bookmarks")
@@ -464,7 +464,7 @@ pub async fn join_synchronize(database: Arc<Database>, cancellation_token: Cance
         println!("Syncing joins since {} with last_id {}", last, last_id);
 
         let sync_token = env!("SYNC_TOKEN");
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
 
         let joins: Vec<JoinData> = match client
             .get("https://scistarter.org/staff/sync/joins")
@@ -610,7 +610,7 @@ pub async fn rating_synchronize(database: Arc<Database>, cancellation_token: Can
         println!("Syncing ratings since {} with last_id {}", last, last_id);
 
         let sync_token = env!("SYNC_TOKEN");
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
 
         let ratings: Vec<RatingData> = match client
             .get("https://scistarter.org/staff/sync/ratings")
@@ -716,7 +716,7 @@ pub async fn review_synchronize(database: Arc<Database>, cancellation_token: Can
         println!("Syncing reviews since {} with last_id {}", last, last_id);
 
         let sync_token = env!("SYNC_TOKEN");
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
 
         let reviews: Vec<ReviewData> = match client
             .get("https://scistarter.org/staff/sync/reviews")
@@ -987,7 +987,7 @@ pub async fn acts_of_science_synchronize(
         );
 
         let sync_token = env!("SYNC_TOKEN");
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
 
         let acts: Vec<ActsOfScienceData> = match client
             .get("https://scistarter.org/staff/sync/acts_of_science")
@@ -1167,7 +1167,7 @@ pub async fn exchange_event_synchronize(
             .await
             .unwrap_or(0);
 
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
 
         let events: Vec<ExchangeEventData> = match client
             .get("https://scistarter.org/staff/sync/exchange_events")
@@ -1267,7 +1267,7 @@ async fn fetch_orrery_feed<T: serde::de::DeserializeOwned>(
     feed: &str,
     query: &[(&str, String)],
 ) -> Option<Vec<T>> {
-    let response = reqwest::Client::new()
+    let response = crate::http::client()
         .get(format!("https://scistarter.org/staff/sync/{feed}"))
         .bearer_auth(env!("SYNC_TOKEN"))
         .query(query)

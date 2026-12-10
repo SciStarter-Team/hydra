@@ -108,7 +108,7 @@ impl Saved {
             .chain(project.associated_projects.iter())
             .copied()
             .collect();
-        let related_names = project_names(&related).await?;
+        let related_names = crate::add::related::names(&related).await?;
 
         let mut saved = Saved {
             project,
@@ -125,22 +125,6 @@ impl Saved {
         saved.values = FormValues::of_saved(&saved, is_staff, &AgeBands::load().await?);
         Ok(saved)
     }
-}
-
-/// The names of the projects `ids`, by id.
-async fn project_names(ids: &[Ulid]) -> Result<HashMap<Ulid, String>, Error> {
-    let mut names = HashMap::new();
-    for id in ids {
-        let key = id.to_string();
-        if let Some(name) =
-            sqlx::query_scalar!("SELECT name FROM projects WHERE project_id = ?", key)
-                .fetch_optional(db())
-                .await?
-        {
-            names.insert(*id, name);
-        }
-    }
-    Ok(names)
 }
 
 impl Original {

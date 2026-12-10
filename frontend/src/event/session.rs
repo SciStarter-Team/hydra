@@ -86,6 +86,16 @@ pub struct Session {
     pub end: Timestamp,
 }
 
+/// Of an event's `sessions`, earliest first, the one a listing of it from
+/// `from` on is about: the first that hasn't ended by then, else the last it
+/// held. None for an event that never gave its dates.
+pub fn session_from(sessions: &[Session], from: Timestamp) -> Option<&Session> {
+    sessions
+        .iter()
+        .find(|session| session.end >= from)
+        .or(sessions.last())
+}
+
 impl Session {
     /// The session `instance` saves, or `None` for one whose times can't be
     /// read.

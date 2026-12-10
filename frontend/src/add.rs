@@ -1,4 +1,6 @@
+pub mod name_match;
 pub mod regions;
+pub mod related;
 pub mod words;
 
 use poem::{
@@ -302,7 +304,9 @@ struct TagSuggestions {
 }
 
 /// GET `/add/tag-search?q=` — suggest existing tags (across both projects and
-/// events) to reduce duplication. Shared by both add forms.
+/// events) that contain what's typed, at most ten in
+/// [`name_match::NameMatch`] order and then by tag, to reduce duplication.
+/// Shared by both add forms.
 #[handler]
 #[tracing::instrument]
 pub async fn add_tag_search(
@@ -317,22 +321,23 @@ pub async fn add_tag_search(
         return Ok(html_fragment(none.render_once()?));
     }
 
-    let pattern = format!("%{q}%");
-    let tags = sqlx::query_scalar!(
-        r#"SELECT DISTINCT tag AS "tag!" FROM (
-               SELECT tag FROM event_tags
-               UNION
-               SELECT tag FROM project_tags
-           ) WHERE tag LIKE ? ORDER BY tag"#,
-        pattern
-    )
-    .fetch_all(db())
-    .await?
-    .into_iter()
-    // Staff's own tags are never offered, as orrery never offers them.
-    .filter(|tag| !crate::tag::is_hidden(tag))
-    .take(10)
-    .collect();
+    let matched = name_match::NameMatch::of(q);
+    let mut search = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT tag FROM (SELECT tag FROM event_tags UNION SELECT tag FROM project_tags) WHERE ",
+    );
+    matched.push_matches(&mut search, "tag");
+    search.push(" GROUP BY tag ORDER BY ");
+    matched.push_order(&mut search, "tag");
+    search.push(", tag");
+    let tags = search
+        .build_query_scalar::<String>()
+        .fetch_all(db())
+        .await?
+        .into_iter()
+        // Staff's own tags are never offered, as orrery never offers them.
+        .filter(|tag| !crate::tag::is_hidden(tag))
+        .take(10)
+        .collect();
 
     Ok(html_fragment(
         TagSuggestions {

@@ -40,6 +40,9 @@
       <% if self.can_edit { %>
       <p class="project__state">Project status: <%= project.status.label() %></p>
       <% } %>
+      <% if let Some(parent) = &project.part_of { %>
+      <p class="detail__part-of">Part of <a href="<%= &parent.path %>"><%= &parent.name %></a></p>
+      <% } %>
       <h1 class="detail__title"><%= &project.name %></h1>
       <% if !project.presenter.is_empty() { %>
       <p class="detail__presenter">Presented by <%= &project.presenter %></p>
@@ -143,6 +146,8 @@
           <% } %>
 
           <% include!("./project_rows.stpl.html"); %>
+
+          <%+ crate::component::detail_page::events::EventList::new("project-events-title", format!("Events with {}", project.name), &project.events, self.now) %>
 
           <%+ ReviewsSection { target_id: &target_id, path: &page_path, reviews: &self.reviews, signed_in, private: self.review_private, outcome: None } %>
         </div>

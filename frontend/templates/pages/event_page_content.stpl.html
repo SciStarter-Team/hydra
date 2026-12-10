@@ -35,6 +35,9 @@
       <% if let Some(attendance) = event.attendance() { %>
       <p class="event__attendance"><%+ attendance.icon().with_class("detail__icon") %><span><%= attendance.label() %></span></p>
       <% } %>
+      <% if let Some(parent) = &event.part_of { %>
+      <p class="detail__part-of">Part of <a href="<%= &parent.path %>"><%= &parent.name %></a></p>
+      <% } %>
       <h1 class="detail__title"><%= &event.name %></h1>
       <% if !event.presenter.is_empty() { %>
       <p class="detail__presenter">Presented by <%= &event.presenter %></p>
@@ -167,6 +170,29 @@
         </section>
         <% } %>
 
+        <%# The projects people take part through, each a row that's one
+            link: its picture, name and goal. %>
+        <% if !event.projects.is_empty() { %>
+        <section class="detail__section">
+          <h2>Take part through</h2>
+          <ul class="detail__link-list">
+            <% for project in &event.projects { %>
+            <li>
+              <a class="detail__link-row event__project" href="<%= &project.path %>">
+                <% if let Some(picture) = &project.picture { %><img class="event__project-picture" src="<%= picture %>" alt="" loading="lazy"><% } else { %><span class="event__project-picture event__project-picture--none"><%+ crate::component::line_icon::LineIcon::Flask.with_class("detail__icon") %></span><% } %>
+                <span class="event__project-text">
+                  <span class="detail__link-row-name"><%= &project.name %></span>
+                  <% if !project.goal.is_empty() { %><span class="event__project-goal"><%= &project.goal %></span><% } %>
+                </span>
+              </a>
+            </li>
+            <% } %>
+          </ul>
+        </section>
+        <% } %>
+
+        <%+ crate::component::detail_page::events::EventList::new("event-parts-title", format!("Events in {}", event.name), &event.parts, now) %>
+
         <%# In the order the form asks them: the kind of venue with where it's
             held, then topics, formats and programs. %>
         <dl class="detail__rows">
@@ -181,9 +207,6 @@
           <% } %>
           <% if !event.programs.is_empty() { %>
           <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.programs) } %></dd></div>
-          <% } %>
-          <% if let Some(parent) = &event.part_of { %>
-          <div><dt>Part of</dt><dd><a href="<%= &parent.path %>"><%= &parent.name %></a></dd></div>
           <% } %>
           <% if !event.tags.is_empty() { %>
           <div><dt>Tags</dt><dd><%+ Chips { chips: &Link::tags(&event.tags) } %></dd></div>

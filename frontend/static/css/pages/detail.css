@@ -244,6 +244,14 @@
     color: var(--detail-muted);
 }
 
+/* The larger event or project it's part of, over its name. */
+#detail-page .detail__part-of {
+    margin: 0 0 4px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--detail-muted);
+}
+
 #detail-page .detail__header {
     margin-bottom: 24px;
 }
@@ -834,17 +842,130 @@ body:has(#detail-page .detail__bar[data-shown]) {
     border-top: 1px solid var(--detail-line);
 }
 
-/* The dates after the soonest few, and what shows and hides them. */
-#detail-page .event__later > summary {
+/* What's folded away -- the dates after the soonest few, the events of an
+   `EventList` that are over -- and what shows and hides it. */
+#detail-page :is(.event__later, .detail__events-over) > summary {
     list-style: none;
-    margin-bottom: 8px;
     text-decoration: underline;
 }
 
-#detail-page .event__later > summary::-webkit-details-marker,
+#detail-page .event__later > summary {
+    margin-bottom: 8px;
+}
+
+#detail-page .detail__events-over {
+    margin-top: 12px;
+}
+
+#detail-page :is(.event__later, .detail__events-over) > summary::-webkit-details-marker,
 #detail-page .event__later[open] .event__later-show,
-#detail-page .event__later:not([open]) .event__later-hide {
+#detail-page .event__later:not([open]) .event__later-hide,
+#detail-page .detail__events-over[open] .detail__events-show,
+#detail-page .detail__events-over:not([open]) .detail__events-hide {
     display: none;
+}
+
+/* Lists of other pages, each row one link a finger's height or more, apart
+   by a line: the projects an event is taken part in through, and the
+   events that belong with a page (`EventList`). */
+#detail-page .detail__link-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#detail-page .detail__link-list > li + li {
+    border-top: 1px solid var(--detail-line);
+}
+
+#detail-page .detail__link-row {
+    display: flex;
+    min-height: 44px;
+    padding: 10px 0;
+    color: var(--detail-text);
+    text-decoration: none;
+}
+
+#detail-page .detail__link-row-name {
+    font-weight: 600;
+    color: var(--detail-action);
+}
+
+#detail-page .detail__link-row:active .detail__link-row-name {
+    color: var(--detail-action-dark);
+    text-decoration: underline;
+}
+
+@media (hover: hover) {
+    #detail-page .detail__link-row:hover {
+        text-decoration: none;
+    }
+
+    #detail-page .detail__link-row:hover .detail__link-row-name {
+        color: var(--detail-action-dark);
+        text-decoration: underline;
+    }
+}
+
+/* An event in an `EventList`: when, its name, and where, one over another. */
+#detail-page .detail__event {
+    flex-direction: column;
+    justify-content: center;
+}
+
+#detail-page .detail__event-when {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#detail-page .detail__event-where {
+    font-size: 15px;
+    color: var(--detail-muted);
+}
+
+/* A project people take part through, a row of the list: its picture,
+   then its name over its goal. */
+#detail-page .event__project {
+    align-items: center;
+    gap: 12px;
+}
+
+#detail-page .event__project-picture {
+    flex: none;
+    width: 64px;
+    height: 64px;
+    border-radius: 4px;
+    object-fit: cover;
+}
+
+/* A project with no picture of its own: a tinted square, a flask in it. */
+#detail-page .event__project-picture--none {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--detail-tint);
+}
+
+#detail-page .event__project-picture--none .detail__icon {
+    margin: 0;
+}
+
+#detail-page .event__project-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* A goal runs to two lines at most. */
+#detail-page .event__project-goal {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 15px;
+    line-height: 1.4;
+    color: var(--detail-muted);
 }
 
 /* Below the button, centred under it. */

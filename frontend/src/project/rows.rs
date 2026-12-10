@@ -195,13 +195,7 @@ impl ProjectDetail {
             row("Tags", Shown::Chips(Link::tags(&self.tags)));
         }
 
-        // Related projects.
-        if let Some(parent) = &self.part_of {
-            row(
-                "Part of a larger project",
-                Shown::Links(vec![Link::site(&parent.name, &parent.path)]),
-            );
-        }
+        // Related projects. The larger one it's part of is over its name.
         if !self.connected.is_empty() {
             row(
                 "Connected projects",

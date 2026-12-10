@@ -325,7 +325,7 @@ pub async fn inaturalist_synchronize(
             }
         };
 
-        let client = reqwest::Client::new();
+        let client = crate::http::client();
         let mut offset: i64 = 0;
         let mut processed_any = false;
 

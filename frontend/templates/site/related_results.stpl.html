@@ -1,0 +1,7 @@
+<%# What a picker's search found (`RelatedResults`, src/add/related.rs), as
+    its options, which its script lets the arrow keys move through and Enter
+    or a click pick (js/combobox.js, js/related-picker.js): each by its name
+    and, for an event, when it is and whether it's still waiting to be
+    published, which tells same-named ones apart; and, out of band, how many,
+    said aloud. %>
+<% let results_id = self.picker.results_id(); let n = self.found.len(); %><% for (i, found) in self.found.iter().enumerate() { %><li id="<%= &results_id %>-<%= i %>" role="option" aria-selected="false" data-id="<%= &found.id %>" data-name="<%= &found.name %>"><span class="place-name"><%= &found.name %></span><% if found.when.is_some() || found.unpublished { %><span class="place-context"><% if let Some(when) = &found.when { %><%- when %><% } %><% if found.when.is_some() && found.unpublished { %> · <% } %><% if found.unpublished { %>Not yet published<% } %></span><% } %></li><% } %><span id="<%= self.picker.status_id() %>" hx-swap-oob="innerHTML"><% if n == 0 { %>Nothing found<% } else if n == 1 { %>1 found<% } else { %><%= n %> found<% } %></span>

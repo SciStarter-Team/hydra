@@ -6,6 +6,28 @@
 
 use common::{insensitivestring::InsensitiveString, message::user::normalize_tag};
 
+/// The tag that keeps something published out of searches, as orrery's
+/// `HIDDEN_TAG`: for what works but is no place to send someone who
+/// searched, such as a project that exists to record a training's
+/// completion.
+pub const NOT_IN_SEARCH: &str = "_internal-not-in-search";
+
+/// Narrow a query to what isn't tagged [`NOT_IN_SEARCH`]: of the rows of
+/// `target`, an id the tags of `table` hold by `id_column`
+/// (`project_tags`, `project_id`, `p.project_id`).
+pub fn push_not_kept_from_search(
+    qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>,
+    table: &str,
+    id_column: &str,
+    target: &str,
+) {
+    qb.push(format!(
+        " AND NOT EXISTS (SELECT 1 FROM {table} t WHERE t.{id_column} = {target} AND t.tag = "
+    ));
+    qb.push_bind(NOT_IN_SEARCH);
+    qb.push(" COLLATE NOCASE)");
+}
+
 /// Whether `tag` is staff's own, hidden from everyone else.
 pub fn is_hidden(tag: &str) -> bool {
     const INTERNAL: &str = "internal_";

@@ -20,7 +20,12 @@ use super::{
 use crate::{
     audience::Who,
     choice::{ChoiceList, ChoiceValue},
-    component::detail_page::{PublishStatus, address::Address},
+    component::detail_page::{
+        PublishStatus,
+        address::Address,
+        events::{self, ListedEvent, Naming},
+        parent::Parent,
+    },
     entity::{Entity, EntityKind},
     participant_file::ParticipantFile,
     search::{link::FinderLink, query::Filter},
@@ -161,40 +166,6 @@ pub struct Linked {
     pub path: String,
 }
 
-/// The project or event a project is part of, while it is published.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartOf {
-    pub name: String,
-    pub kind: EntityKind,
-
-    /// The path of its page.
-    pub path: String,
-}
-
-impl PartOf {
-    /// What `target` is, while its page is published.
-    async fn published(target: &str) -> Result<Option<PartOf>, Error> {
-        let row = sqlx::query!(
-            r#"SELECT e.slug AS "slug!", e.kind AS "kind!: EntityKind",
-                      COALESCE(p.name, ev.name) AS "name!: String"
-               FROM entities e
-               LEFT JOIN projects p ON e.kind = 'Project' AND p.project_id = e.target
-               LEFT JOIN events ev ON e.kind = 'Event' AND ev.event_id = e.target
-               WHERE e.target = ? AND e.publish = 1 AND e.kind IN ('Project', 'Event')
-               LIMIT 1"#,
-            target
-        )
-        .fetch_optional(db())
-        .await?;
-
-        Ok(row.map(|row| PartOf {
-            path: row.kind.path(&row.slug),
-            kind: row.kind,
-            name: row.name,
-        }))
-    }
-}
-
 /// A project as its page shows it.
 #[derive(Debug, Clone)]
 pub struct ProjectDetail {
@@ -277,7 +248,9 @@ pub struct ProjectDetail {
     pub video: Option<(String, String)>,
 
     pub social: Vec<Social>,
-    pub part_of: Option<PartOf>,
+    /// The larger project it's part of, while that one is published, which
+    /// its page names over its name.
+    pub part_of: Option<Parent>,
 
     /// What taking part costs, when it costs anything.
     pub total_expense: Option<f64>,
@@ -317,6 +290,10 @@ pub struct ProjectDetail {
 
     /// The published projects it's connected to (`associated_projects`).
     pub connected: Vec<Linked>,
+
+    /// The published events people take part in it at, which name it among
+    /// their projects.
+    pub events: Vec<ListedEvent>,
 
     /// The tags the viewer is shown.
     pub tags: Vec<String>,
@@ -517,6 +494,7 @@ impl ProjectDetail {
             platform,
             part_of,
             connected,
+            events,
             updated,
             record,
         ) = tokio::try_join!(
@@ -545,13 +523,9 @@ impl ProjectDetail {
             super::reference::ProjectReference::get_for_entity(project_id),
             request::<Vec<FormSummary>>("user.forms.for_project", id.clone()),
             super::linked_platform::for_project(project_id, row.is_affiliate, row.is_inaturalist),
-            async {
-                match row.part_of.as_deref().filter(|target| !target.is_empty()) {
-                    Some(target) => PartOf::published(target).await,
-                    None => Ok(None),
-                }
-            },
+            Parent::of_stored(row.part_of.as_deref()),
             connected(&id),
+            events::naming(project_id, Naming::Projects),
             crate::component::detail_page::last_updated(project_id, &row.created),
             async {
                 if is_staff {
@@ -730,6 +704,7 @@ impl ProjectDetail {
                 })
                 .collect(),
             connected,
+            events,
             tags: tags
                 .into_iter()
                 .filter(|tag| crate::tag::shown_to(tag, is_staff))
@@ -1032,6 +1007,7 @@ pub(crate) mod tests {
             classroom_materials: None,
             references: Vec::new(),
             connected: Vec::new(),
+            events: Vec::new(),
             tags: vec!["nasa".into(), "universe".into()],
             provided_by: None,
             end: None,

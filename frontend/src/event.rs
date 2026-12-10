@@ -220,6 +220,53 @@ pub async fn read_tags<'e, E: sqlx::SqliteExecutor<'e>>(
     .collect())
 }
 
+/// Replace the projects people take part in the event `event_id` through
+/// with `projects`, within `tx`, in their order, which [`read_projects`]
+/// reads them back in. A project named twice is kept where it's first named.
+pub async fn write_projects(
+    tx: &mut Immediate,
+    event_id: &str,
+    projects: &[ulid::Ulid],
+) -> Result<(), Error> {
+    sqlx::query!(r#"DELETE FROM event_projects WHERE event_id = ?"#, event_id)
+        .execute(&mut *tx)
+        .await?;
+    let once: IndexSet<&ulid::Ulid> = projects.iter().collect();
+    for (position, project_id) in once.into_iter().enumerate() {
+        let project_id = project_id.to_string();
+        let position = position as i64;
+        sqlx::query!(
+            r#"INSERT INTO event_projects (event_id, project_id, position) VALUES (?, ?, ?)"#,
+            event_id,
+            project_id,
+            position
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// The projects people take part in the event `event_id` through, in the
+/// order they were picked.
+pub async fn read_projects<'e, E: sqlx::SqliteExecutor<'e>>(
+    executor: E,
+    event_id: &str,
+) -> Result<Vec<ulid::Ulid>, Error> {
+    sqlx::query_scalar!(
+        r#"SELECT project_id FROM event_projects WHERE event_id = ? ORDER BY position"#,
+        event_id
+    )
+    .fetch_all(executor)
+    .await?
+    .into_iter()
+    .map(|id| {
+        id.parse()
+            .map_err(|e| anyhow::anyhow!("Invalid project ULID {id:?}: {e}"))
+    })
+    .collect()
+}
+
 /// Replace the dates of the event `event_id` with `instances`, within `tx`.
 pub async fn write_instances(
     tx: &mut Immediate,

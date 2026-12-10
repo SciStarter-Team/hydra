@@ -74,14 +74,24 @@ pub async fn run_daily(database: Arc<Database>, cancellation_token: Cancellation
 
         let wait = match stale(now).await {
             Ok(false) => until_next_build(now),
-            Ok(true) => match snapshot::build(&database.context(), now).await {
-                Ok(()) => {
-                    println!("Project stats snapshot built");
-                    until_next_build(Timestamp::now())
-                }
-                Err(e) => {
-                    eprintln!("Building the project stats snapshot failed: {e:#}");
-                    RETRY
+            // A build takes minutes, and only reads until it writes the
+            // snapshot in one transaction at its end, so shutdown abandons
+            // it rather than waiting: a build dropped mid-write rolls back,
+            // and the next start builds again.
+            Ok(true) => tokio::select! {
+                built = snapshot::build(&database.context(), now) => match built {
+                    Ok(()) => {
+                        println!("Project stats snapshot built");
+                        until_next_build(Timestamp::now())
+                    }
+                    Err(e) => {
+                        eprintln!("Building the project stats snapshot failed: {e:#}");
+                        RETRY
+                    }
+                },
+                _ = cancellation_token.cancelled() => {
+                    println!("Project stats snapshot build abandoned for shutdown");
+                    return;
                 }
             },
             Err(e) => {

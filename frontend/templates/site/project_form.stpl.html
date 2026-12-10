@@ -1,6 +1,7 @@
 <% use crate::component::line_icon::LineIcon; %>
 <% use crate::component::floating_field::{FieldIcon, FieldKind, FieldProblems, FloatingField}; %>
-<% use crate::project::form::{FormShell, RelatedList, RelatedPicker, ReferenceRow, InvestigatorRow, ResourceRow, options, text_field}; %>
+<% use crate::project::form::{FormShell, ReferenceRow, InvestigatorRow, ResourceRow, options, text_field}; %>
+<% use crate::add::related::{Finds, RelatedList, RelatedPicker}; %>
 <% use crate::project::form::values::{Flag, List, RETIRED_WAYS, Text, WAYS}; %>
 <% use crate::schema::fields::{PROJECT_DIFFICULTIES, PROJECT_PROMOTION_TIMES, PROJECT_STATUSES, PROMOTE_ON_TARGET}; %>
 <% use crate::add::words::{PRESENTER_LABEL, description_help, description_hint, description_label, name_hint, presenter_help, review_note, webpage_help, webpage_label}; %>
@@ -347,8 +348,8 @@
     <section class="add-section" aria-labelledby="add-section-related">
       <h2 id="add-section-related" class="add-section-title"><%+ LineIcon::Link.with_class("add-section-icon") %><span>Related projects</span></h2>
       <div class="add-stack">
-        <%+ RelatedPicker { list: RelatedList::PartOf, label: "Part of a larger project", help: "Place your project under the umbrella of a larger one.", picked: values.part_of.iter().collect(), single: true, not: &not } %>
-        <%+ RelatedPicker { list: RelatedList::AssociatedProjects, label: "Connected projects", help: "Shown on your project's page, so participants can find other projects connected to it.", picked: values.associated_projects.iter().collect(), single: false, not: &not } %>
+        <%+ RelatedPicker { list: RelatedList::PartOf, finds: Finds::Projects, label: "Part of a larger project", help: "Place your project under the umbrella of a larger one.", picked: values.part_of.iter().collect(), not: &not, errors } %>
+        <%+ RelatedPicker { list: RelatedList::AssociatedProjects, finds: Finds::Projects, label: "Connected projects", help: "Shown on your project's page, so participants can find other projects connected to it.", picked: values.associated_projects.iter().collect(), not: &not, errors } %>
       </div>
     </section>
 

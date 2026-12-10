@@ -80,7 +80,18 @@ pub struct EventAll {
     pub image: String,
     pub image_credit: String,
     pub how_to_join: String,
+
+    /// The larger event it's part of: a campaign, a series, a festival.
     pub part_of: Option<Ulid>,
+
+    /// The projects people take part in it through, each once, in the order
+    /// they were picked: a list, not a set, so that two orders of the same
+    /// projects are two versions of the event.
+    pub projects: Vec<Ulid>,
+
+    /// Orrery's id for it; none for an event made in hydra.
+    pub legacy_id: Option<i64>,
+
     pub location_type: String,
     pub entirely_online: bool,
     /// Whether an event held at its address can also be joined online, at
@@ -378,7 +389,8 @@ impl LoadStorePeered for EventAll {
               "twitter_name",
               "facebook_page",
               "instagram_page",
-              "linkedin_page"
+              "linkedin_page",
+              "legacy_id"
             )
             values (
               ?1,
@@ -442,7 +454,8 @@ impl LoadStorePeered for EventAll {
               ?45,
               ?46,
               ?47,
-              ?48
+              ?48,
+              ?49
             )"#,
             event_id,
             self.created,
@@ -492,6 +505,7 @@ impl LoadStorePeered for EventAll {
             self.facebook_page,
             self.instagram_page,
             self.linkedin_page,
+            self.legacy_id,
         )
         .execute(&mut tx)
         .await?;
@@ -537,6 +551,7 @@ impl LoadStorePeered for EventAll {
         }
 
         crate::event::write_tags(&mut tx, &event_id, &self.tags).await?;
+        crate::event::write_projects(&mut tx, &event_id, &self.projects).await?;
 
         //pub contacts: Box<[Contact]>,
         sqlx::query!(r#"delete from event_contacts where event_id = ?"#, event_id)
@@ -619,7 +634,8 @@ impl LoadStorePeered for EventAll {
                 also_online as "also_online: bool", ticket_url, cost, limited_to,
                 published_at, admission, registration, guid,
                 specific_audience as "specific_audience: bool",
-                twitter_name, facebook_page, instagram_page, linkedin_page
+                twitter_name, facebook_page, instagram_page, linkedin_page,
+                legacy_id
             FROM events WHERE event_id = ?"#,
             event_id_str
         )
@@ -643,6 +659,7 @@ impl LoadStorePeered for EventAll {
         .into_boxed_slice();
 
         let tags = crate::event::read_tags(db(), &event_id_str).await?;
+        let projects = crate::event::read_projects(db(), &event_id_str).await?;
 
         // Read contacts
         let contact_rows = sqlx::query!(
@@ -725,6 +742,8 @@ impl LoadStorePeered for EventAll {
                         .map_err(|e| anyhow::anyhow!("Invalid part_of ULID: {}", e))
                 })
                 .transpose()?,
+            projects,
+            legacy_id: event_row.legacy_id,
             location_type: event_row.location_type,
             entirely_online: event_row.entirely_online,
             also_online: event_row.also_online,

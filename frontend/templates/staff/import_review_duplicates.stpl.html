@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Import review: possible duplicates</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <% include!("import_review_style.stpl.html"); %>
+    <style>
+     .group { border: 1px solid #ccc; border-radius: 6px; padding: 1em; margin: 1em 0; }
+     .group h2 { text-align: left; margin-top: 0; }
+     .pair { border-top: 1px solid #ddd; padding-top: 0.75em; margin-top: 0.75em; }
+     .pair h3 { text-align: left; margin: 0 0 0.25em; }
+     .facts { margin: 0.25em 0; overflow-wrap: anywhere; }
+     .why { font-weight: bold; }
+     .decide { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.5em; }
+     .decide button { min-height: 44px; padding: 0.5em 1em; }
+    </style>
+    <script src="/-static/js/pagelife.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <p><a href="<%= self.back_url %>">&laquo; Import review</a></p>
+
+      <h1>Possible duplicates</h1>
+
+      <p>
+        Each project here was imported with the same name or the same web page as a project SciStarter
+        already lists. An unpublished one is held back from its batch until you decide. Marking one of
+        the two a duplicate takes it out of every listing, as the Duplicate box on its admin page does.
+      </p>
+
+      <% if self.groups.is_empty() { %>
+      <h3>Nothing to decide.</h3>
+      <% } %>
+
+      <% for group in &self.groups { %>
+      <% let project = &group.project; %>
+      <section class="group">
+        <h2><%= project.name %></h2>
+        <p class="facts">
+          <% if project.origin.is_empty() { %>No origin<% } else { %><%= project.origin %><% } %> &middot;
+          added <%= project.added %> &middot;
+          <%= project.status %> &middot;
+          <% if project.published { %>published<% } else { %>not published<% } %>
+        </p>
+        <p class="facts">
+          <% if !project.project_url.is_empty() { %><a href="<%= project.project_url %>" target="_blank">Project page</a> &middot;<% } %>
+          <a href="<%= project.admin_url %>" target="_blank">Admin</a>
+          <% if !project.url.is_empty() { %>&middot; <a href="<%= project.url %>" target="_blank" rel="noopener"><%= project.url %></a><% } %>
+        </p>
+
+        <% for pair in &group.pairs { %>
+        <% let other = &pair.other; %>
+        <div class="pair">
+          <p class="why">Same <%= pair.why %> as:</p>
+          <h3><%= other.name %></h3>
+          <p class="facts">
+            <% if other.origin.is_empty() { %>No origin<% } else { %><%= other.origin %><% } %> &middot;
+            added <%= other.added %> &middot;
+            <%= other.status %> &middot;
+            <% if other.published { %>published<% } else { %>not published<% } %>
+          </p>
+          <p class="facts">
+            <% if !other.project_url.is_empty() { %><a href="<%= other.project_url %>" target="_blank">Project page</a> &middot;<% } %>
+            <a href="<%= other.admin_url %>" target="_blank">Admin</a>
+            <% if !other.url.is_empty() { %>&middot; <a href="<%= other.url %>" target="_blank" rel="noopener"><%= other.url %></a><% } %>
+          </p>
+          <% if pair.kept_by_orrery { %>
+          <p>Orrery found this pair, and keeps it until cutover: <a href="<%= self.orrery_page %>" target="_blank" rel="noopener">decide it in orrery</a>.</p>
+          <% } else { %>
+          <form method="post" class="decide">
+            <input type="hidden" name="project" value="<%= pair.project_id.to_string() %>">
+            <input type="hidden" name="matches" value="<%= pair.matches_id.to_string() %>">
+            <button type="submit" name="resolution" value="<%= Resolution::Distinct.as_str() %>">Not duplicates</button>
+            <button type="submit" name="resolution" value="<%= Resolution::Project.as_str() %>">The one added <%= project.added %> is the duplicate</button>
+            <button type="submit" name="resolution" value="<%= Resolution::Matches.as_str() %>">The one added <%= other.added %> is the duplicate</button>
+          </form>
+          <% } %>
+        </div>
+        <% } %>
+      </section>
+      <% } %>
+    </main>
+  </body>
+</html>

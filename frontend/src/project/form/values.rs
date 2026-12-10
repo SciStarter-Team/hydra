@@ -13,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+pub use crate::add::related::Related;
 use crate::{
+    add::related::RelatedSubmission,
     api::fields::{Fixed, Listing, posted_answer},
     audience::{AgeBands, form::AudienceAnswers},
     choice::order::Order,
@@ -344,14 +346,6 @@ impl List {
     }
 }
 
-/// A project the form links to: its id, and its name to show.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Related {
-    /// Hydra's id for it.
-    pub id: String,
-    pub name: String,
-}
-
 /// A publication about the project.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Reference {
@@ -475,25 +469,6 @@ pub struct FormValues {
     pub references: Vec<Reference>,
     pub investigators: Vec<Investigator>,
     pub resources: Vec<Resource>,
-}
-
-/// A related project as submitted: its id and name, from the hidden fields
-/// the picker writes.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct RelatedSubmission {
-    id: String,
-    name: String,
-}
-
-impl RelatedSubmission {
-    fn read(self) -> Option<Related> {
-        let id = self.id.trim();
-        (!id.is_empty()).then(|| Related {
-            id: id.to_string(),
-            name: self.name,
-        })
-    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -686,11 +661,7 @@ impl FormValues {
             month_completed: submission.month_completed,
             year_completed: submission.year_completed,
             part_of: submission.part_of.and_then(RelatedSubmission::read),
-            associated_projects: submission
-                .associated_projects
-                .into_values()
-                .filter_map(RelatedSubmission::read)
-                .collect(),
+            associated_projects: RelatedSubmission::read_list(&submission.associated_projects),
             references: submission
                 .references
                 .into_iter()
@@ -744,14 +715,7 @@ impl FormValues {
                 })
                 .unwrap_or_default()
         };
-        let related = |id: &ulid::Ulid| Related {
-            id: id.to_string(),
-            name: saved
-                .related_names
-                .get(id)
-                .cloned()
-                .unwrap_or_else(|| id.to_string()),
-        };
+        let related = |id: &ulid::Ulid| Related::saved(id, &saved.related_names);
         let mut key = 0;
         let mut next_key = || {
             key += 1;

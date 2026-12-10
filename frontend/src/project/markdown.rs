@@ -17,9 +17,9 @@ use super::{
 use crate::{
     audience::DETAILS_LABEL,
     component::detail_page::{
-        ReviewForDisplay,
+        ReviewForDisplay, events,
         link::{Link, To},
-        markdown::{SUFFIX, autolink, destination, inline, site},
+        markdown::{SUFFIX, autolink, destination, inline, site, site_link},
     },
 };
 
@@ -47,6 +47,10 @@ fn write_page(
 
     writeln!(page, "# {}", inline(&project.name))?;
     writeln!(page)?;
+    if let Some(parent) = &project.part_of {
+        writeln!(page, "Part of {}", site_link(&parent.name, &parent.path))?;
+        writeln!(page)?;
+    }
     if !project.publish_status.is_published() {
         writeln!(page, "**{}**", project.publish_status.label())?;
         writeln!(page)?;
@@ -240,6 +244,13 @@ fn write_page(
         }
     }
 
+    if !project.events.is_empty() {
+        writeln!(page)?;
+        writeln!(page, "## Events with {}", inline(&project.name))?;
+        writeln!(page)?;
+        writeln!(page, "{}", events::markdown_links(&project.events, now))?;
+    }
+
     writeln!(page)?;
     writeln!(page, "## Reviews ({})", reviews.len())?;
     for review in reviews {
@@ -260,12 +271,11 @@ fn write_page(
 
 /// One of a row's links, as Markdown: its text alone when it goes nowhere.
 fn link(link: &Link) -> String {
-    let text = inline(&link.text);
     match &link.to {
-        None => text,
-        Some(To::Site(href)) => format!("[{text}]({})", destination(&format!("{}{href}", site()))),
+        None => inline(&link.text),
+        Some(To::Site(href)) => site_link(&link.text, href),
         Some(To::Elsewhere(href) | To::Visit(href) | To::Download(href)) => {
-            format!("[{text}]({})", destination(href))
+            format!("[{}]({})", inline(&link.text), destination(href))
         }
     }
 }
@@ -286,6 +296,39 @@ mod tests {
 
     use super::*;
     use crate::project::detail::tests::{at, hosted_form, inspector};
+
+    #[test]
+    fn the_events_people_take_part_in_it_at_are_listed_to_come_first() {
+        use crate::component::detail_page::events::tests::listed;
+
+        let mut project = inspector();
+        project.events = vec![listed("Lately", Some(20)), listed("Soon", Some(26))];
+        let site = site();
+        let markdown = page(&project, &[], at("2026-11-24T12:00:00Z"));
+        check!(markdown.contains(&format!(
+            "## Events with {}\n\n[Soon](<{site}/events/soon>), [Lately](<{site}/events/lately>)\n\n## Reviews",
+            inline(&project.name)
+        )));
+
+        check!(!page(&inspector(), &[], at("2026-11-24T12:00:00Z")).contains("## Events with"));
+    }
+
+    #[test]
+    fn the_larger_project_is_named_under_its_title_not_among_the_rows() {
+        let mut project = inspector();
+        project.part_of = Some(crate::component::detail_page::parent::Parent {
+            name: "Umbrella".into(),
+            path: "/projects/umbrella".into(),
+            is_event: false,
+        });
+        let markdown = page(&project, &[], at("2026-11-24T12:00:00Z"));
+        check!(markdown.starts_with(&format!(
+            "# {}\n\nPart of [Umbrella](<{}/projects/umbrella>)\n",
+            inline(&project.name),
+            site()
+        )));
+        check!(!markdown.contains("Part of a larger project"));
+    }
 
     fn review() -> ReviewForDisplay {
         ReviewForDisplay {

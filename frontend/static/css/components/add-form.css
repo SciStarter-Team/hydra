@@ -218,6 +218,7 @@ form .tag-pill {
     font-weight: 500;
 }
 form .tag-pill-remove {
+    position: relative;
     margin: 0 0 0 0.25rem;
     padding: 0;
     border: 0;
@@ -226,6 +227,17 @@ form .tag-pill-remove {
     font-weight: 700;
     line-height: 1;
     cursor: pointer;
+}
+/* The × is a glyph, but a finger's target all the same: 44px square,
+   centered on it, past the pill's edges but over nothing else that acts. */
+form .tag-pill-remove::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
 }
 form .tag-search {
     position: relative;
@@ -1379,11 +1391,14 @@ form .audience-ages > .choice-group {
     cursor: pointer;
 }
 
-/* Related projects: those picked, as pills, over the search. */
-#project-form .related-picked {
-    @apply flex flex-wrap gap-2 m-0 p-0;
+/* The projects or events a field links to: those picked, as pills, over
+   the search (site/related_picker.stpl.html), as close to its title, which
+   is half above its box, as the tags picked are to theirs. */
+:is(#project-form, #event-form-shell) .related-picked {
+    @apply flex flex-wrap gap-2 p-0;
+    margin: 0 0 var(--form-title-over);
     list-style: none;
 }
-#project-form .related-item {
+:is(#project-form, #event-form-shell) .related-item {
     @apply inline-flex items-center gap-1 py-1 pr-2 pl-3 rounded bg-primary-light text-neutral-dark;
 }

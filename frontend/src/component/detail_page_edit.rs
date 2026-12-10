@@ -1,13 +1,13 @@
 //! What an event's edit page changes besides its form, each on its own as
-//! it's changed ([`EventEditPanels`]): its status, the larger event it's part
-//! of, its contacts, its managers and its Facebook answers. A project has no
+//! it's changed ([`EventEditPanels`]): its status, its contacts, its
+//! managers and its Facebook answers. A project has no
 //! such parts: its form ([`crate::project::form`]) changes everything.
 
 use anyhow::Error;
 use common::{message::user::BasicInfo, service::log_activity, shared::db};
 use poem::{
     IntoResponse, handler,
-    web::{Html, Path, Query},
+    web::{Html, Path},
 };
 use sailfish::TemplateOnce;
 use ulid::Ulid;
@@ -18,13 +18,11 @@ use common::message::user::{UserByEmailRequest, UserByEmailResponse};
 use common::service::request;
 
 use crate::admin::autocomplete::resolve_user_names;
-use crate::component::event_answers::{PartOfPicked, PartOfResults, PartOfSelected};
 use crate::component::facebook_questions::FacebookAnswers;
 use crate::component::floating_field::{FormError, FormErrors};
 use crate::contact::{Contact, ContactRole};
 use crate::event::facebook::FacebookEvent;
 use crate::event::field::{EventField, EventFieldType, EventFieldValue};
-use crate::event::part_of::LargerEvent;
 use crate::event::rules;
 use crate::middleware::authorization::Authenticated;
 use crate::page_change::record_edit;
@@ -33,10 +31,8 @@ use crate::peering::LoadStorePeered;
 use super::detail_page::DetailPageKind;
 
 mod event_editors;
-mod units;
 
 pub use event_editors::EventEditPanels;
-pub use units::EventPartOfDisplay;
 
 // ---------------------------------------------------------------------------
 // Permission
@@ -306,111 +302,6 @@ pub async fn get_display(
         .map_err(internal_error)?
         .render_once()
         .map_err(internal_error)?;
-    Ok(Html(html).into_response())
-}
-
-// ---------------------------------------------------------------------------
-// The larger event an event is part of
-// ---------------------------------------------------------------------------
-
-/// GET /-detail/:id/part_of — the larger event the event is part of
-#[handler]
-pub async fn get_part_of_display(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-) -> poem::Result<poem::Response> {
-    units::show::<EventPartOfDisplay>(&id, user_info.as_deref()).await
-}
-
-/// GET /-detail/:id/part_of/edit — the larger event, open to change
-#[handler]
-pub async fn edit_part_of(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-) -> poem::Result<poem::Response> {
-    units::edit::<EventPartOfDisplay>(&id, user_info.as_deref()).await
-}
-
-/// PUT /-detail/:id/part_of — change the larger event the event is part of
-#[handler]
-pub async fn save_part_of(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-    crate::form::QsForm(form): crate::form::QsForm<units::PartOfForm>,
-) -> poem::Result<poem::Response> {
-    units::save::<EventPartOfDisplay>(&id, user_info.as_deref(), form).await
-}
-
-/// What the part-of editor's search is given: the words typed.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-pub struct PartOfSearch {
-    q: String,
-}
-
-/// GET /-detail/:id/part_of/search?q= — the published events, other than
-/// this one, whose names hold the words typed, to pick the larger event from
-#[handler]
-pub async fn search_part_of(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-    Query(query): Query<PartOfSearch>,
-) -> poem::Result<poem::Response> {
-    units::unit_editor::<EventPartOfDisplay>(&id, user_info.as_deref()).await?;
-    let q = query.q.trim();
-    if q.is_empty() {
-        return Ok(Html(String::new()).into_response());
-    }
-    let events = LargerEvent::search(q, id.parse().ok())
-        .await
-        .map_err(internal_error)?;
-    let html = PartOfResults {
-        event_id: id,
-        events,
-    }
-    .render_once()
-    .map_err(internal_error)?;
-    Ok(Html(html).into_response())
-}
-
-/// What the part-of editor's pick is given: the event picked.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-pub struct PartOfPick {
-    id: String,
-}
-
-/// GET /-detail/:id/part_of/pick?id= — pick the larger event, while it is
-/// published: the pick, with the hidden field holding it and the cleared
-/// results out of band
-#[handler]
-pub async fn pick_part_of(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-    Query(pick): Query<PartOfPick>,
-) -> poem::Result<poem::Response> {
-    units::unit_editor::<EventPartOfDisplay>(&id, user_info.as_deref()).await?;
-    let selected = PartOfSelected::picked(&id, &pick.id)
-        .await
-        .map_err(internal_error)?;
-    let html = PartOfPicked { selected }
-        .render_once()
-        .map_err(internal_error)?;
-    Ok(Html(html).into_response())
-}
-
-/// GET /-detail/:id/part_of/clear — take back the larger event picked
-#[handler]
-pub async fn clear_part_of(
-    Path(id): Path<String>,
-    Authenticated(user_info): Authenticated,
-) -> poem::Result<poem::Response> {
-    units::unit_editor::<EventPartOfDisplay>(&id, user_info.as_deref()).await?;
-    let html = PartOfPicked {
-        selected: PartOfSelected::none(&id),
-    }
-    .render_once()
-    .map_err(internal_error)?;
     Ok(Html(html).into_response())
 }
 

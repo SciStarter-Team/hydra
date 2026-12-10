@@ -1,0 +1,9 @@
+<%# One event in an `EventList` (detail_event_list.stpl.html, `event`). %>
+<% let place = event.place.line(); %>
+<li>
+  <a class="detail__link-row detail__event" href="<%= &event.path %>">
+    <% if let Some(when) = event.when(self.now) { %><span class="detail__event-when"><%- when %></span><% } %>
+    <span class="detail__link-row-name"><%= &event.name %></span>
+    <% if !place.is_empty() { %><span class="detail__event-where"><%= &place %></span><% } %>
+  </a>
+</li>

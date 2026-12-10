@@ -1,5 +1,0 @@
-<%# The projects a related-project search found (`RelatedResults`,
-    src/project/form.rs), as the picker's options, which its script lets the
-    arrow keys move through and Enter or a click pick (js/combobox.js,
-    js/project-form.js); and, out of band, how many, said aloud. %>
-<% let results_id = self.picker.results_id(); let n = self.found.len(); %><% for (i, found) in self.found.iter().enumerate() { %><li id="<%= &results_id %>-<%= i %>" role="option" aria-selected="false" data-id="<%= &found.id %>" data-name="<%= &found.name %>"><span class="place-name"><%= &found.name %></span></li><% } %><span id="<%= self.picker.status_id() %>" hx-swap-oob="innerHTML"><% if n == 0 { %>Nothing found<% } else if n == 1 { %>1 found<% } else { %><%= n %> found<% } %></span>

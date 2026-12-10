@@ -534,7 +534,7 @@ mod tests {
     }
 
     /// The details under the description come in the order the form asks
-    /// them, and what it's part of may be a project.
+    /// them.
     #[test]
     fn the_rows_come_in_the_order_the_form_asks_them() {
         use crate::{choice::ChoiceList, search::link::tests::event_link};
@@ -548,11 +548,6 @@ mod tests {
             "csm",
             "Citizen Science Month",
         )];
-        event.part_of = Some(crate::event::part_of::Parent {
-            name: "Marine Debris Tracker".into(),
-            path: "/projects/marine-debris-tracker".into(),
-            is_event: false,
-        });
         event.tags = vec!["beach".into()];
 
         let html = content(event).render_once().unwrap();
@@ -561,11 +556,56 @@ mod tests {
         check!(at("Kind of venue") < at("Topics"));
         check!(at("Topics") < at("Event format"));
         check!(at("Event format") < at("Featured events &amp; programs"));
-        check!(at("Featured events &amp; programs") < at("Part of"));
-        check!(at("Part of") < at("Tags"));
+        check!(at("Featured events &amp; programs") < at("Tags"));
+    }
+
+    /// The larger event is named over the event's name, and the projects
+    /// people take part through and the events part of it are lists of
+    /// links ahead of the details.
+    #[test]
+    fn what_it_belongs_with_links_to_their_pages() {
+        let mut event = hike();
+        event.part_of = Some(crate::component::detail_page::parent::Parent {
+            name: "Ocean Week".into(),
+            path: "/events/ocean-week".into(),
+            is_event: true,
+        });
+        event.projects = vec![
+            crate::event::detail::LinkedProject {
+                name: "Land Cover".into(),
+                path: "/projects/land-cover".into(),
+                picture: Some("https://thumbnail.example/land-cover.jpg".into()),
+                goal: "Map the land.".into(),
+            },
+            crate::event::detail::LinkedProject {
+                name: "Cloud Watch".into(),
+                path: "/projects/cloud-watch".into(),
+                picture: None,
+                goal: String::new(),
+            },
+        ];
+        event.parts = vec![crate::component::detail_page::events::tests::listed(
+            "Dune Walk",
+            Some(26),
+        )];
+
+        let html = content(event).render_once().unwrap();
+        let at = |text: &str| html.find(text).unwrap();
+
         check!(html.contains(
-            r#"<dt>Part of</dt><dd><a href="/projects/marine-debris-tracker">Marine Debris Tracker</a></dd>"#
+            r#"<p class="detail__part-of">Part of <a href="/events/ocean-week">Ocean Week</a></p>"#
         ));
+        check!(at("detail__part-of") < at("detail__title"));
+        check!(!html.contains("<dt>Part of</dt>"));
+        check!(at("<h2>Take part through</h2>") < at("Events in "));
+        check!(at("Events in ") < at(r#"<dl class="detail__rows">"#));
+        check!(at(r#"href="/projects/land-cover""#) < at(r#"href="/projects/cloud-watch""#));
+        check!(html.contains(
+            r#"<img class="event__project-picture" src="https://thumbnail.example/land-cover.jpg""#
+        ));
+        check!(html.contains("event__project-picture--none"));
+        check!(html.contains(r#"<span class="event__project-goal">Map the land.</span>"#));
+        check!(html.contains(r#"href="/events/dune-walk""#));
     }
 
     #[test]
