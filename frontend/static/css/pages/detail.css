@@ -46,6 +46,15 @@
     padding: 0;
 }
 
+/* A paragraph takes its size from where it stands (17px in the details,
+   16px in the panel), not from the site's own paragraph rule. This has no
+   more weight than that rule, so a class that sizes a paragraph still
+   does. */
+:where(#detail-page, #finder-page) p {
+    font-size: inherit;
+    line-height: inherit;
+}
+
 :is(#detail-page, #finder-page) ul {
     list-style: none;
 }
