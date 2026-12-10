@@ -8,12 +8,11 @@
     var target = e.target;
     if (!target.matches) return;
 
-    // Registration: where people register, and when registration opens, are
-    // asked when they must or may, and the link is required when they must.
+    // Registration: where people register is asked when they must or may.
+    // When the link is required is the stylesheet's, which shows its
+    // asterisk (`data-required-when`), and js/detail-form.js marks it so.
     if (target.matches('[data-registration] input[name="registration"]')) {
       var registration = target.closest("[data-registration]");
-      var link = registration.querySelector('input[name="ticket_url"]');
-      if (link) link.required = target.value === "required";
       registration.querySelectorAll("[data-registers]").forEach(function (part) {
         part.hidden = target.value === "none";
       });

@@ -6,7 +6,7 @@
 
 use crate::{
     choice::{ChoiceList, ChoiceRadios, ChoiceValue},
-    component::floating_field::FormErrors,
+    component::floating_field::{FieldProblems, FormErrors},
 };
 
 /// The answers to an event's "Where does it take place?", asked once it is
@@ -30,6 +30,11 @@ pub const PLACE_ANSWERS: [(&str, &str, &str); 3] = [
     ),
 ];
 
+/// The guidance under an event's area, which a location note can say
+/// instead.
+pub const AREA_OR_NOTE_HELP: &str =
+    "Mark the area on the map, describe it in a location note, or both.";
+
 /// What the fields of a place's address show while they're empty: one
 /// place, made up, field by field, as the place search asks them
 /// ([`PlaceSearch`]).
@@ -40,12 +45,12 @@ pub const STATE_HINT: &str = "e.g., Pennsylvania";
 pub const ZIP_HINT: &str = "e.g., 19103";
 pub const COUNTRY_HINT: &str = "e.g., United States";
 
-/// The area editor: a MapLibre map the area is drawn on, a search that adds
-/// civil regions to it by name (`crate::add::regions`), and the hidden field
-/// that sends what's drawn. `js/region-editor.js` (loaded by
-/// `Head::with_region_editor`) does the drawing. Drop this into any form
-/// that asks for a `regions` geometry, with [`RegionHelp`] under its
-/// problems.
+/// The area editor, as both forms ask the area: its label and guidance, a
+/// MapLibre map the area is drawn on, a search that adds civil regions to
+/// it by name (`crate::add::regions`), the hidden field that sends what's
+/// drawn, the area's problems, and how to draw ([`RegionHelp`]).
+/// `js/region-editor.js` (loaded by `Head::with_region_editor`) does the
+/// drawing. Drop this into any form that asks for a `regions` geometry.
 #[derive(sailfish::TemplateOnce)]
 #[template(path = "site/region_editor.stpl.html")]
 pub struct RegionEditor {
@@ -55,39 +60,43 @@ pub struct RegionEditor {
     field_id: String,
     /// Existing geometry as a GeoJSON string (empty for a fresh editor).
     initial: String,
-    /// The id of the element giving guidance about the area.
-    description_id: Option<&'static str>,
+    /// The guidance under the area's label, which assistive software reads
+    /// with the search.
+    help: &'static str,
     /// The id of the message telling the area's problem, when it has one.
     problem: Option<String>,
+    /// The area's problems, told under the map.
+    problems: FieldProblems,
 }
 
 impl RegionEditor {
+    /// The id of the area's guidance.
+    pub const HELP_ID: &'static str = "regions-help";
+
     /// An editor submitting the area drawn as `field_name`, from the hidden
-    /// input `field_id`, starting from `initial` (GeoJSON; empty for none).
+    /// input `field_id`, starting from `initial` (GeoJSON; empty for none),
+    /// with `help` under its label.
     pub fn new(
         field_name: impl Into<String>,
         field_id: impl Into<String>,
         initial: impl Into<String>,
+        help: &'static str,
     ) -> Self {
         RegionEditor {
             field_name: field_name.into(),
             field_id: field_id.into(),
             initial: initial.into(),
-            description_id: None,
+            help,
             problem: None,
+            problems: FieldProblems::default(),
         }
     }
 
-    /// The id of the element giving guidance about the area, which assistive
-    /// software reads with it.
-    pub fn described_by(mut self, id: &'static str) -> Self {
-        self.description_id = Some(id);
-        self
-    }
-
-    /// Mark the area invalid when one of `errors` is about it.
+    /// Mark the area invalid, and tell its problems, when any of `errors`
+    /// is about it.
     pub fn errors(mut self, errors: &FormErrors) -> Self {
         self.problem = errors.described_by(&self.field_name);
+        self.problems = FieldProblems::under(errors, &self.field_name);
         self
     }
 
@@ -97,7 +106,7 @@ impl RegionEditor {
         self.problem
             .as_deref()
             .into_iter()
-            .chain(self.description_id)
+            .chain([Self::HELP_ID])
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -166,7 +175,12 @@ impl LocationPicker {
             },
             location_description: location_description.to_string(),
             url: url.to_string(),
-            region_editor: RegionEditor::new("regions", "regions-geojson", regions_geojson),
+            region_editor: RegionEditor::new(
+                "regions",
+                "regions-geojson",
+                regions_geojson,
+                AREA_OR_NOTE_HELP,
+            ),
             for_event: false,
             venues: None,
             errors: FormErrors::new(),

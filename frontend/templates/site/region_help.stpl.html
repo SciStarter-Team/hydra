@@ -1,7 +1,9 @@
 <%# How to draw an area on the map (`RegionHelp`,
     src/component/location_picker.rs), under the area's problems on both
-    forms, as orrery's: each picture is of the map's own buttons, at their
-    width, its words beside it. %>
+    forms, as orrery's: each picture is of the map's own buttons, at the
+    picture's own width, its words beside it; last, the way in without a
+    pointer. MapboxDraw has no Finish button, as Leaflet.draw's does, so
+    this says how a shape is finished. %>
 <details class="quiet-disclosure region-help">
   <summary>How to draw on the map</summary>
   <div class="region-help-item">
@@ -10,10 +12,11 @@
   </div>
   <div class="region-help-item">
     <img alt="draw a polygon and draw a rectangle icons" src="/-static/img/map/map-draw-icons.svg" width="34" height="64">
-    <p class="field-help">Draw a new place on the map with the Polygon or Rectangle tools. A polygon is created via a series of clicks; click its first point again, or double-click, to finish it. A rectangle takes two clicks, at opposite corners.</p>
+    <p class="field-help">Draw a new place on the map with the Polygon or Rectangle tools. A polygon is created via a series of clicks; click its first point again, or double-click, to finish it. A rectangle takes two clicks, at opposite corners. Once you finish a shape, it stays on the map, and it&rsquo;s saved when you save the form.</p>
   </div>
   <div class="region-help-item">
     <img alt="delete icon" src="/-static/img/map/map-delete-icon.svg" width="34" height="34">
     <p class="field-help">To edit an existing shape, click on it, then drag it to move it, or click it again to drag its points. Use Delete (trashcan) to delete the shape you've clicked on.</p>
   </div>
+  <p class="field-help region-help-note">Drawing needs a mouse or a touch screen. From the keyboard, find the area by name in the search above instead.</p>
 </details>

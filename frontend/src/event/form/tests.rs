@@ -606,8 +606,9 @@ fn each_answer_asks_its_own_fields() {
     check!(shown(Some(Registration::NotNeeded)) == 0);
     check!(shown(None) == 0);
 
-    // The registration link is marked required, and required, only
-    // while registration is.
+    // The registration link carries no `required` of its own: when it's
+    // required is its asterisk's (`data-required-when`), which the
+    // stylesheet shows and js/detail-form.js marks `aria-required`.
     let link_required = |registration| {
         let html = event_form(
             FormValues {
@@ -619,9 +620,12 @@ fn each_answer_asks_its_own_fields() {
         let at = html.find(r#"name="ticket_url""#).unwrap();
         html[at..at + html[at..].find('>').unwrap()].contains(" required")
     };
-    check!(link_required(Some(Registration::Required)));
+    check!(!link_required(Some(Registration::Required)));
     check!(!link_required(Some(Registration::Optional)));
     check!(!link_required(None));
+    check!(event_form(fresh_event(), None).contains(
+        r#"<span class="pill-required" aria-hidden="true" data-required-when="ticket-url"> *</span>"#
+    ));
 }
 
 #[test]
@@ -1212,6 +1216,23 @@ fn only_a_published_event_is_offered_the_switch() {
             .contains("Once it&rsquo;s unpublished, only SciStarter staff can publish it again")
     );
     check!(!html(PublishStatus::NotYetPublished).contains("publish-switch"));
+}
+
+/// Tapping a word sets the switch to what the word says (js/event-form.js),
+/// so neither word is a `<label>`, which would flip it whichever it said.
+#[test]
+fn the_publish_words_are_not_labels_for_the_switch() {
+    let mut shell = new_event_form(fresh_event(), None);
+    shell.editing = Some(Editing {
+        event_id: Ulid::new(),
+        name: "Bioblitz".to_string(),
+        slug: "bioblitz".to_string(),
+        status: PublishStatus::Published,
+    });
+    let html = shell.render_once().unwrap();
+    check!(html.contains(r#"aria-hidden="true" data-publish-word="off">NOT Published</span>"#));
+    check!(html.contains(r#"aria-hidden="true" data-publish-word="on">Published</span>"#));
+    check!(!html.contains(r#"<label for="publish-switch""#));
 }
 
 #[tokio::test]

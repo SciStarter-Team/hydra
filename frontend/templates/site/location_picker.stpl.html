@@ -69,15 +69,7 @@
   <%# The area, drawn on the map or found by name; a location note can say
       it instead. %>
   <fieldset class="location-fields add-stack border-0 p-0 m-0" data-mode="region" <% if !region_active { %>hidden disabled<% } %>>
-    <div class="field-group">
-      <span class="field-label">Area<span class="pill-required" aria-hidden="true"> *</span></span>
-      <p id="regions-help" class="field-help">Mark the area on the map, describe it in a location note, or both.</p>
-      <div class="problem-holder" data-problem-holder>
-        <%+ self.region_editor.described_by("regions-help").errors(error) %>
-        <%+ FieldProblems::under(error, "regions") %>
-        <%+ crate::component::location_picker::RegionHelp %>
-      </div>
-    </div>
+    <%+ self.region_editor.errors(error) %>
     <% if !self.for_event { %>
     <button type="button" class="link-btn" data-mode-link="in_person">Back to a single place</button>
     <% } %>

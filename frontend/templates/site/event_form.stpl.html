@@ -55,14 +55,16 @@
           organizer; publishing is SciStarter staff's, after review, so an
           event that isn't published, whether never yet or since its
           organizer took it out, isn't offered it. A switch, in the
-          words of the old edit page's: on is published. %>
+          words of the old edit page's: on is published. Each word sets
+          the switch to what it says (js/event-form.js); the words are
+          hidden from assistive software, which has the switch itself. %>
       <% if let Some(editing) = &self.editing { %>
       <% match editing.status { PublishStatus::Published => { %>
       <div class="field-group">
         <div class="publish-switch" data-publish-switch>
-          <label for="publish-switch" class="publish-switch-word<% if !self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="off">NOT Published</label>
+          <span class="publish-switch-word<% if !self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="off">NOT Published</span>
           <input type="checkbox" role="switch" id="publish-switch" class="publish-switch-control" name="publish" value="true" aria-label="Published" aria-describedby="publish-help"<% if self.values.publish { %> checked<% } %>>
-          <label for="publish-switch" class="publish-switch-word<% if self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="on">Published</label>
+          <span class="publish-switch-word<% if self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="on">Published</span>
         </div>
         <p id="publish-help" class="field-help">Toggling to &ldquo;NOT PUBLISHED&rdquo; takes your event out of public search results. Please do this if you are cancelling or postponing your event. Once it&rsquo;s unpublished, only SciStarter staff can publish it again; email <a href="mailto:info@scistarter.org">info@scistarter.org</a> if you need to.</p>
       </div>
@@ -170,18 +172,19 @@
       <%+ self.tags %>
     </section>
 
-    <%# What stopped the last submission: what's there when the person comes
-        back to submit again. %>
-    <%+ crate::component::floating_field::SubmitProblem::of(errors, self.editing.is_some()) %>
+    <%# Submitting: what happens to something new once it's submitted; how
+        much is left to do; what stopped the last submission, what's there
+        when the person comes back to submit again, right above the button. %>
     <div class="add-area add-area-actions">
+      <% if self.editing.is_none() { %><p id="review-note" class="field-help"><%= crate::add::words::review_note(Described::Event) %></p><% } %>
       <%+ crate::component::floating_field::LeftToDo::default() %>
+      <%+ crate::component::floating_field::SubmitProblem::of(errors, self.editing.is_some()) %>
       <% if let Some(editing) = &self.editing { %>
       <button type="submit" class="btn btn-primary add-form-submit"><span class="form-idle">Save changes</span><span class="form-busy">Saving…</span></button>
       <%# With changes unsaved, it reads "Discard changes", and leaves
           without asking (js/detail-form.js). %>
       <a class="add-form-cancel" href="<%= crate::event::detail::path(&editing.slug) %>" data-discard>Back to the event</a>
       <% } else { %>
-      <p id="review-note" class="field-help"><%= crate::add::words::review_note(Described::Event) %></p>
       <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note"><span class="form-idle">Submit event for review</span><span class="form-busy">Submitting…</span></button>
       <a class="add-form-cancel" href="/add" data-discard>Cancel</a>
       <% } %>

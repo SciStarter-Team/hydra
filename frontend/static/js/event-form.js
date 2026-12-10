@@ -120,13 +120,28 @@
     if (root.querySelectorAll) root.querySelectorAll("form[data-event-form]").forEach(init);
   }
 
+  // A word beside the publish switch chooses what it says, whichever way
+  // the switch is: the switch itself is what flips, and says so as it
+  // would if it were clicked. The form's changed by its script, which
+  // detail-form.js is told.
+  function choosePublish(form, published) {
+    var control = form.querySelector('[data-publish-switch] input[name="publish"]');
+    if (!control || control.checked === published) return;
+    control.checked = published;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    window.DetailForm.changed(form);
+  }
+
   document.addEventListener("click", function (e) {
     var form = e.target.closest && e.target.closest("form[data-event-form]");
     if (!form) return;
+    var word = e.target.closest("[data-publish-word]");
     if (e.target.closest("#add-instance")) {
       addRow(form);
     } else if (e.target.closest(".remove-instance")) {
       removeRow(form, e.target.closest(".instance-row"));
+    } else if (word) {
+      choosePublish(form, word.getAttribute("data-publish-word") === "on");
     }
   });
 

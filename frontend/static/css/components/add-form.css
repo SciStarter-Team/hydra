@@ -270,12 +270,20 @@ form .region-editor {
 }
 /* Its controls stack among themselves, and the map with the rest of the
    page, so none paints over the open site menu, as orrery's. */
+/* Tall enough for its buttons to stand clear of the map's credits on a
+   phone. */
 form .region-editor-map {
     width: 100%;
-    height: 320px;
+    height: 420px;
     border-radius: 4px;
     overflow: hidden;
     isolation: isolate;
+}
+/* The map's buttons, its zoom and MapboxDraw's, as big as a finger:
+   MapLibre's are 29px, and zooming them keeps their icons, which are drawn
+   to that size, in proportion. */
+form .region-editor-map .maplibregl-ctrl-group {
+    zoom: calc(44 / 29);
 }
 /* The map's rectangle tool, beside MapboxDraw's polygon tool and drawn as
    its pictures are. */
@@ -323,6 +331,9 @@ form .region-help-item img {
 }
 form .region-help-item p {
     margin: 0;
+}
+form .region-help .region-help-note {
+    margin: calc(var(--spacing) * 3) 0 0;
 }
 form .radio-option-field,
 form .choice-group > .field-pair {
@@ -543,10 +554,10 @@ form :is(.field-pair, .when-row) {
     align-items: start;
 }
 
-/* What stopped the last submission, just above the submit button
+/* What stopped the last submission, with the submit button, above it
    (`SubmitProblem`): a problem, at the size of the form's own text. */
 form .submit-problem {
-    margin: 0 0 12px;
+    margin: 0;
     font-size: 1rem;
     line-height: 1.5rem;
 }
@@ -1006,7 +1017,7 @@ form .left-to-do:has(> [data-left-to-do]:empty) {
     margin-bottom: calc(var(--form-near) * -1);
 }
 /* Said already, of a submission refused. */
-form .submit-problem[data-many] + .add-area-actions .left-to-do {
+form .add-area-actions:has(.submit-problem[data-many]) .left-to-do {
     display: none;
 }
 form .add-form-cancel {

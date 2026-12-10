@@ -10,14 +10,18 @@
     gap: calc(var(--spacing) * 3);
     line-height: 1.5rem;
 }
+/* Each word chooses what it says (js/event-form.js `choosePublish`), so
+   it's a target the size of a finger. */
 .publish-switch-word {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     color: var(--color-neutral-mid);
     cursor: pointer;
 }
 .publish-switch-word-on {
     color: var(--color-primary-action);
     font-weight: 700;
-    cursor: default;
 }
 .publish-switch-control {
     appearance: none;

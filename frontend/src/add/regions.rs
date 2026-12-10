@@ -28,6 +28,15 @@ pub const RESULTS_ID: &str = "region-search-results";
 /// The id of the line that tells, out of sight, what the search found.
 pub const STATUS_ID: &str = "region-search-status";
 
+/// The id of the note under the search, which says, where it can be seen,
+/// when the search found nothing or couldn't look.
+pub const NOTE_ID: &str = "region-search-note";
+
+/// What the note says when the search couldn't look, as orrery's does;
+/// js/region-editor.js says it too, when no answer comes back.
+pub const UNREACHABLE: &str =
+    "Region search isn't working right now. Please draw the area on the map instead.";
+
 /// The fewest characters searched for: fewer find nothing, as orrery's.
 const SHORTEST_SEARCH: usize = 4;
 
@@ -44,28 +53,40 @@ pub struct RegionMatch {
 }
 
 /// What a search found, as the region editor's options, and how many, said
-/// out of sight. A search that couldn't be made says so.
+/// out of sight. A search that found nothing, or couldn't be made, says so
+/// in the note under the search as well.
 #[derive(TemplateOnce)]
 #[template(path = "site/region_search_results.stpl.html")]
 pub struct RegionResults {
+    /// The name searched for; `None` for one too short to search, which
+    /// says nothing.
+    pub searched: Option<String>,
+    /// The regions found; `None` when the search couldn't be made.
     pub found: Option<Vec<RegionMatch>>,
-    /// Whether anything was searched for: a search too short to make says
-    /// nothing.
-    pub searched: bool,
 }
 
 impl RegionResults {
-    /// What's said of what was found.
-    fn said(&self) -> String {
+    /// What the note under the search says, if anything.
+    fn note(&self) -> Option<String> {
+        let stem = self.searched.as_deref()?;
         match &self.found {
-            _ if !self.searched => String::new(),
-            None => "The region search isn't answering just now; draw the area on the map instead."
-                .to_string(),
-            Some(found) => match found.len() {
-                0 => "No regions found".to_string(),
-                1 => "1 region found".to_string(),
-                n => format!("{n} regions found"),
-            },
+            None => Some(UNREACHABLE.to_string()),
+            Some(found) if found.is_empty() => Some(format!(
+                "No regions match \u{201c}{stem}\u{201d}. Try another name, or draw the area on the map."
+            )),
+            Some(_) => None,
+        }
+    }
+
+    /// What's said aloud of what was found: the note, when there is one.
+    fn said(&self) -> String {
+        if let Some(note) = self.note() {
+            return note;
+        }
+        match self.options().len() {
+            _ if self.searched.is_none() => String::new(),
+            1 => "1 region found".to_string(),
+            n => format!("{n} regions found"),
         }
     }
 
@@ -94,8 +115,8 @@ pub async fn search(
     }
 
     let stem = query.q.trim();
-    let searched = stem.chars().count() >= SHORTEST_SEARCH;
-    let found = if searched {
+    let searched = (stem.chars().count() >= SHORTEST_SEARCH).then(|| stem.to_string());
+    let found = if searched.is_some() {
         match find(stem).await {
             Ok(found) => Some(found),
             Err(err) => {
@@ -107,7 +128,7 @@ pub async fn search(
         Some(Vec::new())
     };
 
-    let html = RegionResults { found, searched }
+    let html = RegionResults { searched, found }
         .render_once()
         .map_err(poem::error::InternalServerError)?;
     Ok(poem::web::Html(html).into_response())
@@ -236,7 +257,12 @@ mod tests {
     }
 
     fn render(found: Option<Vec<RegionMatch>>, searched: bool) -> String {
-        RegionResults { found, searched }.render_once().unwrap()
+        RegionResults {
+            searched: searched.then(|| "Ohio".to_string()),
+            found,
+        }
+        .render_once()
+        .unwrap()
     }
 
     #[test]
@@ -252,12 +278,41 @@ mod tests {
 
     #[test]
     fn how_many_were_found_is_said() {
-        check!(render(Some(vec![]), true).contains(">No regions found</span>"));
         check!(render(Some(vec![region("Ohio")]), true).contains(">1 region found</span>"));
-        check!(render(None, true).contains(
-            ">The region search isn&#039;t answering just now; draw the area on the map instead.</span>"
-        ));
+        check!(
+            render(Some(vec![region("Ohio"), region("Ohio City")]), true)
+                .contains(">2 regions found</span>")
+        );
         check!(render(Some(vec![]), false).contains(r#"hx-swap-oob="innerHTML"></span>"#));
+    }
+
+    /// A search that found nothing, or couldn't look, says so in the note
+    /// under the search, as orrery's does, and aloud; one that found
+    /// regions, or wasn't made, leaves the note empty and hidden.
+    #[test]
+    fn nothing_found_and_no_search_are_noted_where_they_can_be_seen() {
+        let unreachable =
+            "Region search isn&#039;t working right now. Please draw the area on the map instead.";
+        let none =
+            "No regions match \u{201c}Ohio\u{201d}. Try another name, or draw the area on the map.";
+        let html = render(Some(vec![]), true);
+        check!(html.contains(&format!(
+            r#"<p id="region-search-note" class="field-help region-search-note" data-region-note data-unreachable="{unreachable}" hx-swap-oob="true">{none}</p>"#
+        )));
+        check!(html.contains(&format!(r#"hx-swap-oob="innerHTML">{none}</span>"#)));
+
+        let html = render(None, true);
+        check!(html.contains(&format!(r#"hx-swap-oob="true">{unreachable}</p>"#)));
+        check!(html.contains(&format!(r#"hx-swap-oob="innerHTML">{unreachable}</span>"#)));
+
+        for html in [
+            render(Some(vec![region("Ohio")]), true),
+            render(Some(vec![]), false),
+        ] {
+            check!(html.contains(&format!(
+                r#"<p id="region-search-note" class="field-help region-search-note" data-region-note data-unreachable="{unreachable}" hx-swap-oob="true" hidden></p>"#
+            )));
+        }
     }
 
     #[test]

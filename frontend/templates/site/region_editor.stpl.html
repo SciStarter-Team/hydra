@@ -1,27 +1,42 @@
-<%# The area (`RegionEditor`, src/component/location_picker.rs): drawn on
-    the map, or found among civil regions by name
-    (`crate::add::regions`), as orrery's forms have it. The map and its
-    drawing are js/region-editor.js's; what's drawn is sent as one
-    MultiPolygon in the hidden field. %>
-<% use crate::add::regions::{RESULTS_ID, SEARCH_PATH, STATUS_ID}; %>
+<%# The area (`RegionEditor`, src/component/location_picker.rs), on both
+    forms: drawn on the map, or found among civil regions by name
+    (`crate::add::regions`), as orrery's forms have it, with its problems
+    and how to draw under it. The map and its drawing are
+    js/region-editor.js's; what's drawn is sent as one MultiPolygon in the
+    hidden field. Under the search, a note says when it found nothing or
+    couldn't look. %>
+<% use crate::add::regions::{NOTE_ID, RESULTS_ID, SEARCH_PATH, STATUS_ID, UNREACHABLE}; %>
+<% use crate::component::location_picker::{RegionEditor, RegionHelp}; %>
 <% let described_by = self.description_ids(); %>
-<div class="region-editor" data-region-editor data-target="<%= self.field_id %>">
-  <input type="hidden" name="<%= self.field_name %>" id="<%= self.field_id %>" value="<%= self.initial %>">
-  <div class="place-search" data-combobox>
-    <div class="pill-field">
-      <label class="pill-body">
-        <span class="pill-label">Or search civil regions by name</span>
-        <%# A problem with the area marks this, the control a visitor sees
-            (`data-problem-for`, js/detail-form.js). No part of the form
-            (`form=""`): it's how the area is found, not what's sent. %>
-        <input type="search" name="q" form="" placeholder="e.g., Ohio or Cook County" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="<%= RESULTS_ID %>" aria-expanded="false" data-combobox-query data-region-query data-problem-for="<%= self.field_name %>"<% if self.problem.is_some() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %>
-          hx-get="<%= SEARCH_PATH %>" hx-trigger="input changed delay:1500ms, search" hx-target="#<%= RESULTS_ID %>" hx-swap="innerHTML">
-      </label>
+<div class="field-group">
+  <span class="field-label">Area<span class="pill-required" aria-hidden="true"> *</span></span>
+  <p id="<%= RegionEditor::HELP_ID %>" class="field-help"><%= self.help %></p>
+  <div class="problem-holder" data-problem-holder>
+    <div class="region-editor" data-region-editor data-target="<%= self.field_id %>">
+      <input type="hidden" name="<%= self.field_name %>" id="<%= self.field_id %>" value="<%= self.initial %>">
+      <div class="place-search" data-combobox>
+        <div class="pill-field">
+          <label class="pill-body">
+            <span class="pill-label">Or search civil regions by name</span>
+            <%# A problem with the area marks this, the control a visitor sees
+                (`data-problem-for`, js/detail-form.js). No part of the form
+                (`form=""`): it's how the area is found, not what's sent. %>
+            <input type="search" name="q" form="" placeholder="e.g., Ohio or Cook County" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="<%= RESULTS_ID %>" aria-expanded="false" data-combobox-query data-region-query data-problem-for="<%= self.field_name %>"<% if self.problem.is_some() { %> aria-invalid="true"<% } %> aria-describedby="<%= described_by %>"
+              hx-get="<%= SEARCH_PATH %>" hx-trigger="input changed delay:1500ms, search" hx-target="#<%= RESULTS_ID %>" hx-swap="innerHTML">
+          </label>
+        </div>
+        <ul id="<%= RESULTS_ID %>" class="place-search-results" role="listbox" aria-label="Civil regions" data-combobox-options></ul>
+        <%# What the search found nothing for, or that it couldn't look: the
+            search's answer replaces it, and js/region-editor.js says so when
+            no answer comes. Said aloud as well, by the line after it. %>
+        <p id="<%= NOTE_ID %>" class="field-help region-search-note" hidden data-region-note data-unreachable="<%= UNREACHABLE %>"></p>
+        <span id="<%= STATUS_ID %>" class="sr-only" aria-live="polite" data-region-status></span>
+      </div>
+      <%# Drawing needs a pointer; the search above is the way in without one,
+          which the map's name says. %>
+      <div class="region-editor-map" data-region-map role="region" aria-label="Map for drawing the area. Without a mouse, search for the region by name above instead."></div>
     </div>
-    <ul id="<%= RESULTS_ID %>" class="place-search-results" role="listbox" aria-label="Civil regions" data-combobox-options></ul>
-    <span id="<%= STATUS_ID %>" class="sr-only" aria-live="polite" data-region-status></span>
+    <%+ self.problems %>
+    <%+ RegionHelp %>
   </div>
-  <%# Drawing needs a pointer; the search above is the way in without one,
-      which the map's name says. %>
-  <div class="region-editor-map" data-region-map role="region" aria-label="Map for drawing the area. Without a mouse, search for the region by name above instead."></div>
 </div>

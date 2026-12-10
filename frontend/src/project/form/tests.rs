@@ -295,18 +295,24 @@ fn the_related_search_is_sent_what_it_reads() {
     check!(html.contains("?picker=part_of&amp;not=01ARZ3NDEKTSV4RRFFQ69G5FAV"));
     check!(html.contains(r#"hx-include="previous [data-related-picked]""#));
     check!(html.contains(r#"role="combobox""#));
-    let pairs: Vec<(String, String)> = serde_urlencoded::from_str(
-        "picker=associated_projects&not=me&associated_projects%5B1%5D%5Bid%5D=them\
-         &associated_projects%5B1%5D%5Bname%5D=Them&q=fern",
-    )
+    let me = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let them = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
+    let pairs: Vec<(String, String)> = serde_urlencoded::from_str(&format!(
+        "picker=associated_projects&not={me}&associated_projects%5B1%5D%5Bid%5D={them}\
+         &associated_projects%5B1%5D%5Bname%5D=Them&associated_projects%5B2%5D%5Bid%5D=Them&q=fern"
+    ))
     .unwrap();
     let query = super::RelatedQuery::of(pairs);
     check!(query.q == "fern");
     check!(query.picker == Some(super::RelatedList::AssociatedProjects));
-    check!(!query.offers("me"));
-    check!(!query.offers("them"));
-    check!(query.offers("Them"));
-    check!(query.offers("others"));
+    // Left out by the search itself, so that they don't take up the
+    // matches; what isn't an id is ignored.
+    check!(query.leave_out == [me.parse::<Ulid>().unwrap(), them.parse().unwrap()]);
+
+    // A new project's picker leaves out only what's picked.
+    let pairs: Vec<(String, String)> =
+        serde_urlencoded::from_str("picker=part_of&not=&q=fern").unwrap();
+    check!(super::RelatedQuery::of(pairs).leave_out.is_empty());
 }
 
 /// What a related-project search found is the picker's options, numbered
@@ -598,7 +604,13 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
         editing,
         image: super::cover_image(&values, &errors),
         tags: super::tag_input(&values),
-        region: RegionEditor::new("regions", "project-regions", values.regions.clone()),
+        region: RegionEditor::new(
+            "regions",
+            "project-regions",
+            values.regions.clone(),
+            super::AREA_HELP,
+        )
+        .errors(&errors),
         errors,
         values,
         exchange: None,
@@ -1019,7 +1031,7 @@ fn where_a_project_is_done_is_asked_as_an_events_place_is() {
     check!(html.contains(r#"value="Fern Hall""#));
     check!(at("Venue &amp; address details") < at("Other location details"));
     check!(html.contains(
-        r#"<p id="project-regions-help" class="field-help">Mark the area on the map, or find it by name.</p>"#
+        r#"<p id="regions-help" class="field-help">Mark the area on the map, or find it by name.</p>"#
     ));
 }
 

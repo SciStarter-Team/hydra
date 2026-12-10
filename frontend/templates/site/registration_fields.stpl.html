@@ -16,10 +16,11 @@
 
   <%# What's asked of an event people register for. The fields stay in the
       submission while hidden, so that what was saved before is kept. The
-      link is `required` while registration is; its asterisk follows the
-      answers as the checks do (`data-required-when`, add-form.css). %>
+      link's asterisk follows the answers as the checks do
+      (`data-required-when`, add-form.css), and the link is required, to
+      assistive software, while it shows (js/detail-form.js). %>
   <div class="field-group" data-registers<% if !registers { %> hidden<% } %>>
-    <%+ FloatingField::new(FieldKind::Url, "ticket_url", "Registration or ticket URL", self.ticket_url).hint("https://…").required_unless(self.registration != Some(Registration::Required)).required_when("ticket-url").described_by("ticket-url-help").errors(self.errors) %>
+    <%+ FloatingField::new(FieldKind::Url, "ticket_url", "Registration or ticket URL", self.ticket_url).hint("https://…").required_when("ticket-url").described_by("ticket-url-help").errors(self.errors) %>
     <p id="ticket-url-help" class="field-help">Direct link where participants can register, RSVP or obtain tickets.</p>
   </div>
 </div>

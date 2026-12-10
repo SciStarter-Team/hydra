@@ -17,11 +17,6 @@ pub struct FloatingField {
     value: String,
     id: Option<String>,
     required: bool,
-    /// Whether a required field is, for now, not required: another that will
-    /// do as well has been answered. It is still marked, so that the page's
-    /// script can require it again, but the mark is hidden while the control
-    /// isn't `required`.
-    waived: bool,
     icon: Option<FieldIcon>,
     autocomplete: Option<&'static str>,
     description_id: Option<Cow<'static, str>>,
@@ -52,7 +47,6 @@ impl FloatingField {
             value: value.into(),
             id: None,
             required: false,
-            waived: false,
             icon: None,
             autocomplete: None,
             description_id: None,
@@ -73,16 +67,6 @@ impl FloatingField {
 
     pub fn required(mut self) -> Self {
         self.required = true;
-        self
-    }
-
-    /// Require the field unless `waived` for now: it is required only while
-    /// something else on the page says so (no other field of a group that
-    /// any will do for has a value, or an answer asks for it), which the
-    /// page's script follows, requiring it again once it does.
-    pub fn required_unless(mut self, waived: bool) -> Self {
-        self.required = true;
-        self.waived = waived;
         self
     }
 

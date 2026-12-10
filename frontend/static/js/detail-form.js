@@ -22,9 +22,13 @@
 // there is to put right instead of submitting. It's never disabled for it, or
 // it couldn't say why.
 //
-// A form is changed while what it would submit differs from what it held when
-// it arrived, as orrery's forms tell (`update_dirty`, detail/form.js there):
-// undoing an edit undoes the change. A new one's draft is kept in the tab
+// A form is changed while what it would submit differs from what's saved, as
+// orrery's forms tell (`update_dirty`, detail/form.js there): undoing an edit
+// undoes the change. What's saved is what the page loaded with, or what a
+// save has just shown; a refused submission saved nothing, so its changes
+// stay unsaved. A field required only by some answers is required, to
+// assistive software, exactly while the stylesheet shows its asterisk. A new
+// one's draft is kept in the tab
 // until it's submitted, so that it survives leaving the page and signing in
 // again, and brought back from the server (`add_draft`). A field with a limit
 // counts down its last characters, and says what a paste too long for it
@@ -446,10 +450,12 @@
   // ---------------------------------------------------------------------
   // Unsaved changes, and a new one's draft
 
-  // What each add form held, blank, when its page loaded, by where it posts:
-  // what a draft is told apart from. A refused submission, or a draft
-  // brought back, swaps in a filled form on the same page.
-  var blanks = new Map();
+  // What each form holds as saved, by where it posts, which its unsaved
+  // changes are told apart from: a new one's, blank, as its page loaded; an
+  // edit's, as its page loaded or as last saved. A refused submission, or a
+  // draft brought back, swaps in a filled form on the same page that saved
+  // nothing, so it leaves this as it was.
+  var savedStates = new Map();
 
   // The draft of what's been entered in a new project or event, kept in the
   // tab (`sessionStorage`) until it's submitted: by key, or nothing. Storage
@@ -481,11 +487,9 @@
     return new URL(address, location.href).pathname === path;
   }
 
-  // Whether the form holds what it didn't when it arrived. A refused
-  // submission is still unsaved, whatever's done to it since: what's saved
-  // isn't in the page to compare with.
+  // Whether the form holds what isn't saved.
   function dirty(form) {
-    return form.unsaved || (form.clean !== undefined && contents(form) !== form.clean);
+    return form.clean !== undefined && contents(form) !== form.clean;
   }
 
   // An edit with changes offers to discard them; one saved, and not
@@ -503,7 +507,22 @@
 
   function changed(form) {
     updateDirty(form);
+    markRequired(form);
     checkSoon(form);
+  }
+
+  // A field required only by some answers (`data-required-when`, on its
+  // asterisk) is required, to assistive software, exactly while the
+  // stylesheet shows its asterisk: the stylesheet (add-form.css) is what
+  // says when.
+  function markRequired(form) {
+    form.querySelectorAll("[data-required-when]").forEach(function (star) {
+      var body = star.closest(".pill-body");
+      var field = body && body.querySelector("input, textarea");
+      if (!field) return;
+      if (getComputedStyle(star).display === "none") field.removeAttribute("aria-required");
+      else field.setAttribute("aria-required", "true");
+    });
   }
 
   // The form filled in with `draft`, as the server renders it, in place of
@@ -530,21 +549,27 @@
     });
   }
 
-  // Once the form's own parts are set up: what's there now is what's saved.
-  // For something new, nothing is saved: its form is unchanged only while
-  // it's as blank as it was when the page loaded (`initial`), and a draft
-  // kept from before is brought back.
+  // Once the form's own parts are set up. What's saved is what the page
+  // loaded with (`initial`), or what a save has just shown (the swapped-in
+  // shell's `data-saved-notice`); a refused submission saved nothing, so
+  // its changes stay unsaved, compared with the last that was. For
+  // something new, nothing is saved: its form is unchanged only while it's
+  // as blank as it was when the page loaded, and a draft kept from before
+  // is brought back.
   function start(form, initial) {
     form.clean = contents(form);
+    var action = form.getAttribute("action");
+    var shell = shellOf(form);
+    if (initial || (shell && shell.querySelector("[data-saved-notice]"))) savedStates.set(action, form.clean);
+    form.clean = savedStates.get(action) || form.clean;
     var key = draftKey(form);
     var draft = null;
     if (key) {
-      if (initial) blanks.set(key, form.clean);
-      form.clean = blanks.get(key) || form.clean;
       draft = initial ? storedDraft(key) : null;
       form.restoring = !!draft && draft !== form.clean;
     }
     updateDirty(form);
+    markRequired(form);
     if (form.restoring) restore(form, draft);
   }
 
@@ -772,8 +797,6 @@
     });
     var shell = shellOf(form);
     var refused = form.problems.length > 0 || !!(shell && shell.querySelector("[data-submit-problem]"));
-    // What was refused is still unsaved.
-    form.unsaved = refused;
     if (refused) goToFirst(form);
 
     // What the way back says while nothing's changed, as the server

@@ -223,7 +223,12 @@ impl AutocompleteResults {
     }
 }
 
-pub async fn search_projects(query: &AutocompleteQuery) -> Result<Vec<AutocompleteResult>, Error> {
+/// The projects whose names match the query, best first, at most ten, but
+/// those `leave_out` lists, which don't take up the matches.
+pub async fn search_projects(
+    query: &AutocompleteQuery,
+    leave_out: &[Ulid],
+) -> Result<Vec<AutocompleteResult>, Error> {
     use common::shared::db;
 
     let search_term = query.search.as_deref().unwrap_or("").trim();
@@ -250,6 +255,15 @@ pub async fn search_projects(query: &AutocompleteQuery) -> Result<Vec<Autocomple
             query_builder.push(" OR ent.publish IS NULL)");
         }
         PublishFilter::All => {} // no additional filter
+    }
+
+    if !leave_out.is_empty() {
+        query_builder.push(" AND p.project_id NOT IN (");
+        let mut ids = query_builder.separated(", ");
+        for id in leave_out {
+            ids.push_bind(id.to_string());
+        }
+        ids.push_unseparated(")");
     }
 
     query_builder.push(" ORDER BY rank LIMIT 10");
@@ -761,7 +775,7 @@ pub fn routes() -> impl Endpoint {
 
 #[handler]
 async fn handle_projects_autocomplete(Query(query): Query<AutocompleteQuery>) -> Result<Response> {
-    let results = search_projects(&query).await.map_err(|e| {
+    let results = search_projects(&query, &[]).await.map_err(|e| {
         poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
     })?;
 

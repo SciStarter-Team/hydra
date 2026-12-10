@@ -144,15 +144,7 @@
         <%# The area, drawn on the map or found by name. %>
         <div class="add-stack" data-when="near">
           <p class="field-help">The area is used to show your project to people who search in it. Choose one a little larger than where the work is done, but small enough to be focused.</p>
-          <div class="field-group">
-            <span class="field-label">Area<span class="pill-required" aria-hidden="true"> *</span></span>
-            <p id="project-regions-help" class="field-help"><%= crate::project::form::AREA_HELP %></p>
-            <div class="problem-holder" data-problem-holder>
-              <%+ self.region %>
-              <%+ FieldProblems::under(errors, "regions") %>
-              <%+ crate::component::location_picker::RegionHelp %>
-            </div>
-          </div>
+          <%+ self.region %>
           <div class="field-group">
             <%+ text(Text::RegionsDescription, "Name of the area").hint("e.g., Rocky Mountains").described_by("regions-description-help") %>
             <p id="regions-description-help" class="field-help">What do most people call this area?</p>
@@ -490,18 +482,19 @@
       <%+ FormShell::checklist(&mut lists, List::Stakeholders) %>
     </section>
 
-    <%# What stopped the last submission: what's there when the person comes
-        back to submit again. %>
-    <%+ crate::component::floating_field::SubmitProblem::of(errors, editing) %>
+    <%# Submitting: what happens to something new once it's submitted; how
+        much is left to do; what stopped the last submission, what's there
+        when the person comes back to submit again, right above the button. %>
     <div class="add-area add-area-actions">
+      <% if self.editing.is_none() { %><p id="review-note" class="field-help"><%= review_note(Described::Project) %></p><% } %>
       <%+ crate::component::floating_field::LeftToDo::default() %>
+      <%+ crate::component::floating_field::SubmitProblem::of(errors, editing) %>
       <% if let Some(editing) = &self.editing { %>
       <button type="submit" class="btn btn-primary add-form-submit"><span class="form-idle">Save changes</span><span class="form-busy">Saving…</span></button>
       <%# With changes unsaved, it reads "Discard changes", and leaves
           without asking (js/detail-form.js). %>
       <a class="add-form-cancel" href="<%= crate::project::detail::path(&editing.slug) %>" data-discard>Back to the project</a>
       <% } else { %>
-      <p id="review-note" class="field-help"><%= review_note(Described::Project) %></p>
       <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note"><span class="form-idle">Submit project for review</span><span class="form-busy">Submitting…</span></button>
       <a class="add-form-cancel" href="/add" data-discard>Cancel</a>
       <% } %>

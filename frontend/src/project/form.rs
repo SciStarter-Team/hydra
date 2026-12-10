@@ -250,9 +250,13 @@ impl FormShell {
 
         let image = cover_image(&values, &errors);
         let tags = tag_input(&values);
-        let region = RegionEditor::new("regions", "project-regions", values.regions.clone())
-            .described_by("project-regions-help")
-            .errors(&errors);
+        let region = RegionEditor::new(
+            "regions",
+            "project-regions",
+            values.regions.clone(),
+            AREA_HELP,
+        )
+        .errors(&errors);
 
         // An exchange is a new project's alone.
         let (exchange, publishes) = match original {
@@ -899,14 +903,15 @@ impl RelatedList {
 }
 
 /// What the related-project search is asked: the words typed, which picker
-/// asks, the project being edited, which isn't offered as related to itself,
-/// and those already picked, which aren't offered again (each picked one's
-/// `[id]`, as the picker submits it).
+/// asks, and what it's to leave out, so that they don't take up the
+/// matches: the project being edited, which isn't offered as related to
+/// itself, and those already picked (each picked one's `[id]`, as the
+/// picker submits it). What isn't a project's id is ignored.
 #[derive(Debug)]
 pub struct RelatedQuery {
     q: String,
     picker: Option<RelatedList>,
-    not: Vec<String>,
+    leave_out: Vec<Ulid>,
 }
 
 impl RelatedQuery {
@@ -914,23 +919,19 @@ impl RelatedQuery {
         let mut query = RelatedQuery {
             q: String::new(),
             picker: None,
-            not: Vec::new(),
+            leave_out: Vec::new(),
         };
         for (key, value) in pairs {
             match key.as_str() {
                 "q" => query.q = value,
                 "picker" => query.picker = RelatedList::named(&value),
-                "not" => query.not.push(value),
-                key if key.ends_with("[id]") => query.not.push(value),
+                key if key == "not" || key.ends_with("[id]") => {
+                    query.leave_out.extend(value.trim().parse::<Ulid>().ok());
+                }
                 _ => {}
             }
         }
         query
-    }
-
-    /// Whether `id` may be offered.
-    fn offers(&self, id: &str) -> bool {
-        !self.not.iter().any(|not| not.trim() == id)
     }
 }
 
@@ -976,14 +977,13 @@ pub async fn related_search(
         field_name: None,
         kind: None,
     };
-    let found = search_projects(&search)
+    let found = search_projects(&search, &query.leave_out)
         .await?
         .into_iter()
         .map(|result| Found {
             id: result.id.to_string(),
             name: result.name,
         })
-        .filter(|found| query.offers(&found.id))
         .collect();
     Ok(Html(
         RelatedResults { picker, found }

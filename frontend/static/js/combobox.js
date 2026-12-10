@@ -12,7 +12,8 @@
    keys move through the options, Enter or a click picks one, and Escape,
    or a click anywhere else, closes them; Enter never submits the form.
    Picking one dispatches `ss:pick` on it, bubbling, for whoever owns the
-   search to act on before the options close. */
+   search to act on before the options close. A search that fails offers
+   nothing. */
 (function () {
   "use strict";
 
@@ -96,10 +97,25 @@
     });
   });
 
+  function boxOf(input) {
+    return input && input.matches && input.matches("[data-combobox-query]") ? input.closest("[data-combobox]") : null;
+  }
+
   // What the search found is in.
   document.addEventListener("htmx:after:swap", function (e) {
-    var input = e.target;
-    var box = input.matches && input.matches("[data-combobox-query]") && input.closest("[data-combobox]");
+    var box = boxOf(e.target);
     if (box) opened(box);
   });
+
+  // A search that failed offers nothing: htmx would put the failure's page
+  // among the options (it swaps every status but 204 and 304).
+  function failed(e) {
+    var box = boxOf(e.target);
+    if (!box) return;
+    var ctx = e.detail && e.detail.ctx;
+    if (ctx) ctx.swap = "none";
+    close(box);
+  }
+  document.addEventListener("htmx:response:error", failed);
+  document.addEventListener("htmx:error", failed);
 })();

@@ -254,6 +254,42 @@
     if (root.querySelectorAll) root.querySelectorAll("[data-region-editor]").forEach(init);
   }
 
+  // The note under the search (`data-region-note`), where it can be seen,
+  // and said aloud by the search's status line as well; nothing hides it.
+  // The search's answer brings its own note.
+  function note(editor, words) {
+    var line = editor.querySelector("[data-region-note]");
+    if (!line) return;
+    line.textContent = words;
+    line.hidden = !words;
+    var status = editor.querySelector("[data-region-status]");
+    if (words && status) status.textContent = words;
+  }
+
+  // The region editor a request is its search's, if it is.
+  function searching(e) {
+    var input = e.target;
+    return input && input.matches && input.matches("[data-region-query]") ? input.closest("[data-region-editor]") : null;
+  }
+
+  // A search being made takes back what the last one noted.
+  document.addEventListener("htmx:before:request", function (e) {
+    var editor = searching(e);
+    if (editor) note(editor, "");
+  });
+
+  // A search with no answer (the server failed, or the request never got
+  // there) says the search isn't working, in the server's words
+  // (`data-unreachable`); js/combobox.js keeps the failure out of the
+  // options.
+  function unanswered(e) {
+    var editor = searching(e);
+    var line = editor && editor.querySelector("[data-region-note]");
+    if (line) note(editor, line.getAttribute("data-unreachable"));
+  }
+  document.addEventListener("htmx:response:error", unanswered);
+  document.addEventListener("htmx:error", unanswered);
+
   document.addEventListener("ss:pick", function (e) {
     var editor = e.target.closest && e.target.closest("[data-region-editor]");
     if (editor) picked(editor, e.target);
