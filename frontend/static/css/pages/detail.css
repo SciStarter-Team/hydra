@@ -18,7 +18,7 @@
     --detail-heading: var(--color-primary-dark);
     --detail-tint: var(--color-primary-light);
     --detail-line: var(--color-linework);
-    --detail-alert: var(--color-alert);
+    --detail-alert: #B92D0E;                         /* accent-1-dark, not the site's darker alert red */
     --detail-text: #252525;
     --detail-muted: #5F5F5F;                         /* secondary lines: 6.5:1 on white, 5.9:1 on the tint */
     --detail-gap: 32px;
@@ -59,6 +59,77 @@
     list-style: none;
 }
 
+/* Headings in the site's navy, slightly spaced, their lines close; each
+   sets its own size and weight. */
+:is(#detail-page, #finder-page) :is(h1, h2, h3, h4, h5, h6) {
+    color: var(--detail-heading);
+    letter-spacing: 1px;
+    line-height: 1.1;
+}
+
+/* An image no wider than its place, its height following its width. */
+:is(#detail-page, #finder-page) img {
+    max-width: 100%;
+    height: auto;
+}
+
+/* What the page's writing marks up, as the browser shows it, for these
+   pages load none of the site's resets in orrery: emphasis in italics,
+   smaller and raised or lowered text smaller, code in the browser's
+   monospace, bold as bold, a list item at its list's size, a quotation
+   set in, a table's cells spaced, and a picture or a frame sitting in its
+   line. Revert takes these back past the site's
+   own rules (Tailwind's preflight, typography.css) to the browser's. They
+   have no weight, so any rule naming a class still outranks them. */
+:where(#detail-page, #finder-page) :where(small, sub, sup, code, kbd, samp, pre, abbr, b, strong) {
+    font: revert;
+    line-height: revert;
+    vertical-align: revert;
+    position: revert;
+    top: revert;
+    bottom: revert;
+}
+
+:where(#detail-page, #finder-page) li {
+    font-size: revert;
+    line-height: revert;
+    margin: revert;
+    max-width: revert;
+}
+
+:where(#detail-page, #finder-page) :where(blockquote, pre, hr, table, th, td) {
+    margin: revert;
+    padding: revert;
+    border: revert;
+    border-collapse: revert;
+    border-spacing: revert;
+    height: revert;
+    color: revert;
+    font-weight: revert;
+    text-align: revert;
+}
+
+/* A cell's 1px padding is the table's own default (its `cellpadding`), not
+   the browser's stylesheet, so reverting doesn't reach it. */
+:where(#detail-page, #finder-page) :where(th, td) {
+    padding: 1px;
+}
+
+:where(#detail-page, #finder-page) :where(img, video, iframe) {
+    display: revert;
+    vertical-align: revert;
+}
+
+/* A quotation in bold, and a frame (an embedded video, say) no wider than
+   its place, as orrery's site base has them. */
+:where(#detail-page, #finder-page) q {
+    font-weight: bold;
+}
+
+:where(#detail-page, #finder-page) iframe {
+    max-width: 100%;
+}
+
 /* Links as the design guide has them: underlined on hover, and always in
    running prose, where colour alone would have to set them apart. */
 :is(#detail-page, #finder-page) a {
@@ -86,6 +157,13 @@
 
 :is(#detail-page, #finder-page) .detail__prose a {
     color: var(--detail-action);
+}
+
+:is(#detail-page, #finder-page) a:focus-visible,
+:is(#detail-page, #finder-page) button:focus-visible,
+:is(#detail-page, #finder-page) summary:focus-visible {
+    outline: 3px solid var(--detail-heading);
+    outline-offset: 2px;
 }
 
 /* The design guide's reading width, 960px, inside the page edges. */
@@ -127,17 +205,19 @@
     }
 }
 
-#detail-page .detail__thanks {
-    margin-bottom: 24px;
-    padding: 16px;
-    border: 1px solid var(--detail-line);
-    border-radius: 4px;
-    background: var(--detail-tint);
-}
-
-/* Where the page's status label sits; its look is `.status-label`'s. */
+/* A status label, as the design guide has it: Brick text and outline, bold,
+   at body size, with a tag's padding and every label's corners. */
 #detail-page .detail__status {
+    display: inline-block;
     margin-bottom: 12px;
+    padding: 4px 8px;
+    border: 1px solid var(--detail-alert);
+    border-radius: 4px;
+    background: #fff;
+    color: var(--detail-alert);
+    font-size: inherit;
+    font-weight: 700;
+    line-height: 1.3;
 }
 
 /* The mobile handoff's 22-26px page title on a phone; larger wider. */
@@ -310,11 +390,9 @@
     color: var(--detail-muted);
 }
 
-#detail-page .detail__map {
+/* An area's map, under its "View map…" toggle (`CoverageMap`). */
+:is(#detail-page, #finder-page) .ss-map .display {
     height: 260px;
-    margin-top: 8px;
-    border-radius: 4px;
-    overflow: hidden;
 }
 
 /* The page's one button, a link or a button: the bare-element rules above
@@ -518,6 +596,14 @@ body:has(#detail-page .detail__bar[data-shown]) {
     border-top: 1px solid var(--detail-line);
 }
 
+/* Spread to the ends, fewer than three actions (an ended event's, without
+   its calendar) would leave a hole in the middle: they sit together from
+   the start instead. */
+#detail-page .detail__actions:not(:has(> :nth-child(3))) {
+    justify-content: flex-start;
+    column-gap: 32px;
+}
+
 #detail-page .detail__link-action {
     display: inline-flex;
     align-items: center;
@@ -605,6 +691,39 @@ body:has(#detail-page .detail__bar[data-shown]) {
     height: auto;
 }
 
+/* Headings in what the organizer wrote, at the site's heading sizes. An
+   h2 in a section of the details is one of the section's own headings
+   (above). */
+#detail-page .detail__prose :is(h1, h3, h4, h5, h6),
+#detail-page .detail__prose:not(.detail__section *) h2 {
+    margin: 0 0 8px;
+    font-family: "Nunito", sans-serif;
+    font-weight: 800;
+}
+
+#detail-page .detail__prose :is(h1, h3, h4, h5, h6):not(:first-child),
+#detail-page .detail__prose:not(.detail__section *) h2:not(:first-child) {
+    margin-top: 12px;
+}
+
+#detail-page .detail__prose h1 { font-size: 32px; }
+#detail-page .detail__prose:not(.detail__section *) h2 { font-size: 28px; }
+#detail-page .detail__prose h3 { font-size: 24px; }
+#detail-page .detail__prose h4 { font-size: 20px; }
+
+#detail-page .detail__prose :is(h5, h6) {
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+#detail-page .detail__prose h5 { font-size: 18px; }
+#detail-page .detail__prose h6 { font-size: 16px; }
+
+/* An embedded video or the like, without the browser's inset frame. */
+#detail-page .detail__prose iframe {
+    border: 0;
+}
+
 /* Prose in a row ends with the row. */
 #detail-page .detail__rows .detail__prose > :last-child {
     margin-bottom: 0;
@@ -640,7 +759,7 @@ body:has(#detail-page .detail__bar[data-shown]) {
    what the finder finds with them, and tags, which go nowhere, quieter, at
    the same size so a row of both lines up. Below the label on a phone,
    set off from it. */
-#detail-page .detail__rows .detail__chips {
+#detail-page .detail__chips {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
@@ -669,7 +788,7 @@ body:has(#detail-page .detail__bar[data-shown]) {
 }
 
 @media (min-width: 768px) {
-    #detail-page .detail__rows .detail__chips {
+    #detail-page .detail__chips {
         margin: 0;
     }
 
@@ -798,19 +917,22 @@ body:has(#detail-page .detail__bar[data-shown]) {
     font-weight: 600;
 }
 
-/* Dialogs: the "You are about to leave SciStarter" prompt, and what a
-   SciStarter Affiliate is. Centred as a modal dialog is by default: the
-   legacy main.css places a bare `dialog` at 50vh/50vw and translates it,
-   which with the default auto margins puts it low and to the right. */
+#detail-page .detail__unavailable {
+    margin-top: 16px;
+}
+
+/* Dialogs. Centred as a modal dialog is by default (`inset`, `margin`):
+   the site's reset takes every element's margin to 0, which would pin it
+   to the top left. */
 
 :is(#detail-page, #finder-page) .detail__dialog {
     inset: 0;
     margin: auto;
-    transform: none;
     width: min(420px, calc(100vw - 32px));
     padding: 24px;
     border: 0;
     border-radius: 6px;
+    box-shadow: 3px 3px 3px #999;
     color: var(--detail-text);
 }
 
@@ -825,6 +947,20 @@ body:has(#detail-page .detail__bar[data-shown]) {
     margin-bottom: 16px;
 }
 
+/* The thanks for what was just submitted: its message in the head's
+   place, beside the close button. */
+#detail-page #detail-submitted .detail__dialog-head {
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 0;
+}
+
+#detail-page #detail-submitted p {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.5;
+}
+
 :is(#detail-page, #finder-page) .detail__dialog h2 {
     margin: 0;
     font-family: inherit;
@@ -833,23 +969,22 @@ body:has(#detail-page .detail__bar[data-shown]) {
     color: var(--detail-heading);
 }
 
-:is(#detail-page, #finder-page) .detail__dialog p {
-    margin-top: 12px;
-}
-
-:is(#detail-page, #finder-page) .detail__dialog .detail__primary {
-    margin-top: 16px;
-}
-
 :is(#detail-page, #finder-page) .detail__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-width: 44px;
     min-height: 44px;
+    padding: 0;
     border: 0;
     background: none;
     color: var(--detail-heading);
-    font-size: 28px;
-    line-height: 1;
     cursor: pointer;
+}
+
+:is(#detail-page, #finder-page) .detail__close-icon {
+    width: 24px;
+    height: 24px;
 }
 
 /* Project pages: what only a project's page has
@@ -871,7 +1006,7 @@ body:has(#detail-page .detail__bar[data-shown]) {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    gap: 4px 32px;
+    gap: 0 32px;
     margin-bottom: 16px;
     font-size: 16px;
 }
@@ -879,35 +1014,37 @@ body:has(#detail-page .detail__bar[data-shown]) {
 #detail-page .project__tabs ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
+    gap: 0 16px;
 }
 
-/* Each tab a finger's height; the rows need no gap between them then. */
+/* Each tab a finger's height on a phone, its rows touching; with a mouse,
+   a line's, the rows apart. */
 #detail-page .project__tabs a {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    min-width: 44px;
     min-height: 44px;
 }
 
-#detail-page .project__tabs,
-#detail-page .project__tabs ul {
-    row-gap: 0;
+@media (min-width: 768px) {
+    #detail-page .project__tabs {
+        gap: 4px 32px;
+    }
+
+    #detail-page .project__tabs ul {
+        gap: 4px 16px;
+    }
+
+    #detail-page .project__tabs a {
+        display: inline;
+        min-width: auto;
+        min-height: auto;
+    }
 }
 
 #detail-page .project__tabs [aria-current] {
     font-weight: 600;
     color: var(--detail-heading);
-}
-
-@media (min-width: 768px) {
-    #detail-page .project__tabs a {
-        min-height: auto;
-    }
-
-    #detail-page .project__tabs,
-    #detail-page .project__tabs ul {
-        row-gap: 4px;
-    }
 }
 
 /* The pages a project's editors work on it in (crate::project::editor_nav),
@@ -998,7 +1135,6 @@ body:has(#detail-page .detail__bar[data-shown]) {
     margin: 0;
 }
 
-
 #detail-page .project__image figcaption {
     margin-top: 6px;
     font-size: 15px;
@@ -1026,11 +1162,20 @@ body:has(#detail-page .detail__bar[data-shown]) {
     text-align: center;
 }
 
+/* A finger's height on a phone, as every link action is; shorter with a
+   mouse. */
 #detail-page .project__like,
 #detail-page .project__lists > summary,
 #detail-page a.project__lists {
-    min-height: 32px;
     font-size: 15px;
+}
+
+@media (min-width: 768px) {
+    #detail-page .project__like,
+    #detail-page .project__lists > summary,
+    #detail-page a.project__lists {
+        min-height: 32px;
+    }
 }
 
 #detail-page .project__like .detail__icon {
@@ -1118,31 +1263,6 @@ body:has(#detail-page .detail__bar[data-shown]) {
     margin-top: 32px;
 }
 
-/* A long description, until it's asked for whole. */
-#detail-page .project__collapsible {
-    position: relative;
-    max-height: 8em;
-    overflow: hidden;
-}
-
-#detail-page .project__collapsible::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 2em;
-    background: linear-gradient(rgba(255, 255, 255, 0), #fff);
-}
-
-#detail-page .project__collapsible--open {
-    max-height: none;
-}
-
-#detail-page .project__collapsible--open::after {
-    display: none;
-}
-
 #detail-page .project__how-to {
     margin-top: 1em;
 }
@@ -1201,9 +1321,23 @@ body:has(#detail-page .detail__bar[data-shown]) {
 }
 
 #detail-page .project__explain > summary {
+    position: relative;
     list-style: none;
     cursor: pointer;
     color: var(--detail-action-dark);
+}
+
+/* The ⓘ and ? that explain are small to see but a finger's size to tap:
+   44px square around each, centred on it. */
+#detail-page .project__explain > summary::after,
+#detail-page .project__question::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
 }
 
 #detail-page .project__explain > summary::-webkit-details-marker {
@@ -1239,6 +1373,7 @@ body:has(#detail-page .detail__bar[data-shown]) {
 
 /* In the color of the ⓘ above it, which explains the same way. */
 #detail-page .project__question {
+    position: relative;
     width: 18px;
     height: 18px;
     padding: 0;
@@ -1295,8 +1430,28 @@ body:has(#detail-page .detail__bar[data-shown]) {
     letter-spacing: normal;
 }
 
-#detail-page .project__related li {
-    padding: 4px 0;
+/* Each project a finger's height on a phone, the rows touching; a line's
+   with a mouse, the rows apart. */
+#detail-page .project__related li > a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+}
+
+@media (min-width: 768px) {
+    #detail-page .project__related li {
+        padding: 4px 0;
+    }
+
+    #detail-page .project__related li > a {
+        display: inline;
+        min-height: auto;
+    }
+}
+
+/* "Suggest an edit", a link among the links above it. */
+#detail-page .project__related .detail__link-action {
+    color: var(--detail-action);
 }
 
 /* Reviews */
@@ -1304,31 +1459,6 @@ body:has(#detail-page .detail__bar[data-shown]) {
 #detail-page .project__review {
     padding: 12px 0;
     border-bottom: 1px solid var(--detail-line);
-}
-
-/* A review is plain text, written with its own line breaks, its bare
-   addresses links (rich_text::text_html). */
-#detail-page .project__review-text {
-    white-space: pre-line;
-}
-
-#detail-page .project__check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-#detail-page .project__form .project__check {
-    font-weight: normal;
-}
-
-#detail-page .project__form .project__check input {
-    width: auto;
-}
-
-#detail-page .project__button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
 }
 
 /* Forms, in the page and its dialogs */
@@ -1358,8 +1488,35 @@ body:has(#detail-page .detail__bar[data-shown]) {
     font-size: 16px;
 }
 
-#detail-page .project__button {
+/* A checkbox and its words side by side, the whole line a target. */
+#detail-page .project__form .project__check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     min-height: 44px;
+    margin-top: 0;
+    font-weight: 400;
+    color: inherit;
+}
+
+#detail-page .project__form .project__check input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+}
+
+#detail-page .project__form-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 16px;
+    margin-top: 12px;
+}
+
+#detail-page .project__button {
+    min-height: 40px;
     padding: 6px 16px;
     border: 0;
     border-radius: 4px;
@@ -1379,21 +1536,6 @@ body:has(#detail-page .detail__bar[data-shown]) {
     #detail-page .project__button:hover {
         background: var(--detail-action-dark);
     }
-}
-
-/* A finger needs 44px; a pointer, from tablet widths up, does with less. */
-@media (min-width: 768px) {
-    #detail-page .project__button {
-        min-height: 40px;
-    }
-}
-
-#detail-page .project__form-actions {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 16px;
-    margin-top: 12px;
 }
 
 #detail-page .project__inline-button {

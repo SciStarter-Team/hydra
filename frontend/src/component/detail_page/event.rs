@@ -17,8 +17,8 @@ use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 use super::{
-    DESCRIPTION_LIMIT, DetailPageKind, PageHead, Representation, edit_permission, json_ld,
-    markdown_response, page_response, summary_of,
+    DESCRIPTION_LIMIT, DetailPageKind, PageHead, Representation, SaveState, edit_permission,
+    json_ld, markdown_response, page_response, summary_of,
 };
 use crate::{
     component::Head,
@@ -29,7 +29,7 @@ use crate::{
         detail::{Action, EventDetail, Place},
         session::Session,
     },
-    local_time::{Clocks, TimeFormat, zoned_time},
+    local_time::Clocks,
     middleware::authorization::Authenticated,
     share::{EventState, ShareControl, ShareKind, shared_url},
 };
@@ -48,14 +48,6 @@ pub struct EventPage {
     /// for review ([`super::NEW_SUBMISSION_QUERY`]), which thanks the
     /// submitter.
     pub new_submission: bool,
-}
-
-/// Whether the visitor saved the page, or can't, not being signed in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Saved {
-    SignedOut,
-    Saved,
-    NotSaved,
 }
 
 impl EventPage {
@@ -83,16 +75,10 @@ impl EventPage {
             canonical: event.page_url(),
             markdown: Some(crate::event::markdown::path(&event.slug)),
             structured_data: Some(json_ld(&crate::event::schema_org::events(event))),
+            indexable: true,
         };
 
-        page_response(
-            content,
-            Head::default().with_maplibre(),
-            page,
-            path,
-            user_info,
-        )
-        .await
+        page_response(content, Head::default(), page, path, user_info).await
     }
 
     /// The page's content, for `user`.
@@ -129,9 +115,9 @@ pub fn meta_description(event: &EventDetail) -> String {
 }
 
 /// Whether `user` saved the page of `target`.
-async fn saved(user: Option<&BasicInfo>, target: Ulid) -> Result<Saved, Error> {
+async fn saved(user: Option<&BasicInfo>, target: Ulid) -> Result<SaveState, Error> {
     let Some(user) = user else {
-        return Ok(Saved::SignedOut);
+        return Ok(SaveState::SignedOut);
     };
     let reply: BookmarkCheckResponse = request(
         "user.bookmarks.check",
@@ -141,11 +127,7 @@ async fn saved(user: Option<&BasicInfo>, target: Ulid) -> Result<Saved, Error> {
         },
     )
     .await?;
-    Ok(if reply.has_bookmark {
-        Saved::Saved
-    } else {
-        Saved::NotSaved
-    })
+    Ok(SaveState::of(true, reply.has_bookmark))
 }
 
 /// GET `/events/:slug/calendar/:session` -- session `session` (its place
@@ -192,23 +174,17 @@ pub struct EventPageContent {
     /// Whether the visitor may edit it, which shows them the way to.
     pub can_edit: bool,
 
-    /// Whether the page thanks the person who just submitted it for review.
+    /// Whether the page thanks the person who just submitted it for review:
+    /// it was opened from the add form ([`super::NEW_SUBMISSION_QUERY`]) by
+    /// someone who may edit it, and it isn't published yet. Something the
+    /// add published at once has no review to wait for.
     pub new_submission: bool,
 
-    pub saved: Saved,
+    pub saved: SaveState,
     pub now: Timestamp,
 }
 
 impl EventPageContent {
-    /// Session `session`, on the event's clocks, in `format`.
-    fn time(&self, at: Timestamp, format: TimeFormat) -> String {
-        zoned_time(
-            &at.to_string(),
-            format,
-            Clocks::of(self.event.zone.as_ref()),
-        )
-    }
-
     /// The event's clocks, its venue's, or the viewer's when it has none.
     fn clocks(&self) -> Clocks<'_> {
         Clocks::of(self.event.zone.as_ref())
@@ -277,7 +253,7 @@ mod tests {
             event,
             can_edit: false,
             new_submission: false,
-            saved: Saved::SignedOut,
+            saved: SaveState::SignedOut,
             now: "2026-11-24T12:00:00Z".parse().unwrap(),
         }
     }
@@ -514,15 +490,104 @@ mod tests {
             also_online: true,
         };
 
+        event.location_note = "Wildwood State Park".into();
+
         let html = content(event).render_once().unwrap();
 
-        check!(html.contains("<strong>Wildwood State Park</strong>"));
-        check!(html.contains("Calverton, New York 11933"));
-        check!(html.contains("Also virtual"));
+        // A line to each part, none of them bold, in one paragraph.
+        check!(html.contains(
+            "<p>Wildwood State Park<br>1368 Sound Avenue<br>Calverton, New York 11933</p>"
+        ));
+        check!(html.contains("<p>Also virtual</p>"));
+        // A note that says again what the address does isn't said twice.
+        check!(!html.contains(r#"<p class="detail__note">Wildwood"#));
         // How people attend, over the name.
         let attendance = html.find(r#"<p class="event__attendance">"#).unwrap();
         check!(html[attendance..].contains("<span>Hybrid</span>"));
         check!(Some(attendance) < html.find(r#"<h1 class="detail__title">"#));
+    }
+
+    /// An area's map waits behind "View map…", and nothing of the map is
+    /// fetched until it's asked for.
+    #[test]
+    fn an_areas_map_waits_to_be_asked_for() {
+        let mut event = hike();
+        event.place = Place::Area {
+            label: "Long Island".into(),
+            coverage: Some(r#"{"type":"MultiPolygon","coordinates":[]}"#.into()),
+        };
+
+        let html = content(event.clone()).render_once().unwrap();
+
+        check!(html.contains("<p>Long Island</p>"));
+        check!(html.contains(r#"data-coverage-map="coverage-geojson">View map&hellip;</a>"#));
+        check!(html.contains(r#"<div class="ss-map reset-exempt" id="coverage-map" hidden>"#));
+        check!(!html.contains("data-region"));
+
+        event.place = Place::Area {
+            label: "Long Island".into(),
+            coverage: None,
+        };
+        let html = content(event).render_once().unwrap();
+        check!(!html.contains("coverage-map"));
+        check!(!html.contains("area-map.js"));
+    }
+
+    /// The details under the description come in the order the form asks
+    /// them, and what it's part of may be a project.
+    #[test]
+    fn the_rows_come_in_the_order_the_form_asks_them() {
+        use crate::{choice::ChoiceList, search::link::tests::event_link};
+
+        let mut event = hike();
+        event.venues = vec![event_link(ChoiceList::EventVenue, "park", "Park")];
+        event.topics = vec![event_link(ChoiceList::Topic, "ocean", "Ocean")];
+        event.formats = vec![event_link(ChoiceList::EventFormat, "talk", "Talk")];
+        event.programs = vec![event_link(
+            ChoiceList::EventProgram,
+            "csm",
+            "Citizen Science Month",
+        )];
+        event.part_of = Some(crate::event::part_of::Parent {
+            name: "Marine Debris Tracker".into(),
+            path: "/projects/marine-debris-tracker".into(),
+            is_event: false,
+        });
+        event.tags = vec!["beach".into()];
+
+        let html = content(event).render_once().unwrap();
+        let at = |row: &str| html.find(&format!("<dt>{row}</dt>")).unwrap();
+
+        check!(at("Kind of venue") < at("Topics"));
+        check!(at("Topics") < at("Event format"));
+        check!(at("Event format") < at("Featured events &amp; programs"));
+        check!(at("Featured events &amp; programs") < at("Part of"));
+        check!(at("Part of") < at("Tags"));
+        check!(html.contains(
+            r#"<dt>Part of</dt><dd><a href="/projects/marine-debris-tracker">Marine Debris Tracker</a></dd>"#
+        ));
+    }
+
+    #[test]
+    fn a_date_that_is_over_is_marked_so() {
+        let html = EventPageContent {
+            now: "2026-11-26T12:00:00Z".parse().unwrap(),
+            ..content(hike())
+        }
+        .render_once()
+        .unwrap();
+
+        check!(html.contains(r#"<li class="event__session event__session--over">"#));
+        check!(html.contains(r#"<span class="event__over">(ended)</span>"#));
+    }
+
+    #[test]
+    fn a_visitor_signed_out_is_asked_to_sign_in_to_save() {
+        let html = content(hike()).render_once().unwrap();
+
+        check!(html.contains(
+            r#"<a class="detail__link-action" id="detail-save" href="/login?next=%2Fevents%2Fbeach-hike">"#
+        ));
     }
 
     #[test]

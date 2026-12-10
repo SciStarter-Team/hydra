@@ -1,8 +1,6 @@
-<% use crate::component::floating_field::{FieldIcon, FieldKind, FloatingField}; %>
-<% use crate::component::timezone_field::TimezoneField; %>
+<% use crate::component::floating_field::{FieldKind, FloatingField}; %>
 <% use crate::event::registration::Registration; %>
 <% let registers = Registration::asks_link(self.registration); %>
-<% let opening_open = !self.ticketing_date.is_empty() || self.about("ticketing_date") || self.about("ticketing_timezone"); %>
 <div class="add-stack" data-registration>
   <fieldset class="choice-group">
     <legend>Registration required?</legend>
@@ -17,23 +15,11 @@
   </fieldset>
 
   <%# What's asked of an event people register for. The fields stay in the
-      submission while hidden, so that what was saved before is kept. %>
-  <div class="field-group" data-registers data-required-by-answer<% if !registers { %> hidden<% } %>>
-    <%+ FloatingField::new(FieldKind::Url, "ticket_url", "Registration or ticket URL", self.ticket_url).hint("https://…").required_unless(self.registration != Some(Registration::Required)).described_by("ticket-url-help").errors(self.errors) %>
+      submission while hidden, so that what was saved before is kept. The
+      link is `required` while registration is; its asterisk follows the
+      answers as the checks do (`data-required-when`, add-form.css). %>
+  <div class="field-group" data-registers<% if !registers { %> hidden<% } %>>
+    <%+ FloatingField::new(FieldKind::Url, "ticket_url", "Registration or ticket URL", self.ticket_url).hint("https://…").required_unless(self.registration != Some(Registration::Required)).required_when("ticket-url").described_by("ticket-url-help").errors(self.errors) %>
     <p id="ticket-url-help" class="field-help">Direct link where participants can register, RSVP or obtain tickets.</p>
   </div>
-
-  <%# When registration opens. Its zone is named as of the date and time
-      beside it. %>
-  <details class="quiet-disclosure" data-registers<% if opening_open { %> open<% } %><% if !registers { %> hidden<% } %>>
-    <summary>+ Set registration opening date</summary>
-    <fieldset class="add-stack border-0 p-0 m-0" data-zone-scope>
-      <p id="ticketing-help" class="field-help">If registration opens at a specific time, set it here.</p>
-      <div class="field-pair">
-        <%+ FloatingField::new(FieldKind::Date, "ticketing_date", "Opens on", self.ticketing_date).icon(FieldIcon::Calendar).described_by("ticketing-help").errors(self.errors) %>
-        <%+ FloatingField::new(FieldKind::Time, "ticketing_time", "Time", self.ticketing_time).icon(FieldIcon::Clock) %>
-      </div>
-      <%+ TimezoneField::build("ticketing_timezone", self.ticketing_timezone, false).errors(self.errors) %>
-    </fieldset>
-  </details>
 </div>

@@ -1,4 +1,6 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
+
+use indexmap::IndexSet;
 
 use common::{
     insensitivestring::InsensitiveString, shared::db, timestring::TimeString,
@@ -39,7 +41,8 @@ use super::{
 ///
 /// Note: The `tags_text` database column is NOT included here as it's
 /// a computed field for FTS search optimization, not a real event field.
-/// Tags are managed separately via the event_tags table.
+/// Tags are managed separately via the event_tags table, which keeps them in
+/// the order they were given.
 #[derive(Default, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct EventAll {
@@ -55,7 +58,7 @@ pub struct EventAll {
     pub scistarter_last_editor: Option<Ulid>,
     pub scistarter_last_edited: Option<TimeString>,
     pub name: String,
-    pub tags: HashSet<InsensitiveString>,
+    pub tags: IndexSet<InsensitiveString>,
     pub description: String,
     pub origin: String,
 

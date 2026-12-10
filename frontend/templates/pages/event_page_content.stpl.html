@@ -6,7 +6,7 @@
   way to the event form; the page itself isn't edited.
 %>
 <%
-  use crate::component::detail_page::link::{Chips, Link};
+  use crate::component::{coverage_map::CoverageMap, detail_page::link::{Chips, Link}};
 
   let event = &self.event;
   let now = self.now;
@@ -19,7 +19,7 @@
   let upcoming: Vec<(usize, &crate::event::session::Session)> = event.upcoming_sessions(now).collect();
   let admission = event.admission.text();
 %>
-<div class="detail" id="detail-page">
+<div class="detail event" id="detail-page">
   <div class="detail__wrapper">
     <nav class="detail__crumbs" aria-label="Breadcrumb">
       <a href="/events"><span aria-hidden="true">&larr;</span> Event Finder</a>
@@ -28,15 +28,9 @@
       <% } %>
     </nav>
 
-    <%# Straight after an event is submitted for review, its submitter, who
-        sees it before anyone else can, is thanked for it. %>
-    <% if self.new_submission { %>
-    <p class="detail__thanks" role="status">Thank you for submitting your event. SciStarter staff will review it before publishing it on the public calendar, and will contact you if they have questions.</p>
-    <% } %>
-
     <header class="detail__header">
       <% if !event.publish_status.is_published() { %>
-      <p class="detail__status status-label"><%= event.publish_status.label() %></p>
+      <p class="detail__status"><%= event.publish_status.label() %></p>
       <% } %>
       <% if let Some(attendance) = event.attendance() { %>
       <p class="event__attendance"><%+ attendance.icon().with_class("detail__icon") %><span><%= attendance.label() %></span></p>
@@ -48,16 +42,12 @@
     </header>
 
     <div class="detail__columns">
-      <% if !event.image.is_empty() { %>
       <figure class="detail__image">
-        <div class="detail__frame">
-          <img src="<%= &event.image %>" alt="">
-        </div>
+        <div class="detail__frame"><img src="<%= crate::thumbnail::shown(&event.image) %>" alt=""></div>
         <% if !event.image_credit.is_empty() && event.image_credit != "null" { %>
         <figcaption><%= &event.image_credit %></figcaption>
         <% } %>
       </figure>
-      <% } %>
 
       <aside class="detail__panel" aria-label="When and where">
         <% if !listed.is_empty() { %>
@@ -84,27 +74,18 @@
         <div class="detail__fact">
           <%+ crate::component::line_icon::LineIcon::Pin.with_class("detail__icon") %>
           <div>
-            <% match &event.place { Place::Virtual => { %>
-            <p>Virtual</p>
-            <% } Place::Anywhere => { %>
-            <p>Anywhere on the planet</p>
-            <% } Place::Area { label, coverage } => { %>
-            <p><%= label %></p>
-            <% if let Some(geojson) = coverage { %>
-            <div class="detail__map" id="detail-region-map" data-region="<%= geojson %>"></div>
+            <% let lines = event.place.lines(); %>
+            <% if !lines.is_empty() { %>
+            <p><% for (index, line) in lines.iter().enumerate() { %><% if index > 0 { %><br><% } %><%= line %><% } %></p>
             <% } %>
-            <% } Place::Venue { address, also_online, .. } => { %>
-            <p>
-              <% if !address.name.is_empty() { %><strong><%= &address.name %></strong><br><% } %>
-              <% if !address.street.is_empty() { %><%= &address.street %><br><% } %>
-              <% let locality = address.locality(); %>
-              <% if !locality.is_empty() { %><%= &locality %><br><% } %>
-              <% if !address.country.is_empty() { %><%= &address.country %><% } %>
-            </p>
-            <% if *also_online { %><p>Also virtual</p><% } %>
-            <% } Place::Unstated => {} } %>
-            <% if !event.location_note.is_empty() { %>
-            <p class="detail__note"><%= &event.location_note %></p>
+            <% match &event.place { Place::Area { coverage: Some(geojson), .. } => { %>
+            <%+ CoverageMap { geojson, key: "" } %>
+            <% } Place::Venue { also_online: true, .. } => { %>
+            <p>Also virtual</p>
+            <% } _ => {} } %>
+            <% let note = event.separate_location_note(); %>
+            <% if !note.is_empty() { %>
+            <p class="detail__note"><%= note %></p>
             <% } %>
           </div>
         </div>
@@ -132,9 +113,6 @@
           <%+ crate::component::line_icon::LineIcon::Clipboard.with_class("detail__icon") %>
           <div>
             <p><%= registration.status() %></p>
-            <% if let Some(opens) = event.registration_opens(now) { %>
-            <p class="detail__note">Opens <%- self.time(opens, crate::local_time::TimeFormat::LongDate) %></p>
-            <% } %>
           </div>
         </div>
         <% } %>
@@ -153,15 +131,7 @@
         <%# Saving, sharing and calendars are for an event anyone can see. %>
         <% if event.publish_status.is_published() { %>
         <div class="detail__actions">
-          <% match self.saved { Saved::SignedOut => { %>
-          <a class="detail__link-action" href="/login?next=<%= urlencoding::encode(&event.path()).to_string() %>">
-            <%+ crate::component::line_icon::LineIcon::Bookmark.with_class("detail__icon") %>Save
-          </a>
-          <% } Saved::Saved => { %>
-          <%+ crate::component::detail_page::SaveButtonInclude { saved: true, target_id: &event.event_id.to_string() } %>
-          <% } Saved::NotSaved => { %>
-          <%+ crate::component::detail_page::SaveButtonInclude { saved: false, target_id: &event.event_id.to_string() } %>
-          <% } } %>
+          <%+ crate::component::detail_page::SaveButtonInclude { state: self.saved, target_id: &event.event_id.to_string(), page: &event.path() } %>
           <%+ self.share() %>
           <% if !upcoming.is_empty() { %>
           <details class="event__calendar">
@@ -197,21 +167,23 @@
         </section>
         <% } %>
 
+        <%# In the order the form asks them: the kind of venue with where it's
+            held, then topics, formats and programs. %>
         <dl class="detail__rows">
-          <% if !event.formats.is_empty() { %>
-          <div><dt><%= crate::choice::ChoiceList::EventFormat.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.formats) } %></dd></div>
-          <% } %>
           <% if !event.venues.is_empty() { %>
           <div><dt><%= crate::choice::ChoiceList::EventVenue.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.venues) } %></dd></div>
+          <% } %>
+          <% if !event.topics.is_empty() { %>
+          <div><dt><%= crate::choice::ChoiceList::Topic.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.topics) } %></dd></div>
+          <% } %>
+          <% if !event.formats.is_empty() { %>
+          <div><dt><%= crate::choice::ChoiceList::EventFormat.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.formats) } %></dd></div>
           <% } %>
           <% if !event.programs.is_empty() { %>
           <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.programs) } %></dd></div>
           <% } %>
-          <% if let Some(larger) = &event.part_of { %>
-          <div><dt>Part of</dt><dd><a href="<%= &larger.path %>"><%= &larger.name %></a></dd></div>
-          <% } %>
-          <% if !event.topics.is_empty() { %>
-          <div><dt>Topics</dt><dd><%+ Chips { chips: &Link::in_finder(&event.topics) } %></dd></div>
+          <% if let Some(parent) = &event.part_of { %>
+          <div><dt>Part of</dt><dd><a href="<%= &parent.path %>"><%= &parent.name %></a></dd></div>
           <% } %>
           <% if !event.tags.is_empty() { %>
           <div><dt>Tags</dt><dd><%+ Chips { chips: &Link::tags(&event.tags) } %></dd></div>
@@ -246,7 +218,16 @@
   </div>
   <% } %>
 
-  <script src="/-static/js/area-map.js" defer></script>
+  <% if self.new_submission { %>
+  <%# The add form comes here once the event it submitted is saved. %>
+  <dialog class="detail__dialog" id="detail-submitted" aria-labelledby="detail-submitted-message" data-open-on-load>
+    <div class="detail__dialog-head">
+      <p id="detail-submitted-message">Thank you for submitting your event. SciStarter staff will review it before publishing it on the public calendar, and will contact you if they have questions.</p>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
+    </div>
+  </dialog>
+  <% } %>
+
   <script src="/-static/js/detail-dialogs.js" defer></script>
   <script src="/-static/js/detail-page.js" defer></script>
 </div>

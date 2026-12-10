@@ -10,7 +10,7 @@ use jiff::Timestamp;
 
 use super::{
     detail::{Action, EventDetail, Place},
-    session::{Session, iso_time, long_date_text},
+    session::{Session, iso_time},
 };
 use crate::{
     add::words::webpage_label,
@@ -18,6 +18,7 @@ use crate::{
     choice::ChoiceList,
     component::detail_page::markdown::{SUFFIX, autolink, destination, finder_links, inline, site},
     rewrite::Described,
+    search::link::FinderLink,
 };
 
 /// Where the page of the event `slug` is as Markdown.
@@ -108,12 +109,9 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
     if !place.is_empty() {
         writeln!(page, "- **Where:** {place}")?;
     }
-    if !event.location_note.is_empty() {
-        writeln!(
-            page,
-            "- **Location notes:** {}",
-            inline(&event.location_note)
-        )?;
+    let note = event.separate_location_note();
+    if !note.is_empty() {
+        writeln!(page, "- **Location notes:** {}", inline(note))?;
     }
 
     writeln!(page, "- **Who:** {}", inline(&event.who.headline()))?;
@@ -125,15 +123,7 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
         writeln!(page, "- **Admission:** {}", inline(&admission))?;
     }
     if let Some(registration) = event.registration.registration {
-        match event.registration_opens(now) {
-            Some(opens) => writeln!(
-                page,
-                "- **Registration:** {} (opens {})",
-                registration.status(),
-                long_date_text(opens, zone)
-            )?,
-            None => writeln!(page, "- **Registration:** {}", registration.status())?,
-        }
+        writeln!(page, "- **Registration:** {}", registration.status())?;
     }
     if let Some(action) = action
         && let Some(url) = event.action_url(action)
@@ -171,25 +161,23 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
         writeln!(page, "{description}")?;
     }
 
+    // As the page has them: in the order the form asks them.
     let mut rows: Vec<String> = Vec::new();
-    for (list, links) in [
-        (ChoiceList::EventFormat, &event.formats),
-        (ChoiceList::EventVenue, &event.venues),
-        (ChoiceList::EventProgram, &event.programs),
-    ] {
+    let choices = |list: ChoiceList, links: &[FinderLink], rows: &mut Vec<String>| {
         if !links.is_empty() {
             rows.push(format!("**{}:** {}", list.heading(), finder_links(links)));
         }
-    }
-    if let Some(larger) = &event.part_of {
+    };
+    choices(ChoiceList::EventVenue, &event.venues, &mut rows);
+    choices(ChoiceList::Topic, &event.topics, &mut rows);
+    choices(ChoiceList::EventFormat, &event.formats, &mut rows);
+    choices(ChoiceList::EventProgram, &event.programs, &mut rows);
+    if let Some(parent) = &event.part_of {
         rows.push(format!(
             "**Part of:** [{}]({})",
-            inline(&larger.name),
-            destination(&format!("{site}{}", larger.path))
+            inline(&parent.name),
+            destination(&format!("{site}{}", parent.path))
         ));
-    }
-    if !event.topics.is_empty() {
-        rows.push(format!("**Topics:** {}", finder_links(&event.topics)));
     }
     if !event.tags.is_empty() {
         rows.push(format!("**Tags:** {}", inline(&event.tags.join(", "))));
@@ -245,6 +233,7 @@ pub(crate) mod tests {
     use crate::event::{
         admission::Admission,
         detail::{Point, tests::hike},
+        part_of::Parent,
         registration::Registration,
         session::tests::{at, session},
     };
@@ -294,6 +283,15 @@ pub(crate) mod tests {
         ];
         event.tags = vec!["beach survey".into(), "marine_debris".into()];
         event
+    }
+
+    /// The larger event the beach hike may be part of.
+    fn ocean_week() -> Parent {
+        Parent {
+            name: "Ocean Week".into(),
+            path: "/events/ocean-week".into(),
+            is_event: true,
+        }
     }
 
     #[test]
@@ -372,11 +370,7 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
     #[test]
     fn the_larger_event_is_linked_at_its_whole_address() {
         let mut event = beach_hike();
-        event.part_of = Some(crate::event::part_of::LargerEvent {
-            event_id: ulid::Ulid::nil(),
-            name: "Ocean Week".into(),
-            path: "/events/ocean-week".into(),
-        });
+        event.part_of = Some(ocean_week());
         let site = site();
 
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
@@ -402,13 +396,48 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
         check!(markdown.contains(&row));
         check!(!markdown.contains("**Part of:**"));
 
-        event.part_of = Some(crate::event::part_of::LargerEvent {
-            event_id: ulid::Ulid::nil(),
-            name: "Ocean Week".into(),
-            path: "/events/ocean-week".into(),
-        });
+        event.part_of = Some(ocean_week());
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
         check!(markdown.contains(&row));
         check!(markdown.contains("- **Part of:** [Ocean Week]("));
+    }
+
+    #[test]
+    fn a_project_it_is_part_of_is_linked_at_its_page() {
+        let mut event = beach_hike();
+        event.part_of = Some(Parent {
+            name: "Marine Debris Tracker".into(),
+            path: "/projects/marine-debris-tracker".into(),
+            is_event: false,
+        });
+
+        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
+
+        check!(markdown.contains(&format!(
+            "- **Part of:** [Marine Debris Tracker](<{}/projects/marine-debris-tracker>)\n",
+            site()
+        )));
+    }
+
+    #[test]
+    fn the_rows_come_in_the_order_the_form_asks_them() {
+        let mut event = beach_hike();
+        event.formats = vec![event_link(ChoiceList::EventFormat, "talk", "Talk")];
+        event.venues = vec![event_link(ChoiceList::EventVenue, "park", "Park")];
+        event.programs = vec![event_link(
+            ChoiceList::EventProgram,
+            "citizen-science-month",
+            "Citizen Science Month",
+        )];
+        event.part_of = Some(ocean_week());
+
+        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
+        let at = |row: &str| markdown.find(row).unwrap();
+
+        check!(at("**Kind of venue:**") < at("**Topics:**"));
+        check!(at("**Topics:**") < at("**Event format:**"));
+        check!(at("**Event format:**") < at("**Featured events & programs:**"));
+        check!(at("**Featured events & programs:**") < at("**Part of:**"));
+        check!(at("**Part of:**") < at("**Tags:**"));
     }
 }

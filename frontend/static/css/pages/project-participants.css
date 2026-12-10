@@ -1,6 +1,6 @@
 /* The Volunteer Manager (src/project/participants.rs), as orrery's
-   templates/project/volunteers.css: the filters, those applied, and the
-   list of participants. */
+   templates/project/volunteers.css, which this is: the filters, those
+   applied, and the list of participants. */
 
 /* The filters, side by side while they fit, and the button that applies
    them. */
@@ -25,7 +25,7 @@
 
 #detail-page .volunteers-filter select,
 #detail-page .volunteers-filter input {
-    min-height: 44px;
+    min-height: 40px;
     padding: 6px 10px;
     border: 1px solid #8A8A8A;
     border-radius: 4px;
@@ -35,13 +35,6 @@
 
 #detail-page .volunteers-search {
     flex: 1 1 220px;
-}
-
-@media (min-width: 768px) {
-    #detail-page .volunteers-filter select,
-    #detail-page .volunteers-filter input {
-        min-height: 40px;
-    }
 }
 
 #detail-page .volunteers-unapplied {
@@ -108,9 +101,16 @@
     text-decoration: none;
 }
 
-#detail-page .volunteers-list thead a:hover {
+#detail-page .volunteers-list thead a:active {
     color: var(--detail-action);
     text-decoration: underline;
+}
+
+@media (hover: hover) {
+    #detail-page .volunteers-list thead a:hover {
+        color: var(--detail-action);
+        text-decoration: underline;
+    }
 }
 
 #detail-page .volunteers-list tbody th {
@@ -118,19 +118,8 @@
     white-space: normal;
 }
 
-/* A checkbox is small; the label around it is what a finger aims at. */
-#detail-page .volunteers-list .volunteers-check {
-    width: 44px;
-    padding: 0;
-}
-
-#detail-page .volunteers-check-target {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
-    cursor: pointer;
+#detail-page .volunteers-check {
+    width: 36px;
 }
 
 #detail-page .volunteers-check input {
@@ -154,8 +143,8 @@
 }
 
 #detail-page .volunteers-star {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: 36px;
+    min-height: 36px;
     padding: 0;
     border: 0;
     background: none;

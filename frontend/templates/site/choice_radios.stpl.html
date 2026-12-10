@@ -1,7 +1,7 @@
 <% let told = self.told.clone(); %>
 <fieldset class="choice-group choice-category"<% if let Some(problem) = &self.problem { %> aria-describedby="<%= problem %>"<% } %><% if told.is_some() { %> data-problem-holder<% } %>>
   <legend><%= &self.legend %></legend>
-  <div class="checkbox-grid">
+  <div class="choice-options category-options">
     <% for value in &self.values { %>
     <label class="radio-option">
       <input type="radio" name="<%= &self.field %>" value="<%= &value.slug %>"<% if self.is_picked(value) { %> checked<% } %><% if self.problem.is_some() { %> aria-invalid="true"<% } %>>

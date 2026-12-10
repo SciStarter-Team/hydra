@@ -277,12 +277,13 @@ async fn an_unchanged_edit_changes_nothing() {
     check!(!edit.changes_project());
 }
 
-/// The related-project search is sent the words typed under the name it reads
-/// them by.
+/// The related-project search is sent the words typed, which picker asks,
+/// and what's not to be offered: the project being edited and those
+/// picked.
 #[test]
 fn the_related_search_is_sent_what_it_reads() {
     let picker = super::RelatedPicker {
-        name: "part_of",
+        list: super::RelatedList::PartOf,
         label: "Part of a larger project",
         help: "",
         picked: Vec::new(),
@@ -291,10 +292,52 @@ fn the_related_search_is_sent_what_it_reads() {
     };
     let html = picker.render_once().unwrap();
     check!(html.contains(r#"<input type="search" name="q" form="""#));
-    check!(html.contains("?not=01ARZ3NDEKTSV4RRFFQ69G5FAV"));
-    let query: super::RelatedQuery = serde_urlencoded::from_str("not=me&q=fern").unwrap();
+    check!(html.contains("?picker=part_of&amp;not=01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    check!(html.contains(r#"hx-include="previous [data-related-picked]""#));
+    check!(html.contains(r#"role="combobox""#));
+    let pairs: Vec<(String, String)> = serde_urlencoded::from_str(
+        "picker=associated_projects&not=me&associated_projects%5B1%5D%5Bid%5D=them\
+         &associated_projects%5B1%5D%5Bname%5D=Them&q=fern",
+    )
+    .unwrap();
+    let query = super::RelatedQuery::of(pairs);
     check!(query.q == "fern");
-    check!(query.not == "me");
+    check!(query.picker == Some(super::RelatedList::AssociatedProjects));
+    check!(!query.offers("me"));
+    check!(!query.offers("them"));
+    check!(query.offers("Them"));
+    check!(query.offers("others"));
+}
+
+/// What a related-project search found is the picker's options, numbered
+/// for the arrow keys, and how many is said aloud.
+#[test]
+fn the_related_search_offers_options_and_says_how_many() {
+    let found = |names: &[&str]| {
+        super::RelatedResults {
+            picker: super::RelatedList::AssociatedProjects,
+            found: names
+                .iter()
+                .map(|name| super::Found {
+                    id: format!("id-{name}"),
+                    name: name.to_string(),
+                })
+                .collect(),
+        }
+        .render_once()
+        .unwrap()
+    };
+    let html = found(&[]);
+    check!(html.contains(
+        r#"<span id="associated_projects-status" hx-swap-oob="innerHTML">Nothing found</span>"#
+    ));
+    check!(!html.contains("<li"));
+    check!(found(&["Fern"]).contains(">1 found<"));
+    let html = found(&["Fern", "Moss"]);
+    check!(html.contains(">2 found<"));
+    check!(html.contains(
+        r#"<li id="associated_projects-results-1" role="option" aria-selected="false" data-id="id-Moss" data-name="Moss"><span class="place-name">Moss</span></li>"#
+    ));
 }
 
 /// A name sent twice makes a submission unreadable, unless it's a list's
@@ -564,6 +607,7 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
         audience: audience(),
         saved_audience: original.saved().map(|saved| saved.values.audience.clone()),
         just_saved: false,
+        restored: false,
         rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
         action,
     }

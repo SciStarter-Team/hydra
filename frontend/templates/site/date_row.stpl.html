@@ -14,6 +14,9 @@
     <div class="time-zone">
       <%+ FloatingField::new(FieldKind::Time, self.name("begin_time"), "Start time", self.values.begin_time.as_str()).icon(FieldIcon::Clock).required().marked_by(error) %>
       <%+ TimezoneField::build(self.name("timezone"), &self.values.timezone, true).marked_by(error) %>
+      <%# Whether the zone was picked by hand, which a place picked doesn't
+          move (js/date-rows.js). %>
+      <input type="hidden" name="<%= self.name("tz_chosen") %>" value="<% if self.values.tz_chosen { %>true<% } %>" data-zone-chosen>
     </div>
   </div>
 

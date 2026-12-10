@@ -121,23 +121,55 @@ impl PlaceOf {
 }
 
 /// Why an event or project held at one place given neither an address nor
-/// a city can't be saved, or `None` when it has one. A venue named without
-/// either (as the words typed in the place search are used, as orrery's
-/// forms use them) still needs its address; words left in the search were
-/// never picked or used, so the reason then says to do one or the other.
-pub fn missing_place(place: PlaceGiven, of: PlaceOf) -> Option<String> {
+/// a city can't be saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingPlace {
+    /// A venue named (as the words typed in the place search are used, as
+    /// orrery's forms use them) still needs its address.
+    VenueWithoutAddress,
+    /// Words left in the search were never picked or used.
+    Unpicked,
+    /// Nothing at all was given.
+    Nothing,
+}
+
+impl MissingPlace {
+    /// What to do about it, in the form for what's `of`.
+    pub fn message(self, of: PlaceOf) -> String {
+        match self {
+            MissingPlace::VenueWithoutAddress => {
+                "Add the venue\u{2019}s city or street address.".to_string()
+            }
+            MissingPlace::Unpicked => {
+                "Choose a place from the list, or use what you typed as the venue name.".to_string()
+            }
+            MissingPlace::Nothing => format!(
+                "Enter the address or city where the {} takes place.",
+                of.noun()
+            ),
+        }
+    }
+
+    /// Whether the address fields themselves, the street and the city, are
+    /// what's to be filled in, and so are marked with the problem and shown:
+    /// for a venue named without them, as orrery's place check marks them.
+    pub fn marks_address_fields(self) -> bool {
+        self == MissingPlace::VenueWithoutAddress
+    }
+}
+
+/// Why an event or project held at one place, as `place` gives it, can't be
+/// saved, or `None` when it has an address or a city.
+pub fn missing_place(place: PlaceGiven) -> Option<MissingPlace> {
     if !place.address.trim().is_empty() || !place.city.trim().is_empty() {
         return None;
     }
     Some(if !place.location_name.trim().is_empty() {
-        "Add the venue\u{2019}s city or street address.".to_string()
+        MissingPlace::VenueWithoutAddress
     } else if !place.place_query.trim().is_empty() {
-        "Choose a place from the list, or use what you typed as the venue name.".to_string()
+        MissingPlace::Unpicked
     } else {
-        format!(
-            "Enter the address or city where the {} takes place.",
-            of.noun()
-        )
+        MissingPlace::Nothing
     })
 }
 

@@ -1,28 +1,29 @@
 <% use crate::project::form::RelatedItem; %>
 <%# Related projects (`RelatedPicker`, src/project/form.rs): those picked,
     each removable, over the search that adds them
-    (`project::form::RELATED_SEARCH_PATH`). Each picked one carries its id
-    and its name, which the form shows again if a submission is refused. %>
-<% let name = self.name; let results_id = format!("{name}-results"); let help_id = format!("{name}-help"); %>
+    (`project::form::RELATED_SEARCH_PATH`), a combobox whose options the
+    search sends (js/combobox.js, js/project-form.js). Those picked, and the project being
+    edited, aren't offered. Each picked one carries its id and its name,
+    which the form shows again if a submission is refused. %>
+<% let name = self.list.name(); let results_id = self.list.results_id(); let help_id = format!("{name}-help"); %>
 <div class="related-picker field-group" data-related="<%= name %>"<% if self.single { %> data-single<% } %>>
   <ul class="related-picked" aria-label="<%= self.label %>" data-related-picked<% if self.picked.is_empty() { %> hidden<% } %>>
     <% for (i, item) in self.picked.iter().enumerate() { %>
     <%+ RelatedItem { prefix: if self.single { name.to_string() } else { format!("{name}[{}]", i + 1) }, id: &item.id, name: &item.name } %>
     <% } %>
   </ul>
-  <div class="place-search">
+  <div class="place-search" data-combobox>
     <div class="pill-field">
       <label class="pill-body">
         <span class="pill-label"><%= self.label %></span>
         <%# No part of the form (`form=""`), which would send each picker's. %>
-        <input type="search" name="q" form="" placeholder="Search by name" autocomplete="off" aria-controls="<%= &results_id %>" aria-describedby="<%= &help_id %>" data-related-query
-          hx-get="<%= crate::project::form::RELATED_SEARCH_PATH %>?not=<%= self.not %>" hx-trigger="input changed delay:300ms, search"
-          hx-target="#<%= &results_id %>" hx-swap="innerHTML"
-          hx-on:keydown="if (event.key === 'Enter') event.preventDefault()">
+        <input type="search" name="q" form="" placeholder="Search by name" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="<%= &results_id %>" aria-expanded="false" aria-describedby="<%= &help_id %>" data-combobox-query data-related-query
+          hx-get="<%= crate::project::form::RELATED_SEARCH_PATH %>?picker=<%= name %>&amp;not=<%= self.not %>" hx-include="previous [data-related-picked]" hx-trigger="input changed delay:250ms, search"
+          hx-target="#<%= &results_id %>" hx-swap="innerHTML">
       </label>
     </div>
-    <ul id="<%= &results_id %>" class="place-search-results" aria-label="<%= self.label %>" data-related-results></ul>
-    <span class="sr-only" aria-live="polite" data-related-status></span>
+    <ul id="<%= &results_id %>" class="place-search-results" role="listbox" aria-label="<%= self.label %>" data-combobox-options></ul>
+    <span id="<%= self.list.status_id() %>" class="sr-only" aria-live="polite" data-related-status></span>
   </div>
   <p id="<%= &help_id %>" class="field-help"><%= self.help %></p>
 </div>

@@ -130,6 +130,15 @@
     }
   });
 
+  // The publish switch's word in force is the one shown bold.
+  document.addEventListener("change", function (e) {
+    var control = e.target;
+    if (!control.matches || !control.matches("form[data-event-form] [data-publish-switch] input[name=\"publish\"]")) return;
+    control.closest("[data-publish-switch]").querySelectorAll("[data-publish-word]").forEach(function (word) {
+      word.classList.toggle("publish-switch-word-on", (word.getAttribute("data-publish-word") === "on") === control.checked);
+    });
+  });
+
   // A saved date typed over is a new date, held to today.
   function edited(e) {
     if (!isEventForm(e.target.form) || !e.isTrusted) return;

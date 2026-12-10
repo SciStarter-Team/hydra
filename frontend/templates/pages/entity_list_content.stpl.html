@@ -2,7 +2,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
         <aside class="lg:col-span-1">
             <% if let Some(image) = &self.image { %>
-            <img src="<%= image %>" alt="" class="w-full rounded mb-4" />
+            <img src="<%= crate::thumbnail::shown(image) %>" alt="" class="w-full rounded mb-4" />
             <% } %>
 
             <% if !self.sidebar.is_empty() { %>
@@ -84,7 +84,7 @@
                         <% if let Some(image) = &card.image { %>
                         <div class="relative flex-none">
                             <%- crate::event::date_banner(entry.next_session.as_ref(), card.zone.as_ref(), CardDate::BannerOnly) %>
-                            <img src="<%= image %>" alt="" class="w-24 h-24 object-cover rounded" />
+                            <img src="<%= crate::thumbnail::shown(image) %>" alt="" class="w-24 h-24 object-cover rounded" />
                         </div>
                         <% } %>
                         <div class="min-w-0">

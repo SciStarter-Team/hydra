@@ -44,7 +44,7 @@
           <label for="finder-where">Where</label>
           <select id="finder-where" name="where">
             <% for whereabouts in Whereabouts::ALL { %>
-            <option value="<%= whereabouts.param() %>"<% if whereabouts == Whereabouts::default() { %> data-default<% } %><% if search.whereabouts == whereabouts { %> selected<% } %>><%= whereabouts.label() %></option>
+            <option value="<%= whereabouts.param() %>"<% if whereabouts == Whereabouts::default() { %> data-default<% } %><% if search.whereabouts_shown() == whereabouts { %> selected<% } %>><%= whereabouts.label() %></option>
             <% } %>
           </select>
           <div class="finder__field finder__field--place" data-place-field>
@@ -52,7 +52,7 @@
             <%+ LocationBox { name: location_name, longitude, latitude, geosearch_key: self.geosearch_key } %>
             <button type="button" class="finder__locate" data-locate>
               <%+ LineIcon::Pin.with_class("finder__icon") %>
-              <span>Use my current location</span>
+              <span data-locate-label>Use my current location</span>
             </button>
             <p class="finder__message" role="status" data-location-message></p>
           </div>
@@ -120,7 +120,7 @@
         <% if !self.chips.is_empty() { %>
         <div class="finder__chips" role="group" aria-label="Filters in use">
           <% for chip in &self.chips { %>
-          <a class="finder__chip btn btn-xs btn-secondary" href="<%= &chip.address %>" hx-get="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
+          <a class="detail__small-button" href="<%= &chip.address %>" hx-get="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
           <% } %>
           <% if self.chips.len() > 1 { %><a class="finder__clear" href="<%= search.unfiltered_address() %>" hx-get="<%= search.unfiltered_address() %>">Clear filters</a><% } %>
         </div>
@@ -162,7 +162,7 @@
           <% if listing.total == 0 { %>
           <p class="finder__none">No upcoming <% if search.place_unknown() || !search.whereabouts.is_near_somewhere() { %>in-person events<% } else { %>events <%= search.location.nearness() %><% } %><% if self.chips.is_empty() { %> yet<% } else { %> match your search<% } %>.</p>
           <% } else { %>
-          <div class="finder__grid finder__grid--events">
+          <div class="finder__grid">
             <% for card in cards { %><%+ card %><% } %>
           </div>
           <% } %>

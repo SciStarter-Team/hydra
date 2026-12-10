@@ -13,7 +13,7 @@
   <ol class="message-thread">
     <% for message in &self.messages { %>
     <li class="message<% if message.from_box { %> message--sent<% } %>">
-      <p class="message-from"><strong><%= &message.from %></strong> &middot; <time datetime="<%= &message.when %>"><%= date(&message.when) %></time><% if message.pending { %> <span class="messages-review">Awaiting review</span><% } %></p>
+      <p class="message-from"><strong><%= &message.from %></strong> &middot; <time datetime="<%= &message.when %>"><%= date(&message.when) %></time><% if let Some(note) = message.note { %> <span class="messages-review"><%= note %></span><% } %></p>
       <div class="message-body detail__prose"><%- &message.body %></div>
     </li>
     <% } %>

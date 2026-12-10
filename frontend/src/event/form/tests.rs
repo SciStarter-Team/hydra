@@ -232,35 +232,49 @@ fn admission_is_free_or_paid_or_a_donation_kept() {
 }
 
 #[test]
-fn registration_asks_its_link_and_when_it_opens() {
+fn registration_asks_its_link() {
     let refused = submit_event(&[("registration", "required"), ("ticket_url", " ")]).unwrap_err();
     check!(refused.is_about("ticket_url"));
     check!(refused.message == "Add the link where people register.");
 
-    let opening = [
-        ("ticket_url", "https://example.org/register"),
-        ("ticketing_date", "2099-10-01"),
-        ("ticketing_time", "09:00"),
-        ("ticketing_timezone", "America/Chicago"),
-    ];
-    let required = submit_event(&[&opening[..], &[("registration", "required")]].concat()).unwrap();
+    let link = ("ticket_url", "https://example.org/register");
+    let required = submit_event(&[link, ("registration", "required")]).unwrap();
     check!(required.registration == Some(Registration::Required));
     check!(required.ticket_url == "https://example.org/register");
-    let opens = required
-        .ticketing_begins
-        .as_deref()
-        .map(|opens| opens.parse::<jiff::Timestamp>().unwrap());
-    check!(opens == Some("2099-10-01T14:00:00Z".parse().unwrap()));
+    check!(required.ticketing_begins == None);
 
     // Nobody registers for an event that needs none, so it isn't asked for a
-    // link, and never opens.
-    let none = submit_event(&[&opening[..], &[("registration", "none")]].concat()).unwrap();
+    // link.
+    let none = submit_event(&[link, ("registration", "none")]).unwrap();
     check!(none.registration == Some(Registration::NotNeeded));
     check!(none.ticket_url.is_empty());
-    check!(none.ticketing_begins == None);
+}
 
-    let refused = submit_event(&[("ticketing_date", "2099-10-01")]).unwrap_err();
-    check!(refused.is_about("ticketing_timezone"));
+/// The form doesn't ask when registration opens, as orrery's no longer does:
+/// an opening an event was saved with (through the API, or from orrery) is
+/// left as it is.
+#[test]
+fn an_opening_date_the_form_does_not_ask_is_kept() {
+    let mut original = saved_event(
+        &[
+            ("registration", "required"),
+            ("ticket_url", "https://example.org/register"),
+        ],
+        &["2099-11-01T15:00:00Z"],
+    );
+    let Original::Saved(saved) = &mut original else {
+        panic!("the event is saved");
+    };
+    let opens =
+        common::timestring::TimeString::try_from("2099-10-01T14:00:00Z".to_string()).unwrap();
+    saved.event.ticketing_begins = Some(opens.clone());
+
+    let form = event_form_submitted(&[
+        ("registration", "none"),
+        ("ticket_url", "https://example.org/register"),
+    ]);
+    let kept = build(&form, &original, false, &audience()).unwrap();
+    check!(kept.ticketing_begins == Some(opens));
 }
 
 #[test]
@@ -446,8 +460,11 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
             required: true,
             problem: image_problem,
             errors: Some(errors.clone()),
+            link: true,
+            saved: None,
         },
         just_saved: false,
+        restored: false,
         kept_admission: None,
         rewrite: RewriteOffer::new(Described::Event, "event-description"),
         action: ADD_PATH.to_string(),
@@ -478,7 +495,6 @@ fn the_sections_come_in_orrerys_order() {
         "Event webpage",
         "Registration required?",
         "Registration or ticket URL",
-        "+ Set registration opening date",
         ">Admission<span",
         "<span>Help people discover your event</span></h2>",
         "<legend>Topics<span",
@@ -568,11 +584,11 @@ fn each_answer_asks_its_own_fields() {
     check!(opening_tag(r#"data-cost-for="paid""#).ends_with("hidden disabled"));
     check!(!opening_tag(r#"data-cost-for="donation""#).contains("disabled"));
     check!(opening_tag(r#"<div class="field-group" data-registers"#).ends_with(" hidden"));
-    check!(opening_tag(r#"<details class="quiet-disclosure" data-registers"#).ends_with(" hidden"));
+    // When registration opens isn't asked.
+    check!(!html.contains("ticketing_"));
     check!(html.contains(">Suggested donation amount</span>"));
 
-    // The registration link and the opening date show once people must or
-    // may register.
+    // The registration link shows once people must or may register.
     let shown = |registration| {
         let html = event_form(
             FormValues {
@@ -585,8 +601,8 @@ fn each_answer_asks_its_own_fields() {
             .filter(|(at, _)| !html[*at..*at + html[*at..].find('>').unwrap()].contains("hidden"))
             .count()
     };
-    check!(shown(Some(Registration::Required)) == 2);
-    check!(shown(Some(Registration::Optional)) == 2);
+    check!(shown(Some(Registration::Required)) == 1);
+    check!(shown(Some(Registration::Optional)) == 1);
     check!(shown(Some(Registration::NotNeeded)) == 0);
     check!(shown(None) == 0);
 
@@ -809,11 +825,9 @@ fn every_link_must_be_a_whole_web_address() {
 #[test]
 fn checks_come_in_orrerys_order() {
     // The name, then the dates, then the audience, then the webpage's
-    // shape, then admission, then the topics, then when registration
-    // opens.
+    // shape, then admission, then the topics.
     let changes = [
         ("limited", "limited"),
-        ("ticketing_date", "2099-10-01"),
         ("topics[]", ""),
         ("admission", ""),
         ("url", "example.org"),
@@ -827,7 +841,6 @@ fn checks_come_in_orrerys_order() {
         "url",
         "admission",
         "topics",
-        "ticketing_timezone",
     ];
     let refused = submit_event_with_problems(&changes).unwrap_err();
     check!(refused.len() == fields.len());
@@ -1301,8 +1314,6 @@ fn every_problem_is_told_under_its_field() {
         Field::Address,
         Field::Regions,
         Field::LocationDescription,
-        Field::TicketingDate,
-        Field::TicketingTimezone,
         Field::Topics,
     ]
     .map(|field| field.control(0))

@@ -44,7 +44,7 @@
           <%+ crate::search::view::LocationBox { name: &query.location, longitude: query.longitude, latitude: query.latitude, geosearch_key: self.geosearch_key } %>
           <button type="button" class="finder__locate" data-locate>
             <%+ LineIcon::Pin.with_class("finder__icon") %>
-            <span>Use my current location</span>
+            <span data-locate-label>Use my current location</span>
           </button>
           <p class="finder__message" role="status" data-location-message></p>
         </div>
@@ -98,7 +98,7 @@
         <% if !query.projects { %><input type="hidden" name="projects" value="false" data-clearable><% } %>
         <% if !query.tag.is_empty() { %><input type="hidden" name="tag" value="<%= &query.tag %>" data-clearable><% } %>
         <% if !query.sdg.is_empty() { %><input type="hidden" name="SDG" value="<%= &query.sdg %>" data-clearable><% } %>
-        <% if query.sort != Sort::default() { %><input type="hidden" name="ordering" value="<%= query.sort.param() %>"><% } %>
+        <% if query.sort_meant() != query.usual_sort() { %><input type="hidden" name="ordering" value="<%= query.sort_meant().param() %>"><% } %>
         <% if !self.back.is_empty() { %><input type="hidden" name="back" value="<%= &self.back %>"><% } %>
 
         <p class="finder__unapplied" role="status" data-unapplied hidden>Your changes apply when you press <strong>Find projects</strong>.</p>
@@ -113,7 +113,7 @@
         <% if !self.chips.is_empty() { %>
         <div class="finder__chips" role="group" aria-label="Filters in use">
           <% for chip in &self.chips { %>
-          <a class="finder__chip btn btn-xs btn-secondary" href="<%= &chip.address %>" hx-get="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
+          <a class="detail__small-button" href="<%= &chip.address %>" hx-get="<%= &chip.address %>" aria-label="Remove <%= &chip.label %> filter"><%= &chip.label %> <span aria-hidden="true">&times;</span></a>
           <% } %>
           <% if self.chips.len() > 1 { %><a class="finder__clear" href="<%= self.unfiltered_address() %>" hx-get="<%= self.unfiltered_address() %>">Clear filters</a><% } %>
         </div>
@@ -124,9 +124,13 @@
             <% if self.total > 0 { %><%= showing(self.page, PAGE_SIZE, self.total) %><% } else if affiliate_only { %>No SciStarter Affiliate projects match your search.<% } else { %>No results<% } %>
             <% if self.total > 0 && self.sortable() { %>
             <span class="finder__sort">
+              <% if query.has_phrase() { %>
+              <span aria-hidden="true">&middot;</span>
+              <% if query.sort_meant() == Sort::Phrase { %><span aria-current="true" class="finder__sort-word">Best match</span><% } else { %><a class="finder__sort-word" href="<%= self.sorted_address(Sort::Phrase) %>" hx-get="<%= self.sorted_address(Sort::Phrase) %>">Best match</a><% } %>
+              <% } %>
               <span aria-hidden="true">&middot;</span> Newest
-              <% if query.sort == Sort::UpdatedDescending { %><span aria-current="true" title="Newest first" aria-label="Newest first">&uarr;</span><% } else { %><a href="<%= self.sorted_address(Sort::UpdatedDescending) %>" hx-get="<%= self.sorted_address(Sort::UpdatedDescending) %>" title="Newest first" aria-label="Newest first">&uarr;</a><% } %>
-              <% if query.sort == Sort::Updated { %><span aria-current="true" title="Oldest first" aria-label="Oldest first">&darr;</span><% } else { %><a href="<%= self.sorted_address(Sort::Updated) %>" hx-get="<%= self.sorted_address(Sort::Updated) %>" title="Oldest first" aria-label="Oldest first">&darr;</a><% } %>
+              <% if query.sort_meant() == Sort::UpdatedDescending { %><span aria-current="true" title="Newest first" aria-label="Newest first">&uarr;</span><% } else { %><a href="<%= self.sorted_address(Sort::UpdatedDescending) %>" hx-get="<%= self.sorted_address(Sort::UpdatedDescending) %>" title="Newest first" aria-label="Newest first">&uarr;</a><% } %>
+              <% if query.sort_meant() == Sort::Updated { %><span aria-current="true" title="Oldest first" aria-label="Oldest first">&darr;</span><% } else { %><a href="<%= self.sorted_address(Sort::Updated) %>" hx-get="<%= self.sorted_address(Sort::Updated) %>" title="Oldest first" aria-label="Oldest first">&darr;</a><% } %>
             </span>
             <% } %>
           </p>

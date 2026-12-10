@@ -50,7 +50,7 @@ use crate::{
     },
     entity::{Entity, EntityKind},
     exchange::SubmissionExchange,
-    middleware::authorization::Authenticated,
+    middleware::{authorization::Authenticated, same_origin::SameOrigin},
     page_change::record_edit,
     peering::LoadStorePeered,
     project::{
@@ -127,7 +127,7 @@ pub struct Editing {
 /// The project's cover image, as the form asks for it.
 fn cover_image(values: &FormValues, errors: &FormErrors) -> ImageField {
     ImageField {
-        label: "Image link (instead of uploading)".to_string(),
+        label: String::new(),
         value: values.image.clone(),
         credit: Some(values.text(values::Text::ImageCredit).to_string()),
         layout: ImageLayout::Cover,
@@ -135,6 +135,10 @@ fn cover_image(values: &FormValues, errors: &FormErrors) -> ImageField {
         required: true,
         problem: errors.described_by(ImageUrlInput::NAME),
         errors: Some(errors.clone()),
+        // A project's image is uploaded; orrery's project form offers no
+        // link in its place.
+        link: false,
+        saved: None,
     }
 }
 
@@ -187,6 +191,8 @@ pub struct FormShell {
     saved_audience: Option<AudienceAnswers>,
     /// Whether the last submission saved the edit, until the next change.
     just_saved: bool,
+    /// Whether the form is a draft brought back, unsubmitted ([`add_draft`]).
+    restored: bool,
     /// The offer to rewrite the description.
     rewrite: RewriteOffer,
     /// Where the form posts.
@@ -290,6 +296,7 @@ impl FormShell {
             audience: AudienceChoices::load().await?,
             saved_audience: original.saved().map(|saved| saved.values.audience.clone()),
             just_saved: false,
+            restored: false,
             rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
             action,
         })
@@ -482,7 +489,7 @@ async fn email_of(user: Ulid) -> Result<String, anyhow::Error> {
 }
 
 /// GET `/add/project` -- the (empty) form for a new project. Adding one
-/// requires signing in, so a visitor who isn't is sent to first.
+/// requires signing in, so a visitor who isn't is invited to, in its place.
 #[handler]
 #[tracing::instrument]
 pub async fn add_page(
@@ -494,7 +501,9 @@ pub async fn add_page(
     let exchange = session_exchange(session, &query).await?;
 
     let Some(user) = user_info.as_deref() else {
-        return Ok(query.login_redirect(ADD_PATH).into_response());
+        return crate::add::SignIn::new("Add Your Project", "a project", ADD_PATH, &query)
+            .page(ADD_PATH)
+            .await;
     };
 
     let mut values = FormValues::blank(
@@ -505,6 +514,28 @@ pub async fn add_page(
     values.managers = email_of(user.user_id).await?;
     let shell = FormShell::new(&Original::New, values, FormErrors::new(), Some(user)).await?;
     respond(req, shell, ADD_PATH.to_string(), user_info).await
+}
+
+/// POST `/add/project/draft` -- a draft of a new project brought back, as
+/// the form's script kept it in the tab (js/detail-form.js), so that what
+/// was entered survives leaving the page and signing in again: the form
+/// filled in with it, its problems not yet shown. Someone signed out is sent
+/// to the form, which invites them to sign in.
+#[handler]
+#[tracing::instrument(skip(body))]
+pub async fn add_draft(
+    _: SameOrigin,
+    Authenticated(user_info): Authenticated,
+    req: &Request,
+    body: String,
+) -> poem::Result<Response> {
+    let Some(user) = user_info.clone() else {
+        return Ok(go_to(req, ADD_PATH));
+    };
+    let values = FormValues::submitted(&body)?;
+    let mut shell = FormShell::new(&Original::New, values, FormErrors::new(), Some(&user)).await?;
+    shell.restored = true;
+    Ok(respond(req, shell, ADD_PATH.to_string(), user_info).await?)
 }
 
 /// POST `/add/project` -- check and save a new project, and go to its page,
@@ -833,14 +864,74 @@ pub async fn edit_check(
     Ok(check_reply(&values, &original).await?)
 }
 
-/// What the related-project search is asked.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
+/// The related-project pickers, by the field their picks are submitted as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelatedList {
+    PartOf,
+    AssociatedProjects,
+}
+
+impl RelatedList {
+    const ALL: [RelatedList; 2] = [RelatedList::PartOf, RelatedList::AssociatedProjects];
+
+    /// The picker named `name`.
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|list| list.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RelatedList::PartOf => "part_of",
+            RelatedList::AssociatedProjects => "associated_projects",
+        }
+    }
+
+    /// The id of the list of what its search found, whose options are
+    /// numbered after it.
+    pub fn results_id(self) -> String {
+        format!("{}-results", self.name())
+    }
+
+    /// The id of what says aloud how many its search found.
+    pub fn status_id(self) -> String {
+        format!("{}-status", self.name())
+    }
+}
+
+/// What the related-project search is asked: the words typed, which picker
+/// asks, the project being edited, which isn't offered as related to itself,
+/// and those already picked, which aren't offered again (each picked one's
+/// `[id]`, as the picker submits it).
+#[derive(Debug)]
 pub struct RelatedQuery {
-    /// The words typed.
     q: String,
-    /// The project being edited, which isn't offered as related to itself.
-    not: String,
+    picker: Option<RelatedList>,
+    not: Vec<String>,
+}
+
+impl RelatedQuery {
+    fn of(pairs: Vec<(String, String)>) -> Self {
+        let mut query = RelatedQuery {
+            q: String::new(),
+            picker: None,
+            not: Vec::new(),
+        };
+        for (key, value) in pairs {
+            match key.as_str() {
+                "q" => query.q = value,
+                "picker" => query.picker = RelatedList::named(&value),
+                "not" => query.not.push(value),
+                key if key.ends_with("[id]") => query.not.push(value),
+                _ => {}
+            }
+        }
+        query
+    }
+
+    /// Whether `id` may be offered.
+    fn offers(&self, id: &str) -> bool {
+        !self.not.iter().any(|not| not.trim() == id)
+    }
 }
 
 /// One project the related-project search found.
@@ -849,10 +940,12 @@ pub struct Found {
     pub name: String,
 }
 
-/// The projects found, as the picker's options.
+/// The projects found, as the picker's options, and, out of band, how many,
+/// said aloud.
 #[derive(TemplateOnce)]
 #[template(path = "site/project_related_results.stpl.html")]
 struct RelatedResults {
+    picker: RelatedList,
     found: Vec<Found>,
 }
 
@@ -864,12 +957,16 @@ struct RelatedResults {
 #[tracing::instrument]
 pub async fn related_search(
     Authenticated(user_info): Authenticated,
-    Query(query): Query<RelatedQuery>,
+    Query(pairs): Query<Vec<(String, String)>>,
 ) -> poem::Result<Response> {
     if user_info.is_none() {
         return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
     }
+    let query = RelatedQuery::of(pairs);
     let q = query.q.trim();
+    let Some(picker) = query.picker else {
+        return Err(poem::Error::from_status(StatusCode::BAD_REQUEST));
+    };
     if q.is_empty() {
         return Ok(Html(String::new()).into_response());
     }
@@ -886,10 +983,10 @@ pub async fn related_search(
             id: result.id.to_string(),
             name: result.name,
         })
-        .filter(|found| found.id != query.not.trim())
+        .filter(|found| query.offers(&found.id))
         .collect();
     Ok(Html(
-        RelatedResults { found }
+        RelatedResults { picker, found }
             .render_once()
             .map_err(anyhow::Error::from)?,
     )
@@ -918,7 +1015,7 @@ pub fn text_field(
 #[template(path = "site/project_related_picker.stpl.html")]
 pub struct RelatedPicker<'a> {
     /// The field they're submitted as.
-    pub name: &'static str,
+    pub list: RelatedList,
     pub label: &'static str,
     pub help: &'static str,
     pub picked: Vec<&'a Related>,

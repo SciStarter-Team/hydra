@@ -1,9 +1,15 @@
-//! Building the daily snapshot of every project's stats.
+//! Building the daily snapshot of every project's stats, and counting what
+//! has been logged about one project since it ([`Scope`]).
 //!
 //! Every source is read once, in full, and tallied per project and day; the
 //! totals, the last 90 days, the distributions every project is compared
-//! with, and who viewed what are then written over the previous snapshot in
-//! one transaction, so a reader sees one snapshot or the other.
+//! with, who clicked through to which project's site, and who viewed what
+//! are then written over the previous snapshot in one transaction, so a
+//! reader sees one snapshot or the other.
+//!
+//! A request for a project's stats counts what has been logged about it
+//! since the snapshot's last day with the same functions, given a narrower
+//! [`Scope`], so that the rows the two count are counted by one rule.
 //!
 //! Where the counts come from:
 //!
@@ -16,7 +22,9 @@
 //!   a project page's Visit button and Visit clicks on an exchange's pages,
 //!   by accounts signed in.
 //! - Saves and joins: the user service, which holds them, and the answers of
-//!   those who said they didn't join.
+//!   those who said they didn't join. A project's own saves and joins are
+//!   read from it as they stand when its stats are asked for, so the
+//!   snapshot keeps them only for what every project is compared with.
 //! - Shares: orrery's share clicks (`orrery_shares`) and, from cutover on,
 //!   the share log.
 //! - Contributions: the participation log, one row per repetition, leaving
@@ -32,7 +40,7 @@ use anyhow::{Context, Result};
 use common::{
     message::project_stats::{
         DayCounts, Decline, Gender, JoinPair, Measure, ORRERY_VISIT_LINK_TYPE, PageRequest, Person,
-        ProjectSlugs, Reason, Save, VISIT_LINK_TYPE, Window, page_slug,
+        ProjectSlugs, Save, VISIT_LINK_TYPE, Window, page_slug,
     },
     service::request,
     shared::db,
@@ -81,6 +89,73 @@ impl Series {
             Series::Share(platform) => format!("{}{platform}", Series::SHARE_PREFIX),
         }
     }
+
+    /// The series kept under `key`, if it names one.
+    pub fn of_key(key: &str) -> Option<Series> {
+        match key.strip_prefix(Series::SHARE_PREFIX) {
+            Some(platform) => Some(Series::Share(platform.to_string())),
+            None => Measure::ALL
+                .into_iter()
+                .find(|measure| measure.key() == key)
+                .map(Series::Measure),
+        }
+    }
+
+    /// Whether the snapshot keeps each project's own counts of the series.
+    /// Saves and joins are read as they stand from the user service, which
+    /// holds them, so the snapshot counts them only for what every project
+    /// is compared with.
+    pub fn kept(&self) -> bool {
+        !matches!(self, Series::Measure(Measure::Saves | Measure::Joins))
+    }
+}
+
+/// Which logged rows a count reads: every project's, for the snapshot, or
+/// one project's logged on or after a day, for what has happened since the
+/// snapshot's last day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Everything,
+    Since { project: Ulid, from: Date },
+}
+
+impl Scope {
+    /// The condition a row of a log meets if it is in scope by its time:
+    /// every row, or those logged from the first day on. It tests `"when"`
+    /// itself, so that DataFusion can pass over the Parquet whose times all
+    /// fall before it.
+    fn logged(&self) -> String {
+        match self {
+            Scope::Everything => String::from("TRUE"),
+            Scope::Since { from, .. } => format!(r#""when" >= '{from}'"#),
+        }
+    }
+
+    /// The condition a row of a log meets if it is in scope by the project
+    /// its `column` names by id.
+    fn naming(&self, column: &str) -> String {
+        match self {
+            Scope::Everything => String::from("TRUE"),
+            Scope::Since { project, .. } => format!(r#""{column}" = '{project}'"#),
+        }
+    }
+
+    /// The project in scope, as a cache table names it; `None` for all.
+    fn project(&self) -> Option<String> {
+        match self {
+            Scope::Everything => None,
+            Scope::Since { project, .. } => Some(project.to_string()),
+        }
+    }
+
+    /// The first day in scope, `YYYY-MM-DD`; empty, which sorts before
+    /// every day, for all of them.
+    fn from_day(&self) -> String {
+        match self {
+            Scope::Everything => String::new(),
+            Scope::Since { from, .. } => from.to_string(),
+        }
+    }
 }
 
 /// The last day the snapshot built at `now` counts: the last whole UTC day.
@@ -95,8 +170,8 @@ pub fn first_day(through: Date, days: i64) -> Result<Date> {
 
 /// A total over each window.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
-struct Tally {
-    all_time: i64,
+pub(super) struct Tally {
+    pub(super) all_time: i64,
     last_30: i64,
     last_7: i64,
 }
@@ -111,37 +186,8 @@ impl Tally {
     }
 }
 
-/// What one project's visitors said they did, before it is written.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct Outcomes {
-    pub joined: i64,
-    pub did_not_join: i64,
-    pub unsaid: i64,
-    pub reasons: BTreeMap<Reason, i64>,
-}
-
-impl Outcomes {
-    /// The reasons, as they are kept: an object from code to count.
-    pub fn reasons_json(&self) -> String {
-        let reasons: BTreeMap<&str, i64> = self
-            .reasons
-            .iter()
-            .map(|(reason, count)| (reason.code(), *count))
-            .collect();
-        serde_json::to_string(&reasons).unwrap_or_else(|_| String::from("{}"))
-    }
-
-    /// The reasons kept as `json`, each one offered listed.
-    pub fn reasons_of(json: &str) -> Vec<(Reason, i64)> {
-        let kept: HashMap<String, i64> = serde_json::from_str(json).unwrap_or_default();
-        Reason::ALL
-            .into_iter()
-            .map(|reason| (reason, kept.get(reason.code()).copied().unwrap_or(0)))
-            .collect()
-    }
-}
-
-/// Everything the snapshot holds, before it is written.
+/// Everything the snapshot holds, before it is written; or what has been
+/// logged about one project since the snapshot, tallied the same way.
 #[derive(Debug, Default)]
 pub struct Tallies {
     through: String,
@@ -150,20 +196,25 @@ pub struct Tallies {
     first_kept: String,
     published: HashMap<Ulid, bool>,
     by_slug: HashMap<String, Ulid>,
-    totals: HashMap<(Series, Ulid), Tally>,
-    days: BTreeMap<(Ulid, String), DayCounts>,
+    pub(super) totals: HashMap<(Series, Ulid), Tally>,
+    /// Each project's views, visits and contributions on each of the last
+    /// [`DAYS_KEPT`] days that had any.
+    pub(super) days: BTreeMap<(Ulid, String), DayCounts>,
+    /// Each project's shares to each platform on each of the last
+    /// [`DAYS_KEPT`] days that had any.
+    pub(super) share_days: BTreeMap<(Ulid, String, String), i64>,
     viewers: HashMap<(Ulid, Ulid), i64>,
-    /// Who clicked through to which project, and when they first did.
-    visitors: HashMap<(Ulid, Ulid), String>,
+    /// Who clicked through to which project by the last day, and when they
+    /// first did.
+    pub(super) visitors: HashMap<(Ulid, Ulid), String>,
     joiners: HashSet<(Ulid, Ulid)>,
-    /// Who said they didn't join which project, and why.
-    decliners: HashMap<(Ulid, Ulid), String>,
+    decliners: HashSet<(Ulid, Ulid)>,
     people: Vec<Person>,
     /// The accounts deleted, whom no row names.
     forgotten: HashSet<Ulid>,
     /// Each signed-in participant's contributions to each project, and when
     /// they last contributed.
-    participants: Vec<(Ulid, Ulid, i64, String)>,
+    pub(super) participants: Vec<(Ulid, Ulid, i64, String)>,
 }
 
 impl Tallies {
@@ -201,7 +252,7 @@ impl Tallies {
     /// Count `n` of `series` for `project` on `day` (or the day a longer
     /// timestamp starts with). Days after the snapshot's last are not
     /// counted, nor are dates that are not dates.
-    fn count(&mut self, series: Series, project: Ulid, day: &str, n: i64) {
+    pub(super) fn count(&mut self, series: Series, project: Ulid, day: &str, n: i64) {
         let Some(day) = day.get(..10) else {
             return;
         };
@@ -219,7 +270,15 @@ impl Tallies {
             tally.last_7 += n;
         }
 
-        if day < self.first_kept.as_str() {
+        if day < self.first_kept.as_str() || !series.kept() {
+            return;
+        }
+
+        if let Series::Share(platform) = series {
+            *self
+                .share_days
+                .entry((project, platform, day.to_string()))
+                .or_default() += n;
             return;
         }
 
@@ -234,15 +293,19 @@ impl Tallies {
         match series {
             Series::Measure(Measure::Views) => counts.views += n,
             Series::Measure(Measure::Visits) => counts.visits += n,
-            Series::Measure(Measure::Saves) => counts.saves += n,
             Series::Measure(Measure::Contributions) => counts.contributions += n,
-            Series::Measure(Measure::Joins) | Series::Share(_) => {}
+            Series::Measure(Measure::Saves | Measure::Joins) | Series::Share(_) => {}
         }
     }
 
     /// That `user` clicked through to `project` at `when`, which counts as
-    /// their visit if it's their first.
+    /// their visit if it's their first. A click after the last day counted
+    /// makes no one a visitor yet.
     fn visited(&mut self, project: Ulid, user: Ulid, when: &str) {
+        if when.get(..10).is_none_or(|day| day > self.through.as_str()) {
+            return;
+        }
+
         self.visitors
             .entry((project, user))
             .and_modify(|first| {
@@ -254,7 +317,7 @@ impl Tallies {
     }
 
     /// Count each visitor's visit, on the day of their first click through.
-    fn count_visitors(&mut self) {
+    pub(super) fn count_visitors(&mut self) {
         let visits: Vec<(Ulid, String)> = self
             .visitors
             .iter()
@@ -265,34 +328,10 @@ impl Tallies {
         }
     }
 
-    /// Each project's feedback, as orrery's joins record it: everyone who
-    /// joined it; everyone else who said they didn't, and why; and everyone
-    /// else who clicked through, who hasn't said.
-    fn feedback(&self) -> BTreeMap<Ulid, Outcomes> {
-        let mut feedback: BTreeMap<Ulid, Outcomes> = BTreeMap::new();
-
-        for (project, _) in &self.joiners {
-            feedback.entry(*project).or_default().joined += 1;
-        }
-
-        for (pair, reason) in &self.decliners {
-            if self.joiners.contains(pair) {
-                continue;
-            }
-            let outcomes = feedback.entry(pair.0).or_default();
-            outcomes.did_not_join += 1;
-            if let Some(reason) = Reason::of(reason) {
-                *outcomes.reasons.entry(reason).or_default() += 1;
-            }
-        }
-
-        for pair in self.visitors.keys() {
-            if !self.joiners.contains(pair) && !self.decliners.contains_key(pair) {
-                feedback.entry(pair.0).or_default().unsaid += 1;
-            }
-        }
-
-        feedback
+    /// Whether `user` has joined `project`, or said they didn't: whether
+    /// they have answered, as orrery's joins record it.
+    fn answered(&self, pair: &(Ulid, Ulid)) -> bool {
+        self.joiners.contains(pair) || self.decliners.contains(pair)
     }
 
     /// What every project with any of each series has of it over each span,
@@ -375,11 +414,16 @@ pub async fn build(ctx: &SessionContext, now: Timestamp) -> Result<()> {
     let mut tallies = Tallies::new(through, projects)?;
 
     let native = native_since().await?;
+    let native = native.as_deref();
+    let scope = Scope::Everything;
 
-    count_views(ctx, &mut tallies, native.as_deref()).await?;
-    count_visits(ctx, &mut tallies, native.as_deref()).await?;
-    count_shares(ctx, &mut tallies, native.as_deref()).await?;
-    count_contributions(ctx, &mut tallies).await?;
+    count_views(ctx, &mut tallies, native, scope).await?;
+    count_viewers(ctx, &mut tallies, native).await?;
+    gather_visits(ctx, &mut tallies, native, scope).await?;
+    tallies.count_visitors();
+    count_shares(ctx, &mut tallies, native, scope).await?;
+    count_contributions(ctx, &mut tallies, scope).await?;
+    gather_participants(ctx, &mut tallies, scope).await?;
     count_saves(&mut tallies).await?;
     count_joins(&mut tallies).await?;
     count_declines(&mut tallies).await?;
@@ -460,14 +504,40 @@ fn since_cutover(native: Option<&str>) -> &str {
     native.unwrap_or("FALSE")
 }
 
-async fn count_views(
+/// One project's views on one day, as orrery counted them.
+struct DayViews {
+    project_id: String,
+    day: String,
+    views: i64,
+}
+
+/// Count the views of each project's page in `scope`.
+pub(super) async fn count_views(
     ctx: &SessionContext,
     tallies: &mut Tallies,
     native: Option<&str>,
+    scope: Scope,
 ) -> Result<()> {
-    let mut legacy =
-        sqlx::query!(r#"SELECT "project_id", "day", "views" FROM "orrery_project_views""#)
-            .fetch(db());
+    // Two statements rather than one with an optional project, so that one
+    // project's days are a seek on the table's key.
+    let mut legacy = match scope {
+        Scope::Everything => sqlx::query_as!(
+            DayViews,
+            r#"SELECT "project_id", "day", "views" FROM "orrery_project_views""#
+        )
+        .fetch(db()),
+        Scope::Since { project, from } => {
+            let (project, from) = (project.to_string(), from.to_string());
+            sqlx::query_as!(
+                DayViews,
+                r#"SELECT "project_id", "day", "views" FROM "orrery_project_views"
+                   WHERE "project_id" = ? AND "day" >= ?"#,
+                project,
+                from,
+            )
+            .fetch(db())
+        }
+    };
 
     while let Some(row) = legacy.try_next().await? {
         if let Some(project) = tallies.project(&row.project_id) {
@@ -484,12 +554,13 @@ async fn count_views(
         return Ok(());
     };
 
+    let logged = scope.logged();
     let by_day = query(
         ctx,
         &format!(
             r#"SELECT "path", substr("when", 1, 10), COUNT(*)
                FROM page_views_realtime
-               WHERE {native}
+               WHERE {native} AND {logged}
                GROUP BY "path", substr("when", 1, 10)"#
         ),
     )
@@ -508,6 +579,20 @@ async fn count_views(
             }
         }
     }
+
+    Ok(())
+}
+
+/// Count how many times each signed-in account viewed each project's page,
+/// for the audience.
+async fn count_viewers(
+    ctx: &SessionContext,
+    tallies: &mut Tallies,
+    native: Option<&str>,
+) -> Result<()> {
+    let Some(native) = native else {
+        return Ok(());
+    };
 
     let by_viewer = query(
         ctx,
@@ -536,21 +621,25 @@ async fn count_views(
     Ok(())
 }
 
-async fn count_visits(
+/// Gather who clicked through to each project's site in `scope`, and when
+/// each first did; [`Tallies::count_visitors`] then counts them.
+pub(super) async fn gather_visits(
     ctx: &SessionContext,
     tallies: &mut Tallies,
     native: Option<&str>,
+    scope: Scope,
 ) -> Result<()> {
     const CLICKS_REALTIME: &str = ClickthroughRow::CLICKS_REALTIME;
 
     let clicks = visit_clicks(native);
+    let logged = scope.logged();
 
     let visitors = query(
         ctx,
         &format!(
             r#"SELECT "from_path", "user_id", MIN("when")
                FROM {CLICKS_REALTIME}
-               WHERE "user_id" IS NOT NULL AND {clicks}
+               WHERE "user_id" IS NOT NULL AND {clicks} AND {logged}
                GROUP BY "from_path", "user_id""#
         ),
     )
@@ -569,12 +658,13 @@ async fn count_visits(
     }
 
     if let Some(exchange) = exchange_visits(native) {
+        let naming = scope.naming("page_id");
         let visitors = query(
             ctx,
             &format!(
                 r#"SELECT "page_id", "user_id", MIN("when")
                    FROM exchange_events_realtime
-                   WHERE "user_id" IS NOT NULL AND {exchange}
+                   WHERE "user_id" IS NOT NULL AND {exchange} AND {logged} AND {naming}
                    GROUP BY "page_id", "user_id""#
             ),
         )
@@ -594,20 +684,25 @@ async fn count_visits(
         }
     }
 
-    tallies.count_visitors();
     Ok(())
 }
 
-async fn count_shares(
+/// Count the shares of each project in `scope`, by platform.
+pub(super) async fn count_shares(
     ctx: &SessionContext,
     tallies: &mut Tallies,
     native: Option<&str>,
+    scope: Scope,
 ) -> Result<()> {
+    let (project, from) = (scope.project(), scope.from_day());
     let legacy = sqlx::query!(
         r#"SELECT "entity_id", "platform", substr("when", 1, 10) AS "day!: String",
                   COUNT(*) AS "count!: i64"
            FROM "orrery_shares"
-           GROUP BY "entity_id", "platform", substr("when", 1, 10)"#
+           WHERE (?1 IS NULL OR "entity_id" = ?1) AND "when" >= ?2
+           GROUP BY "entity_id", "platform", substr("when", 1, 10)"#,
+        project,
+        from,
     )
     .fetch_all(db())
     .await?;
@@ -623,12 +718,13 @@ async fn count_shares(
         return Ok(());
     };
 
+    let (logged, naming) = (scope.logged(), scope.naming("target_id"));
     let by_day = query(
         ctx,
         &format!(
             r#"SELECT "target_id", "platform", substr("when", 1, 10), COUNT(*)
                FROM share_events_realtime
-               WHERE {native}
+               WHERE {native} AND {logged} AND {naming}
                GROUP BY "target_id", "platform", substr("when", 1, 10)"#
         ),
     )
@@ -656,17 +752,30 @@ async fn count_shares(
     Ok(())
 }
 
-async fn count_contributions(ctx: &SessionContext, tallies: &mut Tallies) -> Result<()> {
+/// The condition a row of `participation_realtime` meets if it reports a
+/// contribution in `scope`, rather than a join.
+fn contribution_rows(scope: Scope) -> String {
     let joins = ParticipationRow::JOIN_TASK_NAMES
         .map(|task| format!("'{}'", task.replace('\'', "''")))
         .join(", ");
+    let (logged, naming) = (scope.logged(), scope.naming("entity_id"));
+    format!(r#"("task_name" IS NULL OR "task_name" NOT IN ({joins})) AND {logged} AND {naming}"#)
+}
+
+/// Count the contributions to each project in `scope`, by day.
+pub(super) async fn count_contributions(
+    ctx: &SessionContext,
+    tallies: &mut Tallies,
+    scope: Scope,
+) -> Result<()> {
+    let contributions = contribution_rows(scope);
 
     let by_day = query(
         ctx,
         &format!(
             r#"SELECT "entity_id", substr("when", 1, 10), COUNT(*)
                FROM participation_realtime
-               WHERE "task_name" IS NULL OR "task_name" NOT IN ({joins})
+               WHERE {contributions}
                GROUP BY "entity_id", substr("when", 1, 10)"#
         ),
     )
@@ -687,14 +796,24 @@ async fn count_contributions(ctx: &SessionContext, tallies: &mut Tallies) -> Res
         }
     }
 
+    Ok(())
+}
+
+/// Gather what each signed-in participant contributed to each project in
+/// `scope`, through the last day counted, and when they last did.
+pub(super) async fn gather_participants(
+    ctx: &SessionContext,
+    tallies: &mut Tallies,
+    scope: Scope,
+) -> Result<()> {
+    let contributions = contribution_rows(scope);
     let through = &tallies.through;
     let by_participant = query(
         ctx,
         &format!(
             r#"SELECT "entity_id", "user_id", COUNT(*), MAX("when")
                FROM participation_realtime
-               WHERE "user_id" IS NOT NULL
-                 AND ("task_name" IS NULL OR "task_name" NOT IN ({joins}))
+               WHERE "user_id" IS NOT NULL AND {contributions}
                  AND substr("when", 1, 10) <= '{through}'
                GROUP BY "entity_id", "user_id""#
         ),
@@ -779,7 +898,7 @@ async fn count_declines(tallies: &mut Tallies) -> Result<()> {
         if tallies.published.contains_key(&decline.project_id) {
             tallies
                 .decliners
-                .insert((decline.project_id, decline.user_id), decline.reason);
+                .insert((decline.project_id, decline.user_id));
         }
     }
 
@@ -796,8 +915,9 @@ async fn write(tallies: &Tallies, now: Timestamp) -> Result<()> {
         r#"DELETE FROM "project_stats_projects""#,
         r#"DELETE FROM "project_stats_totals""#,
         r#"DELETE FROM "project_stats_days""#,
+        r#"DELETE FROM "project_stats_share_days""#,
         r#"DELETE FROM "project_stats_distributions""#,
-        r#"DELETE FROM "project_stats_feedback""#,
+        r#"DELETE FROM "project_stats_visitors""#,
         r#"DELETE FROM "project_stats_viewers""#,
         r#"DELETE FROM "project_stats_people""#,
         r#"DELETE FROM "project_stats_participants""#,
@@ -831,15 +951,27 @@ async fn write(tallies: &Tallies, now: Timestamp) -> Result<()> {
     insert(
         &mut tx,
         r#"INSERT INTO "project_stats_days"
-           ("project_id", "day", "views", "visits", "saves", "contributions") "#,
+           ("project_id", "day", "views", "visits", "contributions") "#,
         rows.days,
         |mut row, (project, counts)| {
             row.push_bind(project)
                 .push_bind(counts.day)
                 .push_bind(counts.views)
                 .push_bind(counts.visits)
-                .push_bind(counts.saves)
                 .push_bind(counts.contributions);
+        },
+    )
+    .await?;
+
+    insert(
+        &mut tx,
+        r#"INSERT INTO "project_stats_share_days" ("project_id", "platform", "day", "shares") "#,
+        rows.share_days,
+        |mut row, (project, platform, day, shares)| {
+            row.push_bind(project)
+                .push_bind(platform)
+                .push_bind(day)
+                .push_bind(shares);
         },
     )
     .await?;
@@ -856,15 +988,14 @@ async fn write(tallies: &Tallies, now: Timestamp) -> Result<()> {
 
     insert(
         &mut tx,
-        r#"INSERT INTO "project_stats_feedback"
-           ("project_id", "joined", "did_not_join", "unsaid", "reasons") "#,
-        rows.feedback,
-        |mut row, (project, outcomes)| {
+        r#"INSERT INTO "project_stats_visitors"
+           ("project_id", "user_id", "first_click", "answered") "#,
+        rows.visitors,
+        |mut row, (project, user, first, answered)| {
             row.push_bind(project)
-                .push_bind(outcomes.joined)
-                .push_bind(outcomes.did_not_join)
-                .push_bind(outcomes.unsaid)
-                .push_bind(outcomes.reasons_json());
+                .push_bind(user)
+                .push_bind(first)
+                .push_bind(answered);
         },
     )
     .await?;
@@ -925,8 +1056,9 @@ struct Rows {
     projects: Vec<(String, bool)>,
     totals: Vec<(String, String, &'static str, i64)>,
     days: Vec<(String, DayCounts)>,
+    share_days: Vec<(String, String, String, i64)>,
     distributions: Vec<(String, &'static str, String)>,
-    feedback: Vec<(String, Outcomes)>,
+    visitors: Vec<(String, String, String, bool)>,
     viewers: Vec<(String, String, i64)>,
     people: Vec<(String, &'static str, Option<String>)>,
     participants: Vec<(String, String, i64, String)>,
@@ -934,7 +1066,6 @@ struct Rows {
 
 impl Rows {
     fn of(tallies: &Tallies) -> Result<Rows> {
-        let feedback = tallies.feedback();
         let staff: HashSet<Ulid> = tallies
             .people
             .iter()
@@ -942,15 +1073,21 @@ impl Rows {
             .map(|person| person.user_id)
             .collect();
 
-        let mut totals = Vec::new();
-        for ((series, project), tally) in &tallies.totals {
-            for window in WINDOWS {
-                let total = tally.get(window);
-                if total > 0 {
-                    totals.push((project.to_string(), series.key(), window.key(), total));
-                }
-            }
-        }
+        // A request works out each window ending today from the days, so
+        // only all-time totals are kept.
+        let totals = tallies
+            .totals
+            .iter()
+            .filter(|((series, _), tally)| series.kept() && tally.all_time > 0)
+            .map(|((series, project), tally)| {
+                (
+                    project.to_string(),
+                    series.key(),
+                    Window::AllTime.key(),
+                    tally.all_time,
+                )
+            })
+            .collect();
 
         let mut distributions = Vec::new();
         for ((series, span), values) in tallies.distributions() {
@@ -969,10 +1106,26 @@ impl Rows {
                 .iter()
                 .map(|((project, _), counts)| (project.to_string(), counts.clone()))
                 .collect(),
+            share_days: tallies
+                .share_days
+                .iter()
+                .map(|((project, platform, day), shares)| {
+                    (project.to_string(), platform.clone(), day.clone(), *shares)
+                })
+                .collect(),
             distributions,
-            feedback: feedback
-                .into_iter()
-                .map(|(project, outcomes)| (project.to_string(), outcomes))
+            visitors: tallies
+                .visitors
+                .iter()
+                .filter(|((_, user), _)| !tallies.forgotten.contains(user))
+                .map(|(pair, first)| {
+                    (
+                        pair.0.to_string(),
+                        pair.1.to_string(),
+                        first.clone(),
+                        tallies.answered(pair),
+                    )
+                })
                 .collect(),
             viewers: tallies
                 .viewers
@@ -1111,32 +1264,81 @@ mod tests {
     }
 
     #[test]
-    fn feedback_counts_who_joined_who_said_they_didnt_and_who_hasnt_said() {
+    fn each_visitor_is_kept_with_whether_they_have_answered() {
         let mut tallies = tallies();
         let bees: Ulid = BEES.parse().unwrap();
         let (ada, bea): (Ulid, Ulid) = (ADA.parse().unwrap(), BEA.parse().unwrap());
         let cy: Ulid = "01HQ3Z8Y6V2N4J5K7M8P9R0S1C".parse().unwrap();
-        let dee: Ulid = "01HQ3Z8Y6V2N4J5K7M8P9R0S1D".parse().unwrap();
 
-        // Ada joined, though she also once said she didn't; Bea and Cy
-        // didn't, one for a reason offered and one in her own words; Dee
-        // clicked through and hasn't said.
+        // Ada joined and Bea said she didn't; Cy clicked through and hasn't
+        // said.
         tallies.joiners.insert((bees, ada));
-        tallies.decliners.insert((bees, ada), "timing".into());
-        tallies.decliners.insert((bees, bea), "timing".into());
-        tallies.decliners.insert((bees, cy), "Too far".into());
-        for user in [ada, bea, dee] {
+        tallies.decliners.insert((bees, bea));
+        for user in [ada, bea, cy] {
             tallies.visited(bees, user, "2026-11-01T00:00:00Z");
         }
 
-        let outcomes = &tallies.feedback()[&bees];
-        check!(outcomes.joined == 1);
-        check!(outcomes.did_not_join == 2);
-        check!(outcomes.unsaid == 1);
-        check!(outcomes.reasons_json() == r#"{"timing":1}"#);
-        let reasons = Outcomes::reasons_of(&outcomes.reasons_json());
-        check!(reasons.len() == Reason::ALL.len());
-        check!(reasons.contains(&(Reason::Timing, 1)));
+        let mut visitors = Rows::of(&tallies).unwrap().visitors;
+        visitors.sort();
+        let answered: Vec<(&str, bool)> = visitors
+            .iter()
+            .map(|(_, user, _, answered)| (user.as_str(), *answered))
+            .collect();
+        check!(answered == [(ADA, true), (BEA, true), (cy.to_string().as_str(), false)]);
+    }
+
+    #[test]
+    fn a_click_after_the_last_day_makes_no_visitor_yet() {
+        let mut tallies = tallies();
+        let bees: Ulid = BEES.parse().unwrap();
+        let (ada, bea): (Ulid, Ulid) = (ADA.parse().unwrap(), BEA.parse().unwrap());
+
+        tallies.visited(bees, ada, "2026-11-17T00:30:00Z");
+        tallies.visited(bees, bea, "2026-11-17T00:30:00Z");
+        tallies.visited(bees, bea, "2026-11-16T23:30:00Z");
+        tallies.count_visitors();
+
+        check!(tallies.visitors.len() == 1);
+        check!(tallies.visitors[&(bees, bea)] == "2026-11-16T23:30:00Z");
+        check!(tallies.totals[&(Series::Measure(Measure::Visits), bees)].all_time == 1);
+    }
+
+    #[test]
+    fn shares_are_kept_by_platform_and_day_and_saves_and_joins_by_neither() {
+        let mut tallies = tallies();
+        let bees: Ulid = BEES.parse().unwrap();
+        let facebook = Series::Share(String::from("facebook"));
+
+        tallies.count(facebook.clone(), bees, "2026-11-16T10:00:00Z", 2);
+        tallies.count(facebook.clone(), bees, "2026-11-16", 1);
+        tallies.count(
+            Series::Share(String::from("linkedin")),
+            bees,
+            "2026-11-15",
+            1,
+        );
+        tallies.count(facebook.clone(), bees, "2020-01-01", 5);
+        tallies.count(Series::Measure(Measure::Saves), bees, "2026-11-16", 1);
+        tallies.count(Series::Measure(Measure::Joins), bees, "2026-11-16", 1);
+
+        check!(tallies.share_days.len() == 2);
+        check!(
+            tallies.share_days[&(bees, String::from("facebook"), String::from("2026-11-16"))] == 3
+        );
+        check!(tallies.days.is_empty());
+
+        let rows = Rows::of(&tallies).unwrap();
+        let mut totals: Vec<(String, i64)> = rows
+            .totals
+            .iter()
+            .map(|(_, series, span, total)| {
+                check!(*span == "all_time");
+                (series.clone(), *total)
+            })
+            .collect();
+        totals.sort();
+        check!(totals == [(facebook.key(), 8), (String::from("share:linkedin"), 1)]);
+        check!(rows.share_days.len() == 2);
     }
 
     #[test]

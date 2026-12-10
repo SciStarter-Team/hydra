@@ -136,6 +136,18 @@ impl FinderParams {
         }
         .as_meant(lists)
     }
+
+    /// The search, for the Project Finder's own page: in the order asked
+    /// for, or, when none is, the page's usual order
+    /// ([`FinderQuery::usual_sort`]). The `/p/finder` JSON keeps newest
+    /// first as its usual order, as orrery's does.
+    pub fn page_query(&self, lists: &ChoiceLists) -> FinderQuery {
+        let mut query = self.query(lists);
+        if self.last("ordering").is_none_or(str::is_empty) {
+            query.sort = query.usual_sort();
+        }
+        query
+    }
 }
 
 #[cfg(test)]
@@ -200,6 +212,32 @@ mod tests {
         let address = super::super::view::address("", &query.params());
         let read = FinderParams::parse(address.trim_start_matches('?')).query(&lists());
         check!(read == query);
+    }
+
+    /// The page lists a search with words by best match unless asked
+    /// otherwise, and says so in its address only when it's asked
+    /// otherwise.
+    #[test]
+    fn the_page_lists_the_best_matches_first_unless_asked_otherwise() {
+        let best = FinderParams::parse("phrase=bird").page_query(&lists());
+        check!(best.sort == Sort::Phrase);
+        check!(best.params() == [("phrase", "bird".to_owned())]);
+
+        let newest = FinderParams::parse("phrase=bird&ordering=-updated").page_query(&lists());
+        check!(newest.sort == Sort::UpdatedDescending);
+        check!(
+            newest
+                .params()
+                .contains(&("ordering", "-updated".to_owned()))
+        );
+
+        let unworded = FinderParams::parse("ordering=phrase").page_query(&lists());
+        check!(unworded.sort_meant() == Sort::UpdatedDescending);
+        check!(unworded.params().is_empty());
+        check!(FinderParams::parse("").page_query(&lists()).sort == Sort::UpdatedDescending);
+
+        // The JSON's usual order is the newest first, words or not.
+        check!(FinderParams::parse("phrase=bird").query(&lists()).sort == Sort::UpdatedDescending);
     }
 
     #[test]

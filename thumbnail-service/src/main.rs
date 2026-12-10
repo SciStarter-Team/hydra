@@ -1,3 +1,5 @@
+mod link;
+
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,6 +10,7 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as ObjectPath;
+use picture_link::Signer;
 use poem::http::{StatusCode, header};
 use poem::listener::TcpListener;
 #[cfg(not(debug_assertions))]
@@ -290,12 +293,18 @@ async fn save_to_cache(path: &Path, data: &[u8]) -> Result<(), Error> {
     }
 }
 
-/// The service's routes, thumbnails read from `uploads` first.
-fn app(uploads: Arc<dyn ObjectStore>) -> impl Endpoint {
+/// The service's routes: thumbnails read from `uploads` first, and pictures
+/// on other sites at the links `signer` signs.
+fn app(uploads: Arc<dyn ObjectStore>, signer: Signer) -> impl Endpoint {
     Route::new()
         .at("/favicon.ico", get(favicon))
+        .at(
+            format!("{}/:tag/:encoded", picture_link::PREFIX),
+            get(link::link),
+        )
         .at("/*path", get(thumbnail))
         .data(uploads)
+        .data(signer)
         // The pictures are public, and pages on other sites (the share
         // widget on a WordPress page above all) fetch them by script, as
         // media.scistarter.org lets them.
@@ -321,7 +330,10 @@ async fn main() -> Result<(), Error> {
             .build()?,
     );
 
-    let app = app(uploads);
+    let app = app(
+        uploads,
+        Signer::new(env!("OBJECT_STORAGE_SECRET").as_bytes()),
+    );
 
     #[cfg(not(debug_assertions))]
     {
@@ -360,7 +372,7 @@ mod tests {
     /// included.
     #[tokio::test]
     async fn any_site_may_fetch_by_script() {
-        let client = TestClient::new(app(Arc::new(InMemory::new())));
+        let client = TestClient::new(app(Arc::new(InMemory::new()), Signer::new(b"secret")));
         for path in ["/favicon.ico", "/not-a-picture.txt"] {
             let response = client
                 .get(path)
@@ -377,5 +389,28 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    /// A picture link is fetched only when the site signed it, and only from
+    /// the public internet: one pointing here is refused, signed or not.
+    #[tokio::test]
+    async fn a_picture_link_needs_the_sites_signature_and_a_public_host() {
+        let signer = Signer::new(b"secret");
+        let client = TestClient::new(app(Arc::new(InMemory::new()), signer.clone()));
+        let here = url::Url::parse("http://127.0.0.1:3080/favicon.ico").unwrap();
+
+        let forged = Signer::new(b"guess").path(&here);
+        client
+            .get(&forged)
+            .send()
+            .await
+            .assert_status(StatusCode::NOT_FOUND);
+
+        let signed = signer.path(&here);
+        client
+            .get(&signed)
+            .send()
+            .await
+            .assert_status(StatusCode::NOT_FOUND);
     }
 }

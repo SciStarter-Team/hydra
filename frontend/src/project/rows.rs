@@ -45,8 +45,8 @@ pub enum Shown {
     /// A web address, shown as itself.
     Address(String),
 
-    /// The day the page last changed, which staff can open the history of
-    /// the edits to.
+    /// When the page last changed and who changed it, as staff are told,
+    /// who can open the history of the edits to it.
     LastChanged(String),
 }
 
@@ -70,8 +70,8 @@ pub fn dollars(amount: f64) -> String {
 }
 
 impl ProjectDetail {
-    /// The rows a visitor is shown.
-    pub fn rows(&self) -> Vec<Row> {
+    /// The rows a visitor is shown, who is `staff` or not.
+    pub fn rows(&self, staff: bool) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
         let mut row = |label: &'static str, value: Shown| rows.push(Row { label, value });
 
@@ -177,11 +177,6 @@ impl ProjectDetail {
         if let Some(url) = &self.ios_app {
             row("iOS app", Shown::Address(url.clone()));
         }
-        // An app for any other device, which the form no longer asks for but
-        // some projects gave.
-        if let Some(url) = &self.other_app {
-            row("App", Shown::Address(url.clone()));
-        }
         if !self.special_skills.is_empty() {
             row("Special skills", Shown::Text(self.special_skills.clone()));
         }
@@ -239,8 +234,33 @@ impl ProjectDetail {
         }
 
         // The record.
-        if let Some(updated) = self.updated {
-            row("Last updated", Shown::LastChanged(long_date(updated)));
+        let by = |editor: &str| {
+            if editor.is_empty() {
+                String::new()
+            } else {
+                format!(" by {editor}")
+            }
+        };
+        if staff {
+            let record = self.record.clone().unwrap_or_default();
+            if let Some(updated) = self.updated {
+                row(
+                    "Last updated (project)",
+                    Shown::LastChanged(format!(
+                        "{}{}",
+                        long_date(updated),
+                        by(&record.last_editor)
+                    )),
+                );
+            }
+            if let Some(edit) = &record.internal_edit {
+                row(
+                    "Last updated (internal)",
+                    Shown::Text(format!("{}{}", long_date(edit.when), by(&edit.editor))),
+                );
+            }
+        } else if let Some(updated) = self.updated {
+            row("Last updated", Shown::Text(long_date(updated)));
         }
         if let Some(provider) = &self.provided_by {
             row("Provided to SciStarter by", Shown::Text(provider.clone()));
@@ -304,7 +324,7 @@ mod tests {
             url: None,
         }];
 
-        let rows = project.rows();
+        let rows = project.rows(false);
         check!(
             labels(&rows)
                 == vec![
@@ -344,7 +364,7 @@ mod tests {
                 ]))
         );
         check!(value("Total cost to the participant") == Some(Shown::Text("$12.50".into())));
-        check!(value("Last updated") == Some(Shown::LastChanged("September 30, 2026".into())));
+        check!(value("Last updated") == Some(Shown::Text("September 30, 2026".into())));
         check!(
             value("Connected projects")
                 == Some(Shown::Links(vec![Link::site(
@@ -358,6 +378,50 @@ mod tests {
                     text: "In the news".into(),
                     to: None,
                 }]))
+        );
+    }
+
+    #[test]
+    fn staff_are_told_who_made_the_last_edits() {
+        use crate::project::detail::{Edit, StaffRecord};
+
+        let mut project = inspector();
+        project.record = Some(StaffRecord {
+            last_editor: "roland@example.org".into(),
+            internal_edit: Some(Edit {
+                when: "2026-10-02T15:00:00Z".parse().unwrap(),
+                editor: String::new(),
+            }),
+        });
+
+        let rows = project.rows(true);
+        let records: Vec<&Row> = rows
+            .iter()
+            .filter(|row| row.label.starts_with("Last updated"))
+            .collect();
+        check!(
+            records
+                == vec![
+                    &Row {
+                        label: "Last updated (project)",
+                        value: Shown::LastChanged(
+                            "September 30, 2026 by roland@example.org".into()
+                        ),
+                    },
+                    &Row {
+                        label: "Last updated (internal)",
+                        value: Shown::Text("October 2, 2026".into()),
+                    },
+                ]
+        );
+
+        let rows = project.rows(false);
+        check!(
+            rows.iter()
+                .filter(|row| row.label.starts_with("Last updated"))
+                .map(|row| row.label)
+                .collect::<Vec<_>>()
+                == vec!["Last updated"]
         );
     }
 }

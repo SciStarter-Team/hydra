@@ -10,11 +10,12 @@
     editing one: what a submission made with htmx swaps in place. %>
 <div class="add-form-shell" id="event-form-shell" data-form-shell>
   <%# Editing, the way back to the finder and on to the event's page, as
-      its page has them the other way round; leaving unsaved asks first. %>
+      its page has them the other way round; leaving by them unsaved, the
+      browser asks first. %>
   <% if let Some(editing) = &self.editing { %>
   <nav class="add-form-crumbs" aria-label="Breadcrumb">
-    <a href="/events" data-discard><span aria-hidden="true">&larr;</span> Event Finder</a>
-    <a href="<%= crate::event::detail::path(&editing.slug) %>" data-discard>View this event</a>
+    <a href="/events"><span aria-hidden="true">&larr;</span> Event Finder</a>
+    <a href="<%= crate::event::detail::path(&editing.slug) %>">View this event</a>
   </nav>
   <% } %>
   <h1 class="add-form-title"><% if let Some(editing) = &self.editing { %>Edit <%= &editing.name %><% } else { %>Add Your Event<% } %></h1>
@@ -48,6 +49,7 @@
     <% if self.editing.is_none() { %>
     <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &self.values.exchange %>">
     <% } %>
+    <% if self.restored { %><%+ crate::add::RestoredNotice %><% } %>
     <div class="add-area add-area-note">
       <%# A published event can be taken out of the listings by its
           organizer; publishing is SciStarter staff's, after review, so an
@@ -56,7 +58,7 @@
           words of the old edit page's: on is published. %>
       <% if let Some(editing) = &self.editing { %>
       <% match editing.status { PublishStatus::Published => { %>
-      <div class="publish-switch-area field-group">
+      <div class="field-group">
         <div class="publish-switch" data-publish-switch>
           <label for="publish-switch" class="publish-switch-word<% if !self.values.publish { %> publish-switch-word-on<% } %>" aria-hidden="true" data-publish-word="off">NOT Published</label>
           <input type="checkbox" role="switch" id="publish-switch" class="publish-switch-control" name="publish" value="true" aria-label="Published" aria-describedby="publish-help"<% if self.values.publish { %> checked<% } %>>
@@ -65,9 +67,7 @@
         <p id="publish-help" class="field-help">Toggling to &ldquo;NOT PUBLISHED&rdquo; takes your event out of public search results. Please do this if you are cancelling or postponing your event. Once it&rsquo;s unpublished, only SciStarter staff can publish it again; email <a href="mailto:info@scistarter.org">info@scistarter.org</a> if you need to.</p>
       </div>
       <% } PublishStatus::Unpublished => { %>
-      <div class="publish-switch-area field-group">
-        <p class="field-help" role="status"><strong>NOT Published.</strong> This event is out of public search results. Only SciStarter staff can publish it again; email <a href="mailto:info@scistarter.org">info@scistarter.org</a> if you need to.</p>
-      </div>
+      <p class="field-help"><strong>NOT Published.</strong> This event is out of public search results. Only SciStarter staff can publish it again; email <a href="mailto:info@scistarter.org">info@scistarter.org</a> if you need to.</p>
       <% } PublishStatus::NotYetPublished => {} } %>
       <% } %>
       <p class="field-help">Fields marked <span aria-hidden="true">*</span> are required.</p>
@@ -139,11 +139,11 @@
       <h2 id="add-section-links" class="add-section-title"><%+ LineIcon::Clipboard.with_class("add-section-icon") %><span>Event links &amp; registration</span></h2>
 
       <div class="field-group">
-        <%+ FloatingField::new(FieldKind::Url, "url", crate::add::words::webpage_label(Described::Event), self.values.url.as_str()).hint("https://…").described_by("add-url-help").errors(errors) %>
+        <%+ FloatingField::new(FieldKind::Url, "url", crate::add::words::webpage_label(Described::Event), self.values.url.as_str()).hint("https://…").required_when("webpage").described_by("add-url-help").errors(errors) %>
         <p id="add-url-help" class="field-help"><%= crate::add::words::webpage_help(Described::Event) %><span data-online-only <% if !online { %>hidden<% } %>> A virtual event needs this, or a registration link, so people can find out how to join.</span></p>
       </div>
 
-      <%+ crate::component::event_answers::RegistrationFields { registration: self.values.registration, ticket_url: &self.values.ticket_url, ticketing_date: &self.values.ticketing_date, ticketing_time: &self.values.ticketing_time, ticketing_timezone: &self.values.ticketing_timezone, errors } %>
+      <%+ crate::component::event_answers::RegistrationFields { registration: self.values.registration, ticket_url: &self.values.ticket_url, errors } %>
 
       <%+ crate::social_accounts::SocialAccounts::of(crate::social_accounts::Of::Event, self.values.accounts(), errors) %>
     </section>
@@ -176,13 +176,14 @@
     <div class="add-area add-area-actions">
       <%+ crate::component::floating_field::LeftToDo::default() %>
       <% if let Some(editing) = &self.editing { %>
-      <button type="submit" class="btn btn-primary add-form-submit">Save changes</button>
-      <%# Leaving with changes unsaved asks first (js/detail-form.js). %>
+      <button type="submit" class="btn btn-primary add-form-submit"><span class="form-idle">Save changes</span><span class="form-busy">Saving…</span></button>
+      <%# With changes unsaved, it reads "Discard changes", and leaves
+          without asking (js/detail-form.js). %>
       <a class="add-form-cancel" href="<%= crate::event::detail::path(&editing.slug) %>" data-discard>Back to the event</a>
       <% } else { %>
       <p id="review-note" class="field-help"><%= crate::add::words::review_note(Described::Event) %></p>
-      <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note">Submit event for review</button>
-      <a class="add-form-cancel" href="/add">Cancel</a>
+      <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note"><span class="form-idle">Submit event for review</span><span class="form-busy">Submitting…</span></button>
+      <a class="add-form-cancel" href="/add" data-discard>Cancel</a>
       <% } %>
     </div>
   </form>

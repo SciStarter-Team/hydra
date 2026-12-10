@@ -81,14 +81,33 @@ impl Compose {
         }
     }
 
-    /// Why `written` can't be sent as this message, if it can't.
+    /// Why `written` can't be sent as this message, if it can't: a reply
+    /// needs only a body.
     pub fn problem(&self, written: &Written) -> Option<&'static str> {
-        let body = written.body.trim().is_empty();
-        match self.subject {
-            Some(_) => (body || written.subject.trim().is_empty())
-                .then_some("A message needs a subject and a body."),
-            None => body.then_some("A reply needs a body."),
-        }
+        refusal(
+            self.subject.as_ref().map(|_| written.subject.as_str()),
+            &written.body,
+        )
+    }
+}
+
+/// What a message without a subject is refused with, in orrery's words
+/// (`send_message`).
+pub const NO_SUBJECT: &str = "A subject is required";
+
+/// What a message without a body is refused with, in orrery's words.
+pub const NO_BODY: &str = "A message body is required";
+
+/// Why a message with `subject` (unless it's a reply, which has none of its
+/// own) and `body` can't be sent, if it can't, as orrery refuses it: the
+/// subject is asked for first. Blank is nothing written.
+pub fn refusal(subject: Option<&str>, body: &str) -> Option<&'static str> {
+    if subject.is_some_and(|subject| subject.trim().is_empty()) {
+        Some(NO_SUBJECT)
+    } else if body.trim().is_empty() {
+        Some(NO_BODY)
+    } else {
+        None
     }
 }
 
@@ -138,16 +157,21 @@ mod tests {
             body: "  ".into(),
             ..written()
         };
-        check!(message.problem(&blank_body).is_some());
+        check!(message.problem(&blank_body) == Some(NO_BODY));
         let no_subject = Written {
             subject: String::new(),
             ..written()
         };
-        check!(message.problem(&no_subject).is_some());
+        check!(message.problem(&no_subject) == Some(NO_SUBJECT));
+        let neither = Written {
+            subject: " ".into(),
+            body: String::new(),
+        };
+        check!(message.problem(&neither) == Some(NO_SUBJECT));
 
         let reply = Compose::new("reply", "/reply".into()).reply();
         check!(reply.problem(&no_subject) == None);
-        check!(reply.problem(&blank_body).is_some());
+        check!(reply.problem(&blank_body) == Some(NO_BODY));
         let html = reply.render_once().unwrap();
         check!(!html.contains(r#"name="subject""#));
     }

@@ -15,7 +15,7 @@ use crate::{
     },
     event::{
         field::{EventField, EventFieldValue},
-        part_of::{self, LargerEvent},
+        part_of::{self, Parent},
     },
     page_change::record_edit,
     peering::LoadStorePeered,
@@ -211,8 +211,8 @@ pub struct EventPartOfDisplay {
     can_edit: bool,
     /// The larger event, as it is saved.
     part_of: Option<Ulid>,
-    /// It, while it is published.
-    larger: Option<LargerEvent>,
+    /// It, an event or a project, while it is published.
+    larger: Option<Parent>,
     /// The form, with the larger event it picks.
     editing: Option<PartOfSelected>,
     errors: FormErrors,
@@ -227,7 +227,7 @@ impl EventPartOfDisplay {
         can_edit: bool,
         is_staff: bool,
         part_of: Option<Ulid>,
-        larger: Option<LargerEvent>,
+        larger: Option<Parent>,
     ) -> Self {
         EventPartOfDisplay {
             target_id,
@@ -257,7 +257,7 @@ impl EventUnit for EventPartOfDisplay {
     async fn load(id: &str, can_edit: bool, is_staff: bool) -> Result<Self, Error> {
         let part_of = Self::stored(id).await?;
         let larger = match part_of {
-            Some(part_of) => LargerEvent::published(part_of).await?,
+            Some(part_of) => Parent::published(part_of).await?,
             None => None,
         };
         Ok(EventPartOfDisplay::new(
@@ -314,7 +314,7 @@ mod tests {
 
     fn part_of_row(
         part_of: Option<Ulid>,
-        larger: Option<LargerEvent>,
+        larger: Option<Parent>,
         can_edit: bool,
         is_staff: bool,
     ) -> String {
@@ -326,10 +326,10 @@ mod tests {
     #[test]
     fn the_larger_event_is_linked_while_it_is_published() {
         let id = Ulid::from_string("01JBBBBBBBBBBBBBBBBBBBBBBB").unwrap();
-        let larger = LargerEvent {
-            event_id: id,
+        let larger = Parent {
             name: "City Nature Challenge".to_string(),
             path: "/events/city-nature-challenge".to_string(),
+            is_event: true,
         };
         let row = part_of_row(Some(id), Some(larger.clone()), false, false);
         check!(row.contains(r#"href="/events/city-nature-challenge">City Nature Challenge</a>"#));

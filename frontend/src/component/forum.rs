@@ -284,6 +284,7 @@ impl Component for TopicDetail {
             offset: Some(offset),
             // Generic forum posts are always approved; no per-viewer gating.
             viewer_id: None,
+            with_refused: false,
         };
 
         let forum_request = GetForumById {

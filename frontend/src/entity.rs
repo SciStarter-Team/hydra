@@ -32,6 +32,9 @@ pub enum EntityAccessResult {
     PasswordRequired,
     /// No access (return 404)
     Denied,
+    /// A project whose status is Hidden, to a visitor who may not edit it:
+    /// its page says it isn't available, and nothing is done on it.
+    Unavailable,
 }
 
 /// Generate session key for password authorization of an entity
@@ -61,7 +64,7 @@ fn is_read(method: &Method) -> bool {
 ///
 /// A read gets a 301. Anything else gets a 308, because a browser following
 /// a 301 is allowed to turn a POST into a GET and drop the form it carried.
-fn moved(location: &str, req: &poem::Request) -> poem::Response {
+pub(crate) fn moved(location: &str, req: &poem::Request) -> poem::Response {
     let location = forward_query(location, req.uri().query().unwrap_or(""));
     if is_read(req.method()) {
         Redirect::moved_permanent(location).into_response()
@@ -329,22 +332,21 @@ impl TryFrom<EntityDB> for Entity {
     }
 }
 
-/// Check if a user can access an unpublished entity
-/// Returns:
-/// - Granted if user has full access
-/// - PasswordRequired if entity has a password and user hasn't entered it yet
-/// - Denied if no access (return 404)
+/// What a visitor is given of `entity`, as orrery's `Subject::access`
+/// decides it: a published page is shown to everyone, and one unpublished
+/// to whoever may edit it or has given its password; a project whose status
+/// is Hidden is unavailable to whoever may not edit it, published or not.
 async fn check_entity_access(
     entity: &Entity,
     user_info: Option<&BasicInfo>,
     password_authorized: bool,
 ) -> Result<EntityAccessResult, Error> {
-    // Published entities are accessible to everyone
-    if entity.publish {
+    let hidden = entity.is_hidden_project().await?;
+    if entity.publish && !hidden {
         return Ok(EntityAccessResult::Granted);
     }
 
-    // Whoever may edit the page may see it unpublished.
+    // Whoever may edit the page may see it unpublished or hidden.
     if let Some(user_info) = user_info {
         let editor = crate::edit_access::Editor::from(user_info);
 
@@ -365,18 +367,21 @@ async fn check_entity_access(
         }
     }
 
-    // User doesn't have role-based access. Check if entity has a password.
-    if entity.password.is_some() {
-        // If password has been authorized via session, grant access
-        if password_authorized {
-            return Ok(EntityAccessResult::Granted);
+    if !entity.publish {
+        match (&entity.password, password_authorized) {
+            // A page behind a password asks for it.
+            (Some(_), false) => return Ok(EntityAccessResult::PasswordRequired),
+            (Some(_), true) => {}
+            // No password, no access
+            (None, _) => return Ok(EntityAccessResult::Denied),
         }
-        // Otherwise, prompt for password
-        return Ok(EntityAccessResult::PasswordRequired);
     }
 
-    // No password, no access
-    Ok(EntityAccessResult::Denied)
+    Ok(if hidden {
+        EntityAccessResult::Unavailable
+    } else {
+        EntityAccessResult::Granted
+    })
 }
 
 impl Entity {
@@ -505,6 +510,11 @@ impl Entity {
             }
             EntityAccessResult::Denied => {
                 return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
+            }
+            EntityAccessResult::Unavailable => {
+                return Ok(
+                    crate::component::detail_page::unavailable_response(self, user_info).await?,
+                );
             }
         }
 
@@ -837,6 +847,22 @@ impl Entity {
             .await
     }
 
+    /// The project's or event's page whose target is `target`, when the
+    /// visitor may see it, as [`Entity::shown`] decides, for what's addressed
+    /// by a target that may be either's: saving the page, say.
+    pub async fn shown_detail_target(
+        target: Ulid,
+        user_info: Option<&BasicInfo>,
+        session: &poem::session::Session,
+    ) -> poem::Result<Entity> {
+        for kind in [EntityKind::Project, EntityKind::Event] {
+            if let Some(entity) = Entity::page_of(kind, target).await? {
+                return entity.shown_to(user_info, session).await;
+            }
+        }
+        Err(poem::Error::from_status(StatusCode::NOT_FOUND))
+    }
+
     /// The page, when the visitor may see it; not found otherwise.
     async fn shown_to(
         self,
@@ -846,10 +872,29 @@ impl Entity {
         let password_authorized = is_password_authorized(session, &self.slug);
         match check_entity_access(&self, user_info, password_authorized).await? {
             EntityAccessResult::Granted => Ok(self),
-            EntityAccessResult::PasswordRequired | EntityAccessResult::Denied => {
+            EntityAccessResult::PasswordRequired
+            | EntityAccessResult::Denied
+            | EntityAccessResult::Unavailable => {
                 Err(poem::Error::from_status(StatusCode::NOT_FOUND))
             }
         }
+    }
+
+    /// Whether it's the page of a project whose status is Hidden, which
+    /// only those who may edit the project are shown.
+    async fn is_hidden_project(&self) -> Result<bool, Error> {
+        let (EntityKind::Project, EntityTarget::Ulid(project_id)) = (&self.kind, &self.target)
+        else {
+            return Ok(false);
+        };
+        let project_id = project_id.to_string();
+        let status = sqlx::query_scalar!(
+            r#"SELECT status AS "status: crate::project::ProjectStatus" FROM projects WHERE project_id = ?"#,
+            project_id
+        )
+        .fetch_optional(db())
+        .await?;
+        Ok(status == Some(crate::project::ProjectStatus::Hidden))
     }
 
     #[tracing::instrument]

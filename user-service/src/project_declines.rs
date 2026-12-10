@@ -159,7 +159,7 @@ async fn declines_page(
     let limit = page.limit.min(MOST);
 
     let rows = sqlx::query!(
-        r#"SELECT "user_id", "project_id", "reason"
+        r#"SELECT "user_id", "project_id"
            FROM "project_declines"
            WHERE ("user_id", "project_id") > (?, ?)
            ORDER BY "user_id", "project_id"
@@ -177,7 +177,6 @@ async fn declines_page(
             Some(Decline {
                 user_id: row.user_id.parse().ok()?,
                 project_id: row.project_id.parse().ok()?,
-                reason: row.reason,
             })
         })
         .collect())
@@ -238,6 +237,7 @@ mod tests {
 
     const ADA: &str = "01JADA0000000000000000000A";
     const BEA: &str = "01JBEA0000000000000000000B";
+    const CY: &str = "01JCY00000000000000000000C";
     const SQUIRREL: &str = "01JSQRR0000000000000000000";
 
     async fn fixture() -> SqlitePool {
@@ -260,7 +260,7 @@ mod tests {
         ] {
             sqlx::raw_sql(migration).execute(&pool).await.unwrap();
         }
-        for user_id in [ADA, BEA] {
+        for user_id in [ADA, BEA, CY] {
             sqlx::query(r#"insert into "users" ("user_id") values (?)"#)
                 .bind(user_id)
                 .execute(&pool)
@@ -362,6 +362,11 @@ mod tests {
         store_decline(&pool, BEA, SQUIRREL, &at("2027-02-01T00:00:00Z"), "timing")
             .await
             .unwrap();
+        // Orrery's copies are kept trimmed too, so one of nothing but
+        // whitespace isn't listed.
+        store_legacy_decline(&pool, CY, SQUIRREL, &at("2027-03-01T00:00:00Z"), " \n\t ")
+            .await
+            .unwrap();
 
         let written = written_reasons_of(
             &pool,
@@ -376,7 +381,7 @@ mod tests {
         check!(written[0].reason == "Too far away");
 
         let all = declines_page(&pool, PageRequest::first(10)).await.unwrap();
-        check!(all.len() == 2);
+        check!(all.len() == 3);
         check!(all[0].user_id.to_string() == ADA);
     }
 }

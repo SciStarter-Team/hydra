@@ -27,3 +27,24 @@
 @media (min-width: 768px) {
   .only-mobile { display: none !important; }
 }
+
+/*
+  Visually hidden, whatever else the hydra layer says of the element
+
+  Tailwind's `.sr-only` is in a layer nested in the hydra layer, and so
+  any rule of the hydra layer's own outranks it, however plain: a form's
+  legend given padding, a list given display. This holds it, as orrery's
+  `.u-visuallyhidden` does, by importance. The skip link, which shows
+  itself on focus (`focus:not-sr-only`), is left to show.
+*/
+.sr-only:not(.focus\:not-sr-only:focus) {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border-width: 0 !important;
+}

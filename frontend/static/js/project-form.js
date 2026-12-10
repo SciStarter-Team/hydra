@@ -18,11 +18,15 @@
   }
 
   // Rename what's keyed `[0]` in `root` (the blank row a template holds) for
-  // `key`, in its controls' names and ids and what describes them.
+  // `key`, in its controls' names and ids and what describes them: a name's
+  // `list[0]`, and an id made from it, `list-0-` (`id_for`,
+  // src/component/floating_field.rs).
   function rekey(root, list, key) {
-    var blank = list + "[0]";
-    var keyed = list + "[" + key + "]";
-    var rename = function (value) { return value.split(blank).join(keyed); };
+    var rename = function (value) {
+      return value
+        .split(list + "[0]").join(list + "[" + key + "]")
+        .split(list + "-0-").join(list + "-" + key + "-");
+    };
     root.querySelectorAll("[name]").forEach(function (el) { el.name = rename(el.name); });
     root.querySelectorAll("[id]").forEach(function (el) { el.id = rename(el.id); });
     root.querySelectorAll("[for]").forEach(function (el) { el.htmlFor = rename(el.htmlFor); });
@@ -59,7 +63,7 @@
   // ---------------------------------------------------------------------
   // A resource's upload, which fills in its link, and its name if it has
   // none. The server alone limits its size, and a refusal's reason is
-  // shown as the row's status.
+  // shown as the row's status, in the problems' red.
 
   function upload(input) {
     var file = input.files && input.files[0];
@@ -68,6 +72,7 @@
     var status = row.querySelector("[data-resource-status]");
     input.value = "";
     if (!file || !form) return;
+    status.classList.remove("text-alert");
     status.textContent = "Uploading…";
     var body = new FormData();
     body.append("file", file);
@@ -87,12 +92,15 @@
         window.DetailForm.changed(form);
       })
       .catch(function (err) {
+        status.classList.add("text-alert");
         status.textContent = err.message || "Upload failed";
       });
   }
 
   // ---------------------------------------------------------------------
-  // Related projects
+  // Related projects: each found by a search whose options the server
+  // sends (`RelatedResults`, src/project/form.rs), a combobox
+  // (js/combobox.js), as orrery's project form has it.
 
   function said(picker, text) {
     var status = picker.querySelector("[data-related-status]");
@@ -113,11 +121,13 @@
     list.hidden = !list.querySelector("[data-related-item]");
   }
 
-  function pick(form, button) {
-    var picker = button.closest("[data-related]");
+  // A project found joins those picked; a picker that holds only one
+  // replaces it.
+  function pick(form, option) {
+    var picker = option.closest("[data-related]");
     var list = picker.querySelector("[data-related-picked]");
-    var id = button.getAttribute("data-id");
-    var name = button.getAttribute("data-name");
+    var id = option.getAttribute("data-id");
+    var name = option.getAttribute("data-name");
     var already = Array.prototype.some.call(list.querySelectorAll("[data-related-id]"), function (input) {
       return input.value === id;
     });
@@ -134,7 +144,6 @@
     }
     said(picker, "Added " + name);
     var query = picker.querySelector("[data-related-query]");
-    picker.querySelector("[data-related-results]").textContent = "";
     query.value = "";
     query.focus();
   }
@@ -161,8 +170,6 @@
       addRow(form, target.getAttribute("data-add-row"));
     } else if ((target = e.target.closest("[data-remove-row]"))) {
       removeRow(form, target.closest("[data-row]"));
-    } else if ((target = e.target.closest("[data-pick-related]"))) {
-      pick(form, target);
     } else if ((target = e.target.closest("[data-remove-related]"))) {
       unpick(form, target);
     }
@@ -170,5 +177,10 @@
 
   document.addEventListener("change", function (e) {
     if (e.target.matches && e.target.matches(FORM + " [data-resource-upload]")) upload(e.target);
+  });
+
+  document.addEventListener("ss:pick", function (e) {
+    var form = e.target.closest && e.target.closest(FORM);
+    if (form && e.target.closest("[data-related]")) pick(form, e.target);
   });
 })();

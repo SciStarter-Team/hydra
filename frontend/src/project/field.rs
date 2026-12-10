@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use anyhow::Error;
 use common::{insensitivestring::InsensitiveString, shared::db, timestring::TimeString};
 use ulid::Ulid;
@@ -283,6 +281,8 @@ pub enum ProjectFieldValue {
     Suborigin(String),
     Guid(String),
     OpengraphDescription(String),
+    ClickIsParticipation(bool),
+    OpengraphImage(String),
     IsAffiliate(bool),
     IsInaturalist(bool),
     InatProjectId(Option<i32>),
@@ -302,7 +302,7 @@ pub enum ProjectFieldValue {
     RejectionReason(ProjectRejectionReason),
     Draft(bool),
     Name(String),
-    Tags(HashSet<InsensitiveString>),
+    Tags(indexmap::IndexSet<InsensitiveString>),
     ParticipationDegree(ProjectParticipationDegree),
     ParticipantInstructions(String),
     ParticipantInstructionsEmail(String),
@@ -547,7 +547,7 @@ impl ProjectFieldValue {
                 ProjectFieldValue::PageEditorIds(boxed_ulids?.into_boxed_slice())
             }
             ProjectFieldType::Tags => {
-                let tag_set: HashSet<InsensitiveString> = boxed_items
+                let tag_set: indexmap::IndexSet<InsensitiveString> = boxed_items
                     .into_iter()
                     .map(InsensitiveString::from)
                     .collect();
@@ -607,6 +607,8 @@ impl ProjectField {
             ProjectFieldValue::Suborigin(_) => ProjectFieldType::Suborigin,
             ProjectFieldValue::Guid(_) => ProjectFieldType::Guid,
             ProjectFieldValue::OpengraphDescription(_) => ProjectFieldType::OpengraphDescription,
+            ProjectFieldValue::ClickIsParticipation(_) => ProjectFieldType::ClickIsParticipation,
+            ProjectFieldValue::OpengraphImage(_) => ProjectFieldType::OpengraphImage,
             ProjectFieldValue::IsAffiliate(_) => ProjectFieldType::IsAffiliate,
             ProjectFieldValue::IsInaturalist(_) => ProjectFieldType::IsInaturalist,
             ProjectFieldValue::InatProjectId(_) => ProjectFieldType::InatProjectId,
@@ -1265,6 +1267,34 @@ impl ProjectField {
         Ok(ProjectField::new(
             project_id,
             ProjectFieldValue::OpengraphDescription(opengraph_description),
+        ))
+    }
+
+    async fn read_click_is_participation(project_id: Ulid) -> Result<Self, Error> {
+        let project_id_str = project_id.to_string();
+        let click_is_participation = sqlx::query_scalar!(
+            r#"SELECT click_is_participation AS "click_is_participation: bool" FROM projects WHERE project_id = ?"#,
+            project_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(ProjectField::new(
+            project_id,
+            ProjectFieldValue::ClickIsParticipation(click_is_participation),
+        ))
+    }
+
+    async fn read_opengraph_image(project_id: Ulid) -> Result<Self, Error> {
+        let project_id_str = project_id.to_string();
+        let opengraph_image = sqlx::query_scalar!(
+            "SELECT opengraph_image FROM projects WHERE project_id = ?",
+            project_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        Ok(ProjectField::new(
+            project_id,
+            ProjectFieldValue::OpengraphImage(opengraph_image),
         ))
     }
 
@@ -2655,6 +2685,30 @@ impl ProjectField {
         Ok(())
     }
 
+    async fn save_click_is_participation(&self, click_is_participation: bool) -> Result<(), Error> {
+        let project_id_str = self.project_id.to_string();
+        sqlx::query!(
+            "UPDATE projects SET click_is_participation = ? WHERE project_id = ?",
+            click_is_participation,
+            project_id_str
+        )
+        .execute(db())
+        .await?;
+        Ok(())
+    }
+
+    async fn save_opengraph_image(&self, opengraph_image: &str) -> Result<(), Error> {
+        let project_id_str = self.project_id.to_string();
+        sqlx::query!(
+            "UPDATE projects SET opengraph_image = ? WHERE project_id = ?",
+            opengraph_image,
+            project_id_str
+        )
+        .execute(db())
+        .await?;
+        Ok(())
+    }
+
     async fn save_is_affiliate(&self, is_affiliate: bool) -> Result<(), Error> {
         let project_id_str = self.project_id.to_string();
         sqlx::query!(
@@ -3927,6 +3981,13 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldValue::OpengraphDescription(opengraph_description) => {
                 self.save_opengraph_description(opengraph_description).await
             }
+            ProjectFieldValue::ClickIsParticipation(click_is_participation) => {
+                self.save_click_is_participation(*click_is_participation)
+                    .await
+            }
+            ProjectFieldValue::OpengraphImage(opengraph_image) => {
+                self.save_opengraph_image(opengraph_image).await
+            }
             ProjectFieldValue::IsAffiliate(is_affiliate) => {
                 self.save_is_affiliate(*is_affiliate).await
             }
@@ -4227,6 +4288,10 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldType::OpengraphDescription => {
                 Self::read_opengraph_description(project_id).await
             }
+            ProjectFieldType::ClickIsParticipation => {
+                Self::read_click_is_participation(project_id).await
+            }
+            ProjectFieldType::OpengraphImage => Self::read_opengraph_image(project_id).await,
             ProjectFieldType::IsAffiliate => Self::read_is_affiliate(project_id).await,
             ProjectFieldType::IsInaturalist => Self::read_is_inaturalist(project_id).await,
             ProjectFieldType::Welcomed => Self::read_welcomed(project_id).await,
@@ -5025,7 +5090,7 @@ impl ProjectField {
         Ok(())
     }
 
-    async fn save_tags(&self, tags: &HashSet<InsensitiveString>) -> Result<(), Error> {
+    async fn save_tags(&self, tags: &indexmap::IndexSet<InsensitiveString>) -> Result<(), Error> {
         let project_id_str = self.project_id.to_string();
 
         // Delete existing entries
@@ -5053,13 +5118,13 @@ impl ProjectField {
     async fn read_tags(project_id: Ulid) -> Result<Self, Error> {
         let project_id_str = project_id.to_string();
         let rows = sqlx::query!(
-            "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY tag",
+            "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY rowid",
             project_id_str
         )
         .fetch_all(db())
         .await?;
 
-        let tags: HashSet<InsensitiveString> = rows
+        let tags: indexmap::IndexSet<InsensitiveString> = rows
             .into_iter()
             .map(|row| InsensitiveString::from(row.tag))
             .collect();

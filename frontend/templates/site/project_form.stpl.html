@@ -1,6 +1,6 @@
 <% use crate::component::line_icon::LineIcon; %>
 <% use crate::component::floating_field::{FieldIcon, FieldKind, FieldProblems, FloatingField}; %>
-<% use crate::project::form::{FormShell, RelatedPicker, ReferenceRow, InvestigatorRow, ResourceRow, options, text_field}; %>
+<% use crate::project::form::{FormShell, RelatedList, RelatedPicker, ReferenceRow, InvestigatorRow, ResourceRow, options, text_field}; %>
 <% use crate::project::form::values::{Flag, List, RETIRED_WAYS, Text, WAYS}; %>
 <% use crate::schema::fields::{PROJECT_DIFFICULTIES, PROJECT_PROMOTION_TIMES, PROJECT_STATUSES, PROMOTE_ON_TARGET}; %>
 <% use crate::add::words::{PRESENTER_LABEL, description_help, description_hint, description_label, name_hint, presenter_help, review_note, webpage_help, webpage_label}; %>
@@ -48,6 +48,7 @@
     <% if !editing { %>
     <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &values.exchange %>">
     <% } %>
+    <% if self.restored { %><%+ crate::add::RestoredNotice %><% } %>
 
     <div class="add-area add-area-note">
       <% if !editing { %>
@@ -77,6 +78,7 @@
             <label class="pill-body">
               <span class="pill-label">Project status</span>
               <select name="status" aria-describedby="status-help">
+                <option value=""<% if values.status.is_none() { %> selected<% } %>></option>
                 <% for (answer, means) in options(PROJECT_STATUSES) { %>
                 <option value="<%= &answer %>"<% if FormShell::is(values.status, &answer) { %> selected<% } %>><%= means %></option>
                 <% } %>
@@ -148,6 +150,7 @@
             <div class="problem-holder" data-problem-holder>
               <%+ self.region %>
               <%+ FieldProblems::under(errors, "regions") %>
+              <%+ crate::component::location_picker::RegionHelp %>
             </div>
           </div>
           <div class="field-group">
@@ -250,7 +253,7 @@
     <section class="add-section" aria-labelledby="add-section-cost">
       <h2 id="add-section-cost" class="add-section-title"><%+ LineIcon::Ticket.with_class("add-section-icon") %><span>Total cost to the participant</span></h2>
       <div class="field-group">
-        <%+ FloatingField::new(FieldKind::Text, "total_expense", "Cost in US dollars", values.total_expense.as_str()).hint("e.g., 12.50").described_by("expense-help").errors(errors) %>
+        <%+ FloatingField::new(FieldKind::Decimal, "total_expense", "Cost in US dollars", values.total_expense.as_str()).hint("e.g., 12.50").described_by("expense-help").errors(errors) %>
         <p id="expense-help" class="field-help">Any fees, equipment, or other costs a participant has to pay.</p>
       </div>
     </section>
@@ -352,8 +355,8 @@
     <section class="add-section" aria-labelledby="add-section-related">
       <h2 id="add-section-related" class="add-section-title"><%+ LineIcon::Link.with_class("add-section-icon") %><span>Related projects</span></h2>
       <div class="add-stack">
-        <%+ RelatedPicker { name: "part_of", label: "Part of a larger project", help: "Place your project under the umbrella of a larger one.", picked: values.part_of.iter().collect(), single: true, not: &not } %>
-        <%+ RelatedPicker { name: "associated_projects", label: "Connected projects", help: "Shown on your project's page, so participants can find other projects connected to it.", picked: values.associated_projects.iter().collect(), single: false, not: &not } %>
+        <%+ RelatedPicker { list: RelatedList::PartOf, label: "Part of a larger project", help: "Place your project under the umbrella of a larger one.", picked: values.part_of.iter().collect(), single: true, not: &not } %>
+        <%+ RelatedPicker { list: RelatedList::AssociatedProjects, label: "Connected projects", help: "Shown on your project's page, so participants can find other projects connected to it.", picked: values.associated_projects.iter().collect(), single: false, not: &not } %>
       </div>
     </section>
 
@@ -493,13 +496,14 @@
     <div class="add-area add-area-actions">
       <%+ crate::component::floating_field::LeftToDo::default() %>
       <% if let Some(editing) = &self.editing { %>
-      <button type="submit" class="btn btn-primary add-form-submit">Save changes</button>
-      <%# Leaving with changes unsaved asks first (js/detail-form.js). %>
+      <button type="submit" class="btn btn-primary add-form-submit"><span class="form-idle">Save changes</span><span class="form-busy">Saving…</span></button>
+      <%# With changes unsaved, it reads "Discard changes", and leaves
+          without asking (js/detail-form.js). %>
       <a class="add-form-cancel" href="<%= crate::project::detail::path(&editing.slug) %>" data-discard>Back to the project</a>
       <% } else { %>
       <p id="review-note" class="field-help"><%= review_note(Described::Project) %></p>
-      <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note">Submit project for review</button>
-      <a class="add-form-cancel" href="/add">Cancel</a>
+      <button type="submit" class="btn btn-primary add-form-submit" aria-describedby="review-note"><span class="form-idle">Submit project for review</span><span class="form-busy">Submitting…</span></button>
+      <a class="add-form-cancel" href="/add" data-discard>Cancel</a>
       <% } %>
     </div>
   </form>

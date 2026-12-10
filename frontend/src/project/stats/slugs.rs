@@ -36,6 +36,15 @@ pub async fn project_slugs(req: &Request) -> Result<Vec<ProjectSlugs>, Error> {
         .collect())
 }
 
+/// Every slug project `project_id` has been known by: what its page's
+/// views and clicks are found by.
+pub async fn of_project(project_id: Ulid) -> Result<Vec<String>, Error> {
+    Ok(slug_map(entity_rows().await?)
+        .remove(&project_id)
+        .map(|project| project.slugs)
+        .unwrap_or_default())
+}
+
 /// The project each slug any project has been known by leads to: what a
 /// site path names, by [`page_slug`].
 pub async fn projects_by_slug() -> Result<HashMap<String, Ulid>, Error> {

@@ -1,5 +1,7 @@
 use anyhow::Error;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
+
+use indexmap::IndexSet;
 
 use common::{
     insensitivestring::InsensitiveString, timestring::TimeString, transaction::Immediate,
@@ -179,11 +181,12 @@ where
     .collect()
 }
 
-/// Replace the tags of the event `event_id` with `tags`, within `tx`.
+/// Replace the tags of the event `event_id` with `tags`, within `tx`, in
+/// their order, which [`read_tags`] reads them back in.
 pub async fn write_tags(
     tx: &mut Immediate,
     event_id: &str,
-    tags: &HashSet<InsensitiveString>,
+    tags: &IndexSet<InsensitiveString>,
 ) -> Result<(), Error> {
     sqlx::query!(r#"DELETE FROM event_tags WHERE event_id = ?"#, event_id)
         .execute(&mut *tx)
@@ -201,19 +204,20 @@ pub async fn write_tags(
     Ok(())
 }
 
-/// The tags of the event `event_id`.
+/// The tags of the event `event_id`, in the order they were written.
 pub async fn read_tags<'e, E: sqlx::SqliteExecutor<'e>>(
     executor: E,
     event_id: &str,
-) -> Result<HashSet<InsensitiveString>, Error> {
-    Ok(
-        sqlx::query_scalar!("SELECT tag FROM event_tags WHERE event_id = ?", event_id)
-            .fetch_all(executor)
-            .await?
-            .into_iter()
-            .map(InsensitiveString::from)
-            .collect(),
+) -> Result<IndexSet<InsensitiveString>, Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT tag FROM event_tags WHERE event_id = ? ORDER BY rowid",
+        event_id
     )
+    .fetch_all(executor)
+    .await?
+    .into_iter()
+    .map(InsensitiveString::from)
+    .collect())
 }
 
 /// Replace the dates of the event `event_id` with `instances`, within `tx`.
@@ -374,6 +378,33 @@ mod tests {
     use assert2::check;
 
     use super::*;
+
+    /// An event's tags are read back in the order they were given, as
+    /// orrery keeps them, however often they're written.
+    #[tokio::test]
+    async fn tags_keep_the_order_they_were_given() {
+        let pool = crate::test_db::database(None).await;
+        let tags = |names: &[&str]| -> IndexSet<InsensitiveString> {
+            names
+                .iter()
+                .map(|&name| InsensitiveString::from(name))
+                .collect()
+        };
+
+        for given in [&["ocean", "birds", "Animals"][..], &["zebra", "ocean"]] {
+            let mut tx = Immediate::begin(&pool).await.unwrap();
+            write_tags(&mut tx, "hike", &tags(given)).await.unwrap();
+            tx.commit().await.unwrap();
+
+            let read: Vec<String> = read_tags(&pool, "hike")
+                .await
+                .unwrap()
+                .iter()
+                .map(|tag| tag.to_string())
+                .collect();
+            check!(read == given);
+        }
+    }
 
     /// A session of an hour from `begin`.
     fn evening(begin: &str) -> session::Session {

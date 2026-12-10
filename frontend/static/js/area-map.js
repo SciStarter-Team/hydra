@@ -1,11 +1,17 @@
 // Maps of the area a project or an event covers, as the detail pages, the
-// finders and the exchange pages draw them.
+// finders and the exchange pages draw them, in orrery's look
+// (templates/components/coverage_map/script.stpl.html there).
 //
 // - `scistarter_maps.load()` fetches MapLibre the first time a map is
 //   wanted, unless the page loaded it already.
+// - `scistarter_maps.base_map(container, options)` makes the map every
+//   map here draws on, as orrery's `base_map`: its zoom buttons at the top
+//   left, zooming out to the whole world and in to a building.
 // - `scistarter_maps.area_map(container, geometry)` makes a map of an area,
 //   a GeoJSON geometry, fitted; `scistarter_maps.show_area(map, geometry)`
 //   shows another on it.
+// - `scistarter_maps.fit(map, bounds, options)` shows `bounds` on a map,
+//   no closer than a town's streets.
 // - `scistarter_maps.dot()` makes the dot that marks a place on a map, as an
 //   element for a MapLibre marker.
 //
@@ -17,7 +23,10 @@
   if (window.scistarter_maps) return;
 
   var STYLE = 'https://tiles.openfreemap.org/styles/liberty';
-  var COLOUR = '#037F9B';
+
+  // How an area is drawn, as orrery draws one (its `SHAPE`): an outline two
+  // pixels wide, over a fill a fifth as strong.
+  var SHAPE = { colour: '#47a8d4', width: 2, fill_opacity: 0.2 };
 
   // The dot marking a place, or a part of an area too small to see: Coral
   // Action ringed in white. Against the area's blue, the pair colour-blind
@@ -29,6 +38,14 @@
 
   // A part narrower and shorter than this many pixels is marked with a dot.
   var SMALL = 20;
+
+  // How far out and in a map zooms, and the closest a fit to what it shows
+  // comes (a town's streets): orrery's Leaflet zooms 1, 20 and 12. Leaflet
+  // draws MapLibre's tiles a zoom level up (leaflet-maplibre-gl), so these
+  // show the same.
+  var MIN_ZOOM = 0;
+  var MAX_ZOOM = 19;
+  var FIT_MAX_ZOOM = 11;
 
   var loading = null;
 
@@ -96,7 +113,7 @@
   // Shows `bounds` on `map`: all of it, but no closer than a town's streets,
   // however small.
   function fit(map, bounds, options) {
-    map.fitBounds(bounds, Object.assign({ padding: 30, maxZoom: 12 }, options));
+    map.fitBounds(bounds, Object.assign({ padding: 20, maxZoom: FIT_MAX_ZOOM }, options));
   }
 
   // A dot at the centre of each part of the area `map` shows that's too
@@ -120,8 +137,8 @@
   // the first time it shows one.
   function add_layers(map, data) {
     map.addSource('area', { type: 'geojson', data: data });
-    map.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': COLOUR, 'fill-opacity': 0.25 } });
-    map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': COLOUR, 'line-width': 2 } });
+    map.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': SHAPE.colour, 'fill-opacity': SHAPE.fill_opacity } });
+    map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': SHAPE.colour, 'line-width': SHAPE.width } });
 
     map.addSource('area-dots', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({
@@ -161,9 +178,25 @@
     mark_small(map);
   }
 
+  // The map every map here draws on, in `container`, with any MapLibre map
+  // `options` of its own: the zoom buttons at the top left, as orrery's
+  // Leaflet maps have theirs. MapLibre must be loaded.
+  function base_map(container, options) {
+    var map = new maplibregl.Map(Object.assign({
+      container: container,
+      style: STYLE,
+      center: [-98.5, 39.8],
+      zoom: 3,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM
+    }, options));
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+    return map;
+  }
+
   // A map in `container` of `geometry`. MapLibre must be loaded.
   function area_map(container, geometry) {
-    var map = new maplibregl.Map({ container: container, style: STYLE, center: [-98.5, 39.8], zoom: 3 });
+    var map = base_map(container);
     map.on('load', function () { show_area(map, geometry); });
     return map;
   }
@@ -185,5 +218,12 @@
     return element;
   }
 
-  window.scistarter_maps = { load: load, area_map: area_map, show_area: show_area, dot: dot };
+  window.scistarter_maps = {
+    load: load,
+    base_map: base_map,
+    area_map: area_map,
+    show_area: show_area,
+    fit: fit,
+    dot: dot
+  };
 })();

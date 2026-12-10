@@ -1,15 +1,16 @@
 use crate::error::{LogServiceError, Result};
 use common::badge::Badge;
 use common::message::log::{
-    AnalyticsQuery, AnalyticsResponse, GoUrlChartPoint, GoUrlStatsRequest, GoUrlStatsResponse,
-    GoUrlTotalsRequest, GoUrlTotalsResponse, GoUrlViewEntry, LastActiveEntry, LastActiveForRequest,
-    LastActiveForResponse, LastChange, LastChangedRequest, LastChangedResponse, PageChange,
-    ParticipationByEmailEntry, ParticipationByEmailRequest, ParticipationByEmailResponse,
-    ParticipationByUsersEntry, ParticipationByUsersRequest, ParticipationByUsersResponse,
-    ParticipationSummaryEntry, ParticipationSummaryRequest, ParticipationSummaryResponse,
-    RecentActivityItem, RecentActivityRequest, RecentActivityResponse, TopItemCount,
-    TopPerformersQuery, UserFirstParticipationEntry, UserFirstParticipationRequest,
-    UserFirstParticipationResponse, UsersActiveSinceRequest, UsersActiveSinceResponse, WeeklyCount,
+    AnalyticsQuery, AnalyticsResponse, Edit, GoUrlChartPoint, GoUrlStatsRequest,
+    GoUrlStatsResponse, GoUrlTotalsRequest, GoUrlTotalsResponse, GoUrlViewEntry, Housekeeping,
+    LastActiveEntry, LastActiveForRequest, LastActiveForResponse, LastChange, LastChangedRequest,
+    LastChangedResponse, LastEdits, LastEditsRequest, PageChange, ParticipationByEmailEntry,
+    ParticipationByEmailRequest, ParticipationByEmailResponse, ParticipationByUsersEntry,
+    ParticipationByUsersRequest, ParticipationByUsersResponse, ParticipationSummaryEntry,
+    ParticipationSummaryRequest, ParticipationSummaryResponse, RecentActivityItem,
+    RecentActivityRequest, RecentActivityResponse, TopItemCount, TopPerformersQuery,
+    UserFirstParticipationEntry, UserFirstParticipationRequest, UserFirstParticipationResponse,
+    UsersActiveSinceRequest, UsersActiveSinceResponse, WeeklyCount,
 };
 use common::timestring::TimeString;
 use datafusion::arrow::record_batch::RecordBatch;
@@ -1435,6 +1436,55 @@ pub async fn get_last_active_for(
 ///
 /// A page with no change logged is absent from the response, so the caller
 /// can tell "we have no record" from "the record says a long time ago".
+/// Who last edited `request.target`, and when: the last page change logged
+/// against it, as [`get_last_changed`] reads it, and the last housekeeping
+/// of a project.
+pub async fn get_last_edits(
+    database: Arc<Database>,
+    request: LastEditsRequest,
+) -> Result<LastEdits> {
+    let updates = PageChange::ALL
+        .iter()
+        .map(|change| lit(change.action()))
+        .collect();
+    let housekeeping = vec![lit(Housekeeping::Project.action())];
+    let target = request.target.to_string();
+
+    Ok(LastEdits {
+        update: last_edit(&database, &target, updates).await?,
+        housekeeping: last_edit(&database, &target, housekeeping).await?,
+    })
+}
+
+/// The last of the edits to `target` logged as one of `actions`.
+async fn last_edit(database: &Database, target: &str, actions: Vec<Expr>) -> Result<Option<Edit>> {
+    let batches = database
+        .context()
+        .table("activity_log_realtime")
+        .await?
+        .filter(col("action").in_list(actions, false))?
+        .filter(col("target").eq(lit(target)))?
+        .select(vec![col("when"), col("user_id")])?
+        .sort(vec![col("when").sort(false, true)])?
+        .limit(0, Some(1))?
+        .collect()
+        .await?;
+
+    for batch in batches {
+        if batch.num_rows() == 0 {
+            continue;
+        }
+        let Some(when) = string_at(batch.column(0), 0) else {
+            continue;
+        };
+        return Ok(Some(Edit {
+            when: TimeString::try_from(when)?,
+            user_id: string_at(batch.column(1), 0).and_then(|id| id.parse().ok()),
+        }));
+    }
+    Ok(None)
+}
+
 pub async fn get_last_changed(
     database: Arc<Database>,
     request: LastChangedRequest,

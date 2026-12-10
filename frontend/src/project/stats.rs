@@ -4,8 +4,9 @@
 //! its shares, what the people who clicked through to its site said they
 //! did then, its contributions, and who viewed it.
 //!
-//! The numbers come from the log service's daily snapshot
-//! (`log.project_stats`); this module turns them into what the page draws.
+//! The numbers are as of now, by UTC day, as orrery's are: the log service
+//! (`log.project_stats`) adds what has happened since its daily snapshot to
+//! the snapshot's, and this module turns them into what the page draws.
 //! Every chart is drawn here as SVG, so the page loads no charting script.
 
 pub mod chart;
@@ -19,12 +20,10 @@ use common::{
             Comparison, DayCounts, Feedback, Measure, ProjectStats, ProjectStatsRequest,
             ProjectStatsResponse, Window, WrittenReason, WrittenReasonsRequest,
         },
-        user::BasicInfo,
     },
     service::request,
     shared::db,
 };
-use futures::future::try_join_all;
 use jiff::civil::Date;
 use poem::{
     IntoResponse, Response, handler,
@@ -38,10 +37,11 @@ use ulid::Ulid;
 
 use self::chart::Series;
 use crate::{
-    component::{Component, Head, StandardLayout},
+    component::Head,
     dashboard::entity_summary,
     middleware::authorization::Authenticated,
     number::thousands,
+    profile::{PublicName, public_names},
     project::editor_nav::{EditorFrame, EditorPage, Gate, gate},
 };
 
@@ -195,8 +195,14 @@ pub async fn page(
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
 
-    let response: ProjectStatsResponse =
-        request("log.project_stats", ProjectStatsRequest { project_id }).await?;
+    let response: ProjectStatsResponse = request(
+        "log.project_stats",
+        ProjectStatsRequest {
+            project_id,
+            slugs: slugs::of_project(project_id).await?,
+        },
+    )
+    .await?;
 
     let stats = match response {
         ProjectStatsResponse::Ready(stats) => {
@@ -205,39 +211,21 @@ pub async fn page(
         ProjectStatsResponse::Pending => None,
     };
 
-    let content = EditorFrame::of(
+    EditorFrame::of(
         &slug,
         project_id,
         EditorPage::Stats,
         "Project Stats",
-        project.name.clone(),
+        project.name,
         StatsContent {
             slug: slug.clone(),
             view,
             stats,
         },
     )
-    .await;
-
-    let layout = StandardLayout::new(here, content)
-        .prepare(Some(user_info))
-        .await?;
-
-    StatsPage {
-        head: Head::default().prepare(None).await?,
-        title: format!("{} stats", project.name),
-        layout,
-    }
-    .into_response(None)
     .await
-}
-
-#[derive(TemplateOnce)]
-#[template(path = "pages/project_stats.stpl.html")]
-struct StatsPage {
-    head: <Head as Component>::Prepared,
-    title: String,
-    layout: <StandardLayout<EditorFrame<StatsContent>> as Component>::Prepared,
+    .respond(here, Head::default(), user_info)
+    .await
 }
 
 #[derive(TemplateOnce)]
@@ -245,14 +233,14 @@ struct StatsPage {
 struct StatsContent {
     slug: String,
     view: View,
-    /// `None` until the first snapshot has been built.
+    /// `None` while the log service works out the snapshot the figures
+    /// build on, which it does only when a deploy has changed what the
+    /// snapshot holds.
     stats: Option<StatsView>,
 }
 
 /// Everything the page draws.
 struct StatsView {
-    /// The last day counted, as the page names it.
-    through: String,
     all_time: Vec<Card>,
     last_month: Vec<Card>,
     days: Vec<Date>,
@@ -273,14 +261,14 @@ impl StatsView {
         is_affiliate: bool,
         view: View,
     ) -> Result<StatsView, Error> {
-        let through: Date = stats.through.parse()?;
-        let (days, daily) = last_days(&stats.days, through, view.days.count());
+        let today: Date = stats.today.parse()?;
+        let (days, daily) = last_days(&stats.days, today, view.days.count());
         let figure = |measure, window| stats.comparison(measure, window).copied();
         let contributed = figure(Measure::Contributions, Window::AllTime)
             .is_some_and(|comparison| comparison.value > 0.0);
 
         let contributions = if is_affiliate || contributed {
-            let (days, daily) = last_days(&stats.days, through, view.contributions.count());
+            let (days, daily) = last_days(&stats.days, today, view.contributions.count());
             Some(ContributionsSection {
                 cards: contribution_cards(&stats),
                 days,
@@ -291,10 +279,9 @@ impl StatsView {
         };
 
         let (written, audience) =
-            tokio::try_join!(Written::of(project_id), AudienceView::of(&stats, through))?;
+            tokio::try_join!(Written::of(project_id), AudienceView::of(&stats))?;
 
         Ok(StatsView {
-            through: through.strftime("%B %-d, %Y").to_string(),
             all_time: activity_cards(&stats, Window::AllTime),
             last_month: activity_cards(&stats, Window::Last30),
             views: daily.iter().map(|day| day.views).collect(),
@@ -310,14 +297,14 @@ impl StatsView {
     }
 }
 
-/// The `count` days ending `through`, oldest first, and the counts of each,
-/// none on a day the snapshot has no counts for.
-fn last_days(known: &[DayCounts], through: Date, count: usize) -> (Vec<Date>, Vec<DayCounts>) {
+/// The `count` days ending `today`, oldest first, and the counts of each,
+/// none on a day the log service gave no counts for.
+fn last_days(known: &[DayCounts], today: Date, count: usize) -> (Vec<Date>, Vec<DayCounts>) {
     let by_day: HashMap<&str, &DayCounts> =
         known.iter().map(|day| (day.day.as_str(), day)).collect();
     let days: Vec<Date> = (0..count as i64)
         .rev()
-        .filter_map(|back| through.checked_sub(jiff::Span::new().days(back)).ok())
+        .filter_map(|back| today.checked_sub(jiff::Span::new().days(back)).ok())
         .collect();
     let counts = days
         .iter()
@@ -508,7 +495,9 @@ impl Shares {
 
 /// A reason someone gave in their own words for not joining.
 struct Written {
+    /// RFC 3339, and as the page shows its day.
     when: String,
+    day: String,
     reason: String,
 
     /// Who gave it, as the public sees them, and their profile, if it's
@@ -530,28 +519,35 @@ impl Written {
         )
         .await?;
 
-        try_join_all(reasons.into_iter().map(|written| async move {
-            let user: BasicInfo =
-                request("user.basic_info.by_user_id", written.user_id.to_string()).await?;
-            let when = written
-                .when
-                .parse::<jiff::Timestamp>()
-                .map(|when| when.strftime("%b %-d, %Y").to_string())
-                .unwrap_or_default();
-            Ok::<_, Error>(Written {
-                when,
-                reason: written.reason,
-                name: user.display_handle().to_owned(),
-                profile: crate::profile::public_link(&user),
+        let ids: Vec<Ulid> = reasons.iter().map(|written| written.user_id).collect();
+        let names = public_names(&ids).await?;
+
+        // Those whose accounts are gone are left out, as orrery's are.
+        Ok(reasons
+            .into_iter()
+            .filter_map(|written| {
+                let PublicName { name, link } = names.get(&written.user_id)?.clone();
+                let day = written
+                    .when
+                    .parse::<jiff::Timestamp>()
+                    .map(|when| when.strftime("%b %-d, %Y").to_string())
+                    .unwrap_or_default();
+                Some(Written {
+                    when: written.when,
+                    day,
+                    reason: written.reason,
+                    name,
+                    profile: link,
+                })
             })
-        }))
-        .await
+            .collect())
     }
 }
 
-/// Who viewed the page, as of the snapshot.
+/// Who viewed the page, as the snapshot worked it out.
 struct AudienceView {
     members: i64,
+    /// The day it was worked out, as the page names it.
     day: String,
     genders: Vec<(&'static str, i64)>,
     ages: Vec<(&'static str, i64)>,
@@ -567,7 +563,7 @@ struct Elsewhere {
 }
 
 impl AudienceView {
-    async fn of(stats: &ProjectStats, through: Date) -> Result<AudienceView, Error> {
+    async fn of(stats: &ProjectStats) -> Result<AudienceView, Error> {
         let audience = &stats.audience;
         let ids: Vec<String> = audience
             .also_viewed
@@ -582,7 +578,12 @@ impl AudienceView {
 
         Ok(AudienceView {
             members: audience.members,
-            day: through.strftime("%B %-d, %Y").to_string(),
+            day: stats
+                .snapshot_built
+                .parse::<jiff::Timestamp>()?
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .strftime("%B %-d, %Y")
+                .to_string(),
             genders: audience
                 .by_gender
                 .iter()
@@ -687,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn the_days_shown_end_with_the_last_counted_and_fill_the_gaps() {
+    fn the_days_shown_end_today_and_fill_the_gaps() {
         let known = [DayCounts {
             day: "2026-11-15".to_owned(),
             views: 3,
@@ -724,8 +725,8 @@ mod tests {
                     .collect(),
             };
         let stats = ProjectStats {
-            updated: String::new(),
-            through: "2026-11-16".to_owned(),
+            today: "2026-11-16".to_owned(),
+            snapshot_built: "2026-11-16T02:00:00Z".to_owned(),
             measures: Vec::new(),
             days: Vec::new(),
             shares: vec![

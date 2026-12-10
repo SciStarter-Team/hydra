@@ -40,10 +40,12 @@ pub const STATE_HINT: &str = "e.g., Pennsylvania";
 pub const ZIP_HINT: &str = "e.g., 19103";
 pub const COUNTRY_HINT: &str = "e.g., United States";
 
-/// Reusable map-based area editor. Renders a MapLibre map plus the hidden
-/// field it keeps in sync; the `js/region-editor.js` module (loaded by
-/// `Head::with_region_editor`) wires up click-to-draw behavior. Drop this into
-/// any form that needs to capture a `regions` geometry (e.g. the project form).
+/// The area editor: a MapLibre map the area is drawn on, a search that adds
+/// civil regions to it by name (`crate::add::regions`), and the hidden field
+/// that sends what's drawn. `js/region-editor.js` (loaded by
+/// `Head::with_region_editor`) does the drawing. Drop this into any form
+/// that asks for a `regions` geometry, with [`RegionHelp`] under its
+/// problems.
 #[derive(sailfish::TemplateOnce)]
 #[template(path = "site/region_editor.stpl.html")]
 pub struct RegionEditor {
@@ -100,6 +102,11 @@ impl RegionEditor {
             .join(" ")
     }
 }
+
+/// How to draw an area on the map, under a [`RegionEditor`]'s problems.
+#[derive(sailfish::TemplateOnce, Default)]
+#[template(path = "site/region_help.stpl.html")]
+pub struct RegionHelp;
 
 /// The location section: an "in person or virtual?" mode select, a place
 /// type-ahead search backed by `/add/place-search` with the structured address
@@ -201,9 +208,13 @@ impl LocationPicker {
         self
     }
 
-    /// The place search, for an event at one place.
+    /// The place search, for an event, or a project, at one place.
     fn place_search(&self) -> PlaceSearch {
-        PlaceSearch::new("Add a place or address", self.place.clone(), &self.errors)
+        let label = match self.for_event {
+            true => "Event location",
+            false => "Project location",
+        };
+        PlaceSearch::new(label, self.place.clone(), &self.errors)
     }
 }
 

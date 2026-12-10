@@ -615,11 +615,13 @@ pub struct ProjectLikesResponse {
     pub liked: bool,
 }
 
-/// Set a user's like state on a project. Returns the updated count and state.
+/// Set a user's like state on a project, or with no user, add a like from
+/// someone signed out, as orrery takes one: each is a like of its own, and
+/// can't be taken back. Returns the updated count and state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RatingSetRequest {
     pub project_id: String,
-    pub user_id: String,
+    pub user_id: Option<String>,
     pub liked: bool,
 }
 
@@ -704,13 +706,26 @@ pub struct ReviewersByProjectsResponse {
     pub user_ids: Vec<String>,
 }
 
-/// Create or update a user's review of a project. Returns the stored entry.
+/// Create or update a user's review of a project, which replaces any they
+/// wrote before, private or not as they say this time. Returns the stored
+/// entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReviewSetRequest {
     pub project_id: String,
     pub user_id: String,
     pub text: String,
+    /// Whether the review is kept from readers: stored, but not shown.
     pub private: bool,
+}
+
+/// Whether a user's review of a project is kept private
+/// (`log.review_kept_private`): what their next one, which replaces it, is
+/// unless they say otherwise. The answer is a bare `bool`, false when
+/// they've written none.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReviewKeptPrivateRequest {
+    pub project_id: String,
+    pub user_id: String,
 }
 
 /// An update to a page, as the activity log records it.
@@ -837,6 +852,29 @@ pub struct LastChangedResponse {
 pub struct LastChange {
     pub target: Ulid,
     pub when: TimeString,
+}
+
+/// Ask who last edited a project and when (`log.last_edits`), as staff are
+/// told on its page: its own people's last update, and staff's last upkeep.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LastEditsRequest {
+    pub target: Ulid,
+}
+
+/// The last edits to a project: the last [`PageChange`] logged against it,
+/// and the last [`Housekeeping::Project`]. Each is `None` when there's none.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LastEdits {
+    pub update: Option<Edit>,
+    pub housekeeping: Option<Edit>,
+}
+
+/// An edit, as the log has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edit {
+    pub when: TimeString,
+    /// Who made it, when the log knows.
+    pub user_id: Option<Ulid>,
 }
 
 /// Request the recent edit log for a project or event (staff view).

@@ -1,0 +1,13 @@
+<%# One area's "View map…" toggle (`CoverageMap`), as orrery's
+    templates/components/coverage_map/toggle.stpl.html has it: the map, shown
+    in its place and hidden again by coverage-map.js, which fetches MapLibre
+    the first time it's shown (area-map.js). %>
+<p>
+  <a href="#coverage-map<%= self.key %>" id="coverage-map-toggle<%= self.key %>" role="button" aria-expanded="false" aria-controls="coverage-map<%= self.key %>" data-coverage-map="coverage-geojson<%= self.key %>">View map&hellip;</a>
+</p>
+<div class="ss-map reset-exempt" id="coverage-map<%= self.key %>" hidden>
+  <div class="display"></div>
+</div>
+<script id="coverage-geojson<%= self.key %>" type="application/json"><%- self.geojson.replace("</", "<\\/") %></script>
+<script src="/-static/js/area-map.js" defer></script>
+<script src="/-static/js/coverage-map.js" defer></script>

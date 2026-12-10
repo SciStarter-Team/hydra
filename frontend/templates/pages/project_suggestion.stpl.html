@@ -1,0 +1,27 @@
+<%# The form that suggests an edit, or what came of sending one
+    (`SuggestionForm`), as orrery's templates/project/suggestion.stpl.html
+    has it. %>
+<% use crate::component::detail_page::project::SUGGESTION_PROMPT; %>
+<div id="project-suggestion-form">
+  <% match &self.outcome { Some(Ok(())) => { %>
+  <p role="status">Thank you. Staff will review your suggestion.</p>
+  <p><button type="button" class="project__button" data-close-dialog>Close</button></p>
+  <% } _ => { %>
+  <form hx-post="/-detail/<%= self.target_id.to_string() %>/suggestion" hx-target="#project-suggestion-form" hx-swap="outerHTML" class="project__form">
+    <p>Type your suggested edit or addition below. Staff will review.</p>
+    <label for="project-suggestion-name">Your Name</label>
+    <input type="text" name="name" id="project-suggestion-name" value="<%= &self.name %>">
+    <label for="project-suggestion-email">Your Email</label>
+    <input type="email" name="email" id="project-suggestion-email" value="<%= &self.email %>">
+    <label for="project-suggestion-text"><%= SUGGESTION_PROMPT %></label>
+    <textarea name="text" id="project-suggestion-text" rows="6" required></textarea>
+    <% if let Some(Err(problem)) = &self.outcome { %>
+    <p class="project__problem" role="alert"><%= problem %></p>
+    <% } %>
+    <p class="project__form-actions">
+      <button type="button" class="detail__link-action" data-close-dialog>Cancel</button>
+      <button type="submit" class="project__button">Send</button>
+    </p>
+  </form>
+  <% } } %>
+</div>

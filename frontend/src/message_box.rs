@@ -6,19 +6,20 @@
 //!
 //! A box is its owner's personal forum, and a conversation a topic in it or
 //! in its correspondent's ([`common::message::forum::BoxFolder`]), so a row
-//! is a conversation rather than a message, as orrery's is. The tab is a
-//! project's, under its address and framed by its tabs; an event's has the
-//! same pages under its own address, without them.
+//! is a conversation rather than a message, as orrery's is. A folder lists
+//! them a page at a time, where orrery lists all of a folder's messages at
+//! once. The tab is a project's, under its address and framed by its tabs; an event's has
+//! the same pages under its own address, without them.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Error;
 use common::{
     message::{
         forum::{
-            BoxConversation, BoxFolder, BoxFolderQuery, BoxFolderResponse, MarkMessageRead,
-            PostInfo, PostListQuery, RECENT_DAYS, ReplyToMessage, ReplyToMessageResponse,
-            TopicInfo,
+            BoxConversation, BoxFolder, BoxFolderQuery, BoxFolderResponse, Delivery,
+            MarkMessageRead, PostInfo, PostListQuery, RECENT_DAYS, ReplyToMessage,
+            ReplyToMessageResponse, TopicInfo,
         },
         user::BasicInfo,
     },
@@ -42,14 +43,16 @@ use crate::{
     dashboard::entity_summary,
     entity::EntityKind,
     middleware::authorization::Authenticated,
+    profile::{PublicName, public_names},
     project::editor_nav::{EditorFrame, EditorPage, Gate, gate_kind},
 };
 
 /// How many conversations a folder lists to a page.
 const PAGE_SIZE: u32 = 50;
 
-/// How many messages of a conversation are fetched at once.
-const POSTS_AT_ONCE: i64 = 200;
+/// How many messages of a conversation are asked for at once: as many as
+/// forum-service gives at once.
+const POSTS_AT_ONCE: i64 = 100;
 
 /// The lists a box's conversations are in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,6 +194,8 @@ pub fn conversation_path(kind: EntityKind, slug: &str, topic_id: Ulid) -> String
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Listing {
+    /// Every one; otherwise those of the last [`RECENT_DAYS`] days, and
+    /// those received and unread.
     older: bool,
 
     /// From 1.
@@ -204,7 +209,8 @@ impl Listing {
         self.page.unwrap_or(1).max(1) - 1
     }
 
-    /// Where the page `index` (from 0) of `folder` is, as listed.
+    /// Where the page `index` (from 0) of the folder at `base` is, as
+    /// listed.
     fn url(&self, base: &str, index: u32) -> String {
         let mut query = url::form_urlencoded::Serializer::new(String::new());
         if self.older {
@@ -220,16 +226,24 @@ impl Listing {
             format!("{base}?{query}")
         }
     }
+
+    /// Every conversation, from the first page.
+    fn older() -> Listing {
+        Listing {
+            older: true,
+            page: None,
+        }
+    }
 }
 
-/// A folder's conversations, the latest first.
+/// A folder's conversations, the latest first, each with its correspondent.
 #[derive(TemplateOnce)]
 #[template(path = "pages/message_box_list.stpl.html")]
 struct FolderList {
     owner: Owner,
     folder: Folder,
     listing: Listing,
-    conversations: Vec<BoxConversation>,
+    conversations: Vec<(BoxConversation, Correspondent)>,
     more: bool,
     unread: i64,
 }
@@ -246,6 +260,7 @@ async fn list(
         Ok(found) => found,
         Err(response) => return Ok(response),
     };
+
     let found: BoxFolderResponse = request(
         "forum.messaging.folder",
         BoxFolderQuery {
@@ -257,11 +272,29 @@ async fn list(
         },
     )
     .await?;
+    let conversations = found.conversations;
+
+    let ids: Vec<Ulid> = conversations
+        .iter()
+        .map(|conversation| conversation.correspondent_id)
+        .collect();
+    let correspondents = Correspondent::all(&ids).await?;
+    let conversations = conversations
+        .into_iter()
+        .map(|conversation| {
+            let correspondent = correspondents
+                .get(&conversation.correspondent_id)
+                .cloned()
+                .unwrap_or_else(Correspondent::deleted);
+            (conversation, correspondent)
+        })
+        .collect();
+
     let list = FolderList {
         owner: owner.clone(),
         folder,
         listing,
-        conversations: found.conversations,
+        conversations,
         more: found.more,
         unread: found.unread,
     };
@@ -271,38 +304,64 @@ async fn list(
 /// Someone a box writes to and hears from, as a conversation names them:
 /// an account by its public name, linked to its profile if that's public;
 /// a project or an event by its name, linked to its page.
+#[derive(Clone)]
 struct Correspondent {
     name: String,
     link: Option<String>,
 }
 
+/// What a correspondent whose account is gone is called.
+const DELETED: &str = "A deleted account";
+
 impl Correspondent {
-    async fn of(id: Ulid) -> Result<Correspondent, Error> {
-        if let Ok(user) = request::<BasicInfo>("user.basic_info.by_user_id", id.to_string()).await {
-            return Ok(Correspondent {
-                name: user.display_handle().to_owned(),
-                link: crate::profile::public_link(&user),
-            });
-        }
-        if let Some(entity) = entity_summary::lookup_batch(&[id.to_string()])
+    /// Each of `ids` that is an account, a project or an event.
+    async fn all(ids: &[Ulid]) -> Result<HashMap<Ulid, Correspondent>, Error> {
+        let mut found: HashMap<Ulid, Correspondent> = public_names(ids)
             .await?
             .into_iter()
-            .next()
-        {
-            return Ok(Correspondent {
-                link: Some(entity_summary::entity_link(&entity)),
-                name: entity.name,
-            });
+            .map(|(id, PublicName { name, link })| (id, Correspondent { name, link }))
+            .collect();
+        let others: Vec<String> = ids
+            .iter()
+            .filter(|id| !found.contains_key(id))
+            .map(Ulid::to_string)
+            .collect();
+        for entity in entity_summary::lookup_batch(&others).await? {
+            found.insert(
+                entity.id,
+                Correspondent {
+                    link: Some(entity_summary::entity_link(&entity)),
+                    name: entity.name,
+                },
+            );
         }
-        Ok(Correspondent {
+        Ok(found)
+    }
+
+    async fn of(id: Ulid) -> Result<Correspondent, Error> {
+        Ok(Correspondent::all(&[id])
+            .await?
+            .remove(&id)
+            .unwrap_or_else(Correspondent::deleted))
+    }
+
+    fn deleted() -> Correspondent {
+        Correspondent {
             name: DELETED.to_owned(),
             link: None,
-        })
+        }
     }
 }
 
-/// What a correspondent whose account is gone is called.
-const DELETED: &str = "A deleted account";
+/// How a message stands with review, for the box that sent it, when it
+/// hasn't simply been delivered, as orrery notes it.
+fn review_note(delivery: Delivery) -> Option<&'static str> {
+    match delivery {
+        Delivery::Delivered => None,
+        Delivery::Pending => Some("Awaiting review"),
+        Delivery::Refused => Some("Not delivered"),
+    }
+}
 
 /// A conversation in full, and the reply to it.
 #[derive(TemplateOnce)]
@@ -321,13 +380,17 @@ struct Shown {
     from_box: bool,
     from: String,
     when: String,
-    pending: bool,
+
+    /// How it stands with review, if the box sent it and it hasn't simply
+    /// been delivered.
+    note: Option<&'static str>,
     body: String,
 }
 
 /// The conversation `topic_id` of `owner`'s box, its correspondent, and its
-/// messages as the box sees them, oldest first; `None` if it isn't one of
-/// the box's.
+/// messages as the box sees them, oldest first: those the box sent that
+/// wait for review or that review refused among them; `None` if it isn't
+/// one of the box's.
 async fn conversation_of(
     owner: &Owner,
     topic_id: Ulid,
@@ -354,14 +417,14 @@ async fn conversation_of(
                 limit: Some(POSTS_AT_ONCE),
                 offset: Some(posts.len() as i64),
                 viewer_id: Some(owner.id),
+                with_refused: true,
             },
         )
         .await?;
-        let last = (page.len() as i64) < POSTS_AT_ONCE;
-        posts.extend(page);
-        if last {
+        if page.is_empty() {
             break;
         }
+        posts.extend(page);
     }
     if posts.is_empty() {
         return Ok(None);
@@ -426,7 +489,11 @@ async fn read(
                     correspondent.name.clone()
                 },
                 when: post.created_at.to_string(),
-                pending: !post.approved,
+                note: if from_box {
+                    review_note(post.delivery())
+                } else {
+                    None
+                },
                 body: crate::rich_text::text_html(post.content.trim()),
             }
         })
@@ -483,7 +550,7 @@ async fn answer(
                 },
             )
             .await?;
-            Ok("Your reply has been sent.".to_owned())
+            Ok("Your message has been sent.".to_owned())
         }
     };
 
@@ -598,12 +665,16 @@ mod tests {
     fn a_listing_keeps_whether_its_older_through_its_pages() {
         let base = "/projects/x/messages";
         check!(Listing::default().url(base, 0) == base);
-        let older = Listing {
-            older: true,
-            page: None,
-        };
-        check!(older.url(base, 0) == "/projects/x/messages?older=true");
-        check!(older.url(base, 2) == "/projects/x/messages?older=true&page=3");
+        check!(Listing::older().url(base, 0) == "/projects/x/messages?older=true");
+        check!(Listing::older().url(base, 2) == "/projects/x/messages?older=true&page=3");
+        check!(Listing::default().url(base, 1) == "/projects/x/messages?page=2");
+    }
+
+    #[test]
+    fn what_the_box_sent_is_noted_as_orrery_notes_it() {
+        check!(review_note(Delivery::Delivered) == None);
+        check!(review_note(Delivery::Pending) == Some("Awaiting review"));
+        check!(review_note(Delivery::Refused) == Some("Not delivered"));
     }
 
     #[test]

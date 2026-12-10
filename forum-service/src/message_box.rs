@@ -4,38 +4,34 @@
 //!
 //! A row is a conversation with one correspondent, dated by the latest
 //! message in the folder's direction. The messages are read from the
-//! `direct_messages` view, the one account of who sent what to whom, so a
-//! folder shows only what was sent: delivered, when received; not refused,
-//! when sent.
+//! `direct_messages` view, the one account of who sent what to whom: a
+//! folder of what was received shows only what was delivered; one of what
+//! was sent shows everything sent, waiting for review and refused too, as
+//! orrery's Sent does, but what was removed once delivered. The reader
+//! names the correspondents.
 
 use anyhow::Result;
 use async_nats::service::Request;
 use common::{
-    message::forum::{BoxConversation, BoxFolder, BoxFolderQuery, BoxFolderResponse, RECENT_DAYS},
+    message::forum::{
+        BOX_FOLDER_PAGE, BoxConversation, BoxFolder, BoxFolderQuery, BoxFolderResponse, Delivery,
+        RECENT_DAYS,
+    },
     shared::db,
 };
 use jiff::{Timestamp, ToSpan};
 use sqlx::SqlitePool;
 
-use crate::messaging::{NameAudience, resolve_participant_name};
-
-/// The most conversations a page lists.
-const MOST: u32 = 100;
-
 pub async fn folder(req: &Request) -> Result<BoxFolderResponse> {
     let query: BoxFolderQuery = flexbuffers::from_slice(&req.message.payload)?;
     let page = folder_page(db(), &query, Timestamp::now()).await?;
 
-    let mut conversations = Vec::with_capacity(page.rows.len());
-    for row in page.rows {
-        let correspondent_name =
-            resolve_participant_name(&row.correspondent, NameAudience::Correspondent).await;
-        if let Some(conversation) = row.conversation(correspondent_name) {
-            conversations.push(conversation);
-        }
-    }
     Ok(BoxFolderResponse {
-        conversations,
+        conversations: page
+            .rows
+            .into_iter()
+            .filter_map(FolderRow::conversation)
+            .collect(),
         more: page.more,
         unread: page.unread,
     })
@@ -47,19 +43,21 @@ struct FolderRow {
     subject: String,
     when: String,
     seen: bool,
-    pending: bool,
+
+    /// The latest message's post's.
+    approved: bool,
+    deleted: bool,
 }
 
 impl FolderRow {
-    fn conversation(self, correspondent_name: Option<String>) -> Option<BoxConversation> {
+    fn conversation(self) -> Option<BoxConversation> {
         Some(BoxConversation {
             topic_id: self.topic_id.parse().ok()?,
             correspondent_id: self.correspondent.parse().ok()?,
-            correspondent_name,
             subject: self.subject,
             when: self.when,
             seen: self.seen,
-            pending: self.pending,
+            delivery: Delivery::of(self.approved, self.deleted),
         })
     }
 }
@@ -78,14 +76,14 @@ async fn folder_page(
 ) -> Result<FolderPage> {
     let box_id = query.box_id.to_string();
     let since = (now - (RECENT_DAYS * 24).hours()).to_string();
-    let limit = i64::from(query.limit.min(MOST));
+    let limit = i64::from(query.limit.min(BOX_FOLDER_PAGE));
     let fetch = limit + 1;
     let offset = i64::from(query.offset);
 
     // Each row is grouped from a conversation's messages to or from one
-    // correspondent. In the Sent folder, `pending` is read bare beside the
-    // MAX: SQLite takes such a column from the row holding the maximum, so
-    // it is the latest message's.
+    // correspondent. In the Sent folder, `approved` and `deleted` are read
+    // bare beside the MAX: SQLite takes such a column from the row holding
+    // the maximum, so they are the latest message's.
     let mut rows = match query.folder {
         BoxFolder::Received => {
             sqlx::query_as!(
@@ -95,7 +93,8 @@ async fn folder_page(
                           t."title" AS "subject!: String",
                           MAX(p."created_at") AS "when!: String",
                           COALESCE(ms."seen", 0) <> 0 AS "seen!: bool",
-                          FALSE AS "pending!: bool"
+                          TRUE AS "approved!: bool",
+                          FALSE AS "deleted!: bool"
                    FROM "direct_messages" m
                    JOIN "posts" p ON p."post_id" = m."post_id"
                    JOIN "topics" t ON t."topic_id" = m."topic_id"
@@ -124,11 +123,13 @@ async fn folder_page(
                           t."title" AS "subject!: String",
                           MAX(p."created_at") AS "when!: String",
                           TRUE AS "seen!: bool",
-                          NOT m."delivered" AS "pending!: bool"
+                          p."approved" <> 0 AS "approved!: bool",
+                          p."is_deleted" <> 0 AS "deleted!: bool"
                    FROM "direct_messages" m
                    JOIN "posts" p ON p."post_id" = m."post_id"
                    JOIN "topics" t ON t."topic_id" = m."topic_id"
-                   WHERE m."sender_id" = ?1 AND p."is_deleted" = 0 AND t."is_deleted" = 0
+                   WHERE m."sender_id" = ?1 AND (p."is_deleted" = 0 OR p."approved" = 0)
+                     AND t."is_deleted" = 0
                    GROUP BY m."topic_id", m."recipient_id"
                    HAVING ?2 OR unixepoch(MAX(p."created_at")) >= unixepoch(?3)
                    ORDER BY unixepoch(MAX(p."created_at")) DESC, m."topic_id" DESC
@@ -266,7 +267,7 @@ mod tests {
         let pool = migrated().await;
         // Ada wrote to the project, which answered; Bea's message to it waits
         // for review; the project wrote to Bea first in another, and one of
-        // its messages there was refused.
+        // its messages there was removed once delivered.
         let asked = conversation(&pool, PROJECT, ADA, "A question").await;
         message(&pool, &asked, ADA, "2026-12-01T00:00:00Z", true, false).await;
         message(&pool, &asked, PROJECT, "2026-12-02T00:00:00Z", true, false).await;
@@ -349,7 +350,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sent_conversation_waits_for_review_when_its_latest_message_does() {
+    async fn a_sent_conversation_stands_with_review_as_its_latest_message_does() {
         let pool = migrated().await;
         let first = conversation(&pool, ADA, PROJECT, "Waiting").await;
         message(&pool, &first, PROJECT, "2026-12-01T00:00:00Z", true, false).await;
@@ -365,16 +366,26 @@ mod tests {
         )
         .await;
         message(&pool, &second, PROJECT, "2026-12-01T00:00:00Z", true, false).await;
+        let third = conversation(&pool, PROJECT, ADA, "Refused").await;
+        message(&pool, &third, PROJECT, "2026-11-29T00:00:00Z", false, true).await;
 
         let page = folder_page(&pool, &query(BoxFolder::Sent, true), now())
             .await
             .unwrap();
-        let pending: Vec<(&str, bool)> = page
+        let delivery: Vec<(String, Delivery)> = page
             .rows
-            .iter()
-            .map(|row| (row.subject.as_str(), row.pending))
+            .into_iter()
+            .filter_map(FolderRow::conversation)
+            .map(|conversation| (conversation.subject, conversation.delivery))
             .collect();
-        check!(pending == [("Waiting", true), ("Delivered", false)]);
+        check!(
+            delivery
+                == [
+                    ("Waiting".to_owned(), Delivery::Pending),
+                    ("Delivered".to_owned(), Delivery::Delivered),
+                    ("Refused".to_owned(), Delivery::Refused),
+                ]
+        );
     }
 
     #[tokio::test]

@@ -111,6 +111,41 @@ fn ranking_runs_popularity_location_phrase_then_the_requested_sort() {
 }
 
 #[test]
+fn best_match_ranks_the_name_that_is_the_phrase_then_the_most_joined() {
+    let bird = FinderQuery {
+        phrase: "bird".into(),
+        sort: Sort::Phrase,
+        ..FinderQuery::default()
+    };
+    check!(bird.usual_sort() == Sort::Phrase);
+    check!(bird.ranks() == vec![Rank::ExactName, Rank::Phrase, Rank::Requested(Sort::Phrase)]);
+    check!(bird.params() == vec![("phrase", "bird".to_owned())]);
+
+    // Newest first, asked for, says so.
+    let newest = FinderQuery {
+        sort: Sort::UpdatedDescending,
+        ..bird.clone()
+    };
+    check!(
+        newest.params()
+            == vec![
+                ("phrase", "bird".to_owned()),
+                ("ordering", "-updated".to_owned())
+            ]
+    );
+
+    // With no phrase to match, best match is newest first.
+    let nothing = FinderQuery {
+        sort: Sort::Phrase,
+        ..FinderQuery::default()
+    };
+    check!(nothing.usual_sort() == Sort::UpdatedDescending);
+    check!(nothing.sort_meant() == Sort::UpdatedDescending);
+    check!(nothing.ranks() == vec![Rank::Requested(Sort::UpdatedDescending)]);
+    check!(nothing.params().is_empty());
+}
+
+#[test]
 fn a_state_wins_over_a_point() {
     let query = FinderQuery {
         location: "New Jersey, USA".into(),
@@ -426,6 +461,105 @@ async fn names_holding_the_phrase_come_first() {
         ..FinderQuery::default()
     };
     check!(found(&pool, &query).await == ["b-named"]);
+}
+
+/// Best match: the name that is the phrase, whatever its case and spacing;
+/// then the other names it's in; then what more people have joined; then
+/// the most recently changed.
+#[tokio::test]
+async fn best_match_puts_the_name_itself_first_then_the_most_joined() {
+    let pool = database(None).await;
+
+    add_project(
+        &pool,
+        "a-mention",
+        "Garden survey",
+        "description = 'bird walks'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "b-count",
+        "Backyard Bird Count",
+        "created = '2020-01-01T00:00:00Z'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "c-walk",
+        "Bird walk",
+        "created = '2025-01-01T00:00:00Z'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "d-joined",
+        "Bird Blitz",
+        "created = '2019-01-01T00:00:00Z'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "e-itself",
+        " BIRD ",
+        "created = '2018-01-01T00:00:00Z'",
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO lazy_cache (cache_key, value, updated_at) \
+         VALUES ('join_counts', '{\"d-joined\": 40, \"b-count\": 7, \"a-mention\": 99}', \
+                 '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let best = FinderQuery {
+        phrase: "  bird ".into(),
+        sort: Sort::Phrase,
+        ..FinderQuery::default()
+    };
+    check!(found(&pool, &best).await == ["e-itself", "d-joined", "b-count", "c-walk", "a-mention"]);
+
+    // Without the counts, what they'd rank ties, and the newest comes first.
+    sqlx::query("DELETE FROM lazy_cache")
+        .execute(&pool)
+        .await
+        .unwrap();
+    check!(found(&pool, &best).await == ["e-itself", "c-walk", "b-count", "d-joined", "a-mention"]);
+
+    // Newest first ranks the names holding the phrase first, but not the
+    // name itself.
+    let newest = FinderQuery {
+        sort: Sort::UpdatedDescending,
+        ..best
+    };
+    check!(
+        found(&pool, &newest).await == ["c-walk", "b-count", "d-joined", "e-itself", "a-mention"]
+    );
+}
+
+/// As orrery's: a project is found by where it came from; an event isn't
+/// found by where it's held, which "Where" narrows by instead.
+#[tokio::test]
+async fn origins_are_searched_and_event_places_are_not() {
+    let pool = database(None).await;
+
+    add_project(&pool, "survey", "Garden survey", "origin = 'Anecdata.org'").await;
+    add_event(
+        &pool,
+        "walk",
+        "Morning walk",
+        3,
+        "location_name = 'Anecdata Park'",
+    )
+    .await;
+
+    let query = FinderQuery {
+        phrase: "anecdata".into(),
+        ..FinderQuery::default()
+    };
+    check!(found(&pool, &query).await == ["survey"]);
 }
 
 #[tokio::test]

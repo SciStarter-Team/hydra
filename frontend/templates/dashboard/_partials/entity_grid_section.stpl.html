@@ -7,7 +7,7 @@
         <li class="ss-card overflow-hidden flex flex-col">
             <% if let Some(image) = &entity.image { %>
             <a href="<%= entity.link %>" class="ss-entity-thumb">
-                <img src="<%= image %>" alt="" />
+                <img src="<%= crate::thumbnail::shown(image) %>" alt="" />
             </a>
             <% } %>
             <div class="p-4 flex-1 flex flex-col">

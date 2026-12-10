@@ -3,20 +3,19 @@
     (templates/project/platform.stpl.html there), replaced in place as they
     go. Once they're connected, the panel's button starts them on the
     project, so the block doesn't. %>
-<% use crate::component::detail_page::{PlatformAccountForm, PlatformAccountOutcome, PlatformAccountStep}; %>
+<% use crate::component::detail_page::{PlatformAccountOutcome, PlatformAccountStep}; %>
 <% use crate::project::linked_platform::{PlatformCopy, UnknownAccount}; %>
 <% let label = self.platform.label(); %>
 <% let contribution = self.platform.contribution(); %>
 <% let endpoint = format!("/-detail/{}/platform-account", self.target_id); %>
 <% let step = self.step(); %>
-<div class="project__platform" id="platform-account">
+<div class="project__platform" id="project-platform">
   <% match step { PlatformAccountStep::Connected { username } => { %>
-  <%# Connecting swaps the input away; focusing the line, rather than leaving
-      focus on <body>, has screen readers announce the success. %>
+  <%# Just connected, the news takes the focus, so a screen reader says it. %>
   <p class="project__connected"<% if self.outcome == PlatformAccountOutcome::Saved { %> tabindex="-1" autofocus<% } %>>&#10003; You&rsquo;re connected and ready!</p>
   <p>
     <%= label %> account: <strong><%= username %></strong> &middot;
-    <button type="button" class="project__inline-button" hx-get="<%= &endpoint %>?change=true" hx-target="#platform-account" hx-swap="outerHTML">Change<span class="sr-only"> <%= label %> username</span></button>
+    <button type="button" class="project__inline-button" hx-get="<%= &endpoint %>?change=true" hx-target="#project-platform" hx-swap="outerHTML">Change<span class="sr-only"> <%= label %> username</span></button>
   </p>
   <p>New <%= contribution %>s appear on your <a href="/dashboard">Dashboard</a> within 24 hours.</p>
   <% } step => { %>
@@ -34,24 +33,26 @@
     <li>Enter your <%= label %> username</li>
   </ol>
   <% if let PlatformAccountStep::Naming { value, keep } = step { %>
-  <form hx-post="<%= &endpoint %>" hx-target="#platform-account" hx-swap="outerHTML" class="project__connect">
-    <label for="platform-username" class="sr-only">Enter your <%= label %> username</label>
-    <input id="platform-username" name="username" type="text" value="<%= value %>" placeholder="Enter your <%= label %> username" autocomplete="off" spellcheck="false" data-saved="<%= keep.unwrap_or_default() %>"
-           hx-on:input="var v = this.value.trim(); this.form.querySelector('[type=submit]').disabled = !v || v === this.dataset.saved;">
-    <button type="submit" class="project__button"<% if PlatformAccountForm::submits_nothing(value, keep) { %> disabled<% } %>>Connect My Account</button>
+  <form hx-post="<%= &endpoint %>" hx-target="#project-platform" hx-swap="outerHTML" class="project__connect">
+    <label for="project-platform-username" class="sr-only">Enter your <%= label %> username</label>
+    <input type="text" name="username" id="project-platform-username" placeholder="Enter your <%= label %> username" value="<%= value %>" autocomplete="username">
+    <button type="submit" class="project__button">Connect My Account</button>
   </form>
   <% if self.outcome == PlatformAccountOutcome::Blank { %>
-  <p class="project__problem" role="alert">Please enter your <%= label %> username.</p>
+  <p class="project__problem" role="alert">Please enter your <%= label %> username</p>
+  <% } %>
+  <% if let PlatformAccountOutcome::AlreadyConnected(typed) = &self.outcome { %>
+  <p class="project__problem" role="alert"><%= typed %> is already connected</p>
   <% } %>
   <% if let PlatformAccountOutcome::Unknown(typed) = &self.outcome { %>
-  <p class="project__problem" role="alert"><%+ UnknownAccount { platform: self.platform, username: typed } %></p>
+  <p class="project__problem" role="alert"><%+ UnknownAccount { platform: self.platform, username: typed } %><% if let Some(hint) = self.platform.username_hint() { %> <%= hint %><% } %></p>
   <% } %>
   <% if let Some(hint) = self.platform.username_hint() { %>
   <p class="detail__note"><%= hint %></p>
   <% } %>
   <p class="detail__note">Only <%= contribution %>s <%= self.platform.contributed() %> after connecting can be credited.</p>
   <% if let Some(saved) = keep { %>
-  <p><button type="button" class="project__inline-button" hx-get="<%= &endpoint %>" hx-target="#platform-account" hx-swap="outerHTML">Keep <%= saved %></button></p>
+  <p><button type="button" class="project__inline-button" hx-get="<%= &endpoint %>" hx-target="#project-platform" hx-swap="outerHTML">Keep <%= saved %></button></p>
   <% } %>
   <% } %>
   <% if !changing { %>

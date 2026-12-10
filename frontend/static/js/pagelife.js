@@ -8,8 +8,10 @@
 // and lets the link navigate directly, so links stay plain hrefs and the server
 // never has to rewrite them. Links opt out with `data-no-track` (e.g. social
 // share-intent links, which are recorded as shares, not clickthroughs). A
-// project's Visit button carries `data-visit`, which marks its click as a visit
-// to the project.
+// link marked `data-visit`, or inside something marked so, is a visit to the
+// project whose page it's on, as orrery counts one: a project's Visit button,
+// and every link in what the project wrote of itself (its description and how
+// to get started), the site's own links among them.
 (function () {
   document.addEventListener(
     "click",
@@ -23,8 +25,11 @@
       var url = anchor.href;
       if (!/^https?:\/\//i.test(url)) return;
 
-      // Same-origin links are navigations, not outbound clickthroughs.
-      if (url === location.origin || url.indexOf(location.origin + "/") === 0) return;
+      var visit = anchor.closest("[data-visit]") !== null;
+
+      // Same-origin links are navigations, not outbound clickthroughs, unless
+      // following one is a visit.
+      if (!visit && (url === location.origin || url.indexOf(location.origin + "/") === 0)) return;
 
       if (!navigator.sendBeacon) return;
       try {
@@ -35,7 +40,7 @@
               JSON.stringify({
                 to_url: url,
                 from_path: location.pathname,
-                visit: anchor.hasAttribute("data-visit"),
+                visit: visit,
               }),
             ],
             { type: "application/json" }

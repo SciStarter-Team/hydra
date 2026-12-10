@@ -97,7 +97,7 @@ pub fn project(project: &ProjectDetail, reviews: &[ReviewForDisplay]) -> Value {
             .map(|review| {
                 let mut described = json!({
                     "@type": "Review",
-                    "author": {"@type": "Person", "name": review.user_handle},
+                    "author": {"@type": "Person", "name": review.author},
                     "reviewBody": review.text.trim(),
                 });
                 if let Ok(when) = review.when.parse::<Timestamp>() {
@@ -127,7 +127,8 @@ mod tests {
     fn a_project_is_a_research_project() {
         let reviews = vec![ReviewForDisplay {
             user_id: ulid::Ulid::nil().to_string(),
-            user_handle: "stargazer".into(),
+            author: "stargazer".into(),
+            public: true,
             user_image: String::new(),
             text: "A very useful project.".into(),
             when: TimeString::from(at("2026-11-11T12:00:00Z")),

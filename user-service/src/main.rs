@@ -50,6 +50,7 @@ pub mod sessions;
 pub mod signup_tag_grants;
 pub mod solar_system_ambassadors;
 pub mod stats;
+pub mod suggestions;
 pub mod sync;
 pub mod user_matching;
 pub mod user_sets;
@@ -3508,6 +3509,7 @@ async fn main() {
     let _signup_tag_grants_sync_task = spawn(signup_tag_grants_synchronize());
     let _solar_system_ambassadors_sync_task = spawn(solar_system_ambassadors_synchronize());
     let _forms_sync_task = spawn(forms::mirror::synchronize());
+    let _suggestions_sync_task = spawn(suggestions::mirror::synchronize());
 
     let _constant_contact_task = spawn(constant_contact::sweep_periodically());
 
@@ -3549,6 +3551,7 @@ async fn main() {
         "display_info_batch",
         users::user_display_info_batch
     ));
+    toplevel.spawn(handler!(user_info, "review_authors", users::review_authors));
 
     let stats = service.group("user.stats");
     toplevel.spawn(handler!(stats, "total_count", stats::total_count));
@@ -3724,18 +3727,26 @@ async fn main() {
         "count_by_projects",
         project_joins::count_by_projects
     ));
+    toplevel.spawn(handler!(joins, "count_all", project_joins::count_all));
 
     // The parts of each project's stats held here, for the log service's
-    // daily snapshot.
+    // daily snapshot, and one project's as they stand.
     toplevel.spawn(handler!(stats, "joins", project_stats::joins));
     toplevel.spawn(handler!(stats, "saves", project_stats::saves));
     toplevel.spawn(handler!(stats, "people", project_stats::people));
+    toplevel.spawn(handler!(stats, "project", project_stats::project));
     toplevel.spawn(handler!(stats, "declines", project_declines::declines));
     toplevel.spawn(handler!(
         stats,
         "written_reasons",
         project_declines::written_reasons
     ));
+    // Edits members suggest to pages, for staff.
+    let suggestions_group = service.group("user.suggestions");
+    toplevel.spawn(handler!(suggestions_group, "create", suggestions::create));
+    toplevel.spawn(handler!(suggestions_group, "list", suggestions::list));
+    toplevel.spawn(handler!(suggestions_group, "update", suggestions::update));
+
     let declines = service.group("user.declines");
     toplevel.spawn(handler!(declines, "create", project_declines::create));
     toplevel.spawn(handler!(declines, "by_user", project_declines::by_user));

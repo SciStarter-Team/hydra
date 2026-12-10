@@ -93,7 +93,7 @@
           <div class="u-fl-l@bp2 u-width-1/3@bp2 u-mb image-holder">
             <figure class="section frame entity-image u-mb-sm">
               <div class="entity-image__container">
-                <img src="<%= self.project.image %>" alt="project image">
+                <img src="<%= crate::thumbnail::shown(&self.project.image) %>" alt="project image">
               </div>
             </figure>
           </div>

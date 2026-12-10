@@ -1,24 +1,27 @@
+<%# The area (`RegionEditor`, src/component/location_picker.rs): drawn on
+    the map, or found among civil regions by name
+    (`crate::add::regions`), as orrery's forms have it. The map and its
+    drawing are js/region-editor.js's; what's drawn is sent as one
+    MultiPolygon in the hidden field. %>
+<% use crate::add::regions::{RESULTS_ID, SEARCH_PATH, STATUS_ID}; %>
 <% let described_by = self.description_ids(); %>
 <div class="region-editor" data-region-editor data-target="<%= self.field_id %>">
   <input type="hidden" name="<%= self.field_name %>" id="<%= self.field_id %>" value="<%= self.initial %>">
-  <div class="flex gap-2 mb-2 items-center">
-    <div class="pill-field grow">
+  <div class="place-search" data-combobox>
+    <div class="pill-field">
       <label class="pill-body">
-        <span class="pill-label">Look up a place (city, state, or country)</span>
+        <span class="pill-label">Or search civil regions by name</span>
         <%# A problem with the area marks this, the control a visitor sees
-            (`data-problem-for`, js/detail-form.js). %>
-        <input type="text" class="region-lookup-input" placeholder="e.g., Ohio or Cook County" data-problem-for="<%= self.field_name %>"<% if self.problem.is_some() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %>>
+            (`data-problem-for`, js/detail-form.js). No part of the form
+            (`form=""`): it's how the area is found, not what's sent. %>
+        <input type="search" name="q" form="" placeholder="e.g., Ohio or Cook County" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="<%= RESULTS_ID %>" aria-expanded="false" data-combobox-query data-region-query data-problem-for="<%= self.field_name %>"<% if self.problem.is_some() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %>
+          hx-get="<%= SEARCH_PATH %>" hx-trigger="input changed delay:1500ms, search" hx-target="#<%= RESULTS_ID %>" hx-swap="innerHTML">
       </label>
     </div>
-    <button type="button" class="region-lookup-btn btn shrink-0">Look up</button>
+    <ul id="<%= RESULTS_ID %>" class="place-search-results" role="listbox" aria-label="Civil regions" data-combobox-options></ul>
+    <span id="<%= STATUS_ID %>" class="sr-only" aria-live="polite" data-region-status></span>
   </div>
-  <span class="region-lookup-status block text-sm text-neutral-mid mb-2" role="status"></span>
-  <%# Drawing needs a pointer; looking the place up above is the way in
-      without one, which the map's name says. %>
-  <div class="region-editor-map" role="region" aria-label="Map for drawing the area by clicking its corners. Without a mouse, look the place up above instead." style="height: 320px; width: 100%; border-radius: 4px; overflow: hidden;"></div>
-  <div class="flex items-center gap-3 mt-2 text-sm">
-    <button type="button" class="region-editor-undo btn">Undo point</button>
-    <button type="button" class="region-editor-clear btn">Clear</button>
-    <span class="region-editor-status text-neutral-mid" role="status"></span>
-  </div>
+  <%# Drawing needs a pointer; the search above is the way in without one,
+      which the map's name says. %>
+  <div class="region-editor-map" data-region-map role="region" aria-label="Map for drawing the area. Without a mouse, search for the region by name above instead."></div>
 </div>

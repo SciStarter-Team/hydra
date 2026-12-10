@@ -1,8 +1,10 @@
 <%# The event form, and, editing an event, what its edit page changes
     besides, each on its own, under it. %>
-<div class="ss-container !pt-8 !pb-12 mx-auto">
-  <%+ self.shell %>
-  <% if let Some(panels) = self.panels { %>
-  <%+ panels %>
-  <% } %>
+<div class="add-form-page !pt-8 !pb-12">
+  <div class="add-form-page__wrapper">
+    <%+ self.shell %>
+    <% if let Some(panels) = self.panels { %>
+    <%+ panels %>
+    <% } %>
+  </div>
 </div>

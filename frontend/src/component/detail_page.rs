@@ -8,7 +8,8 @@ use common::{
         dashboard::{UserProfile, UserProfileUpdate},
         log::{
             LastChangedRequest, LastChangedResponse, ProjectLikesRequest, ProjectLikesResponse,
-            ProjectReviewsRequest, ProjectReviewsResponse, ReviewEntry, SharePlatform,
+            ProjectReviewsRequest, ProjectReviewsResponse, ReviewEntry, ReviewKeptPrivateRequest,
+            SharePlatform,
         },
         user::{
             BasicInfo, BookmarkCreateRequest, BookmarkCreateResponse, BookmarkDeleteRequest,
@@ -107,13 +108,28 @@ impl DetailPageKind {
 #[derive(Debug, Clone)]
 pub struct ReviewForDisplay {
     pub user_id: String,
-    pub user_handle: String,
+    /// Who wrote it: their handle, else [`UNNAMED_AUTHOR`].
+    pub author: String,
+    /// Whether the author's profile is public, which their name links to.
+    pub public: bool,
     pub user_image: String,
+    /// As the author wrote it, in Markdown.
     pub text: String,
     pub when: TimeString,
 }
 
+/// What a review's author without a handle is called, as orrery calls one.
+pub const UNNAMED_AUTHOR: &str = "A SciStarter member";
+
+/// The most reviews a page shows, as orrery's shows them.
+pub const REVIEWS_SHOWN: usize = 5;
+
 impl ReviewForDisplay {
+    /// What it says, as HTML that's safe to show.
+    pub fn html(&self) -> String {
+        crate::rich_text::html(self.text.trim())
+    }
+
     /// The day it was written, as the page and its Markdown say it.
     pub fn day(&self) -> String {
         self.when
@@ -244,6 +260,20 @@ pub(crate) async fn user_has_liked(target_id: Ulid, user_id: Ulid) -> Result<boo
     Ok(resp.liked)
 }
 
+/// Whether `user_id`'s review of `target_id` is kept private: what their
+/// next one, which replaces it, is unless they say otherwise; false when
+/// they've written none. Always fetched live, as [`user_has_liked`] is.
+pub(crate) async fn review_kept_private(target_id: Ulid, user_id: Ulid) -> Result<bool, Error> {
+    request(
+        "log.review_kept_private",
+        ReviewKeptPrivateRequest {
+            project_id: target_id.to_string(),
+            user_id: user_id.to_string(),
+        },
+    )
+    .await
+}
+
 /// Per-project public reviews (list + count), cached on each frontend instance.
 /// We cache the largest list any caller needs and let callers take a prefix.
 #[derive(Clone)]
@@ -274,17 +304,13 @@ impl LazyCached for ReviewsCache {
 }
 
 /// The cached public reviews (list + total public count) for a target.
-pub(crate) async fn cached_project_reviews(
-    target_id: Ulid,
-) -> Result<ProjectReviewsResponse, Error> {
+async fn cached_project_reviews(target_id: Ulid) -> Result<ProjectReviewsResponse, Error> {
     reviews_from(get_cached(&ReviewsCache { target_id }).await?)
 }
 
 /// The public reviews of a target as they are now, cached in place of what
 /// was, for a page that's just been reviewed.
-pub(crate) async fn fresh_project_reviews(
-    target_id: Ulid,
-) -> Result<ProjectReviewsResponse, Error> {
+async fn fresh_project_reviews(target_id: Ulid) -> Result<ProjectReviewsResponse, Error> {
     reviews_from(crate::lazy_cache::get_fresh(&ReviewsCache { target_id }).await?)
 }
 
@@ -411,20 +437,25 @@ impl PlatformAccountForm {
 
         PlatformAccountStep::Naming {
             value: match &self.outcome {
-                PlatformAccountOutcome::Unknown(typed) => typed,
-                _ => saved,
+                PlatformAccountOutcome::Unknown(typed)
+                | PlatformAccountOutcome::AlreadyConnected(typed) => typed,
+                _ => "",
             },
             keep: (!saved.is_empty()).then_some(saved),
         }
     }
 
-    /// Whether submitting `value` would change nothing, so the button that
-    /// submits it is disabled. The template's script applies the same rule
-    /// as the visitor types.
-    pub fn submits_nothing(value: &str, keep: Option<&str>) -> bool {
-        let value = value.trim();
-
-        value.is_empty() || Some(value) == keep
+    /// The username `typed`, trimmed, if it's the one already connected.
+    pub fn already_connected<'a>(&self, typed: &'a str) -> Option<&'a str> {
+        let typed = typed.trim();
+        match &self.visitor {
+            PlatformAccountVisitor::SignedIn { saved }
+                if !typed.is_empty() && saved.trim() == typed =>
+            {
+                Some(typed)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -492,10 +523,13 @@ const MINIMUM_PASSWORD_LENGTH: usize = 8;
 #[derive(Clone, PartialEq, Eq)]
 pub enum PlatformAccountOutcome {
     Unsubmitted,
+    /// Connected just now, which the box's news of it takes the focus for.
     Saved,
     Blank,
     /// The platform has no account with the username given.
     Unknown(String),
+    /// The username given, trimmed, is the one already connected.
+    AlreadyConnected(String),
 }
 
 impl PlatformAccountOutcome {
@@ -504,7 +538,9 @@ impl PlatformAccountOutcome {
     pub fn refused(&self) -> bool {
         matches!(
             self,
-            PlatformAccountOutcome::Blank | PlatformAccountOutcome::Unknown(_)
+            PlatformAccountOutcome::Blank
+                | PlatformAccountOutcome::Unknown(_)
+                | PlatformAccountOutcome::AlreadyConnected(_)
         )
     }
 }
@@ -513,11 +549,36 @@ impl PlatformAccountOutcome {
 // Include structs for template partials
 // ---------------------------------------------------------------------------
 
+/// Whether the visitor saved a page, or can't, not being signed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveState {
+    SignedOut,
+    NotSaved,
+    Saved,
+}
+
+impl SaveState {
+    /// The state of a visitor `signed_in` or not, who `saved` the page or
+    /// not.
+    pub fn of(signed_in: bool, saved: bool) -> SaveState {
+        match (signed_in, saved) {
+            (false, _) => SaveState::SignedOut,
+            (true, false) => SaveState::NotSaved,
+            (true, true) => SaveState::Saved,
+        }
+    }
+}
+
+/// The Save control of a project's or an event's page, as orrery's
+/// `SaveButton` has it: a way to sign in for a visitor who isn't, else a
+/// button that saves the page or takes it back.
 #[derive(TemplateOnce)]
 #[template(path = "pages/detail_page_save_button.stpl.html")]
 pub struct SaveButtonInclude<'a> {
-    pub saved: bool,
+    pub state: SaveState,
     pub target_id: &'a str,
+    /// The page's path, which signing in comes back to.
+    pub page: &'a str,
 }
 
 // ---------------------------------------------------------------------------
@@ -551,6 +612,8 @@ pub struct PageHead {
     /// The schema.org description of what the page is about, as JSON-LD
     /// that is safe inside a `<script>`; see [`json_ld`].
     pub structured_data: Option<String>,
+    /// Whether search engines may index it.
+    pub indexable: bool,
 }
 
 /// `value` as JSON-LD to place in a `<script>` element: the characters that
@@ -667,6 +730,48 @@ pub(crate) async fn page_response<C: TemplateOnce>(
     Ok(response)
 }
 
+/// What a hidden project's page says to those who may not edit it, as
+/// orrery's `Unavailable` says it.
+#[derive(TemplateOnce)]
+#[template(path = "pages/detail_unavailable.stpl.html")]
+pub struct Unavailable {
+    pub name: String,
+}
+
+/// The page of `entity`, a hidden project, as it's given to a visitor who
+/// may not edit it: that it's unavailable, kept out of search engines.
+pub(crate) async fn unavailable_response(
+    entity: &crate::entity::Entity,
+    user_info: Option<Arc<BasicInfo>>,
+) -> Result<poem::Response, Error> {
+    let target = entity
+        .target()
+        .as_ulid()
+        .ok_or_else(|| anyhow::anyhow!("The page {} has no target", entity.slug()))?
+        .to_string();
+    let name = sqlx::query_scalar!("SELECT name FROM projects WHERE project_id = ?", target)
+        .fetch_optional(db())
+        .await?
+        .unwrap_or_default();
+    let page = PageHead {
+        title: name.clone(),
+        description: String::new(),
+        image: String::new(),
+        canonical: crate::project::detail::page_url(entity.slug()),
+        markdown: None,
+        structured_data: None,
+        indexable: false,
+    };
+    page_response(
+        Unavailable { name },
+        crate::component::Head::default(),
+        page,
+        entity.canonical_path(),
+        user_info,
+    )
+    .await
+}
+
 // ---------------------------------------------------------------------------
 // What both pages load
 // ---------------------------------------------------------------------------
@@ -729,50 +834,49 @@ pub(crate) async fn contacts(kind: DetailPageKind, id: &str) -> Result<Vec<Conta
 // Review enrichment helper
 // ---------------------------------------------------------------------------
 
-/// Attach author display identity to reviews, dropping those written by a
-/// private user. Naming the author as "Private" would not be enough: a
-/// review is free text that routinely identifies whoever wrote it, so the
-/// whole entry stays out of the public list — the same rule orrery's
-/// review query applies.
+/// Attach their authors to reviews, as orrery's `Review.displayable()`
+/// does: a review by a protected account, or one that no longer exists, is
+/// left out, since a review is free text that routinely identifies whoever
+/// wrote it; any other author is named, and linked when their profile is
+/// public.
 pub(crate) async fn enrich_reviews(
     reviews: Vec<ReviewEntry>,
 ) -> Result<Vec<ReviewForDisplay>, Error> {
+    use common::message::user::{ReviewAuthorsRequest, ReviewAuthorsResponse};
+
     let user_ids: Vec<Ulid> = reviews
         .iter()
         .filter_map(|r| Ulid::from_string(&r.user_id).ok())
         .collect();
 
-    let user_info_map = if !user_ids.is_empty() {
-        let response: UserDisplayInfoBatchResponse = request(
-            "user.info.display_info_batch",
-            UserDisplayInfoBatchRequest { user_ids },
+    let authors = if user_ids.is_empty() {
+        HashMap::new()
+    } else {
+        let response: ReviewAuthorsResponse = request(
+            "user.info.review_authors",
+            ReviewAuthorsRequest { user_ids },
         )
         .await?;
-
         response
-            .users
+            .authors
             .into_iter()
-            .map(|u| (u.user_id.to_string(), u))
+            .map(|author| (author.user_id.to_string(), author))
             .collect::<HashMap<_, _>>()
-    } else {
-        HashMap::new()
     };
 
     Ok(reviews
         .into_iter()
         .filter_map(|review| {
-            let (user_handle, user_image) = match user_info_map.get(&review.user_id) {
-                Some(info) if info.private => return None,
-                Some(info) => (info.handle.clone(), info.image.clone()),
-                // An author the user service doesn't know (a deleted
-                // account, or an id that never was one).
-                None => (format!("({})", review.user_id), String::new()),
-            };
-
+            let author = authors.get(&review.user_id)?;
             Some(ReviewForDisplay {
+                author: if author.handle.trim().is_empty() {
+                    UNNAMED_AUTHOR.to_string()
+                } else {
+                    author.handle.clone()
+                },
+                public: author.public,
+                user_image: author.image.clone(),
                 user_id: review.user_id,
-                user_handle,
-                user_image,
                 text: review.text,
                 when: TimeString::try_from(review.when).unwrap_or_else(|_| TimeString::now()),
             })
@@ -780,17 +884,52 @@ pub(crate) async fn enrich_reviews(
         .collect())
 }
 
+/// The reviews of `target_id` a reader may read, newest first, at most
+/// [`REVIEWS_SHOWN`] of them: as cached, or `fresh`, for a page that's just
+/// been reviewed.
+pub(crate) async fn displayable_reviews(
+    target_id: Ulid,
+    fresh: bool,
+) -> Result<Vec<ReviewForDisplay>, Error> {
+    let listed = if fresh {
+        fresh_project_reviews(target_id).await?
+    } else {
+        cached_project_reviews(target_id).await?
+    };
+    let complete = listed.reviews.len() as i64 >= listed.count;
+    let mut shown = enrich_reviews(listed.reviews).await?;
+
+    // The authors left out took places in the cached list; the rest of the
+    // list has the reviews that take theirs.
+    if shown.len() < REVIEWS_SHOWN && !complete {
+        let all: ProjectReviewsResponse = request(
+            "log.project_reviews",
+            ProjectReviewsRequest {
+                project_id: target_id.to_string(),
+                limit: listed.count,
+            },
+        )
+        .await?;
+        shown = enrich_reviews(all.reviews).await?;
+    }
+
+    shown.truncate(REVIEWS_SHOWN);
+    Ok(shown)
+}
+
 // ---------------------------------------------------------------------------
 // HTMX endpoint handlers
 // ---------------------------------------------------------------------------
 
-/// Save a project for later.
+/// Save a project or an event for later, when the visitor may see its page.
 #[handler]
 pub async fn save_project(
     Path(id): Path<String>,
     Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
 ) -> poem::Result<poem::Response> {
     let user = signed_in(user_info)?;
+    let page = shown_page(&id, &user, session).await?;
 
     let _response: BookmarkCreateResponse = request(
         "user.bookmarks.create",
@@ -802,16 +941,18 @@ pub async fn save_project(
     .await
     .map_err(internal_error)?;
 
-    save_button(true, &id)
+    save_button(SaveState::Saved, &id, &page)
 }
 
-/// Withdraw a save.
+/// Withdraw a save, when the visitor may see the page saved.
 #[handler]
 pub async fn unsave_project(
     Path(id): Path<String>,
     Authenticated(user_info): Authenticated,
+    session: &poem::session::Session,
 ) -> poem::Result<poem::Response> {
     let user = signed_in(user_info)?;
+    let page = shown_page(&id, &user, session).await?;
 
     let _removed: bool = request(
         "user.bookmarks.delete",
@@ -823,7 +964,22 @@ pub async fn unsave_project(
     .await
     .map_err(internal_error)?;
 
-    save_button(false, &id)
+    save_button(SaveState::NotSaved, &id, &page)
+}
+
+/// Checks that `user` may see the page of the project or event `id`, as
+/// orrery's `set_saved` asks `Subject::shown`: one they can't see is not
+/// found, to save or to withdraw. The path of the page, when it's shown.
+async fn shown_page(
+    id: &str,
+    user: &BasicInfo,
+    session: &poem::session::Session,
+) -> poem::Result<String> {
+    let target = id
+        .parse::<Ulid>()
+        .map_err(|_| poem::Error::from_status(poem::http::StatusCode::NOT_FOUND))?;
+    let entity = crate::entity::Entity::shown_detail_target(target, Some(user), session).await?;
+    Ok(entity.canonical_path())
 }
 
 fn signed_in(user_info: Option<Arc<BasicInfo>>) -> poem::Result<Arc<BasicInfo>> {
@@ -835,64 +991,15 @@ fn signed_in(user_info: Option<Arc<BasicInfo>>) -> poem::Result<Arc<BasicInfo>> 
     })
 }
 
-/// The save button, showing whether the project is `saved`.
-fn save_button(saved: bool, target_id: &str) -> poem::Result<poem::Response> {
-    let html = SaveButtonInclude { saved, target_id }
-        .render_once()
-        .map_err(|e| internal_error(e.into()))?;
-
-    Ok(Html(html).into_response())
-}
-
-/// Compose-a-message modal. Lets a logged-in visitor send a message to this
-/// project/event; the entity's inbox (a personal forum keyed by the entity
-/// ULID) receives it, and its managers read/reply. A fragment holding its
-/// own dialog; the form posts to the unified
-/// `/dashboard/messages/send`.
-#[handler]
-pub async fn message_modal(
-    Authenticated(user_info): Authenticated,
-    Path(id): Path<String>,
-) -> poem::Result<poem::Response> {
-    use poem::http::StatusCode;
-
-    // Messaging requires a signed-in sender.
-    if user_info.is_none() {
-        return Err(poem::Error::from_string(
-            "Please log in to send a message.",
-            StatusCode::UNAUTHORIZED,
-        ));
-    }
-
-    // Confirm the id is a real project/event and get its name for the title.
-    let row = sqlx::query!(
-        r#"
-        SELECT COALESCE(p.name, ev.name) as "name!: String"
-        FROM entities e
-        LEFT JOIN projects p ON e.target = p.project_id AND e.kind = 'Project'
-        LEFT JOIN events ev ON e.target = ev.event_id AND e.kind = 'Event'
-        WHERE e.target = ?
-        "#,
-        id
-    )
-    .fetch_optional(db())
-    .await
-    .map_err(|e| poem::Error::from_string(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR))?
-    .ok_or_else(|| poem::Error::from_string("Not found", StatusCode::NOT_FOUND))?;
-
-    #[derive(TemplateOnce)]
-    #[template(path = "pages/detail_page_message_modal.stpl.html")]
-    struct MessageModal {
-        target_id: String,
-        name: String,
-    }
-
-    let html = MessageModal {
-        target_id: id,
-        name: row.name,
+/// The save button of the page at `page`, in `state`.
+fn save_button(state: SaveState, target_id: &str, page: &str) -> poem::Result<poem::Response> {
+    let html = SaveButtonInclude {
+        state,
+        target_id,
+        page,
     }
     .render_once()
-    .map_err(|e| poem::Error::from_string(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR))?;
+    .map_err(|e| internal_error(e.into()))?;
 
     Ok(Html(html).into_response())
 }
@@ -1119,7 +1226,8 @@ pub struct PlatformAccountSubmission {
 
 /// Name the visitor's username on the platform that credits this project.
 ///
-/// Saving through `user.profile.save` stamps the connection time, the floor
+/// The button is always there to press, and says why when there's nothing
+/// for it to do: no username, or the one already connected. Saving through `user.profile.save` stamps the connection time, the floor
 /// for importing that platform's activity. The name is read, and a
 /// Zooniverse login looked up, by [`name_account`]. Once it's saved, the
 /// rest of the page that turns on it is replaced out of band
@@ -1136,6 +1244,11 @@ pub async fn connect_platform_account(
         &form.visitor,
         PlatformAccountVisitor::SignedIn { saved } if !saved.is_empty()
     );
+
+    if let Some(username) = form.already_connected(&submission.username) {
+        let outcome = PlatformAccountOutcome::AlreadyConnected(username.to_string());
+        return render_platform_account(PlatformAccountForm { outcome, ..form });
+    }
 
     let named = name_account(form.platform, &submission.username).await;
 
@@ -1611,7 +1724,7 @@ mod tests {
         check!(html.contains("Log in or sign up on iNaturalist<span"));
         check!(html.contains(r#"placeholder="Enter your iNaturalist username""#));
         check!(html.contains("Connect My Account"));
-        check!(html.contains("disabled>Connect My Account"));
+        check!(!html.contains("disabled"));
         check!(html.contains(">Only observations uploaded after connecting can be credited."));
         // Every iNaturalist project credits, not only the affiliates.
         check!(html.contains(
@@ -1655,8 +1768,9 @@ mod tests {
         .render_once()
         .unwrap();
 
-        check!(html.contains("You&rsquo;re connected and ready!"));
-        check!(html.contains(r#"tabindex="-1" autofocus"#));
+        check!(html.contains(
+            r#"<p class="project__connected" tabindex="-1" autofocus>&#10003; You&rsquo;re connected and ready!</p>"#
+        ));
         check!(html.contains("iNaturalist account: <strong>Stargazer</strong>"));
         check!(html.contains("?change=true"));
         check!(html.contains("New observations appear on your"));
@@ -1664,6 +1778,20 @@ mod tests {
         check!(!html.contains("Start City Nature Challenge"));
         check!(!html.contains("Connect Your"));
         check!(!html.contains("<input"));
+    }
+
+    #[test]
+    fn a_visitor_already_connected_keeps_focus_where_the_page_puts_it() {
+        let html = PlatformAccountForm {
+            outcome: PlatformAccountOutcome::Unsubmitted,
+            ..inaturalist_form(signed_in("Stargazer"))
+        }
+        .render_once()
+        .unwrap();
+
+        check!(html.contains("You&rsquo;re connected and ready!"));
+        check!(!html.contains("autofocus"));
+        check!(!html.contains("tabindex"));
     }
 
     #[test]
@@ -1676,9 +1804,8 @@ mod tests {
         .unwrap();
 
         check!(html.contains("Connect Your iNaturalist Account"));
-        check!(html.contains(r#"value="Stargazer""#));
-        check!(html.contains(r#"data-saved="Stargazer""#));
-        check!(html.contains("disabled>Connect My Account"));
+        check!(html.contains(r#"value="""#));
+        check!(!html.contains("disabled"));
         check!(html.contains(">Keep Stargazer</button>"));
         check!(!html.contains("one-time setup"), "not while changing it");
     }
@@ -1693,20 +1820,54 @@ mod tests {
         .unwrap();
 
         check!(html.contains("Connect Your iNaturalist Account"));
-        check!(html.contains("Please enter your iNaturalist username."));
+        check!(html.contains("Please enter your iNaturalist username</p>"));
     }
 
     #[test]
-    fn a_visitor_already_connected_keeps_focus_where_the_page_puts_it() {
+    fn clearing_a_connected_username_asks_for_one_and_offers_to_keep_it() {
         let html = PlatformAccountForm {
-            outcome: PlatformAccountOutcome::Unsubmitted,
+            outcome: PlatformAccountOutcome::Blank,
             ..inaturalist_form(signed_in("Stargazer"))
         }
         .render_once()
         .unwrap();
 
-        check!(html.contains("You&rsquo;re connected and ready!"));
-        check!(!html.contains("autofocus"));
+        check!(html.contains(
+            r#"<p class="project__problem" role="alert">Please enter your iNaturalist username</p>"#
+        ));
+        check!(html.contains(r#"value="""#));
+        check!(!html.contains("disabled"));
+        check!(html.contains(">Keep Stargazer</button>"));
+    }
+
+    #[test]
+    fn only_the_connected_username_trimmed_is_already_connected() {
+        let form = inaturalist_form(signed_in("Stargazer"));
+
+        check!(form.already_connected("  Stargazer ") == Some("Stargazer"));
+        check!(form.already_connected("stargazer") == None);
+        check!(form.already_connected("Moonwatcher") == None);
+        check!(form.already_connected("   ") == None);
+        check!(inaturalist_form(signed_in("")).already_connected("") == None);
+        check!(inaturalist_form(signed_out()).already_connected("Stargazer") == None);
+    }
+
+    #[test]
+    fn the_username_already_connected_is_said_to_be() {
+        let html = PlatformAccountForm {
+            outcome: PlatformAccountOutcome::AlreadyConnected("Stargazer".to_string()),
+            ..inaturalist_form(signed_in("Stargazer"))
+        }
+        .render_once()
+        .unwrap();
+
+        check!(html.contains(
+            r#"<p class="project__problem" role="alert">Stargazer is already connected</p>"#
+        ));
+        check!(html.contains(r#"value="Stargazer""#));
+        check!(!html.contains("disabled"));
+        check!(!html.contains("connected and ready"));
+        check!(html.contains(">Keep Stargazer</button>"));
     }
 
     #[test]
@@ -1723,24 +1884,11 @@ mod tests {
 
         check!(html.contains("Connect Your Zooniverse Account"));
         check!(!html.contains("connected and ready"));
-        check!(html.contains("Zooniverse username not recognized: <strong>Star Gazer</strong>."));
+        check!(html.contains(
+            "Zooniverse username not recognized: Star Gazer. Your username is the name after the @ under your name on the Zooniverse home page."
+        ));
         check!(html.contains(r#"value="Star Gazer""#));
-        check!(!html.contains("disabled>Connect My Account"));
         check!(html.contains(">Keep stargazer</button>"));
-    }
-
-    #[test]
-    fn nothing_new_to_submit_disables_the_button() {
-        check!(PlatformAccountForm::submits_nothing("  ", None));
-        check!(PlatformAccountForm::submits_nothing(
-            " Stargazer ",
-            Some("Stargazer")
-        ));
-        check!(!PlatformAccountForm::submits_nothing("Stargazer", None));
-        check!(!PlatformAccountForm::submits_nothing(
-            "Stargazer",
-            Some("stargazer")
-        ));
     }
 
     #[test]

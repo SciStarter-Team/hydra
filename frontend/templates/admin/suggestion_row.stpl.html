@@ -1,0 +1,66 @@
+<%# One suggestion (`SuggestionRow`, crate::admin::suggestions), which
+    saving staff's word on it swaps for itself. A copy of one of orrery's
+    shows orrery's kind and about as orrery has them; until cutover it's
+    marked handled in orrery, not here. %>
+<% use common::message::suggestion::SuggestionOrigin; %>
+<% let id = self.suggestion.suggestion_id.to_string(); %>
+<tr id="suggestion-<%= &id %>" class="border-t border-gray-100 align-top<% if self.suggestion.handled { %> text-gray-500<% } %>">
+  <td class="px-2 py-2 whitespace-nowrap text-gray-500">
+    <%- self.when() %>
+    <% if let SuggestionOrigin::Orrery { .. } = &self.suggestion.origin { %>
+    <div>From orrery</div>
+    <% } %>
+  </td>
+  <td class="px-2 py-2">
+    <% if let (Some(page), Some(href)) = (&self.page, self.page_href()) { %>
+      <a class="text-indigo-600 hover:underline" href="<%= &href %>"><%= &page.name %></a>
+    <% } else if let SuggestionOrigin::Hydra { kind, .. } = &self.suggestion.origin { %>
+      <span class="italic">A <%= kind.to_string() %> no longer here</span>
+    <% } %>
+    <% if let SuggestionOrigin::Orrery { kind, about, .. } = &self.suggestion.origin { %>
+    <div class="text-gray-500"><%= kind %>: <%= about %></div>
+    <% } %>
+    <% if let Some(href) = self.admin_href() { %>
+    <div><a class="text-indigo-600 hover:underline" href="<%= &href %>">Edit</a></div>
+    <% } %>
+  </td>
+  <td class="px-2 py-2">
+    <div><%= &self.suggestion.name %></div>
+    <% if !self.suggestion.email.is_empty() { %>
+    <div><a class="text-indigo-600 hover:underline" href="mailto:<%= &self.suggestion.email %>"><%= &self.suggestion.email %></a></div>
+    <% } %>
+    <% if let SuggestionOrigin::Hydra { user_id, .. } = &self.suggestion.origin { %>
+    <div><a class="text-indigo-600 hover:underline" href="/-admin/users/<%= user_id.to_string() %>">Account</a></div>
+    <% } %>
+  </td>
+  <td class="px-2 py-2 max-w-md">
+    <% if !self.suggestion.title.is_empty() { %>
+    <div class="font-medium text-gray-900"><%= &self.suggestion.title %></div>
+    <% } %>
+    <div class="whitespace-pre-line text-gray-700"><%= &self.suggestion.text %></div>
+  </td>
+  <td class="px-2 py-2 min-w-64">
+    <% if self.kept_by_orrery() { %>
+      <div><% if self.suggestion.handled { %>Handled<% } else { %>Not handled<% } %></div>
+      <% if !self.suggestion.staff_notes.is_empty() { %>
+      <div class="whitespace-pre-line text-gray-700"><%= &self.suggestion.staff_notes %></div>
+      <% } %>
+      <% if let Some(href) = self.orrery_admin_href() { %>
+      <div><a class="text-indigo-600 hover:underline" href="<%= &href %>" target="_blank" rel="noopener">Handle it in orrery</a></div>
+      <% } %>
+    <% } else { %>
+    <form hx-post="/-admin/suggestions/<%= &id %>" hx-target="closest tr" hx-swap="outerHTML" class="flex flex-col gap-2">
+      <label class="flex items-center gap-2">
+        <input type="checkbox" name="handled" value="1"<% if self.suggestion.handled { %> checked<% } %>>
+        Handled
+      </label>
+      <label class="sr-only" for="suggestion-notes-<%= &id %>">Staff notes</label>
+      <textarea name="staff_notes" id="suggestion-notes-<%= &id %>" rows="3" class="w-full border border-gray-300 rounded p-1" placeholder="Staff notes"><%= &self.suggestion.staff_notes %></textarea>
+      <div class="flex items-center gap-2">
+        <button type="submit" class="btn !py-1 !px-2 text-xs">Save</button>
+        <% if self.saved { %><span role="status" class="text-green-700">Saved</span><% } %>
+      </div>
+    </form>
+    <% } %>
+  </td>
+</tr>

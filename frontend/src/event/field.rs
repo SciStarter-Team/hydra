@@ -84,7 +84,7 @@ pub enum EventFieldValue {
     /// The event's dates, replaced all together.
     Instances(Box<[crate::event::EventInstance]>),
     /// The event's tags, replaced all together; see `crate::tag`.
-    Tags(std::collections::HashSet<common::insensitivestring::InsensitiveString>),
+    Tags(indexmap::IndexSet<common::insensitivestring::InsensitiveString>),
     /// Where the event is held, saved all together; see
     /// `crate::event::location`.
     Location(crate::event::location::EventLocation),
@@ -783,7 +783,7 @@ impl EventField {
 
     async fn save_tags(
         &self,
-        tags: &std::collections::HashSet<common::insensitivestring::InsensitiveString>,
+        tags: &indexmap::IndexSet<common::insensitivestring::InsensitiveString>,
     ) -> Result<(), Error> {
         use common::shared::db;
         use common::transaction::Immediate;

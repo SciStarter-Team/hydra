@@ -210,7 +210,7 @@ pub async fn project_finder(
 ) -> poem::Result<Response> {
     let params = FinderParams::parse(req.uri().query().unwrap_or_default());
     let lists = ChoiceLists::load().await.map_err(internal)?;
-    let mut query = params.query(&lists);
+    let mut query = params.page_query(&lists);
 
     let place = location::resolve(&query.location, query.longitude, query.latitude).await;
     query.location = place.name.clone();
@@ -265,6 +265,7 @@ pub async fn project_finder(
         canonical: format!("https://{}{PATH}", env!("DOMAIN")),
         markdown: None,
         structured_data: None,
+        indexable: true,
     };
 
     page_response(
@@ -488,8 +489,9 @@ impl ProjectFinder {
         )
     }
 
-    /// Where the search is without its filters: the words and the place
-    /// kept.
+    /// Where the search is without its filters: the words, the place and
+    /// the order kept. (Orrery's drops the order, so that clearing the
+    /// filters of a search by best match lists newest first.)
     fn unfiltered_address(&self) -> String {
         search_address(
             &FinderQuery {
@@ -497,6 +499,7 @@ impl ProjectFinder {
                 location: self.query.location.clone(),
                 longitude: self.query.longitude,
                 latitude: self.query.latitude,
+                sort: self.query.sort,
                 ..FinderQuery::default()
             },
             1,
@@ -565,6 +568,8 @@ mod tests {
             phrase: "bird".into(),
             filters: vec![Filter::Online, Filter::Affiliate],
             events: false,
+            // The page's usual order for a phrase.
+            sort: Sort::Phrase,
             ..FinderQuery::default()
         };
         let chips = chips(&query, &ChoiceLists::default());

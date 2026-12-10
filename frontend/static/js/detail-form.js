@@ -21,6 +21,14 @@
 // wrong the submit button is held: it looks it, and, pressed, tells everything
 // there is to put right instead of submitting. It's never disabled for it, or
 // it couldn't say why.
+//
+// A form is changed while what it would submit differs from what it held when
+// it arrived, as orrery's forms tell (`update_dirty`, detail/form.js there):
+// undoing an edit undoes the change. A new one's draft is kept in the tab
+// until it's submitted, so that it survives leaving the page and signing in
+// again, and brought back from the server (`add_draft`). A field with a limit
+// counts down its last characters, and says what a paste too long for it
+// lost.
 (function () {
   "use strict";
 
@@ -436,22 +444,199 @@
   }
 
   // ---------------------------------------------------------------------
-  // Leaving unsaved
+  // Unsaved changes, and a new one's draft
+
+  // What each add form held, blank, when its page loaded, by where it posts:
+  // what a draft is told apart from. A refused submission, or a draft
+  // brought back, swaps in a filled form on the same page.
+  var blanks = new Map();
+
+  // The draft of what's been entered in a new project or event, kept in the
+  // tab (`sessionStorage`) until it's submitted: by key, or nothing. Storage
+  // can be refused, as in a private window; then there's no draft.
+  function storedDraft(key) {
+    try { return sessionStorage.getItem(key); } catch (err) { return null; }
+  }
+
+  function keepDraft(key, draft) {
+    try {
+      if (draft === null) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, draft);
+    } catch (err) {}
+  }
+
+  // Where a new one's draft is kept; an edit keeps none.
+  function draftKey(form) {
+    return form.hasAttribute("data-editing") ? null : "scistarter-draft:" + form.getAttribute("action");
+  }
+
+  // The draft left behind: the person chose to, or it's submitted.
+  function forgetDraft(form) {
+    var key = draftKey(form);
+    if (key) keepDraft(key, null);
+  }
+
+  // Whether `address` is the page at `path`, whatever its query.
+  function samePage(address, path) {
+    return new URL(address, location.href).pathname === path;
+  }
+
+  // Whether the form holds what it didn't when it arrived. A refused
+  // submission is still unsaved, whatever's done to it since: what's saved
+  // isn't in the page to compare with.
+  function dirty(form) {
+    return form.unsaved || (form.clean !== undefined && contents(form) !== form.clean);
+  }
+
+  // An edit with changes offers to discard them; one saved, and not
+  // changed since, says so. Something new's draft is kept as it changes.
+  function updateDirty(form) {
+    if (form.clean === undefined) return;
+    var unsaved = dirty(form);
+    var discard = form.querySelector("[data-discard]");
+    if (discard && form.hasAttribute("data-editing")) discard.textContent = unsaved ? "Discard changes" : form.backLabel;
+    var saved = shellOf(form).querySelector("[data-saved-notice]");
+    if (saved) saved.hidden = unsaved;
+    var key = draftKey(form);
+    if (key && !form.restoring) keepDraft(key, unsaved ? contents(form) : null);
+  }
 
   function changed(form) {
-    form.dataset.dirty = "1";
-    var saved = shellOf(form).querySelector("[data-saved-notice]");
-    if (saved) saved.remove();
+    updateDirty(form);
     checkSoon(form);
   }
 
-  var LEAVE = "Leave without saving your changes?";
+  // The form filled in with `draft`, as the server renders it, in place of
+  // this blank one. If that fails, the draft is kept for next time.
+  function restore(form, draft) {
+    var shell = shellOf(form);
+    fetch(form.getAttribute("action") + "/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "HX-Request": "true" },
+      body: draft,
+      credentials: "same-origin"
+    }).then(function (response) {
+      if (!response.ok || response.headers.get("HX-Redirect")) throw new Error("not restored");
+      return response.text();
+    }).then(function (html) {
+      if (!shell.isConnected) return;
+      var template = document.createElement("template");
+      template.innerHTML = html.trim();
+      var restored = template.content.firstElementChild;
+      shell.replaceWith(restored);
+      htmx.process(restored);
+    }).catch(function () {
+      form.restoring = false;
+    });
+  }
 
+  // Once the form's own parts are set up: what's there now is what's saved.
+  // For something new, nothing is saved: its form is unchanged only while
+  // it's as blank as it was when the page loaded (`initial`), and a draft
+  // kept from before is brought back.
+  function start(form, initial) {
+    form.clean = contents(form);
+    var key = draftKey(form);
+    var draft = null;
+    if (key) {
+      if (initial) blanks.set(key, form.clean);
+      form.clean = blanks.get(key) || form.clean;
+      draft = initial ? storedDraft(key) : null;
+      form.restoring = !!draft && draft !== form.clean;
+    }
+    updateDirty(form);
+    if (form.restoring) restore(form, draft);
+  }
+
+  // Leaving a changed form asks first, unless it's by the way back
+  // (`data-discard`), which leaves the changes, or by submitting it.
   window.addEventListener("beforeunload", function (e) {
-    var form = document.querySelector(FORM + "[data-dirty]:not([data-submitting])");
-    if (!form) return;
+    var unsaved = Array.prototype.some.call(document.querySelectorAll(FORM), function (form) {
+      return !form.hasAttribute("data-submitting") && dirty(form);
+    });
+    if (!unsaved) return;
     e.preventDefault();
-    e.returnValue = LEAVE;
+    e.returnValue = "";
+  });
+
+  // ---------------------------------------------------------------------
+  // Limits
+
+  // A limited field counts down its last COUNT_FROM characters, the last
+  // CAUTION_AT of them in amber, as orrery's do.
+  var COUNT_FROM = 20;
+  var CAUTION_AT = 5;
+
+  function characters(n) {
+    return n + (n === 1 ? " character" : " characters");
+  }
+
+  // How many characters a field with a limit has left (`maxlength`, which
+  // counts as `value.length` does), once it's within COUNT_FROM of it: gray,
+  // then amber within CAUTION_AT, until the limit stops the typing. A value
+  // saved longer than the limit before there was one is told how far over
+  // it is. Said aloud only as it reaches each stage, not at every keystroke.
+  function countDown(input) {
+    var counter = document.getElementById(input.id + "-counter");
+    if (!counter) return;
+    var left = parseInt(input.dataset.limit, 10) - input.value.length;
+    var stage = left > COUNT_FROM ? "hidden"
+      : left > CAUTION_AT ? "counting"
+      : left > 0 ? "caution"
+      : left === 0 ? "reached"
+      : "over";
+    var words = stage === "hidden" ? ""
+      : stage === "reached" ? "0 characters left \u00b7 Limit reached."
+      : stage === "over" ? characters(-left) + " over the limit"
+      : characters(left) + " left";
+    counter.hidden = stage === "hidden";
+    counter.textContent = words;
+    counter.dataset.stage = stage;
+
+    var said = document.getElementById(counter.id + "-said");
+    if (said && stage !== (said.dataset.stage || "hidden")) {
+      said.dataset.stage = stage;
+      said.textContent = words;
+    }
+  }
+
+  // A paste longer than a limited field has room for is cut short by its
+  // `maxlength`. How much it loses is worked out here, before the paste,
+  // and told once it's in (`tellCut`).
+  function pasteMeasured(e) {
+    var field = e.target;
+    var text = e.clipboardData ? e.clipboardData.getData("text") : "";
+    var replaced = (field.selectionEnd || 0) - (field.selectionStart || 0);
+    var room = parseInt(field.dataset.limit, 10) - (field.value.length - replaced);
+    var cut = text.length - room;
+    if (cut > 0) field.dataset.cut = String(cut);
+  }
+
+  // Under a limited field, what the paste just made lost, plainly, until the
+  // field next changes.
+  function tellCut(field) {
+    var notice = document.getElementById(field.id + "-cut");
+    if (!notice) return;
+    var cut = parseInt(field.dataset.cut || "0", 10);
+    delete field.dataset.cut;
+    notice.textContent = cut <= 0 ? ""
+      : cut === 1 ? "Your pasted text was too long. Its last character was left out."
+      : "Your pasted text was too long. Its last " + cut + " characters were left out.";
+    // Said in place of the count's own news, which it tells too.
+    var said = document.getElementById(field.id + "-counter-said");
+    if (said && cut > 0) said.textContent = notice.textContent;
+  }
+
+  function limited(e) {
+    var field = e.target;
+    if (!field.dataset || !field.dataset.limit || !(field.closest && field.closest(FORM))) return;
+    countDown(field);
+    if (e.type === "input") tellCut(field);
+  }
+  document.addEventListener("input", limited);
+  document.addEventListener("change", limited);
+  document.addEventListener("paste", function (e) {
+    if (e.target.dataset && e.target.dataset.limit && e.target.closest(FORM)) pasteMeasured(e);
   });
 
   // ---------------------------------------------------------------------
@@ -567,7 +752,7 @@
   // ---------------------------------------------------------------------
   // Setting up
 
-  function init(form) {
+  function init(form, initial) {
     if (form.dataset.detailFormReady) return;
     form.dataset.detailFormReady = "1";
 
@@ -587,35 +772,39 @@
     });
     var shell = shellOf(form);
     var refused = form.problems.length > 0 || !!(shell && shell.querySelector("[data-submit-problem]"));
-    if (refused) {
-      // What was refused is still unsaved.
-      form.dataset.dirty = "1";
-      goToFirst(form);
-    }
+    // What was refused is still unsaved.
+    form.unsaved = refused;
+    if (refused) goToFirst(form);
 
+    // What the way back says while nothing's changed, as the server
+    // renders it.
+    var discard = form.querySelector("[data-discard]");
+    form.backLabel = discard ? discard.textContent : "";
+
+    form.querySelectorAll("[data-limit]").forEach(countDown);
     sizeImage(shellOf(form));
     var offer = form.querySelector("[data-rewrite]");
     if (offer) offer.hidden = false;
-    // Once the form's own script has set it up too.
+    // Once the form's own scripts have set their parts up too, which may
+    // fill in what the form holds.
+    setTimeout(function () { if (form.isConnected) start(form, initial); }, 0);
     form.checkTimer = setTimeout(function () { check(form, !refused); }, 250);
   }
 
-  function initAll(root) {
-    if (isForm(root)) init(root);
-    if (root.querySelectorAll) root.querySelectorAll(FORM).forEach(init);
+  function initAll(root, initial) {
+    if (isForm(root)) init(root, initial);
+    if (root.querySelectorAll) root.querySelectorAll(FORM).forEach(function (form) { init(form, initial); });
   }
 
-  // Going back with changes unsaved asks first.
+  // The way back leaves the changes, without asking, as do a choice to start
+  // over and a draft's discarding; something new's draft goes with them.
   document.addEventListener("click", function (e) {
-    var discard = e.target.closest && e.target.closest("[data-discard]");
-    if (!discard) return;
-    var shell = discard.closest("[data-form-shell]");
-    var unsaved = shell && shell.querySelector(FORM + "[data-dirty]");
-    if (unsaved && !window.confirm(LEAVE)) {
-      e.preventDefault();
-    } else if (unsaved) {
-      unsaved.dataset.submitting = "1";
-    }
+    var leaving = e.target.closest && e.target.closest("[data-discard], [data-draft-discard]");
+    var form = leaving && shellOf(leaving) && shellOf(leaving).querySelector(FORM);
+    if (!form) return;
+    forgetDraft(form);
+    form.dataset.submitting = "1";
+    if (leaving.hasAttribute("data-draft-discard")) location.reload();
   });
 
   // ---------------------------------------------------------------------
@@ -680,6 +869,16 @@
     e.target.dataset.submitting = "1";
   });
 
+  // Something new that's added, there or in the form that now edits it,
+  // leaves no draft; one sent to sign in again, back here, keeps it.
+  document.addEventListener("htmx:after:request", function (e) {
+    var form = e.target;
+    if (!isForm(form)) return;
+    var hx = (e.detail && e.detail.ctx && e.detail.ctx.hx) || {};
+    if (hx.replaceurl) forgetDraft(form);
+    if (hx.redirect && !samePage(hx.redirect, form.getAttribute("action"))) forgetDraft(form);
+  });
+
   // A submission htmx couldn't make, or the server failed, leaves the form as
   // it was, unsaved.
   function unsubmitted(e) {
@@ -692,14 +891,14 @@
   document.addEventListener("htmx:response:error", unsubmitted);
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { initAll(document); });
+    document.addEventListener("DOMContentLoaded", function () { initAll(document, true); });
   } else {
-    initAll(document);
+    initAll(document, true);
   }
   // Fired on each root of swapped-in content once it's in the page.
   document.addEventListener("htmx:after:process", function (e) {
     if (!e.target) return;
-    initAll(e.target);
+    initAll(e.target, false);
     // A field swapped into a form (an uploaded image's address) changes it.
     var form = e.target.closest && e.target.closest(FORM);
     if (form && form !== e.target && form.dataset.detailFormReady) checkSoon(form);
@@ -709,4 +908,7 @@
     // The form's been changed by its own script, not by typing.
     changed: changed
   };
+
+  // The submit button's words while the submission is on its way are the
+  // stylesheet's (`.form-busy`, add-form.css), as htmx marks the form.
 })();

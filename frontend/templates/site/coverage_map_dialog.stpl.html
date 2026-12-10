@@ -3,7 +3,7 @@
 <dialog class="detail__dialog coverage-dialog" id="<%= crate::component::coverage_map::DIALOG_ID %>" aria-labelledby="<%= crate::component::coverage_map::DIALOG_ID %>-title">
   <div class="detail__dialog-head">
     <h2 id="<%= crate::component::coverage_map::DIALOG_ID %>-title" data-coverage-title>Where it takes place</h2>
-    <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+    <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
   </div>
   <div class="coverage-dialog__map"></div>
 </dialog>

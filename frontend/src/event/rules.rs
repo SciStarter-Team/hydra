@@ -45,11 +45,10 @@ pub enum Field {
     Cost,
     LocationMode,
     Address,
+    City,
     /// The area drawn on the map.
     Regions,
     LocationDescription,
-    TicketingDate,
-    TicketingTimezone,
     ContactName,
     ContactEmail,
     ContactUrl,
@@ -156,10 +155,9 @@ impl Field {
             Field::Cost => "cost".to_string(),
             Field::LocationMode => "location_mode".to_string(),
             Field::Address => "address".to_string(),
+            Field::City => "city".to_string(),
             Field::Regions => "regions".to_string(),
             Field::LocationDescription => "location_description".to_string(),
-            Field::TicketingDate => "ticketing_date".to_string(),
-            Field::TicketingTimezone => "ticketing_timezone".to_string(),
             Field::ContactName => "contact_name".to_string(),
             Field::ContactEmail => "contact_email".to_string(),
             Field::ContactUrl => "contact_url".to_string(),
@@ -378,8 +376,14 @@ pub fn place(mode: LocationMode, place: PlaceGiven) -> Checked {
     if mode != LocationMode::InPerson {
         return Ok(());
     }
-    match missing_place(place, PlaceOf::Event) {
-        Some(message) => Err(Refusal::missing(Field::Address, message)),
+    match missing_place(place) {
+        Some(missing) => {
+            let refusal = Refusal::missing(Field::Address, missing.message(PlaceOf::Event));
+            Err(match missing.marks_address_fields() {
+                true => refusal.also(Field::City),
+                false => refusal,
+            })
+        }
         None => Ok(()),
     }
 }
@@ -436,35 +440,6 @@ pub fn contact(name: &str, email: &str, url: &str, stored: Option<(&str, &str)>)
         }
         Err(refusal @ Unreachable::Url) => Err(Refusal::new(Field::ContactUrl, refusal.message())),
     }
-}
-
-/// When registration opens, on `timezone`'s clocks at `time` (or midnight)
-/// on `date`: `None` when no date is given, and for an event nobody
-/// registers for (`registration`), which is never asked.
-pub fn registration_opens(
-    registration: Option<Registration>,
-    date: &str,
-    time: &str,
-    timezone: &str,
-) -> Checked<Option<Timestamp>> {
-    let date = date.trim();
-    if !Registration::asks_opening(registration) || date.is_empty() {
-        return Ok(None);
-    }
-    let timezone = timezone.trim();
-    if timezone.is_empty() {
-        return Err(Refusal::new(
-            Field::TicketingTimezone,
-            "Choose a time zone for when registration opens.",
-        ));
-    }
-    let time = match time.trim() {
-        "" => "00:00",
-        time => time,
-    };
-    let begins = parse_datetime(date, time, timezone)
-        .map_err(|message| Refusal::new(Field::TicketingDate, message))?;
-    Ok(Some(begins.timestamp()))
 }
 
 /// One date/time row as a form submits it: a start, an end when one is
@@ -1040,21 +1015,6 @@ mod tests {
         check!(
             admission(Some(Admission::Donation), "", None)
                 == Ok(saved(Some(Admission::Donation), ""))
-        );
-    }
-
-    #[test]
-    fn nobody_registering_has_no_opening_date() {
-        check!(
-            registration_opens(Some(Registration::NotNeeded), "2027-03-12", "09:00", "")
-                == Ok(None)
-        );
-        let refusal = registration_opens(Some(Registration::Optional), "2027-03-12", "09:00", "")
-            .unwrap_err();
-        check!(refusal.field == Field::TicketingTimezone);
-        check!(
-            registration_opens(None, "2027-03-12", "", "America/New_York")
-                == Ok(Some("2027-03-12T05:00:00Z".parse().unwrap()))
         );
     }
 

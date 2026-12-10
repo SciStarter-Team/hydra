@@ -15,6 +15,10 @@ pub mod v2;
 /// numbers them (`affiliate.Event.ORIGIN_CHOICES` is the reference list).
 /// Each endpoint records its own, so the data says which one a partner calls.
 pub(crate) mod origin {
+    /// A visitor's own word on a project's page that they took part in it
+    /// (orrery's `user_participated`).
+    pub const SCISTARTER: i16 = 1;
+
     /// A request its caller marks as coming from a widget, on any endpoint.
     pub const WIDGET: i16 = 2;
 

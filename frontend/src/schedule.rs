@@ -20,6 +20,10 @@ pub struct FeaturedItem {
     pub entity_kind: EntityKind,
     /// Display name (schedule title overrides entity name)
     pub name: String,
+    /// The featured page's own name, whatever the schedule calls it.
+    pub entity_name: String,
+    /// Whether the featured page is published.
+    pub published: bool,
     pub image: String,
     pub presenter: String,
     /// Display description (schedule content overrides entity description)
@@ -254,6 +258,7 @@ impl Schedule {
                       s.featured_entity,
                       e.kind as "entity_kind: EntityKind",
                       e.target as entity_target,
+                      e.publish as "entity_publish?: bool",
                       COALESCE(p.name, ev.name, '') as "entity_name: String",
                       COALESCE(p.image, ev.image, '') as "entity_image: String",
                       COALESCE(p.presenter, ev.presenter, '') as "presenter: String",
@@ -388,6 +393,8 @@ impl Schedule {
                     entity_slug,
                     entity_kind,
                     name,
+                    entity_name: row.entity_name,
+                    published: row.entity_publish.unwrap_or(false),
                     image: row.entity_image,
                     presenter: row.presenter,
                     description,

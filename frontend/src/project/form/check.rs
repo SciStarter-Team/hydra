@@ -157,17 +157,18 @@ pub fn check(
         || original.changed(values, |v| &v.place_query);
     if values.location_type == Some(DONE_AT_AN_ADDRESS)
         && (location_changed || place_changed)
-        && let Some(problem) = missing_place(
-            PlaceGiven {
-                location_name: text(Text::LocationName),
-                address: text(Text::Address),
-                city: text(Text::City),
-                place_query: &values.place_query,
-            },
-            PlaceOf::Project,
-        )
+        && let Some(missing) = missing_place(PlaceGiven {
+            location_name: text(Text::LocationName),
+            address: text(Text::Address),
+            city: text(Text::City),
+            place_query: &values.place_query,
+        })
     {
-        errors.require(Text::Address.name(), &problem);
+        let error = FormError::missing(Text::Address.name(), missing.message(PlaceOf::Project));
+        errors.push(match missing.marks_address_fields() {
+            true => error.also(Text::City.name()),
+            false => error,
+        });
     }
 
     // The project's details.

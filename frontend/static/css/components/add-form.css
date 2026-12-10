@@ -4,6 +4,16 @@
    with its title, larger, in its border. Then the cover image, the place
    type-ahead and what only one of the forms has. */
 
+/* The page around the form: 92% of the window, at most 80rem, centred, as
+   orrery's (detail/form.css there). */
+.add-form-page {
+    overflow: hidden;
+}
+.add-form-page__wrapper {
+    width: 92%;
+    max-width: 80rem;
+    margin: 0 auto;
+}
 .add-form-shell {
     max-width: 40rem;
     margin-inline: auto;
@@ -11,15 +21,124 @@
 /* Left-aligned, as the event and project pages' titles and the finders' are. */
 .add-form-title {
     @apply mb-6;
+    color: #23284e;
     font-size: var(--text-xl);
+    font-weight: 800;
+    letter-spacing: 1px;
+    line-height: 1.1;
 }
 /* Editing, the way back to the finder and on to the page, on one line at
    either end, as the page has them. */
 .add-form-crumbs {
-    @apply flex flex-wrap justify-between gap-x-6 gap-y-2 mb-4 text-base;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-bottom: 16px;
+    font-size: 16px;
 }
 .add-form-crumbs a {
     @apply text-primary-action no-underline hover:underline active:underline;
+}
+/* "Your changes are saved.", above the form while it's as saved
+   (detail-form.js). It takes the focus, so a screen reader says it. A draft
+   brought back says so in the same notice, inside the form. */
+.add-form-shell .form-saved-notice {
+    margin: 0 0 calc(var(--spacing) * 4);
+    padding: calc(var(--spacing) * 4);
+    border: 1px solid var(--color-primary-action);
+    border-radius: 0.25rem;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-action-dark);
+    font-weight: 700;
+    text-align: center;
+}
+.add-form-shell .form-saved-notice:focus {
+    outline: 2px solid var(--color-primary-action);
+    outline-offset: 2px;
+}
+.add-form-shell form .form-saved-notice .link-btn {
+    display: inline;
+    min-height: 0;
+    font-size: inherit;
+}
+
+/* The add pages' signed-out panel, and the notice of the exchange a
+   submission goes through, in their own colours, as orrery's. */
+.add-form-shell .ss-add-sign-in {
+    max-width: 40rem;
+    margin: 0 0 1.5rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid #d7eeff;
+    border-radius: 0.25rem;
+    background-color: #e8f7ff;
+    color: #404040;
+}
+.add-form-shell .ss-add-sign-in p {
+    margin: 0 0 1rem;
+}
+.add-form-shell .ss-add-sign-in .ss-add-sign-in-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+/* The invitation's two choices, as buttons in the form's colours. */
+.add-form-shell .ss-add-sign-in-actions a {
+    display: inline-block;
+    padding: calc(var(--spacing) * 2.5) 20px;
+    line-height: 1;
+    text-align: center;
+    transition: 0.35s ease;
+    border: 1px solid var(--color-primary-action);
+    border-radius: 4px;
+    color: var(--color-primary-action);
+    font-weight: 600;
+    text-decoration: none;
+}
+.add-form-shell .ss-add-sign-in-actions a:first-child {
+    background-color: var(--color-primary-action);
+    color: var(--color-white);
+}
+/* Pressed, or hovered where a pointer hovers; focus shows as an outline,
+   not this look, which would stay after a click. */
+.add-form-shell .ss-add-sign-in-actions a:active {
+    border-color: var(--color-primary-action-dark);
+    background-color: var(--color-primary-action-dark);
+    color: var(--color-white);
+}
+@media (hover: hover) {
+    .add-form-shell .ss-add-sign-in-actions a:hover {
+        border-color: var(--color-primary-action-dark);
+        background-color: var(--color-primary-action-dark);
+        color: var(--color-white);
+    }
+}
+.add-form-shell .ss-add-sign-in-actions a:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+}
+.add-form-shell .ss-submission-exchange {
+    margin: 0 0 1.5rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid #d7eeff;
+    border-radius: 0.25rem;
+    background-color: #e8f7ff;
+    color: #404040;
+}
+.add-form-shell .ss-submission-exchange a {
+    margin-left: 0.25rem;
+    color: #037f9b;
+    text-decoration: underline;
+}
+
+/* The submit button's words while the submission is on its way (htmx marks
+   the form). */
+form .form-busy,
+form.htmx-request .form-idle {
+    display: none;
+}
+form.htmx-request .form-busy {
+    display: inline;
 }
 /* How far apart things are says how closely they belong together: a field
    and what's about it (its help, its problem, its links) are close; the
@@ -77,10 +196,133 @@ form.add-form :is(.add-stack > .field-group:has(> .field-help, > .problem-holder
    border, half of it above the box: they're as close to the title as a
    field's help is to its box. */
 form .tag-pills {
-    margin-bottom: var(--form-title-over);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 var(--form-title-over);
+    padding: 0;
+    list-style: none;
+}
+/* A tag picked, removed by its ×. Its corners are every label's (the
+   design guide's Shape rule). */
+form .tag-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.25rem;
+    color: var(--color-white);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line-height);
+    font-weight: 500;
+}
+form .tag-pill-remove {
+    margin: 0 0 0 0.25rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+form .tag-search {
+    position: relative;
+}
+form .tag-suggestions {
+    margin-top: 0.25rem;
+    border: 1px solid var(--color-linework);
+    border-radius: var(--radius-md);
+    background-color: var(--color-white);
+}
+form .tag-suggestions:empty {
+    display: none;
+}
+form .tag-suggestion {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0.25rem 0.75rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+form .tag-suggestion:active {
+    background-color: var(--color-linework);
+}
+@media (hover: hover) {
+    form .tag-suggestion:hover {
+        background-color: var(--color-linework);
+    }
 }
 form .field-group > .problem-holder > .region-editor {
     margin-top: calc(var(--form-near) - var(--form-close));
+}
+/* The area editor (js/region-editor.js): its search over its map, as
+   orrery's. */
+form .region-editor {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 3);
+}
+/* Its controls stack among themselves, and the map with the rest of the
+   page, so none paints over the open site menu, as orrery's. */
+form .region-editor-map {
+    width: 100%;
+    height: 320px;
+    border-radius: 4px;
+    overflow: hidden;
+    isolation: isolate;
+}
+/* The map's rectangle tool, beside MapboxDraw's polygon tool and drawn as
+   its pictures are. */
+form .region-editor-rectangle {
+    background-image: url('data:image/svg+xml;utf8,%3Csvg xmlns="http://www.w3.org/2000/svg" width="20" height="20">%3Cpath fill-rule="evenodd" d="M3 5h14v10H3zm2 2v6h10V7z"/>%3C/svg>');
+}
+form .region-editor-map .mapbox-gl-draw_ctrl-draw-btn:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-offset) - 2px);
+}
+/* What the pointer does on the map, as MapboxDraw's stylesheet says it for
+   Mapbox GL's names. */
+form .maplibregl-map.mouse-pointer .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: pointer;
+}
+form .maplibregl-map.mouse-move .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: move;
+}
+form .maplibregl-map.mouse-add .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: crosshair;
+}
+form .maplibregl-map.mouse-move.mode-direct_select .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: grab;
+}
+form .maplibregl-map.mode-direct_select.feature-vertex.mouse-move .maplibregl-canvas-container.maplibregl-interactive,
+form .maplibregl-map.mode-direct_select.feature-feature.mouse-move .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: move;
+}
+form .maplibregl-map.mode-direct_select.feature-midpoint.mouse-pointer .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: cell;
+}
+/* How to draw on the map: each picture of the map's buttons at their own
+   width, its words centred beside it (region_help.stpl.html). */
+form .region-help-item {
+    display: flex;
+    gap: calc(var(--spacing) * 3);
+    align-items: center;
+    margin-top: calc(var(--spacing) * 3);
+}
+form .region-help-item img {
+    flex: none;
+    width: 34px;
+    height: auto;
+    margin: 0;
+}
+form .region-help-item p {
+    margin: 0;
 }
 form .radio-option-field,
 form .choice-group > .field-pair {
@@ -116,6 +358,17 @@ form.add-form .field-help {
 /* Buttons are in the form's own font. */
 form :is(.link-btn, .chip, .add-form-submit, .rewrite-action) {
     font-family: inherit;
+}
+/* The buttons that submit: their words one line high, and their colour
+   changing over a moment. */
+form .add-form-submit {
+    line-height: 1;
+    transition: 0.35s ease;
+}
+/* A text field's hint, at the size orrery's pages give every text box's
+   (chrome.css there). */
+form.add-form input[type="text"]::placeholder {
+    font-size: 14px;
 }
 
 /* What's said beside the submit button is centred on it at every width;
@@ -199,12 +452,37 @@ form .pill-field-multiline .pill-body {
 
 /* A field's character count, at the right inside its box; red past the
    limit. */
+/* How many characters a limited field has left, under its box, once it
+   nears its limit (js/detail-form.js): gray, amber in its last few, red
+   for a value saved over a limit set since. */
 form .pill-counter {
-    @apply shrink-0 text-sm text-neutral-mid;
+    margin: 4px 0 0;
+    color: var(--color-neutral-mid);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line-height);
     font-variant-numeric: tabular-nums;
 }
-form .pill-counter-over {
-    @apply text-alert font-semibold;
+form .pill-counter:is([data-stage="caution"], [data-stage="reached"]) {
+    color: var(--color-caution);
+}
+form .pill-counter[data-stage="over"] {
+    color: var(--color-alert);
+    font-weight: 600;
+}
+/* What a paste too long for its field lost: plain to see, but no alarm.
+   Empty, it isn't there. */
+form .pill-cut:empty {
+    display: none;
+}
+form .pill-cut {
+    margin: 0;
+    padding: 8px 12px;
+    border-left: 4px solid var(--color-caution);
+    border-radius: 4px;
+    background: #fff6dc;
+    color: var(--color-neutral-dark);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line-height);
 }
 
 /* Required fields: the asterisk is for the eye; `required` says it to
@@ -212,11 +490,18 @@ form .pill-counter-over {
 form .pill-required {
     @apply text-alert;
 }
-/* One of a group of fields any of which will do is marked only while it's
-   required: until another of them is given. So is a field an answer
-   requires ("Registration or ticket URL" while registration is). */
-form :is([data-one-required], [data-required-by-answer]) .pill-body:has(> :is(input, textarea):not([required])) .pill-required {
+/* Asterisks that follow the answers (`data-required-when`), as the checks
+   do: the webpage, for a virtual event without a registration link; the
+   registration link, when registration is required, or for a virtual
+   event without a webpage. A virtual event with neither has both marked,
+   and its help says either will do. */
+form [data-required-when] {
     display: none;
+}
+form[data-event-form]:has(input[name="location_mode"][value="online"]:checked):not(:has(input[name="registration"]:is([value="required"], [value="optional"]):checked):has(input[name="ticket_url"]:not(:placeholder-shown))) [data-required-when="webpage"],
+form[data-event-form]:has(input[name="registration"][value="required"]:checked) [data-required-when="ticket-url"],
+form[data-event-form]:has(input[name="location_mode"][value="online"]:checked):has(input[name="registration"][value="optional"]:checked):has(input[name="url"]:placeholder-shown) [data-required-when="ticket-url"] {
+    display: inline;
 }
 
 /* A field with a problem: a heavier red edge, and the problem under it. */
@@ -261,7 +546,7 @@ form :is(.field-pair, .when-row) {
 /* What stopped the last submission, just above the submit button
    (`SubmitProblem`): a problem, at the size of the form's own text. */
 form .submit-problem {
-    margin: 0 0 calc(var(--form-near) - var(--form-sections));
+    margin: 0 0 12px;
     font-size: 1rem;
     line-height: 1.5rem;
 }
@@ -430,9 +715,16 @@ form .link-btn {
     background: none;
     border: 0;
     padding: 0;
-    min-height: 1.5rem;
+    min-height: 44px;
     cursor: pointer;
     width: fit-content;
+}
+/* Each button worded as a link a finger's height on a phone, as the
+   buttons that submit and cancel are (below); with a mouse, 24px. */
+@media (min-width: 768px) {
+    form .link-btn {
+        min-height: 1.5rem;
+    }
 }
 
 /* A "+ Add something" link that reveals its fields in place of itself. */
@@ -540,16 +832,6 @@ form .image-cover:has(input[type="file"][aria-invalid="true"]) {
     outline-offset: -1px;
 }
 
-form .checkbox-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    column-gap: 1rem;
-}
-@media (min-width: 640px) {
-    form .checkbox-grid {
-        grid-template-columns: 1fr 1fr;
-    }
-}
 /* One answer to a question, a radio button or a checkbox beside its words,
    the whole row clickable. */
 form .checkbox-option,
@@ -563,6 +845,11 @@ form .radio-option input {
     width: 1.25rem;
     height: 1.25rem;
     accent-color: var(--color-primary-action);
+}
+/* An answer that can't be chosen now (a topic past the most one may
+   have). */
+form .checkbox-option:has(input:disabled) {
+    opacity: 0.55;
 }
 
 /* A question answered with radio buttons or checkboxes, in a box with the
@@ -587,6 +874,12 @@ form .choice-group > .field-help:first-of-type {
 }
 form .choice-options {
     @apply flex flex-wrap gap-x-6;
+}
+/* A list of categories, as many to a row as fit at 14rem or wider. */
+form .category-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    column-gap: calc(var(--spacing) * 4);
 }
 
 /* A question answered by one of a few radio buttons, one to a row
@@ -616,7 +909,7 @@ form .radio-option-field {
 /* Boxes in one column, read top to bottom (an event's ages), where the other
    lists are a grid. */
 form .stacked-options {
-    @apply flex flex-col;
+    @apply flex-col flex-nowrap;
 }
 
 /* On a phone each answer is a 44px tap target, made by equal room above and
@@ -639,15 +932,23 @@ form {
 form :is(.checkbox-option, .radio-option) {
     padding-block: var(--choice-room);
 }
-form :is(.radio-options, .choice-options, .checkbox-grid, .stacked-options) {
+form :is(.radio-options, .choice-options) {
     margin-block: calc(-1 * var(--choice-room));
 }
 /* Answers one above another are a small gap apart, less the room above and
    below each one's words, which counts toward it: where answers reach a
    finger's height their rows meet, and their words are as far apart in
-   every list, noted or not. */
-form :is(.radio-options, .choice-options, .checkbox-grid, .stacked-options) {
+   every list, noted or not. A list of checkboxes is closer than a
+   question's radio buttons; a grid of categories keeps its gap, as
+   orrery's (detail/form.css there). */
+form .radio-options {
     row-gap: max(0px, calc(var(--spacing) * 2 - 2 * var(--choice-room)));
+}
+form .choice-options {
+    row-gap: max(0px, calc(var(--spacing) - 2 * var(--choice-room)));
+}
+form .choice-options.category-options {
+    row-gap: calc(var(--spacing) * 2);
 }
 /* What the last answer goes on to ask, shown last in its list, keeps its
    full gap below. */
@@ -655,7 +956,7 @@ form :is(.radio-options, .choice-options) > .radio-option-field:last-child {
     padding-bottom: var(--choice-room);
 }
 /* An answer in no list gives its own room back. */
-form :not(.radio-options, .choice-options, .checkbox-grid, .stacked-options)
+form :not(.radio-options, .choice-options)
     > :is(.checkbox-option, .radio-option) {
     margin-block: calc(-1 * var(--choice-room));
 }
@@ -711,9 +1012,24 @@ form .submit-problem[data-many] + .add-area-actions .left-to-do {
 form .add-form-cancel {
     @apply self-center text-sm text-neutral-mid underline;
 }
-@media (min-width: 64rem) {
-    form .checkbox-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+/* The buttons that submit and cancel a finger's height on a phone; with a
+   mouse, their own. */
+form .add-form-submit {
+    min-height: 44px;
+}
+form .add-form-cancel {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+}
+@media (min-width: 768px) {
+    form .add-form-submit {
+        min-height: auto;
+    }
+    form .add-form-cancel {
+        display: block;
+        min-height: auto;
     }
 }
 
@@ -883,6 +1199,10 @@ form .option-card-title {
 form .option-card-description {
     @apply text-sm text-neutral-mid;
 }
+/* A search's options (js/combobox.js), hidden while it has found none. */
+[data-combobox-options]:not(:has([role="option"])) {
+    display: none;
+}
 .place-search-results {
     @apply absolute inset-x-0 z-40 mt-1 bg-white border border-linework rounded-md shadow-lg overflow-y-auto;
     top: 100%;
@@ -940,13 +1260,10 @@ form .option-card-description {
 .place-search-results .place-context {
     @apply block text-sm text-neutral-mid;
 }
-/* The option to use the words typed as the address, set apart from the
-   places found above it (when there are any). */
+/* The option to use the words typed as the venue name, set apart from the
+   places found above it (when there are any), in the places' own type. */
 .place-search-results .place-typed:not(:first-child) {
     @apply border-t border-linework;
-}
-.place-search-results .place-typed .place-name {
-    @apply font-normal italic;
 }
 
 /* Fieldsets group each date/time row for assistive software (with a visually
@@ -991,7 +1308,7 @@ form .audience-groups-title {
 
 /* The age groups, once asked one by one, sit just under the question. */
 form .audience-ages > .choice-group {
-    margin-top: calc(var(--spacing) * 2);
+    margin-top: var(--spacing);
 }
 
 /* The project form's own (src/project/form.rs). */
@@ -1017,15 +1334,17 @@ form .audience-ages > .choice-group {
    of its fields, with the way to remove it under them. */
 #project-form .list-rows {
     @apply flex flex-col;
-    gap: var(--form-near);
+    gap: calc(var(--spacing) * 3);
 }
 #project-form .list-rows:not(:has(> *)) {
     display: none;
 }
 #project-form fieldset.list-row {
-    @apply flex flex-col m-0 px-3 pt-5 pb-3 border border-linework rounded-md;
+    @apply flex flex-col m-0 rounded-md;
     gap: var(--form-near);
     min-width: 0;
+    padding: calc(var(--spacing) * 3);
+    border: 1px solid var(--color-neutral-light);
 }
 /* A row's status takes up room once it says something. */
 #project-form .list-row > .field-help:empty {
@@ -1056,25 +1375,4 @@ form .audience-ages > .choice-group {
 }
 #project-form .related-item {
     @apply inline-flex items-center gap-1 py-1 pr-2 pl-3 rounded bg-primary-light text-neutral-dark;
-}
-#project-form .related-picker .place-search-results:empty {
-    display: none;
-}
-#project-form .place-search-result {
-    @apply block w-full px-4 py-2 text-left cursor-pointer;
-}
-#project-form .place-search-result:active {
-    @apply bg-primary-light;
-}
-/* Inside the list, so that its edge doesn't clip the ring. */
-#project-form .place-search-result:focus-visible {
-    outline-offset: calc(-1 * var(--focus-ring-offset) - 3px);
-}
-@media (hover: hover) {
-    #project-form .place-search-result:hover {
-        @apply bg-primary-light;
-    }
-}
-#project-form .place-search-empty {
-    @apply px-4 py-2 text-sm text-neutral-mid;
 }

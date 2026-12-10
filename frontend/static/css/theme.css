@@ -53,6 +53,9 @@
   --color-neutral-mid: #757575;
   --color-neutral-dark: #404040;
   --color-alert: #B92D0E;
+  /* A warning short of a problem (a field nearing its limit): 4.9:1
+     against white, as orrery's. */
+  --color-caution: #9a6700;
 
   /* --font-*: initial; */
   --font-sans: Inter, Roboto, 'Helvetica Neue', 'Arial Nova', 'Nimbus Sans', Arial, ui-sans-serif, system-ui, sans-serif;

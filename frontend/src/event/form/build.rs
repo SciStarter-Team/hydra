@@ -15,7 +15,7 @@ use common::{
     service::request,
     timestring::TimeString,
 };
-use jiff::{Timestamp, Zoned, tz::TimeZone};
+use jiff::{Zoned, tz::TimeZone};
 use ulid::Ulid;
 
 use super::values::EventForm;
@@ -297,19 +297,8 @@ pub fn build(
         .map_err(refused),
     );
 
-    let ticketing_begins = errors.take(
-        rules::registration_opens(
-            form.registration,
-            &form.ticketing_date,
-            &form.ticketing_time,
-            &form.ticketing_timezone,
-        )
-        .map_err(refused),
-    );
-
     // A check that settles a value told what was wrong with it.
-    let (Some(mode), Some(admission), Some(ticketing_begins)) = (mode, admission, ticketing_begins)
-    else {
+    let (Some(mode), Some(admission)) = (mode, admission) else {
         return Err(errors);
     };
     errors.into_result()?;
@@ -343,10 +332,6 @@ pub fn build(
     event.twitter_name = Account::X.kept(&form.twitter_name);
     event.ticket_url = ticket_url.to_string();
     event.registration = form.registration;
-    event.ticketing_begins = kept_opening(
-        ticketing_begins,
-        saved.and_then(|saved| saved.ticketing_begins.as_ref()),
-    );
     event.admission = admission.admission;
     event.cost = admission.cost;
     event.set_audience(answers.saves(audience, original.kept(ChoiceList::AudienceGroup)));
@@ -443,17 +428,6 @@ fn kept_text(submitted: &str, stored: Option<&str>) -> String {
             stored.to_string()
         }
         _ => submitted.trim().to_string(),
-    }
-}
-
-/// When registration opens, as the form gives it, or, left as the form showed
-/// it (to the minute), as it is `stored`.
-fn kept_opening(given: Option<Timestamp>, stored: Option<&TimeString>) -> Option<TimeString> {
-    let minute = |at: Timestamp| at.as_second().div_euclid(60);
-    let stored_at = stored.and_then(|stored| stored.parse::<Timestamp>().ok());
-    match (given, stored_at) {
-        (Some(given), Some(stored_at)) if minute(given) == minute(stored_at) => stored.cloned(),
-        (given, _) => given.map(TimeString::from),
     }
 }
 

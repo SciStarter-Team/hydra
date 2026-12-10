@@ -27,7 +27,7 @@ use poem::{
 };
 use sailfish::TemplateOnce;
 use serde::Deserialize;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use ulid::Ulid;
 
@@ -201,6 +201,8 @@ pub struct AdminProjectFull {
     pub foreign_id: Option<String>,
     pub guid: String,
     pub opengraph_description: String,
+    pub click_is_participation: bool,
+    pub opengraph_image: String,
     pub is_affiliate: bool,
     pub is_inaturalist: bool,
     pub inat_project_id: Option<String>,
@@ -372,6 +374,8 @@ impl AdminProjectFull {
             suborigin: project.suborigin,
             guid: project.guid,
             opengraph_description: project.opengraph_description,
+            click_is_participation: project.click_is_participation,
+            opengraph_image: project.opengraph_image,
             is_affiliate: project.is_affiliate,
             is_inaturalist: project.is_inaturalist,
             inat_project_id: project.inat_project_id.map(|i| i.to_string()),
@@ -1763,6 +1767,8 @@ async fn projects_update_field(
         "suborigin" => crate::project::field::ProjectFieldType::Suborigin,
         "guid" => crate::project::field::ProjectFieldType::Guid,
         "opengraph_description" => crate::project::field::ProjectFieldType::OpengraphDescription,
+        "click_is_participation" => crate::project::field::ProjectFieldType::ClickIsParticipation,
+        "opengraph_image" => crate::project::field::ProjectFieldType::OpengraphImage,
         "is_affiliate" => crate::project::field::ProjectFieldType::IsAffiliate,
         "is_inaturalist" => crate::project::field::ProjectFieldType::IsInaturalist,
         "inat_project_id" => crate::project::field::ProjectFieldType::InatProjectId,
@@ -2063,6 +2069,19 @@ async fn projects_update_field(
             crate::project::field::ProjectFieldType::OpengraphDescription => {
                 crate::project::field::ProjectFieldValue::OpengraphDescription(form_value)
             }
+            crate::project::field::ProjectFieldType::ClickIsParticipation => {
+                let bool_value = form_value.parse::<bool>().unwrap_or_else(|_| {
+                    form_value.to_lowercase() == "true"
+                        || form_value == "1"
+                        || form_value.to_lowercase() == "on"
+                });
+                crate::project::field::ProjectFieldValue::ClickIsParticipation(bool_value)
+            }
+            crate::project::field::ProjectFieldType::OpengraphImage => {
+                crate::project::field::ProjectFieldValue::OpengraphImage(
+                    form_value.trim().to_string(),
+                )
+            }
             crate::project::field::ProjectFieldType::IsAffiliate => {
                 let bool_value = form_value.parse::<bool>().unwrap_or_else(|_| {
                     form_value.to_lowercase() == "true"
@@ -2195,8 +2214,8 @@ async fn projects_update_field(
                 crate::project::field::ProjectFieldValue::Name(form_value)
             }
             crate::project::field::ProjectFieldType::Tags => {
-                let tags: HashSet<InsensitiveString> = if form_value.is_empty() {
-                    HashSet::new()
+                let tags: indexmap::IndexSet<InsensitiveString> = if form_value.is_empty() {
+                    indexmap::IndexSet::new()
                 } else {
                     serde_json::from_str(&form_value)
                         .map_err(|e| anyhow::anyhow!("Invalid JSON format for tags: {}", e))?

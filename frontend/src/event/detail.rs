@@ -12,7 +12,7 @@ use super::{
     EventStatus,
     admission::{Admission, EventAdmission},
     description::{whole_description, whole_html, whole_markdown},
-    part_of::LargerEvent,
+    part_of::Parent,
     registration::{EventRegistration, Registration},
     session::Session,
     zone::EventVenue,
@@ -31,6 +31,22 @@ use crate::{
 
 /// The address of the site the canonical addresses of pages are on.
 const DOMAIN: &str = env!("DOMAIN");
+
+/// The picture an event without one of its own is shown with, and shared
+/// with: SciStarter's robot, as orrery shows one (`EventPreview::load_all`).
+pub const NO_IMAGE: &str = "/-static/img/logo-robot.png";
+
+/// The absolute address of the picture an event that saved `image` is shown
+/// with: its own, else [`NO_IMAGE`].
+pub fn shown_image(image: &str) -> String {
+    match image.trim() {
+        "" => format!(
+            "{}{NO_IMAGE}",
+            crate::component::detail_page::markdown::site()
+        ),
+        image => image.to_string(),
+    }
+}
 
 /// The path of the page of the event `slug`.
 pub fn path(slug: &str) -> String {
@@ -261,6 +277,8 @@ pub struct EventDetail {
     pub event_id: Ulid,
     pub slug: String,
     pub name: String,
+
+    /// The absolute address of its picture: its own, else [`NO_IMAGE`].
     pub image: String,
     pub image_credit: String,
     pub publish_status: PublishStatus,
@@ -269,7 +287,7 @@ pub struct EventDetail {
     /// Its webpage.
     pub url: Option<String>,
 
-    /// How people sign up: whether they must, where, and when it opens.
+    /// How people sign up: whether they must, and where.
     pub registration: EventRegistration,
 
     pub admission: EventAdmission,
@@ -301,14 +319,15 @@ pub struct EventDetail {
     pub place: Place,
 
     /// A note on where to meet, or what an area covers; empty for a virtual
-    /// event, which isn't held anywhere.
+    /// event, which isn't held anywhere. The page says it only where the
+    /// place doesn't already ([`EventDetail::separate_location_note`]).
     pub location_note: String,
 
-    /// The tags the viewer is shown.
+    /// The tags the viewer is shown, in the order they were given.
     pub tags: Vec<String>,
 
-    /// The larger event it's part of, while that one is published.
-    pub part_of: Option<LargerEvent>,
+    /// The event or project it's part of, while that one is published.
+    pub part_of: Option<Parent>,
 
     /// The label and address of what came of it, which staff add after it.
     pub outcomes: Option<(String, String)>,
@@ -375,7 +394,8 @@ impl EventDetail {
                 part_of,
                 outcomes_label,
                 outcomes_link,
-                AsGeoJSON(regions) as "region_geojson: Option<String>",
+                (SELECT geojson FROM coverage_display WHERE target = events.event_id)
+                    as "region_geojson: Option<String>",
                 ST_Y(point) as "latitude: f64",
                 ST_X(point) as "longitude: f64"
             FROM events
@@ -391,7 +411,7 @@ impl EventDetail {
             super::read_instances(db(), &id),
             async {
                 sqlx::query_scalar!(
-                    "SELECT tag FROM event_tags WHERE event_id = ? ORDER BY tag",
+                    "SELECT tag FROM event_tags WHERE event_id = ? ORDER BY rowid",
                     id
                 )
                 .fetch_all(db())
@@ -407,7 +427,7 @@ impl EventDetail {
         )?;
 
         let part_of = match row.part_of.as_deref().map(str::parse::<Ulid>).transpose()? {
-            Some(part_of) => LargerEvent::published(part_of).await?,
+            Some(part_of) => Parent::published(part_of).await?,
             None => None,
         };
 
@@ -439,11 +459,8 @@ impl EventDetail {
             coverage: row.region_geojson.flatten(),
         });
 
-        // An area is named by its note when it has one, which isn't said
-        // twice.
         let location_note = match &place {
             Place::Virtual => String::new(),
-            Place::Area { label, .. } if *label == location_description => String::new(),
             _ => location_description,
         };
 
@@ -462,7 +479,7 @@ impl EventDetail {
             slug: slug.to_string(),
             publish_status: PublishStatus::of(published, row.ever_published),
             presenter: trimmed(&row.presenter),
-            image: trimmed(&row.image),
+            image: shown_image(&row.image),
             image_credit: trimmed(&row.image_credit),
             url: present(&row.url),
             registration: EventRegistration {
@@ -578,17 +595,16 @@ impl EventDetail {
         }
     }
 
-    /// When registration opens, while that's still to come at `now`, for an
-    /// event people register for.
-    pub fn registration_opens(&self, now: Timestamp) -> Option<Timestamp> {
-        if !Registration::asks_opening(self.registration.registration) {
-            return None;
+    /// The note on where it's held, as the page adds it below the place:
+    /// empty when the place's own lines already say it, as an area that's
+    /// described only by its note is labelled with it.
+    pub fn separate_location_note(&self) -> &str {
+        let note = self.location_note.trim();
+        if self.place.lines().iter().any(|line| line.trim() == note) {
+            ""
+        } else {
+            &self.location_note
         }
-        self.registration
-            .ticketing_begins
-            .as_ref()
-            .and_then(|at| at.parse::<Timestamp>().ok())
-            .filter(|opens| *opens > now)
     }
 
     /// Where it's held, on one line, as a calendar names the place.
@@ -803,15 +819,47 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn registration_opening_is_told_only_while_it_is_ahead() {
+    fn an_event_without_a_picture_is_shown_with_the_robot() {
+        let robot = format!(
+            "{}/-static/img/logo-robot.png",
+            crate::component::detail_page::markdown::site()
+        );
+        check!(shown_image("") == robot);
+        check!(shown_image("  ") == robot);
+        check!(
+            shown_image(" https://media.scistarter.org/hike.jpg ")
+                == "https://media.scistarter.org/hike.jpg"
+        );
+    }
+
+    #[test]
+    fn a_location_note_the_place_already_says_is_not_said_again() {
         let mut event = hike();
-        event.registration.registration = Some(Registration::Required);
-        event.registration.ticketing_begins = Some(at("2026-11-25T00:00:00Z").into());
+        event.place = Place::Area {
+            label: "Along the Sound shoreline".into(),
+            coverage: None,
+        };
+        event.location_note = "Along the Sound shoreline".into();
+        check!(event.separate_location_note() == "");
 
-        check!(event.registration_opens(at(BEFORE)) == Some(at("2026-11-25T00:00:00Z")));
-        check!(event.registration_opens(at(AFTER)) == None);
+        event.place = Place::Area {
+            label: "Suffolk County".into(),
+            coverage: None,
+        };
+        check!(event.separate_location_note() == "Along the Sound shoreline");
 
-        event.registration.registration = Some(Registration::NotNeeded);
-        check!(event.registration_opens(at(BEFORE)) == None);
+        event.place = Place::Venue {
+            address: Address {
+                name: "Wildwood State Park".into(),
+                ..Address::default()
+            },
+            point: None,
+            also_online: false,
+        };
+        event.location_note = "Meet at the beach parking lot".into();
+        check!(event.separate_location_note() == "Meet at the beach parking lot");
+
+        event.location_note = "Wildwood State Park".into();
+        check!(event.separate_location_note() == "");
     }
 }

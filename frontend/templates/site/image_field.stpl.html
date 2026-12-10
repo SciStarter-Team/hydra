@@ -1,5 +1,6 @@
 <% use crate::component::image_field::{COVER_HELP, IMAGE_HELP_ID, ImageLayout, ImageUrlInput}; %>
-<% let url_input = ImageUrlInput { value: &self.value, layout: self.layout, oob: false, problem: self.problem.as_deref() }; %>
+<% let url_input = || ImageUrlInput { value: &self.value, layout: self.layout, oob: false, problem: self.problem.as_deref(), link: self.link }; %>
+<% let disclosed = self.disclosed(); %>
 <%# A field that tells its own problems holds them under the image; the
     holder takes no part in the layout. %>
 <% let told = self.errors.as_ref().map(|errors| crate::component::floating_field::FieldProblems::under(errors, ImageUrlInput::NAME)); %>
@@ -7,7 +8,7 @@
 <% match self.layout { ImageLayout::Inline => { %>
 <div>
   <label for="add-image"><%= self.label %></label>
-  <%+ url_input %>
+  <%+ url_input() %>
   <div class="flex items-center gap-2 mt-1">
     <input type="file" accept="image/*" name="file" data-image-upload
       class="text-sm text-neutral-mid cursor-pointer file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-primary-action file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90"
@@ -18,7 +19,7 @@
   </div>
   <div id="add-image-preview" class="image-preview mt-2">
     <% if !self.value.is_empty() { %>
-    <img src="<%= self.value %>" alt="Image preview">
+    <img src="<%= crate::thumbnail::shown(&self.value) %>" alt="Image preview">
     <% } %>
   </div>
   <% if let Some(told) = told.clone() { %><%+ told %><% } %>
@@ -40,7 +41,7 @@
 <div class="image-cover">
   <div id="add-image-preview" class="image-cover-preview">
     <% if !self.value.is_empty() { %>
-    <img src="<%= self.value %>" alt="Image preview">
+    <img src="<%= crate::thumbnail::shown(&self.value) %>" alt="Image preview">
     <% } %>
   </div>
   <label class="image-cover-upload">
@@ -49,7 +50,7 @@
     <span class="image-cover-change">Change image</span>
     <input type="file" accept="image/jpeg,image/png" name="file" class="sr-only" data-image-upload data-problem-for="<%= ImageUrlInput::NAME %>"<% if self.heading.is_some() { %> aria-labelledby="image-label"<% } %><% if self.required { %> aria-required="true"<% } %><% if let Some(problem) = &self.problem { %> aria-invalid="true" aria-describedby="<%= problem %> <%= IMAGE_HELP_ID %>"<% } else { %> aria-describedby="<%= IMAGE_HELP_ID %>"<% } %>
       hx-post="/add/upload-image" hx-encoding="multipart/form-data" hx-trigger="change"
-      hx-vals='{"image_layout": "<%= self.layout.as_str() %>"}'
+      hx-vals='{"image_layout": "<%= self.layout.as_str() %>", "image_link": "<%= self.link %>"}'
       hx-target="#add-image-status" hx-swap="innerHTML">
   </label>
   <span id="add-image-status" class="image-cover-status" aria-live="polite"></span>
@@ -60,7 +61,10 @@
     (js/detail-form.js); it's still the image, as asked. %>
 <p class="field-help image-small" aria-live="polite" data-image-small hidden></p>
 
-<details class="quiet-disclosure" <% if !self.value.is_empty() || self.credit.as_deref().is_some_and(|c| !c.is_empty()) { %>open<% } %>>
+<%# The image's source and credit, and an event's link, which does as well
+    as an upload; open once there's something in them to see. %>
+<% if self.credit.is_some() || self.link { %>
+<details class="quiet-disclosure"<% if disclosed { %> open<% } %>>
   <summary><% if self.credit.is_some() { %>+ Image source and credit<% } else { %>+ Image link<% } %></summary>
   <div class="add-stack">
     <% if let Some(credit) = &self.credit { %>
@@ -70,13 +74,19 @@
       <p id="image-credit-help" class="field-help">Only use images you have the rights to share. If using Creative Commons, please include the proper attribution (e.g., CC-BY-SA).</p>
     </div>
     <% } %>
+    <% if self.link { %>
     <div class="pill-field">
       <label class="pill-body">
         <span class="pill-label"><%= self.label %></span>
-        <%+ url_input %>
+        <%+ url_input() %>
       </label>
     </div>
+    <% } %>
   </div>
 </details>
+<% } %>
+<%# Without a link to type, the address, uploaded or saved, is carried
+    unseen. %>
+<% if !self.link { %><%+ url_input() %><% } %>
 <% } } %>
 <% if told.is_some() { %></div><% } %>

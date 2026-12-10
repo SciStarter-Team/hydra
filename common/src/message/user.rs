@@ -1345,6 +1345,34 @@ pub struct UserDisplayInfoBatchResponse {
     pub users: Vec<UserDisplayInfo>,
 }
 
+/// Ask who wrote reviews, as a reader of them is told (`user.info.review_authors`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ReviewAuthorsRequest {
+    pub user_ids: Vec<Ulid>,
+}
+
+/// Someone whose reviews a reader may read, as orrery's
+/// `Review.displayable()` has them: anyone whose account isn't protected,
+/// named by their handle whether or not their profile is public.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ReviewAuthor {
+    pub user_id: Ulid,
+    /// Their handle; empty when they have none.
+    pub handle: String,
+    /// Whether their profile is public, which their name then links to.
+    pub public: bool,
+    /// Their picture; empty when they have none.
+    pub image: String,
+}
+
+/// The authors of the reviews asked about whose reviews a reader may read.
+/// A protected account, and one that doesn't exist, is left out, and its
+/// reviews with it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ReviewAuthorsResponse {
+    pub authors: Vec<ReviewAuthor>,
+}
+
 // User Info for Email Sending (lightweight alternative to UserDetails)
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UserEmailInfoRequest {

@@ -1,0 +1,13 @@
+[package]
+name = "picture-link"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+base64 = "0.22.1"
+hmac = "0.12.1"
+sha2 = "0.10.9"
+url = "2.5.4"
+
+[dev-dependencies]
+assert2 = "0.3.16"

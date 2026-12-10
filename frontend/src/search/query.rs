@@ -12,7 +12,7 @@
 use std::time::Duration;
 
 use anyhow::Error;
-use common::{shared::db, timestring::TimeString};
+use common::{message::user::JoinCountsByProjectsResponse, shared::db, timestring::TimeString};
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::{
@@ -151,6 +151,11 @@ pub enum Sort {
     Updated,
     #[default]
     UpdatedDescending,
+
+    /// Best match: a name that is the phrase itself, then the names the
+    /// phrase is in (which every search with a phrase ranks first), then
+    /// what more people have joined, then the most recently changed.
+    /// Without a phrase to match, it's newest first.
     Phrase,
 }
 
@@ -301,8 +306,20 @@ enum Rank {
     Popularity,
     Area,
     Distance,
+
+    /// The name that is the phrase, for best match.
+    ExactName,
+
+    /// The names the phrase is in.
     Phrase,
     Requested(Sort),
+}
+
+impl Rank {
+    /// Whether the rank orders by how many people have joined.
+    fn by_joins(self) -> bool {
+        matches!(self, Rank::Popularity | Rank::Requested(Sort::Phrase))
+    }
 }
 
 /// Where a search is centred, if it is.
@@ -385,14 +402,34 @@ impl FinderQuery {
                 params.push((name, "false".to_owned()));
             }
         }
-        if self.sort != Sort::default() {
-            params.push(("ordering", self.sort.param().to_owned()));
+        if self.sort_meant() != self.usual_sort() {
+            params.push(("ordering", self.sort_meant().param().to_owned()));
         }
         params
     }
 
-    fn has_phrase(&self) -> bool {
+    pub fn has_phrase(&self) -> bool {
         self.phrase.split_whitespace().next().is_some()
+    }
+
+    /// The order the Project Finder's page lists in when none is asked for:
+    /// the best matches first for a search with a phrase, the most recently
+    /// changed first for one without.
+    pub fn usual_sort(&self) -> Sort {
+        if self.has_phrase() {
+            Sort::Phrase
+        } else {
+            Sort::UpdatedDescending
+        }
+    }
+
+    /// The order the results are in: the one asked for, except that best
+    /// match, with no phrase to match, is newest first.
+    pub fn sort_meant(&self) -> Sort {
+        match self.sort {
+            Sort::Phrase if !self.has_phrase() => Sort::UpdatedDescending,
+            sort => sort,
+        }
     }
 
     pub fn has(&self, filter: Filter) -> bool {
@@ -435,8 +472,8 @@ impl FinderQuery {
     }
 
     /// The ranking terms in order, most significant first. The Affiliate
-    /// filter's popularity outranks location, location outranks whether the
-    /// name holds the words, and all of them outrank the order asked for.
+    /// filter's popularity outranks location, location outranks how well the
+    /// name matches the words, and all of them outrank the order asked for.
     fn ranks(&self) -> Vec<Rank> {
         let mut ranks = Vec::new();
 
@@ -450,24 +487,36 @@ impl FinderQuery {
                 Some(Place::Point { .. }) => ranks.push(Rank::Distance),
                 None => {}
             }
-
-            if self.has_phrase() {
-                ranks.push(Rank::Phrase);
-            }
         }
 
-        ranks.push(Rank::Requested(self.sort));
+        if self.sort_meant() == Sort::Phrase {
+            ranks.push(Rank::ExactName);
+        }
+        if self.projects && self.has_phrase() {
+            ranks.push(Rank::Phrase);
+        }
+
+        ranks.push(Rank::Requested(self.sort_meant()));
         ranks
     }
 
-    /// What the conditions read from caches, which a query can only read
-    /// once they hold something.
+    /// Whether the order reads how many people have joined each result.
+    fn ranks_by_joins(&self) -> bool {
+        self.ranks().into_iter().any(Rank::by_joins)
+    }
+
+    /// What the conditions and the order read from caches, which a query
+    /// can only read once they hold something. The join counts only order
+    /// the results: without them, what would rank by them ties, and the
+    /// search still answers.
     async fn prepare(&self) -> Result<(), Error> {
         if self.has(Filter::Zooniverse) {
             zooniverse_affiliates().await?;
         }
-        if self.ranks().contains(&Rank::Popularity) {
-            get_cached(&AffiliateJoins).await?;
+        if self.ranks_by_joins()
+            && let Err(e) = get_cached(&JoinCounts).await
+        {
+            tracing::warn!("finder ranking without join counts: {e}");
         }
         Ok(())
     }
@@ -637,9 +686,8 @@ impl FinderQuery {
         for rank in self.ranks() {
             match rank {
                 Rank::Popularity => {
-                    qb.push("COALESCE(json_extract(");
-                    push_cached_value(qb, &AffiliateJoins);
-                    qb.push(", '$.' || e.target), 0) DESC, ");
+                    push_joins(qb);
+                    qb.push(" DESC, ");
                 }
                 Rank::Area => {
                     if let Some(Place::State(state)) = self.place() {
@@ -659,21 +707,34 @@ impl FinderQuery {
                         qb.push(" END, ");
                     }
                 }
-                Rank::Phrase | Rank::Requested(Sort::Phrase) => {
+                Rank::ExactName => {
+                    // The name that is the phrase, whatever its case and
+                    // spacing, first: a search for "eBird" finds eBird before
+                    // the trackers named after it.
+                    qb.push("CASE WHEN lower(trim(COALESCE(p.name, ev.name))) = lower(");
+                    qb.push_bind(self.phrase.split_whitespace().collect::<Vec<_>>().join(" "));
+                    qb.push(") THEN 1 ELSE 2 END, ");
+                }
+                Rank::Phrase => {
                     // Name matches first, wherever a word of the name starts
                     // with the phrase, as orrery ranks "Birdata" among the
                     // names matching "bird".
-                    if self.has_phrase() {
-                        qb.push(
-                            "CASE WHEN e.target IN (SELECT entity_id FROM entities_fts \
-                             WHERE entities_fts MATCH ",
-                        );
-                        qb.push_bind(format!(
-                            "{{title}} : ({})",
-                            self.fts_term(PhraseMatch::Prefix)
-                        ));
-                        qb.push(") THEN 1 ELSE 2 END, ");
-                    }
+                    qb.push(
+                        "CASE WHEN e.target IN (SELECT entity_id FROM entities_fts \
+                         WHERE entities_fts MATCH ",
+                    );
+                    qb.push_bind(format!(
+                        "{{title}} : ({})",
+                        self.fts_term(PhraseMatch::Prefix)
+                    ));
+                    qb.push(") THEN 1 ELSE 2 END, ");
+                }
+                Rank::Requested(Sort::Phrase) => {
+                    // Then what more people have joined, then the newest.
+                    push_joins(qb);
+                    qb.push(" DESC, ");
+                    push_last_change(qb);
+                    qb.push(" DESC, ");
                 }
                 Rank::Requested(Sort::Created) => {
                     qb.push("COALESCE(p.created, ev.created), ");
@@ -699,7 +760,6 @@ impl FinderQuery {
     /// How many projects and events match, the phrase matching as `how`
     /// says.
     async fn count(&self, pool: &SqlitePool, how: PhraseMatch) -> Result<u32, Error> {
-        self.prepare().await?;
         let now = TimeString::now();
         let mut qb = QueryBuilder::new("SELECT COUNT(*)");
         Self::push_from(&mut qb);
@@ -717,10 +777,12 @@ impl FinderQuery {
         limit: u32,
         offset: u32,
     ) -> Result<Vec<Hit>, Error> {
-        self.prepare().await?;
         let now = TimeString::now();
-        let mut qb =
-            QueryBuilder::new("SELECT e.kind, e.target, e.slug, COALESCE(p.name, ev.name, '')");
+        let mut qb = QueryBuilder::new("");
+        if self.ranks_by_joins() {
+            push_joined(&mut qb);
+        }
+        qb.push("SELECT e.kind, e.target, e.slug, COALESCE(p.name, ev.name, '')");
         Self::push_from(&mut qb);
         self.push_conditions(&mut qb, how, &now);
         self.push_order(&mut qb, &now);
@@ -749,10 +811,12 @@ impl FinderQuery {
     /// whole words unless that finds nothing at all, when it is taken as the
     /// start of a word, so that "pollin" still finds the pollinator projects.
     pub async fn page(&self, page: u32, size: u32) -> Result<FinderPage, Error> {
+        self.prepare().await?;
         self.page_in(db(), page, size).await
     }
 
-    /// [`FinderQuery::page`] in the database `pool`.
+    /// [`FinderQuery::page`] in the database `pool`, reading whatever its
+    /// caches hold ([`FinderQuery::prepare`]).
     async fn page_in(&self, pool: &SqlitePool, page: u32, size: u32) -> Result<FinderPage, Error> {
         let page = page.max(1);
 
@@ -1238,16 +1302,17 @@ fn push_area(qb: &mut QueryBuilder<Sqlite>, state: &UsState) {
     qb.push(format!(" ELSE {SENTINEL_AREA:.1} END, "));
 }
 
-/// How many people have joined each Affiliate project, as a JSON object by
-/// project id, cached on each frontend instance for the Affiliate filter's
-/// ranking, which puts the most joined first, as orrery's does. The joins
-/// are user-service's to count.
+/// How many people have joined each project and event, as a JSON object by
+/// its id, cached on each frontend instance: what puts the most joined first,
+/// for the Affiliate filter's ranking and for best match, as orrery's
+/// `JOINS` does. The joins are user-service's to count, which it does for
+/// every project and event at once (`user.joins.count_all`).
 #[derive(Clone)]
-struct AffiliateJoins;
+struct JoinCounts;
 
-impl LazyCached for AffiliateJoins {
+impl LazyCached for JoinCounts {
     fn cache_key(&self) -> String {
-        "affiliate_join_counts".to_string()
+        "join_counts".to_string()
     }
 
     fn max_age(&self) -> Duration {
@@ -1255,19 +1320,32 @@ impl LazyCached for AffiliateJoins {
     }
 
     async fn fetch_fresh(&self) -> Result<String, Error> {
-        let affiliates = sqlx::query_scalar!(
-            r#"SELECT project_id AS "project_id!" FROM projects WHERE is_affiliate = 1"#
-        )
-        .fetch_all(db())
-        .await?;
-        let counts = crate::dashboard::try_join_counts(&affiliates).await?;
-        let by_project: serde_json::Map<String, serde_json::Value> = counts
-            .by_project
+        let counts: JoinCountsByProjectsResponse =
+            common::service::request("user.joins.count_all", ()).await?;
+        let by_target: serde_json::Map<String, serde_json::Value> = counts
+            .counts
             .into_iter()
-            .map(|(project, count)| (project, count.total.into()))
+            .map(|(target, count)| (target, count.total.into()))
             .collect();
-        Ok(serde_json::Value::Object(by_project).to_string())
+        Ok(serde_json::Value::Object(by_target).to_string())
     }
+}
+
+/// Push the `joined` table, each project's and event's join count by its
+/// id, read from [`JoinCounts`] as a `WITH` clause, for a query that ranks
+/// by it ([`push_joins`]). It's made once, and SQLite indexes it for the
+/// lookups, where reading the cached JSON row by row would parse it every
+/// time.
+fn push_joined(qb: &mut QueryBuilder<Sqlite>) {
+    qb.push("WITH joined(target, joins) AS MATERIALIZED (SELECT key, value FROM json_each(");
+    push_cached_value(qb, &JoinCounts);
+    qb.push(")) ");
+}
+
+/// Push how many people have joined the result, from the `joined` table
+/// ([`push_joined`]); none when it's not there, or nothing is cached.
+fn push_joins(qb: &mut QueryBuilder<Sqlite>) {
+    qb.push("COALESCE((SELECT j.joins FROM joined j WHERE j.target = e.target), 0)");
 }
 
 #[cfg(test)]

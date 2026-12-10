@@ -1,5 +1,18 @@
-<%# The Save control of a project's or an event's page, for a signed-in
-    visitor; htmx swaps it for the other state when it's used. %>
-<button type="button" id="detail-save" class="detail__link-action" <% if self.saved { %>hx-delete<% } else { %>hx-post<% } %>="/-detail/<%= &self.target_id %>/save" hx-swap="outerHTML" aria-pressed="<%= self.saved %>">
-  <%+ crate::component::line_icon::LineIcon::Bookmark.with_class(if self.saved { "detail__icon detail__icon--filled" } else { "detail__icon" }) %><% if self.saved { %>Saved<% } else { %>Save<% } %>
+<%# The Save control of a project's or an event's page (`SaveButtonInclude`),
+    as orrery's templates/detail/savebutton.stpl.html has it: signing in for
+    a visitor who isn't, else a button htmx swaps for the other state when
+    it's used. %>
+<% use crate::component::detail_page::SaveState; %>
+<% match self.state { SaveState::SignedOut => { %>
+<a class="detail__link-action" id="detail-save" href="/login?next=<%= urlencoding::encode(self.page).to_string() %>">
+  <%+ crate::component::line_icon::LineIcon::Bookmark.with_class("detail__icon") %>Save
+</a>
+<% } SaveState::NotSaved => { %>
+<button type="button" class="detail__link-action" id="detail-save" hx-post="/-detail/<%= self.target_id %>/save" hx-swap="outerHTML" aria-pressed="false">
+  <%+ crate::component::line_icon::LineIcon::Bookmark.with_class("detail__icon") %>Save
 </button>
+<% } SaveState::Saved => { %>
+<button type="button" class="detail__link-action" id="detail-save" hx-delete="/-detail/<%= self.target_id %>/save" hx-swap="outerHTML" aria-pressed="true">
+  <%+ crate::component::line_icon::LineIcon::Bookmark.with_class("detail__icon detail__icon--filled") %>Saved
+</button>
+<% } } %>

@@ -1,7 +1,10 @@
 // Shared tag-pill widget for the add forms. The selected set lives in the
-// browser (the entity isn't created yet) in the hidden `.tags-value` input;
-// autocomplete suggestions come from the server via HTMX. Pills get a stable
-// hash-based color. Auto-inits every [data-tag-input].
+// browser (the entity isn't created yet) in the hidden `.tags-value` input,
+// in the order the tags were given; autocomplete suggestions come from the
+// server via HTMX. Pills get a stable hash-based color, as orrery's
+// (`add_tags`, detail/form.js there). Adding or removing a tag is a change
+// to the form (`ss:changed`, js/detail-form.js). Auto-inits every
+// [data-tag-input].
 (function () {
   // A tag in the one form it's stored in: without surrounding space and the
   // `#` people write for a hashtag, lowercased; the same rule as
@@ -41,19 +44,20 @@
       pillsEl.innerHTML = "";
       tags.forEach(function (t) {
         var pill = document.createElement("li");
-        pill.className = "inline-flex items-center gap-1 px-2 py-1 rounded-full text-sm font-medium text-white";
+        pill.className = "tag-pill";
         // Dark enough that white text reads at 4.5:1 or better whatever the hue
         // (yellows are the lightest).
         pill.style.backgroundColor = "hsl(" + hue(t) + ", 70%, 28%)";
         pill.appendChild(document.createTextNode(t));
         var x = document.createElement("button");
         x.type = "button";
-        x.className = "ml-1 leading-none font-bold";
+        x.className = "tag-pill-remove";
         x.textContent = "×";
         x.setAttribute("aria-label", "Remove tag " + t);
         x.addEventListener("click", function () {
           tags = tags.filter(function (other) { return other !== t; });
           render();
+          changed();
           announce("Removed tag " + t);
           // The button is gone; carry on from the tag input.
           input.focus();
@@ -61,7 +65,13 @@
         pill.appendChild(x);
         pillsEl.appendChild(pill);
       });
+      pillsEl.hidden = !tags.length;
       hidden.value = tags.join(",");
+    }
+
+    // The tags are part of what the form would save.
+    function changed() {
+      root.dispatchEvent(new CustomEvent("ss:changed", { bubbles: true }));
     }
 
     // Adds each of `words` the set doesn't have yet, and says which.
@@ -74,6 +84,7 @@
       tags = tags.concat(added);
       if (suggestions) suggestions.innerHTML = "";
       render();
+      if (added.length) changed();
       if (added.length === 1) announce("Added tag " + added[0]);
       else if (added.length > 1) announce("Added tags " + added.join(", "));
     }
@@ -96,6 +107,16 @@
       var parts = input.value.split(",");
       input.value = parts.pop().replace(/^\s+/, "");
       addAll(parts);
+    });
+    // A pasted list is taken as finished: every tag in it is added, the
+    // last one too.
+    input.addEventListener("paste", function (e) {
+      var text = (e.clipboardData || window.clipboardData).getData("text");
+      if (text.indexOf(",") < 0) return;
+      e.preventDefault();
+      var value = input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd);
+      input.value = "";
+      addAll(value.split(","));
     });
     if (suggestions) {
       suggestions.addEventListener("click", function (e) {

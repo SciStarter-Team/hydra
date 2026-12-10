@@ -4,6 +4,9 @@
 // - A dialog opens from the control naming it in `data-open-dialog`, and
 //   closes from a `data-close-dialog` control inside it, or a click on its
 //   backdrop.
+// - A dialog marked `data-open-on-load` opens with the page, once: it thanks
+//   a visitor for what they just submitted (`new=true`), which reloading the
+//   page doesn't do again, since the address loses the `new`.
 // - An opener of the page's map dialog (`CoverageMapOpener`,
 //   src/component/coverage_map.rs) titles the dialog for its area and draws
 //   the area on the one map the dialog keeps (`scistarter_maps`,
@@ -71,4 +74,19 @@
     }
     if (event.target.matches(':is(' + PAGES + ') dialog[open]')) event.target.close();
   });
+
+  function open_on_load() {
+    document.querySelectorAll(':is(' + PAGES + ') dialog[data-open-on-load]').forEach(function (dialog) {
+      if (!dialog.showModal || dialog.open) return;
+      dialog.showModal();
+      var address = new URL(window.location.href);
+      address.searchParams.delete('new');
+      window.history.replaceState(null, '', address);
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', open_on_load);
+  } else {
+    open_on_load();
+  }
 })();

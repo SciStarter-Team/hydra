@@ -1,6 +1,6 @@
 /* The Messages tab (src/message_box.rs), as orrery's
-   templates/project/messages.css: a folder's list, and a conversation in
-   full with its reply. */
+   templates/project/messages.css, which this is, then hydra's own: a
+   folder's list, and a conversation in full with its reply. */
 
 #detail-page .project-messages,
 #detail-page .project-message {
@@ -23,8 +23,14 @@
     text-decoration: none;
 }
 
-#detail-page .messages-folders a:hover {
+#detail-page .messages-folders a:active {
     color: var(--detail-action-dark);
+}
+
+@media (hover: hover) {
+    #detail-page .messages-folders a:hover {
+        color: var(--detail-action-dark);
+    }
 }
 
 #detail-page .messages-folders a[aria-current="page"] {
@@ -112,6 +118,10 @@
     font-weight: 400;
 }
 
+#detail-page dd.messages-review {
+    margin-left: 0;
+}
+
 #detail-page .messages-empty,
 #detail-page .messages-older {
     margin-top: 16px;
@@ -148,6 +158,18 @@
     overflow-wrap: anywhere;
 }
 
+#detail-page .message-previous {
+    margin-top: 20px;
+    padding-left: 16px;
+    border-left: 3px solid var(--detail-line);
+    color: var(--detail-muted);
+}
+
+#detail-page .message-previous-title {
+    margin: 0 0 8px;
+    font-size: 15px;
+}
+
 #detail-page .message-reply {
     margin-top: 32px;
     padding-top: 24px;
@@ -157,6 +179,9 @@
 #detail-page .message-reply h3 {
     margin: 0 0 8px;
 }
+
+/* Hydra's own: a folder is listed a page at a time, and a box's
+   conversation is read whole, where orrery shows one message at a time. */
 
 #detail-page .messages-pages {
     display: flex;

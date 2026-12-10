@@ -38,14 +38,15 @@
       below; or wherever each person is. Each answer's fields follow it.
       Choosing one makes it the mode the In person answer submits
       (`data-mode-choice`, js/location-picker.js); its own name is only
-      what groups the answers, and isn't read. %>
+      what groups the answers, and isn't read. Until another is chosen, it's
+      at one place. %>
   <% if self.for_event { %>
   <fieldset class="choice-group" data-only-mode="in_person region anywhere" <% if !in_person_toggled { %>hidden<% } %>>
     <legend>Where does it take place?</legend>
     <div class="radio-options">
       <% for (value, label, note) in PLACE_ANSWERS { %>
       <label class="radio-option">
-        <input type="radio" name="location_place" value="<%= value %>" data-mode-choice<% if self.mode == value { %> checked<% } %>>
+        <input type="radio" name="location_place" value="<%= value %>" data-mode-choice<% if in_person_value == value { %> checked<% } %>>
         <span><%= label %><span class="radio-option-note"><%= note %></span></span>
       </label>
       <% } %>
@@ -74,6 +75,7 @@
       <div class="problem-holder" data-problem-holder>
         <%+ self.region_editor.described_by("regions-help").errors(error) %>
         <%+ FieldProblems::under(error, "regions") %>
+        <%+ crate::component::location_picker::RegionHelp %>
       </div>
     </div>
     <% if !self.for_event { %>
@@ -81,9 +83,11 @@
     <% } %>
   </fieldset>
 
-  <%# Fields meaningful in every mode, held back until the "in person or
-      virtual?" question is answered so the section starts as one control. %>
-  <div class="add-stack" data-location-common <% if self.mode.is_empty() { %>hidden<% } %>>
+  <%# Fields meaningful in every mode. A project's are held back until the
+      "in person or virtual?" question is answered, so the section starts as
+      one control; an event's location note is offered from the start, as
+      orrery's is, and taken away only for a virtual event. %>
+  <div class="add-stack" data-location-common<% if self.for_event { %> data-shown-unanswered<% } %> <% if self.mode.is_empty() && !self.for_event { %>hidden<% } %>>
     <%# A project's link; an event's webpage is asked with its registration
         link instead. %>
     <% if !self.for_event { %>

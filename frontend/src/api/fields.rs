@@ -12,7 +12,7 @@
 //! out is left as it was. Which fields each endpoint reads, and what the
 //! forms insist on, is in [`crate::schema::fields`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use common::{
     insensitivestring::InsensitiveString, message::user::normalize_tag, shared::db,
@@ -913,10 +913,13 @@ impl SentTags {
 
     /// The tags a record holding `stored` has once these take their place:
     /// these, and SciStarter's own from `stored`, as the forms keep them.
-    pub fn replacing(&self, stored: &HashSet<InsensitiveString>) -> HashSet<InsensitiveString> {
+    pub fn replacing<'a, Set: FromIterator<InsensitiveString>>(
+        &self,
+        stored: impl IntoIterator<Item = &'a InsensitiveString>,
+    ) -> Set {
         crate::tag::as_set_by(
             self.tags.iter().map(String::as_str),
-            stored.iter().map(InsensitiveString::as_str),
+            stored.into_iter().map(InsensitiveString::as_str),
             false,
         )
     }
@@ -931,6 +934,8 @@ impl SentTags {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use assert2::check;
     use serde_json::json;
 

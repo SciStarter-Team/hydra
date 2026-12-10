@@ -57,6 +57,7 @@ pub mod news;
 pub mod number;
 pub mod oauth2;
 pub mod organization;
+pub mod orrery_address;
 pub mod page_change;
 pub mod page_manager;
 pub mod pagebuilder;
@@ -163,7 +164,15 @@ async fn entity_page(
     if &slug == "" {
         Ok(index_page_pseudo_handler(session, client_ip, user_info).await?)
     } else {
-        Entity::response_for_slug(slug, "/", user_info, session, req).await
+        let response = Entity::response_for_slug(&slug, "/", user_info, session, req).await?;
+        if response.status() != poem::http::StatusCode::NOT_FOUND {
+            return Ok(response);
+        }
+        // An address orrery gave one of the pages it built anew.
+        match orrery_address::hydra_path(&format!("/{slug}")).await {
+            Some(path) => Ok(entity::moved(&path, req)),
+            None => Ok(response),
+        }
     }
 }
 
@@ -320,6 +329,7 @@ fn user_facing() -> impl Endpoint {
             get(event::form::add_page).post(event::form::add_submit),
         )
         .at("/add/event/check", post(event::form::add_check))
+        .at("/add/event/draft", post(event::form::add_draft))
         .at(
             "/events/:slug/edit",
             get(event::form::edit_page).post(event::form::edit_submit),
@@ -334,7 +344,8 @@ fn user_facing() -> impl Endpoint {
         .at(rewrite::PATH, post(rewrite::rewrite))
         .at("/add/tag-search", get(add::add_tag_search))
         .at("/add/upload-image", post(add::add_upload_image))
-        .at("/add/region-lookup", get(add::add_region_lookup))
+        .at(add::regions::SEARCH_PATH, get(add::regions::search))
+        .at(add::regions::CENTRE_PATH, get(add::regions::centre))
         .at("/add/place-search", get(place::search))
         .at("/add/places-near", get(place::near))
         .at("/add/zip-lookup", get(place::zip_lookup))
@@ -355,6 +366,7 @@ fn user_facing() -> impl Endpoint {
             get(project::form::add_page).post(project::form::add_submit),
         )
         .at("/add/project/check", post(project::form::add_check))
+        .at("/add/project/draft", post(project::form::add_draft))
         .at(
             project::form::RELATED_SEARCH_PATH,
             get(project::form::related_search),
@@ -410,7 +422,15 @@ fn user_facing() -> impl Endpoint {
         )
         .at(
             "/-detail/:id/like",
-            post(component::detail_page::project::toggle_like),
+            post(component::detail_page::project::like),
+        )
+        .at(
+            "/-detail/:id/unlike",
+            post(component::detail_page::project::unlike),
+        )
+        .at(
+            "/-detail/:id/suggestion",
+            post(component::detail_page::project::suggest),
         )
         .at(
             "/-detail/:id/save",
@@ -419,7 +439,7 @@ fn user_facing() -> impl Endpoint {
         )
         .at(
             "/-detail/:id/message",
-            get(component::detail_page::message_modal),
+            post(component::detail_page::project::message),
         )
         .at(
             "/-detail/:id/share-click/:platform",
@@ -666,7 +686,10 @@ fn user_facing() -> impl Endpoint {
             get(component::detail_page::event::calendar_file),
         )
         .at("/events/*slug", get(event_page))
-        .at("/*slug", get(entity_page).post(entity_page))
+        .at(
+            "/*slug",
+            get(entity_page).post(entity_page).delete(entity_page),
+        )
         // No page of the public site loads a video player until its visitor
         // asks for one; see crate::video.
         .with(video::VideoPreviews)
@@ -1099,21 +1122,67 @@ mod sync {
             .is_none_or(|when| updated > when)
     }
 
+    /// Who orrery says made a record's last edits, by their addresses: its
+    /// last update, and staff's last upkeep. Orrery names someone signed
+    /// out, or the system, by something other than an address.
+    #[derive(Default)]
+    struct SyncedEditors<'a> {
+        update: Option<&'a str>,
+        housekeeping: Option<&'a str>,
+    }
+
+    /// The account orrery's editor `editor` is, if it's the address of one.
+    async fn editor_account(editor: Option<&str>) -> Option<Ulid> {
+        use common::{
+            message::user::{UserByEmailRequest, UserByEmailResponse},
+            ulid::AsUlid,
+        };
+
+        let address = editor
+            .map(str::trim)
+            .filter(|editor| editor.contains('@'))?;
+        match request::<UserByEmailResponse>(
+            "user.search.by_email",
+            UserByEmailRequest {
+                email: address.to_string(),
+            },
+        )
+        .await
+        {
+            Ok(found) => found.user_id.and_then(|user_id| user_id.as_ulid().ok()),
+            Err(err) => {
+                tracing::error!("Error looking up the editor {address}: {err}");
+                None
+            }
+        }
+    }
+
     /// Logs a change synced from orrery to `target`: an update as `update`,
-    /// at the time orrery says the record was updated, and housekeeping as
-    /// `housekeeping`, at the time it changed.
+    /// at the time orrery says the record was updated, by the editor of its
+    /// last update; and housekeeping as `housekeeping`, at the time it
+    /// changed, by the editor of its last upkeep.
     async fn log_synced_change(
         target: Ulid,
         updated: Timestamp,
         changed: Timestamp,
         update: PageChange,
         housekeeping: Housekeeping,
+        editors: SyncedEditors<'_>,
         edit: String,
     ) -> Result<(), anyhow::Error> {
         if is_update(target, updated).await {
-            log_activity(TimeString::from(updated), update, None, target, edit).await
+            let editor = editor_account(editors.update).await;
+            log_activity(TimeString::from(updated), update, editor, target, edit).await
         } else {
-            log_activity(TimeString::from(changed), housekeeping, None, target, edit).await
+            let editor = editor_account(editors.housekeeping).await;
+            log_activity(
+                TimeString::from(changed),
+                housekeeping,
+                editor,
+                target,
+                edit,
+            )
+            .await
         }
     }
 
@@ -1455,6 +1524,11 @@ mod sync {
         /// Absent from an orrery that predates it, which paged by `updated`.
         changed: Option<Timestamp>,
 
+        /// Who made its last update, by their address, and who made staff's
+        /// last upkeep of it.
+        last_editor: Option<String>,
+        last_editor_staff: Option<String>,
+
         name: String,
         tags: String,
         meta_description: String,
@@ -1473,6 +1547,11 @@ mod sync {
         suborigin: String,
         guid: String,
         opengraph_description: String,
+
+        /// Two of the project's options (`core_entity.options`), which an
+        /// orrery that doesn't send them leaves as they are here.
+        click_is_participation: Option<bool>,
+        opengraph_image: Option<String>,
         participation_degree: String, // choices = ["Collegial", "Co-Created", "Collaborative", "Contributory", "Contractual"]
         extra: String,
         is_test: bool,
@@ -1806,6 +1885,12 @@ mod sync {
                 proj.suborigin = data.suborigin;
                 proj.guid = data.guid;
                 proj.opengraph_description = data.opengraph_description;
+                if let Some(click_is_participation) = data.click_is_participation {
+                    proj.click_is_participation = click_is_participation;
+                }
+                if let Some(opengraph_image) = data.opengraph_image {
+                    proj.opengraph_image = opengraph_image;
+                }
                 proj.is_affiliate = data.is_affiliate;
                 proj.is_inaturalist = data.is_inaturalist;
                 proj.inat_project_id = data.inat_project_id;
@@ -2147,6 +2232,10 @@ mod sync {
                         changed,
                         PageChange::ProjectEdit,
                         Housekeeping::Project,
+                        SyncedEditors {
+                            update: data.last_editor.as_deref(),
+                            housekeeping: data.last_editor_staff.as_deref(),
+                        },
                         before.edit(&after, "orrery"),
                     )
                     .await
@@ -2693,6 +2782,7 @@ mod sync {
                         changed,
                         PageChange::EventEdit,
                         Housekeeping::Event,
+                        SyncedEditors::default(),
                         before.edit(&after, "orrery"),
                     )
                     .await

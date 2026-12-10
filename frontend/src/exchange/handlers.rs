@@ -883,7 +883,8 @@ async fn load_exchange_event_detail(id: Ulid, slug: &str) -> Result<ExchangeEven
         SELECT name, presenter, image, image_credit, url, description, how_to_join,
                location_type, entirely_online as "entirely_online: bool",
                location_name, location_description, address, city, state, country,
-               AsGeoJSON(regions) as "coverage: Option<String>"
+               (SELECT geojson FROM coverage_display WHERE target = events.event_id)
+                   as "coverage: Option<String>"
         FROM events
         WHERE event_id = ?
         "#,
@@ -1203,20 +1204,8 @@ async fn load_exchange_project_detail(
             total_expense, indoors, outdoors, created,
             location_type, location_landuse, location_description,
             city, state, country, address,
-            -- Simplified proportionally to its own extent, so a
-            -- continent-sized coverage sheds vertices it could not show at
-            -- display scale while a single valley keeps its shape.
-            AsGeoJSON(
-              SimplifyPreserveTopology(
-                regions,
-                max(
-                  max(MbrMaxX(regions) - MbrMinX(regions),
-                      MbrMaxY(regions) - MbrMinY(regions)) / 500.0,
-                  0.000001
-                )
-              ),
-              6
-            ) as "coverage: Option<String>"
+            (SELECT geojson FROM coverage_display WHERE target = projects.project_id)
+                as "coverage: Option<String>"
         FROM projects
         WHERE project_id = ?
         "#,
@@ -1227,7 +1216,7 @@ async fn load_exchange_project_detail(
 
     // Load tags
     let tag_rows = sqlx::query!(
-        "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY tag",
+        "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY rowid",
         project_id
     )
     .fetch_all(common::shared::db())
@@ -1290,15 +1279,8 @@ async fn load_exchange_project_detail(
         (false, false, false, false)
     };
 
-    // Public reviews are cached per-project on this frontend instance; show the
-    // 5 most recent.
-    let reviews_response =
-        crate::component::detail_page::cached_project_reviews(project_ulid).await?;
-    let project_reviews: Vec<_> = reviews_response.reviews.into_iter().take(5).collect();
-
-    // Attach author identity on the shared path, so an exchange page hides
-    // private users' reviews exactly as the main detail page does.
-    let reviews = crate::component::detail_page::enrich_reviews(project_reviews).await?;
+    // The reviews a reader may read, as the project's own page shows them.
+    let reviews = crate::component::detail_page::displayable_reviews(project_ulid, false).await?;
 
     // Convert empty strings to None for optional fields
     let url = if row.url.is_empty() {
@@ -3120,7 +3102,7 @@ pub async fn vote_project(
         "log.rating_set",
         RatingSetRequest {
             project_id: project_id.to_string(),
-            user_id: user_info.user_id.to_string(),
+            user_id: Some(user_info.user_id.to_string()),
             liked: true,
         },
     )

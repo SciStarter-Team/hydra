@@ -1,0 +1,7 @@
+<%# What the region editor's search found (`RegionResults`,
+    src/add/regions.rs): an option for each region, carrying its outline,
+    which js/region-editor.js adds to the map when it's picked; and, out of
+    sight, how many there are. %>
+<% use crate::add::regions::{RESULTS_ID, STATUS_ID}; %>
+<% for (i, found) in self.options().iter().enumerate() { %><li id="<%= RESULTS_ID %>-<%= i %>" role="option" aria-selected="false" data-geometry="<%= &found.geometry %>"><span class="place-name"><%= &found.name %></span></li><% } %>
+<span id="<%= STATUS_ID %>" hx-swap-oob="innerHTML"><%= self.said() %></span>

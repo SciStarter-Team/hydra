@@ -1,11 +1,9 @@
-/* The switch that takes a published event out of the listings, on its page,
-   in the old edit page's words, as orrery's event form draws it: "NOT
-   Published", a sliding track (on is published), "Published", the word in
-   force bold. Turned off, it asks before it takes the event out. */
+/* The switch that takes a published event out of the listings, on its
+   edit form, in the old edit page's words, as orrery's event form draws
+   it: "NOT Published", a sliding track (on is published), "Published", the
+   word in force bold (js/event-form.js keeps it so as it's switched). It
+   takes effect when the form is saved. */
 
-.publish-switch-area {
-    @apply flex flex-col gap-2 mb-6;
-}
 .publish-switch {
     display: flex;
     align-items: center;
@@ -59,10 +57,4 @@
     .publish-switch-control::before {
         transition: none;
     }
-}
-.publish-switch-confirm {
-    @apply flex flex-col gap-3 p-4 border border-linework rounded-sm bg-primary-light;
-}
-.publish-switch-actions {
-    @apply flex flex-wrap gap-2;
 }

@@ -113,3 +113,57 @@ async fn asking_about_nothing_answers_nothing() -> Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+async fn staff_are_told_who_last_updated_a_project_and_who_last_kept_it() -> Result<()> {
+    use common::message::log::LastEditsRequest;
+    use log_service::analytics::get_last_edits;
+
+    const EDITED: &str = "01K000000000000000000PRJ05";
+    const ROLAND: &str = "01K0000000000000000000R0ND";
+    const STAFF: &str = "01K000000000000000000STAFF";
+
+    let (_dir, database) = database().await?;
+    for row in [
+        ActivityLogRow {
+            user_id: Some(ROLAND.into()),
+            ..activity("2026-10-03T10:00:00Z", PageChange::ProjectEdit, EDITED)
+        },
+        activity("2026-10-01T10:00:00Z", PageChange::ProjectCreate, EDITED),
+        ActivityLogRow {
+            user_id: Some(STAFF.into()),
+            ..activity("2026-10-04T11:00:00Z", Housekeeping::Project, EDITED)
+        },
+        activity("2026-10-02T11:00:00Z", Housekeeping::Project, EDITED),
+        activity("2026-10-05T11:00:00Z", Housekeeping::EntityPublish, EDITED),
+    ] {
+        database.activity_log.insert(row).await?;
+    }
+    sleep(Duration::from_millis(100)).await;
+
+    let edits = get_last_edits(
+        database.clone(),
+        LastEditsRequest {
+            target: ulid(EDITED),
+        },
+    )
+    .await?;
+    let update = edits.update.expect("an update is logged");
+    check!(update.when.to_string() == "2026-10-03T10:00:00Z");
+    check!(update.user_id == Some(ulid(ROLAND)));
+    let housekeeping = edits.housekeeping.expect("housekeeping is logged");
+    check!(housekeeping.when.to_string() == "2026-10-04T11:00:00Z");
+    check!(housekeeping.user_id == Some(ulid(STAFF)));
+
+    let edits = get_last_edits(
+        database,
+        LastEditsRequest {
+            target: ulid(UNLOGGED),
+        },
+    )
+    .await?;
+    check!(edits.update.is_none());
+    check!(edits.housekeeping.is_none());
+
+    Ok(())
+}

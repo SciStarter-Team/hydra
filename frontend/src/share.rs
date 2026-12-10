@@ -219,7 +219,9 @@ mod tests {
         .unwrap();
         check!(html.contains(r#"aria-label="Share on Instagram""#));
         check!(html.contains(r#"data-share-instagram hidden"#));
-        check!(html.contains(r#"data-share-image="https://example.org/birds.jpg""#));
+        // Instagram is handed the picture through the thumbnail service, as
+        // another site's picture is shown (crate::thumbnail::shown).
+        check!(html.contains(r#"data-share-image="https://thumbnail.scistarter.org/-link/"#));
         for network in ["Facebook", "X (Twitter)", "LinkedIn"] {
             check!(html.contains(&format!("Share on {network}")));
         }
@@ -297,6 +299,7 @@ mod tests {
         }
         .render_once()
         .unwrap();
+        check!(!html.contains(" description="));
         check!(!html.contains(" image="));
         check!(!html.contains(" when="));
         check!(!html.contains(" state="));

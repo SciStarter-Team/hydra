@@ -1,6 +1,6 @@
 /* The Stats tab (src/project/stats.rs), as orrery's
-   templates/project/stats.css: figures as cards, counts as bars, and the
-   day-by-day charts, each measure in its own color. */
+   templates/project/stats.css, which this is: figures as cards, counts as
+   bars, and the day-by-day charts, each measure in its own color. */
 
 #detail-page .project-stats {
     --stats-views: #8CC4EE;
@@ -198,7 +198,7 @@
 
 #detail-page .stats-columns {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
     gap: 0 40px;
 }
 
@@ -296,90 +296,21 @@
     overflow-x: auto;
 }
 
-/* On a phone each reason reads as a block: what they said, then who said
-   it and when. The column heads are for a screen reader alone there. */
 #detail-page .stats-written {
     width: 100%;
     border-collapse: collapse;
 }
 
-#detail-page .stats-written thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
-
-#detail-page .stats-written tr {
-    display: block;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--detail-line);
-}
-
+#detail-page .stats-written th,
 #detail-page .stats-written td {
-    display: inline;
-    color: var(--detail-muted);
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--detail-line);
+    text-align: left;
+    vertical-align: top;
 }
 
-#detail-page .stats-written td:first-child {
-    display: block;
-    margin-bottom: 2px;
-    color: inherit;
-}
-
-#detail-page .stats-written td:nth-child(2)::after {
-    content: " \00B7 ";
-}
-
-#detail-page .stats-written td a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-}
-
-/* Wide enough for the three columns side by side. */
-@media (min-width: 600px) {
-    #detail-page .stats-written thead {
-        display: table-header-group;
-        position: static;
-        width: auto;
-        height: auto;
-        overflow: visible;
-        clip-path: none;
-        white-space: normal;
-    }
-
-    #detail-page .stats-written tr {
-        display: table-row;
-        padding: 0;
-    }
-
-    #detail-page .stats-written th,
-    #detail-page .stats-written td,
-    #detail-page .stats-written td:first-child {
-        display: table-cell;
-        margin: 0;
-        padding: 8px 10px;
-        border-bottom: 1px solid var(--detail-line);
-        color: inherit;
-        text-align: left;
-        vertical-align: top;
-    }
-
-    #detail-page .stats-written td:nth-child(2)::after {
-        content: none;
-    }
-
-    #detail-page .stats-written td a {
-        display: inline;
-        min-height: auto;
-    }
-
-    #detail-page .stats-written td:last-child {
-        white-space: nowrap;
-    }
+#detail-page .stats-written td:last-child {
+    white-space: nowrap;
 }
 
 #detail-page .stats-elsewhere {
@@ -410,4 +341,27 @@
 #detail-page .stats-elsewhere-count {
     color: var(--detail-muted);
     white-space: nowrap;
+}
+
+#detail-page .stats-working::before {
+    content: "";
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 8px;
+    border: 2px solid var(--detail-line);
+    border-top-color: var(--detail-action);
+    border-radius: 50%;
+    vertical-align: -2px;
+    animation: stats-spin 1s linear infinite;
+}
+
+@keyframes stats-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #detail-page .stats-working::before {
+        animation: none;
+    }
 }

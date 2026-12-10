@@ -5,7 +5,7 @@
   `target_id` set.
 %>
 <dl class="detail__rows">
-  <% for row in project.rows() { %>
+  <% for row in project.rows(self.is_staff) { %>
   <div>
     <dt><%= row.label %></dt>
     <% match &row.value { Shown::Text(text) => { %>
@@ -22,11 +22,9 @@
     <dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd>
     <% } Shown::LastChanged(day) => { %>
     <dd><%= day %>
-      <% if self.is_staff { %>
       <div id="edit-log" hx-get="/-detail/<%= &target_id %>/edit-log" hx-trigger="click" hx-swap="innerHTML">
         <button type="button" class="detail__link-action">Show edit history</button>
       </div>
-      <% } %>
     </dd>
     <% } } %>
   </div>

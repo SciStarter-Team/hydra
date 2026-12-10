@@ -1,9 +1,10 @@
+pub mod regions;
 pub mod words;
 
 use poem::{
     IntoResponse, Response, handler,
     session::Session,
-    web::{Html, Query, Redirect},
+    web::{Html, Query},
 };
 use sailfish::TemplateOnce;
 use serde::{Deserialize, Serialize};
@@ -93,14 +94,13 @@ pub struct AddQuery {
 }
 
 impl AddQuery {
-    /// Where to send someone who must log in first, so they come back to
-    /// the same form for the same exchange.
-    pub(crate) fn login_redirect(&self, path: &str) -> Redirect {
-        let next = match self.exchange.as_deref() {
+    /// The form at `path` for the same exchange, to come back to after
+    /// signing in.
+    fn come_back_to(&self, path: &str) -> String {
+        match self.exchange.as_deref() {
             Some(exchange) => format!("{path}?exchange={}", urlencoding::encode(exchange)),
             None => path.to_string(),
-        };
-        Redirect::see_other(format!("/login?next={}", urlencoding::encode(&next)))
+        }
     }
 }
 
@@ -196,6 +196,69 @@ pub struct ExchangeNotice<'a> {
     /// Whether this is the reply to the link, which also clears the field.
     pub oob: bool,
 }
+
+/// An add page's invitation to sign in, for a visitor who isn't, in place
+/// of the form: logging in or signing up comes back to the form, for the
+/// same exchange.
+#[derive(sailfish::TemplateOnce)]
+#[template(path = "site/add_sign_in.stpl.html")]
+pub struct SignIn {
+    /// The form's heading, as it reads signed in.
+    title: &'static str,
+    /// What is being added, with its article: "a project" or "an event".
+    adding: &'static str,
+    /// Where to come back to, encoded for a query.
+    next: String,
+}
+
+impl SignIn {
+    /// The invitation for the add form at `path`, as `query` asked for it.
+    pub fn new(title: &'static str, adding: &'static str, path: &str, query: &AddQuery) -> Self {
+        SignIn {
+            title,
+            adding,
+            next: urlencoding::encode(&query.come_back_to(path)).into_owned(),
+        }
+    }
+
+    /// The add page at `path` with this invitation in place of its form.
+    pub async fn page(self, path: &str) -> Result<Response, anyhow::Error> {
+        let title = self.title;
+        let layout = StandardLayout::new(path, SignInContent { sign_in: self })
+            .prepare(None)
+            .await?;
+        SignInPage {
+            title,
+            head: Head::default().prepare(None).await?,
+            layout,
+        }
+        .into_response(None)
+        .await
+    }
+}
+
+#[derive(sailfish::TemplateOnce)]
+#[template(path = "site/add_sign_in_page.stpl.html")]
+struct SignInPage {
+    title: &'static str,
+    head: <Head as Component>::Prepared,
+    layout: <StandardLayout<SignInContent> as Component>::Prepared,
+}
+
+/// The invitation where the form would be, in the add form's page.
+#[derive(sailfish::TemplateOnce)]
+#[template(path = "site/add_sign_in_content.stpl.html")]
+struct SignInContent {
+    sign_in: SignIn,
+}
+
+/// The notice, inside an add form, that what was entered before it was left
+/// has been brought back (`add_draft` in src/event/form.rs and
+/// src/project/form.rs), with the way to start over, which the form's script
+/// answers (js/detail-form.js).
+#[derive(sailfish::TemplateOnce, Default)]
+#[template(path = "site/form_restored.stpl.html")]
+pub struct RestoredNotice;
 
 /// POST `/add/exchange/clear` — stop submitting through an exchange, in
 /// answer to the link in [`ExchangeNotice`].
@@ -296,12 +359,16 @@ pub async fn add_upload_image(
     // enclosing form's other values come along too, and are ignored), so the
     // answer can render the URL input the way that layout does.
     let mut layout = ImageLayout::default();
+    let mut link = true;
     let mut url = None;
 
     while let Some(field) = multipart.next_field().await? {
         match field.name() {
             Some("image_layout") => {
                 layout = field.text().await?.parse()?;
+            }
+            Some("image_link") => {
+                link = field.text().await? != "false";
             }
             Some("file") if url.is_none() => {
                 let stored = crate::upload::store_untracked(
@@ -330,73 +397,8 @@ pub async fn add_upload_image(
 
     let url = url.ok_or_else(|| anyhow::anyhow!("No file provided"))?;
     Ok(html_fragment(
-        ImageUploadResult { url, layout }.render_once()?,
+        ImageUploadResult { url, layout, link }.render_once()?,
     ))
-}
-
-#[derive(Debug, Deserialize)]
-struct RegionLookupQuery {
-    #[serde(default)]
-    q: String,
-}
-
-/// GET `/add/region-lookup?q=` — resolve a place name (city / state / country)
-/// to a simplified boundary polygon via OpenStreetMap Nominatim, for the region
-/// editor's "look up a place" mode. Returns the GeoJSON geometry, or `{}` when
-/// there's no match. Shared by both add forms (region editor).
-#[handler]
-#[tracing::instrument]
-pub async fn add_region_lookup(
-    _: SameOrigin,
-    Authenticated(user_info): Authenticated,
-    Query(query): Query<RegionLookupQuery>,
-) -> Result<Response, anyhow::Error> {
-    if user_info.is_none() {
-        return Ok(Response::builder()
-            .status(poem::http::StatusCode::UNAUTHORIZED)
-            .finish());
-    }
-
-    let q = query.q.trim();
-    if q.is_empty() {
-        return Ok(Response::builder()
-            .content_type("application/json")
-            .body("{}"));
-    }
-
-    // Nominatim returns the administrative boundary polygon when
-    // `polygon_geojson=1`; `polygon_threshold` applies Douglas-Peucker
-    // simplification (in degrees) so the result is a manageable shape.
-    let results: Vec<serde_json::Value> = reqwest::Client::new()
-        .get("https://nominatim.openstreetmap.org/search")
-        .query(&[
-            ("q", q),
-            ("format", "jsonv2"),
-            ("polygon_geojson", "1"),
-            ("polygon_threshold", "0.01"),
-            ("limit", "1"),
-        ])
-        .header("User-Agent", "SciStarter/1.0 (+https://scistarter.org)")
-        .header("Accept-Language", "en")
-        .send()
-        .await?
-        .json()
-        .await?;
-
-    let geometry = results
-        .into_iter()
-        .next()
-        .and_then(|r| r.get("geojson").cloned())
-        .filter(|g| g.get("coordinates").is_some());
-
-    let body = match geometry {
-        Some(g) => serde_json::to_string(&g)?,
-        None => "{}".to_string(),
-    };
-
-    Ok(Response::builder()
-        .content_type("application/json")
-        .body(body))
 }
 
 #[cfg(test)]
@@ -534,20 +536,25 @@ mod tests {
     }
 
     #[test]
-    fn logging_in_returns_to_the_same_exchange() {
+    fn signing_in_returns_to_the_same_exchange() {
         let query = AddQuery {
             exchange: Some("42".to_string()),
         };
 
-        let response = query.login_redirect("/add/project").into_response();
+        let html = SignIn::new("Add Your Project", "a project", "/add/project", &query)
+            .render_once()
+            .unwrap();
 
-        check!(
-            response
-                .headers()
-                .get(poem::http::header::LOCATION)
-                .unwrap()
-                == "/login?next=%2Fadd%2Fproject%3Fexchange%3D42"
-        );
+        check!(html.contains(r#"<h1 class="add-form-title">Add Your Project</h1>"#));
+        check!(html.contains(
+            "You need a free SciStarter account to add a project. Log in or sign up, and you'll come right back here."
+        ));
+        check!(html.contains(
+            r#"<a href="/login?action=login&amp;next=%2Fadd%2Fproject%3Fexchange%3D42">Log in</a>"#
+        ));
+        check!(html.contains(
+            r#"<a href="/login?action=signup&amp;next=%2Fadd%2Fproject%3Fexchange%3D42">Sign up</a>"#
+        ));
     }
 
     /// The toggle's radio for a mode, as `picker` renders it.
@@ -717,7 +724,7 @@ mod tests {
         ));
         let at = |text: &str| html.find(text).unwrap();
         check!(at("How will people attend?") < at("Where does it take place?"));
-        check!(at("Where does it take place?") < at("Add a place or address"));
+        check!(at("Where does it take place?") < at("Event location"));
         check!(html.contains(
             r#"<span>At one place<span class="radio-option-note">A venue, park, or other address people come to</span></span>"#
         ));

@@ -28,3 +28,4 @@ hex = "0.4.3"
 
 [dev-dependencies]
 assert2 = "0.3.16"
+http = "1"

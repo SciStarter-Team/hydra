@@ -12,8 +12,18 @@
 //!   stored under [`FileMetadata::object_key`], so the path comes from the
 //!   file's metadata.
 //!
+//! A picture linked from another site ([`picture_link`]) is served by the
+//! service too, at a signed address, so that showing it never has the
+//! visitor's browser fetch it from that site: [`shown`] gives that address
+//! for a picture shown at whatever size it comes, and [`thumbnail_url`] for a
+//! resized one.
+//!
 //! Anything else is left as it is. Tracked uploads are never thumbnailed:
 //! they are served only to their owner, and a thumbnail link would not be.
+
+use std::sync::LazyLock;
+
+use picture_link::Signer;
 
 use crate::peering::LoadStorePeered;
 use crate::upload::storage::{FileAccess, FileMetadata, untracked_file_id};
@@ -23,6 +33,11 @@ const THUMBNAIL_HOST: &str = "https://thumbnail.scistarter.org";
 /// Hosts serving the files the thumbnail service reads from
 /// `media.scistarter.org`, which fronts the `orrery-media` bucket.
 const MEDIA_HOSTS: &[&str] = &["media.scistarter.org", "orrery-media.s3.amazonaws.com"];
+
+/// Signs the links to other sites' pictures that the service fetches, with
+/// the secret it shares.
+static SIGNER: LazyLock<Signer> =
+    LazyLock::new(|| Signer::new(env!("OBJECT_STORAGE_SECRET").as_bytes()));
 
 /// The extensions the service will resize.
 const EXTENSIONS: &[&str] = &[
@@ -44,8 +59,31 @@ pub async fn thumbnail_url(image: &str, width: u32, height: u32) -> String {
     };
     match path {
         Some(path) => format!("{THUMBNAIL_HOST}/{path}?w={width}&h={height}"),
+        None => match elsewhere(image) {
+            Some(path) => format!("{THUMBNAIL_HOST}{path}?w={width}&h={height}"),
+            None => image.to_string(),
+        },
+    }
+}
+
+/// Where `image` is shown from, at the size it comes: through the service if
+/// it's a picture on another site, else as it is.
+pub fn shown(image: &str) -> String {
+    match elsewhere(image) {
+        Some(path) => format!("{THUMBNAIL_HOST}{path}"),
         None => image.to_string(),
     }
+}
+
+/// The service's signed path for `image`, if it's a link to a picture on a
+/// site that isn't SciStarter's.
+fn elsewhere(image: &str) -> Option<String> {
+    let link = picture_link::web_link(image)?;
+    let host = link.host_str()?;
+    let ours = host == "scistarter.org"
+        || host.ends_with(".scistarter.org")
+        || MEDIA_HOSTS.contains(&host);
+    (!ours).then(|| SIGNER.path(&link))
 }
 
 /// The service path for one of our uploads, if it is a public image.
@@ -113,6 +151,43 @@ mod tests {
         ] {
             assert_eq!(media_path(image), None, "{image}");
         }
+    }
+
+    #[test]
+    fn another_sites_picture_is_shown_through_the_service() {
+        let shown = shown(" https://example.org/owl.jpg ");
+        let path = shown
+            .strip_prefix(THUMBNAIL_HOST)
+            .and_then(|path| path.strip_prefix(picture_link::PREFIX))
+            .unwrap();
+        let (tag, encoded) = path[1..].split_once('/').unwrap();
+
+        assert_eq!(
+            SIGNER.verify(tag, encoded).map(String::from),
+            Some("https://example.org/owl.jpg".to_string())
+        );
+    }
+
+    #[test]
+    fn our_own_pictures_are_shown_as_they_are() {
+        for image in [
+            "https://media.scistarter.org/user/a.png",
+            "https://orrery-media.s3.amazonaws.com/user/a.png",
+            "https://scistarter.org/-static/img/logo-robot.png",
+            "https://next.scistarter.org/-uploaded/01M3AC977GY2W0R6FF0SHAWXFE",
+            "/-uploaded/01M3AC977GY2W0R6FF0SHAWXFE",
+            "",
+        ] {
+            assert_eq!(shown(image), image, "{image}");
+        }
+    }
+
+    #[tokio::test]
+    async fn another_sites_picture_is_resized_by_the_service() {
+        let url = thumbnail_url("https://example.org/owl.jpg", 600, 400).await;
+
+        assert!(url.starts_with(&format!("{THUMBNAIL_HOST}{}/", picture_link::PREFIX)));
+        assert!(url.ends_with("?w=600&h=400"));
     }
 
     #[test]

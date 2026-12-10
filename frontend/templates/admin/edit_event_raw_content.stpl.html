@@ -464,7 +464,7 @@
             </button>
           </form>
           <% if !self.event.image.is_empty() { %>
-            <img src="<%= self.event.image %>" alt="Event image" class="mt-2 max-w-md h-auto rounded-lg shadow">
+            <img src="<%= crate::thumbnail::shown(&self.event.image) %>" alt="Event image" class="mt-2 max-w-md h-auto rounded-lg shadow">
           <% } %>
         </div>
 

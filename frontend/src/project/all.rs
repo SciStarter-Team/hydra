@@ -47,7 +47,8 @@ use super::{
 ///
 /// Note: The `tags_text` database column is NOT included here as it's
 /// a computed field for FTS search optimization, not a real project field.
-/// Tags are managed separately via the project_tags table.
+/// Tags are managed separately via the project_tags table, which keeps them in
+/// the order they were given.
 #[derive(Default, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ProjectAll {
@@ -73,6 +74,14 @@ pub struct ProjectAll {
     pub suborigin: String,
     pub guid: String,
     pub opengraph_description: String,
+
+    /// Whether saying you took part records a contribution rather than a
+    /// join (orrery's `options.click_is_participation`).
+    pub click_is_participation: bool,
+
+    /// The picture the page is shared with in place of its own; empty for
+    /// none (orrery's `options.opengraph_image`).
+    pub opengraph_image: String,
     pub is_affiliate: bool,
     pub is_inaturalist: bool,
     pub inat_project_id: Option<i32>,
@@ -91,7 +100,7 @@ pub struct ProjectAll {
     // section Project
     pub draft: bool,
     pub name: String,
-    pub tags: HashSet<InsensitiveString>,
+    pub tags: indexmap::IndexSet<InsensitiveString>,
     pub participation_degree: ProjectParticipationDegree,
     pub participant_instructions: String,
     pub participant_instructions_email: String,
@@ -519,6 +528,8 @@ impl ProjectAll {
           "specific_audience",
           "limited_to",
           "linkedin_page",
+          "click_is_participation",
+          "opengraph_image",
           "regions",
           "point"
         ) values (
@@ -633,6 +644,8 @@ impl ProjectAll {
           ?111,
           ?112,
           ?113,
+          ?114,
+          ?115,
           case
             when ?107 is null then
               null
@@ -670,6 +683,8 @@ impl ProjectAll {
           "suborigin" = excluded."suborigin",
           "guid" = excluded."guid",
           "opengraph_description" = excluded."opengraph_description",
+          "click_is_participation" = excluded."click_is_participation",
+          "opengraph_image" = excluded."opengraph_image",
           "is_affiliate" = excluded."is_affiliate",
           "is_inaturalist" = excluded."is_inaturalist",
           "inat_project_id" = excluded."inat_project_id",
@@ -877,6 +892,8 @@ impl ProjectAll {
             self.specific_audience,
             self.limited_to,
             self.linkedin_page,
+            self.click_is_participation,
+            self.opengraph_image,
         )
         .execute(&mut tx)
         .await?;
@@ -1375,6 +1392,12 @@ impl ProjectAll {
             suborigin: merge_field!(suborigin, Suborigin),
             guid: merge_field!(guid, Guid),
             opengraph_description: merge_field!(opengraph_description, OpengraphDescription),
+            click_is_participation: merge_field!(
+                click_is_participation,
+                ClickIsParticipation,
+                copy
+            ),
+            opengraph_image: merge_field!(opengraph_image, OpengraphImage),
             is_affiliate: merge_field!(is_affiliate, IsAffiliate, copy),
             is_inaturalist: merge_field!(is_inaturalist, IsInaturalist, copy),
             inat_project_id: merge_field!(inat_project_id, InatProjectId, copy),
@@ -1586,6 +1609,7 @@ impl LoadStorePeered for ProjectAll {
                 duplicate, authoritative, flagged, is_test, status,
                 promotion_time, promotion_target, admin_notes, created, wild_hope,
                 exchange, origin, suborigin, guid, opengraph_description,
+                click_is_participation AS "click_is_participation: bool", opengraph_image,
                 is_affiliate, is_inaturalist, inat_project_id, welcomed,
                 page_creator_id, extra, reviewed, published_at, draft, name,
                 participation_degree,
@@ -1682,14 +1706,14 @@ impl LoadStorePeered for ProjectAll {
 
         // Read tags
         let tags = sqlx::query!(
-            "SELECT tag FROM project_tags WHERE project_id = ?",
+            "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY rowid",
             project_id_str
         )
         .fetch_all(db())
         .await?
         .into_iter()
         .map(|row| InsensitiveString::from(row.tag))
-        .collect::<HashSet<_>>();
+        .collect::<indexmap::IndexSet<_>>();
 
         // Read participant files
         let participant_files = sqlx::query!(
@@ -1762,6 +1786,8 @@ impl LoadStorePeered for ProjectAll {
             suborigin: project_row.suborigin,
             guid: project_row.guid,
             opengraph_description: project_row.opengraph_description,
+            click_is_participation: project_row.click_is_participation,
+            opengraph_image: project_row.opengraph_image,
             is_affiliate: project_row.is_affiliate,
             is_inaturalist: project_row.is_inaturalist,
             inat_project_id: project_row.inat_project_id.map(|i| i as i32),

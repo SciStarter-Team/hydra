@@ -63,8 +63,10 @@
       browser's until they are submitted — leaving this the label a visitor
       without JavaScript gets. %>
   <%# The venue's address, not the visitor's: `autocomplete="off"` keeps
-      browsers from offering to fill in their own. %>
-  <details class="place-details">
+      browsers from offering to fill in their own. Open while the city is
+      marked with a problem: a venue named without its address
+      (`MissingPlace::marks_address_fields`). %>
+  <details class="place-details" data-place-details<% if error.is_about("city") { %> open<% } %>>
     <summary>
       <span class="place-summary" data-place-summary hidden></span>
       <span class="place-summary-action" data-place-summary-action>Venue &amp; address details</span>

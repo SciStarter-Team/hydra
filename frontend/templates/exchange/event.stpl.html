@@ -39,7 +39,7 @@
               <% if !self.event.image.is_empty() { %>
               <figure class="section frame entity-image u-mb-sm">
                 <div class="entity-image__container">
-                  <img loading="lazy" src="<%= &self.event.image %>" alt="event image">
+                  <img loading="lazy" src="<%= crate::thumbnail::shown(&self.event.image) %>" alt="event image">
                 </div>
                 <figcaption class="u-mt-xs"><% if self.event.image_credit != "null" { %><%= &self.event.image_credit %><% } %></figcaption>
               </figure>
@@ -79,14 +79,8 @@
                     <div class="ss-project-location">
                       <% if !self.event.location_name.is_empty() { %><div><%= &self.event.location_name %></div><% } %>
                       <% if !location.is_empty() { %><span><%= location %></span><% } %>
-                      <% if let Some(coverage) = self.event.coverage.as_deref() { %>
-                      <p>
-                        <a href="#coverage-map" id="coverage-map-toggle" role="button" aria-expanded="false" aria-controls="coverage-map">View map&hellip;</a>
-                      </p>
-                      <div class="ss-map reset-exempt" id="coverage-map" hidden>
-                        <div class="display" id="coverage-map-display"></div>
-                      </div>
-                      <script id="coverage-geojson" type="application/json"><%- coverage %></script>
+                      <% if let Some(geojson) = self.event.coverage.as_deref() { %>
+                      <%+ crate::component::coverage_map::CoverageMap { geojson, key: "" } %>
                       <% } %>
                     </div>
                   </td>
@@ -216,7 +210,6 @@
     MicroModal.init({ openTrigger: 'data-custom-open', openClass: 'is-open', disableScroll: true });
     </script>
 
-    <% include!("coverage_map_script.stpl.html"); %>
       <%+ crate::component::Notifications %>
   </body>
 </html>

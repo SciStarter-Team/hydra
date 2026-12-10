@@ -63,7 +63,7 @@
       <table class="volunteers-list">
         <thead>
           <tr>
-            <th scope="col" class="volunteers-check"><label class="volunteers-check-target"><input type="checkbox" data-check-all aria-label="Check everyone on this page"></label></th>
+            <th scope="col" class="volunteers-check"><input type="checkbox" data-check-all aria-label="Check everyone on this page"></th>
             <% for column in columns.iter().copied() { %>
             <th scope="col"<% if self.view.sort() == column { %> aria-sort="<%= self.view.order().key() %>"<% } %>>
               <a href="<%= self.view.sorted_by(column).url(slug) %>"><%= column_label(column) %><% if self.view.sort() == column { %> <span aria-hidden="true"><% if self.view.order() == SortOrder::Ascending { %>&#9650;<% } else { %>&#9660;<% } %></span><% } %></a>
@@ -74,7 +74,7 @@
         <tbody>
           <% for row in &self.rows { let participant = &row.participant; %>
           <tr>
-            <td class="volunteers-check"><label class="volunteers-check-target"><input type="checkbox" name="to" value="<%= participant.user_id | disp %>" aria-label="Check <%= shown_name(&participant.name) %>" data-check></label></td>
+            <td class="volunteers-check"><input type="checkbox" name="to" value="<%= participant.user_id | disp %>" aria-label="Check <%= shown_name(&participant.name) %>" data-check></td>
             <% for column in columns.iter().copied() { %>
             <% match column { SortBy::Name => { %>
             <th scope="row"><a href="/profile/<%= participant.user_id | disp %>"<% if participant.name.trim().is_empty() { %> class="volunteers-none"<% } %>><%= shown_name(&participant.name) %></a></th>
@@ -85,7 +85,7 @@
             <% } SortBy::LastActive => { %>
             <td><time datetime="<%= &row.last_active %>"><%= date(&row.last_active) %></time></td>
             <% } SortBy::Contacted => { %>
-            <%+ ContactedCell { user: participant.user_id, contacted: row.contacted.as_deref().map(date), oob: false } %>
+            <%+ ContactedCell { user: participant.user_id, contacted: row.contacted.clone(), oob: false } %>
             <% } SortBy::Contributions => { %>
             <td class="volunteers-number"><%= thousands(row.contributions) %></td>
             <% } SortBy::Consent => { %>
@@ -112,7 +112,7 @@
     <dialog class="detail__dialog" id="volunteer-message-dialog" aria-labelledby="volunteer-message-title" data-message-dialog>
       <div class="detail__dialog-head">
         <h2 id="volunteer-message-title">Message participants</h2>
-        <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+        <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
       </div>
       <p class="editor__note">Sent as the project, without waiting for review.</p>
       <fieldset class="volunteers-audience">

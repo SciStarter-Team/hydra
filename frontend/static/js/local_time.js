@@ -38,32 +38,34 @@
     return node.getAttribute('data-zone');
   }
 
-  // The options a format writes with on a node's clocks.
-  function optionsFor(node, base) {
-    var options = {};
-    for (var key in base) options[key] = base[key];
+  // How to write `options` on a node's clocks, in `locale` (the reader's
+  // when none is given). A zone the browser doesn't know is written on the
+  // reader's own clocks instead, as orrery's event page writes it.
+  function formatter(node, options, locale) {
     var zone = zoneOf(node);
-    if (zone) options.timeZone = zone;
-    return options;
+    if (zone) {
+      try {
+        return new Intl.DateTimeFormat(locale, Object.assign({}, options, { timeZone: zone }));
+      } catch (e) {
+        // An unknown zone: the reader's own.
+      }
+    }
+    return new Intl.DateTimeFormat(locale, options);
   }
 
-  // The name of the node's clocks at `d`, when `data-named-zone` asks for it
-  // and the format tells the time ("9:30 AM EST"); otherwise none.
-  function namedZone(node, base, d) {
-    if (!node.hasAttribute('data-named-zone') || !('hour' in base)) return '';
-    return zoneName(node.getAttribute('data-zone'), d);
-  }
-
-  function named(text, zone) {
-    return zone ? text + ' ' + zone : text;
+  // The options `format` writes a node with: with the name of its clocks'
+  // zone, short and in the reader's own words, when `data-named-zone` asks
+  // for it and the format tells the time of day ("9:30 AM EST").
+  function optionsFor(node, format) {
+    var base = OPTIONS[format];
+    if (!node.hasAttribute('data-named-zone') || !('hour' in base)) return base;
+    return Object.assign({}, base, { timeZoneName: 'short' });
   }
 
   // The year, month (1-12) and day of `d` on the node's clocks.
   function calendar(node, d) {
-    var zone = zoneOf(node);
-    if (!zone) return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
     var parts = {};
-    new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' })
+    formatter(node, { year: 'numeric', month: 'numeric', day: 'numeric' }, 'en-US')
       .formatToParts(d)
       .forEach(function (p) { parts[p.type] = Number(p.value); });
     return parts;
@@ -79,29 +81,21 @@
     var text;
 
     try {
-      // A span (`local_time_range`): formatRange writes what both ends share
-      // only once, so a session reads "March 5, 2027, 9:30 – 11:00 PM EST".
-      // A span across a change of the clocks names the zone at each end.
-      if (node.hasAttribute('data-end') && OPTIONS[format]) {
-        var end = new Date(node.getAttribute('data-end'));
-        if (isNaN(end.getTime())) return;
-        var range = new Intl.DateTimeFormat(undefined, optionsFor(node, OPTIONS[format]));
-        var from = namedZone(node, OPTIONS[format], d);
-        var to = namedZone(node, OPTIONS[format], end);
-        if (from === to && range.formatRange) {
-          node.textContent = named(range.formatRange(d, end), from);
-        } else {
-          node.textContent = named(range.format(d), from) + ' \u2013 ' + named(range.format(end), to);
-        }
-        node.dataset.localTimeApplied = '1';
-        return;
-      }
-
       if (OPTIONS[format]) {
-        text = named(
-          new Intl.DateTimeFormat(undefined, optionsFor(node, OPTIONS[format])).format(d),
-          namedZone(node, OPTIONS[format], d)
-        );
+        var written = formatter(node, optionsFor(node, format));
+        if (node.hasAttribute('data-end')) {
+          // A span (`local_time_range`): formatRange writes what both ends
+          // share only once, so a session reads "March 5, 2027, 9:30 –
+          // 11:00 PM EST", and names the zone at each end of a span across
+          // a change of the clocks.
+          var end = new Date(node.getAttribute('data-end'));
+          if (isNaN(end.getTime())) return;
+          text = written.formatRange
+            ? written.formatRange(d, end)
+            : written.format(d) + ' \u2013 ' + written.format(end);
+        } else {
+          text = written.format(d);
+        }
       } else {
         var day = calendar(node, d);
         switch (format) {
@@ -122,7 +116,7 @@
         }
       }
     } catch (e) {
-      // A zone the browser doesn't know: the server's text stands.
+      // Whatever this browser can't write, the server's text stands for.
       return;
     }
     node.textContent = text;

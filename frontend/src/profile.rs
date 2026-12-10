@@ -1,8 +1,12 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Error;
 use common::message::dashboard::PublicProfile;
-use common::message::user::{BasicInfo, UserLegacyIdLookupRequest, UserLegacyIdLookupResponse};
+use common::message::user::{
+    BasicInfo, UserDisplayInfo, UserDisplayInfoBatchRequest, UserDisplayInfoBatchResponse,
+    UserLegacyIdLookupRequest, UserLegacyIdLookupResponse,
+};
+use common::service::request;
 use poem::{
     IntoResponse, Response, handler,
     session::Session,
@@ -20,6 +24,69 @@ use crate::profile_card::ProfileCard;
 /// names someone, by [`BasicInfo::display_handle`], links the name to.
 pub fn public_link(user: &BasicInfo) -> Option<String> {
     (user.public && !user.protected).then(|| format!("/profile/{}", user.user_id))
+}
+
+/// What a project's editor pages call someone whose profile isn't public,
+/// or who is protected, as orrery's `public_name` does.
+pub const PRIVATE_USER: &str = "private user";
+
+/// What a project's editor pages call someone who has no handle (or, in the
+/// Volunteer Manager, no name either). Orrery calls them by their number;
+/// hydra shows no numbers.
+pub const NO_NAME: &str = "No name given";
+
+/// Someone as a project's editor pages name them: the public's name for
+/// them, as orrery's `public_name` has it, and their profile, if it's
+/// public.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicName {
+    pub name: String,
+    pub link: Option<String>,
+}
+
+impl PublicName {
+    fn of(user: UserDisplayInfo) -> PublicName {
+        if user.private {
+            PublicName {
+                name: PRIVATE_USER.to_owned(),
+                link: None,
+            }
+        } else {
+            PublicName {
+                name: if user.handle.trim().is_empty() {
+                    NO_NAME.to_owned()
+                } else {
+                    user.handle
+                },
+                link: Some(format!("/profile/{}", user.user_id)),
+            }
+        }
+    }
+}
+
+/// How many accounts one request for their names asks about.
+const NAMES_AT_ONCE: usize = 500;
+
+/// The [`PublicName`] of each of `ids` that is an account, in as many
+/// requests as they need.
+pub async fn public_names(ids: &[Ulid]) -> Result<HashMap<Ulid, PublicName>, Error> {
+    let mut names = HashMap::with_capacity(ids.len());
+    for part in ids.chunks(NAMES_AT_ONCE) {
+        let found: UserDisplayInfoBatchResponse = request(
+            "user.info.display_info_batch",
+            UserDisplayInfoBatchRequest {
+                user_ids: part.to_vec(),
+            },
+        )
+        .await?;
+        names.extend(
+            found
+                .users
+                .into_iter()
+                .map(|user| (user.user_id, PublicName::of(user))),
+        );
+    }
+    Ok(names)
 }
 
 #[handler]
@@ -122,4 +189,33 @@ struct PublicProfilePage {
 #[template(path = "profile_content.stpl.html")]
 struct PublicProfileContent {
     card: ProfileCard,
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+
+    use super::*;
+
+    fn user(handle: &str, private: bool) -> UserDisplayInfo {
+        UserDisplayInfo {
+            user_id: Ulid::from_parts(1, 1),
+            handle: handle.to_owned(),
+            image: String::new(),
+            private,
+        }
+    }
+
+    #[test]
+    fn someone_is_named_as_orrery_names_them_but_never_by_number() {
+        let public = PublicName::of(user("stargazer", false));
+        check!(public.name == "stargazer");
+        check!(public.link == Some(format!("/profile/{}", Ulid::from_parts(1, 1))));
+
+        let private = PublicName::of(user("Private", true));
+        check!(private.name == PRIVATE_USER);
+        check!(private.link == None);
+
+        check!(PublicName::of(user(" ", false)).name == NO_NAME);
+    }
 }

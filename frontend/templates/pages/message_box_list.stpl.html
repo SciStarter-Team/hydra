@@ -23,14 +23,16 @@
       </tr>
     </thead>
     <tbody>
-      <% for conversation in &self.conversations { %>
+      <% for (conversation, correspondent) in &self.conversations { %>
       <% let unread = !conversation.seen; %>
       <tr<% if unread { %> class="messages-unread"<% } %>>
-        <td><%= conversation.correspondent_name.as_deref().unwrap_or(DELETED) %></td>
+        <td><%= &correspondent.name %></td>
         <td>
           <a href="<%= owner.conversation_path(conversation.topic_id) %>"><%= &conversation.subject %></a>
           <% if unread { %><span class="sr-only"> (unread)</span><% } %>
-          <% if conversation.pending { %><span class="messages-review">Awaiting review</span><% } %>
+          <% if let Some(note) = review_note(conversation.delivery) { %>
+          <span class="messages-review"><%= note %></span>
+          <% } %>
         </td>
         <td><time datetime="<%= &conversation.when %>"><%= date(&conversation.when) %></time></td>
       </tr>
@@ -48,6 +50,6 @@
   <% } %>
 
   <% if !self.listing.older { %>
-  <p class="messages-older"><a href="<%= base %>?older=true">Show older<% if self.folder == Folder::Inbox { %> and already-read<% } %> messages</a></p>
+  <p class="messages-older"><a href="<%= Listing::older().url(&base, 0) %>">Show older<% if self.folder == Folder::Inbox { %> and already-read<% } %> messages</a></p>
   <% } %>
 </section>

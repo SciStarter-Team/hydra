@@ -209,6 +209,14 @@ pub struct ProjectDetail {
     pub image: String,
     pub image_credit: String,
 
+    /// The picture its page is shared with: the one its options name for
+    /// that, else its own; empty for neither.
+    pub share_image: String,
+
+    /// Whether saying you took part records a contribution rather than a
+    /// join (orrery's `options.click_is_participation`).
+    pub click_is_participation: bool,
+
     pub presenter: String,
     pub goal: String,
     pub task: String,
@@ -226,8 +234,8 @@ pub struct ProjectDetail {
     pub normalized: Normalized,
 
     /// What staff wrote to begin "How to get started" in place of the
-    /// standard words, as HTML: for a visitor signed in, and for one who
-    /// isn't. Empty when staff wrote none.
+    /// standard words, as sanitized HTML: for a visitor signed in, and for
+    /// one who isn't. Empty when staff wrote none.
     pub prefix_signed_in: String,
     pub prefix_signed_out: String,
 
@@ -277,9 +285,6 @@ pub struct ProjectDetail {
     pub android_app: Option<String>,
     pub ios_app: Option<String>,
 
-    /// An app for any other device.
-    pub other_app: Option<String>,
-
     /// What participants need, as stored and as HTML that's safe to show.
     pub materials: String,
     pub materials_html: String,
@@ -327,8 +332,87 @@ pub struct ProjectDetail {
     /// When it last changed, else when it was added.
     pub updated: Option<Timestamp>,
 
+    /// Who made the last edits, which staff are told; none for anyone
+    /// else.
+    pub record: Option<StaffRecord>,
+
     /// Its accounts, as posts sharing it mention them.
     pub handles: Handles,
+}
+
+/// Who made a project's last edits, as orrery tells staff: who made the
+/// update its page says it last had, and staff's last upkeep of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StaffRecord {
+    /// Who made the last update, by their address; empty when that isn't
+    /// known.
+    pub last_editor: String,
+
+    /// Staff's last upkeep.
+    pub internal_edit: Option<Edit>,
+}
+
+/// An edit, and who made it, by their address; empty when that isn't
+/// known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub when: Timestamp,
+    pub editor: String,
+}
+
+impl StaffRecord {
+    /// The last edits to `project_id`, as the log has them: when it was
+    /// last updated, if it ever was, and who made that update and the
+    /// latest upkeep.
+    async fn of(project_id: Ulid) -> Result<(Option<Timestamp>, StaffRecord), Error> {
+        use common::message::{
+            log::{LastEdits, LastEditsRequest},
+            user::{UserDetailsBatchGetRequest, UserDetailsBatchGetResponse},
+        };
+
+        let edits: LastEdits =
+            request("log.last_edits", LastEditsRequest { target: project_id }).await?;
+
+        let user_ids: Vec<Ulid> = [&edits.update, &edits.housekeeping]
+            .into_iter()
+            .flatten()
+            .filter_map(|edit| edit.user_id)
+            .collect();
+        let addresses: std::collections::HashMap<Ulid, String> = if user_ids.is_empty() {
+            Default::default()
+        } else {
+            let found: UserDetailsBatchGetResponse = request(
+                "user.admin.user_batch_get",
+                UserDetailsBatchGetRequest { user_ids },
+            )
+            .await?;
+            found
+                .users
+                .into_iter()
+                .map(|user| (user.user_id, user.primary_email))
+                .collect()
+        };
+        let editor = |edit: &common::message::log::Edit| {
+            edit.user_id
+                .and_then(|user_id| addresses.get(&user_id).cloned())
+                .unwrap_or_default()
+        };
+
+        let updated = edits
+            .update
+            .as_ref()
+            .and_then(|edit| Timestamp::try_from(edit.when.clone()).ok());
+        let record = StaffRecord {
+            last_editor: edits.update.as_ref().map(editor).unwrap_or_default(),
+            internal_edit: edits.housekeeping.as_ref().and_then(|edit| {
+                Some(Edit {
+                    when: Timestamp::try_from(edit.when.clone()).ok()?,
+                    editor: editor(edit),
+                })
+            }),
+        };
+        Ok((updated, record))
+    }
 }
 
 /// See [`ProjectDetail::normalized`].
@@ -360,6 +444,8 @@ impl ProjectDetail {
                 description,
                 image,
                 image_credit,
+                opengraph_image,
+                click_is_participation as "click_is_participation: bool",
                 url,
                 signup_url,
                 video_url,
@@ -388,7 +474,6 @@ impl ProjectDetail {
                 outcomes_label,
                 outcomes_link,
                 total_expense,
-                mobile_app_url,
                 mobile_app_url_android,
                 mobile_app_url_ios,
                 materials,
@@ -410,7 +495,8 @@ impl ProjectDetail {
                 year_completed,
                 part_of,
                 created,
-                AsGeoJSON(regions) as "region_geojson: Option<String>"
+                (SELECT geojson FROM coverage_display WHERE target = projects.project_id)
+                    as "region_geojson: Option<String>"
             FROM projects
             WHERE project_id = ?
             "#,
@@ -432,10 +518,11 @@ impl ProjectDetail {
             part_of,
             connected,
             updated,
+            record,
         ) = tokio::try_join!(
             async {
                 sqlx::query_scalar!(
-                    "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY tag",
+                    "SELECT tag FROM project_tags WHERE project_id = ? ORDER BY rowid",
                     id
                 )
                 .fetch_all(db())
@@ -466,7 +553,21 @@ impl ProjectDetail {
             },
             connected(&id),
             crate::component::detail_page::last_updated(project_id, &row.created),
+            async {
+                if is_staff {
+                    StaffRecord::of(project_id).await.map(Some)
+                } else {
+                    Ok(None)
+                }
+            },
         )?;
+        // Staff are told who made the last update, which is read as it's
+        // logged now rather than as cached.
+        let (updated, record) = match record {
+            Some((Some(when), record)) => (Some(when), Some(record)),
+            Some((None, record)) => (updated, Some(record)),
+            None => (updated, None),
+        };
 
         let trimmed = |text: &str| text.trim().to_string();
         let present = |text: &str| Some(text.trim().to_string()).filter(|text| !text.is_empty());
@@ -568,6 +669,8 @@ impl ProjectDetail {
             slug: slug.to_string(),
             publish_status: PublishStatus::of(published, row.ever_published),
             status: row.status,
+            share_image: present(&row.opengraph_image).unwrap_or_else(|| trimmed(&row.image)),
+            click_is_participation: row.click_is_participation,
             image: trimmed(&row.image),
             image_credit: trimmed(&row.image_credit),
             presenter: trimmed(&row.presenter),
@@ -581,8 +684,8 @@ impl ProjectDetail {
                 description: description_delta,
                 how_to_join: how_to_join_delta,
             },
-            prefix_signed_in: trimmed(&row.prefix_how_to_logged_in),
-            prefix_signed_out: trimmed(&row.prefix_how_to_logged_out),
+            prefix_signed_in: ammonia::clean(row.prefix_how_to_logged_in.trim()),
+            prefix_signed_out: ammonia::clean(row.prefix_how_to_logged_out.trim()),
             is_affiliate: row.is_affiliate,
             platform,
             form,
@@ -600,7 +703,6 @@ impl ProjectDetail {
             total_expense: row.total_expense.filter(|expense| *expense > 0.0),
             android_app: present(&row.mobile_app_url_android),
             ios_app: present(&row.mobile_app_url_ios),
-            other_app: present(&row.mobile_app_url),
             // As the Vue page's `no-linkify` kept them.
             materials_html: crate::rich_text::html_with(
                 &row.materials,
@@ -636,6 +738,7 @@ impl ProjectDetail {
             end: row.end_at.as_deref().and_then(|end| end.parse().ok()),
             year_completed: row.year_completed,
             updated,
+            record,
             handles,
             name: row.name,
         })
@@ -873,6 +976,8 @@ pub(crate) mod tests {
             status: ProjectStatus::Active,
             image: "https://media.scistarter.org/inspector.png".into(),
             image_credit: String::new(),
+            share_image: "https://media.scistarter.org/inspector.png".into(),
+            click_is_participation: false,
             presenter: "NASA".into(),
             goal: "Help train a computer model to detect artifacts in space telescope data".into(),
             task: "Review telescope data and flag artifacts".into(),
@@ -902,7 +1007,6 @@ pub(crate) mod tests {
             total_expense: None,
             android_app: None,
             ios_app: None,
-            other_app: None,
             materials: "An internet-connected computer, tablet, or smartphone".into(),
             materials_html: "<p>An internet-connected computer, tablet, or smartphone</p>".into(),
             special_skills: String::new(),
@@ -933,6 +1037,7 @@ pub(crate) mod tests {
             end: None,
             year_completed: None,
             updated: Some(at("2026-09-30T15:00:00Z")),
+            record: None,
             handles: Handles::default(),
         }
     }

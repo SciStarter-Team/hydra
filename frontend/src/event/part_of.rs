@@ -1,14 +1,18 @@
 //! The larger event an event is part of ("Is this part of a larger
 //! event?"): a festival, conference or other event listed on SciStarter,
 //! picked by searching the published events. The event form no longer asks
-//! it (Darlene's review); staff change it on the event page, and the page
-//! names and links it only while it is published.
+//! it (Darlene's review); staff change it on the event page. The page names
+//! and links what it's part of, an event or a project, only while that is
+//! published ([`Parent`]), as orrery's `Parent::of` does.
 
 use anyhow::Error;
 use common::shared::db;
 use ulid::Ulid;
 
-use crate::event::rules::{Checked, Field, Refusal};
+use crate::{
+    entity::EntityKind,
+    event::rules::{Checked, Field, Refusal},
+};
 
 /// The most events a search offers.
 const SEARCH_LIMIT: i64 = 10;
@@ -16,6 +20,45 @@ const SEARCH_LIMIT: i64 = 10;
 /// How far up a chain of larger events [`settle`] looks for the event
 /// itself, beyond which a chain is taken to hold no loop.
 const CHAIN_LIMIT: usize = 32;
+
+/// What an event is part of, as its page names and links it: a published
+/// event, or a published project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parent {
+    pub name: String,
+    /// The path of its page.
+    pub path: String,
+    /// Whether it's an event, and not a project.
+    pub is_event: bool,
+}
+
+impl Parent {
+    /// The event or project `target`, while it is published.
+    pub async fn published(target: Ulid) -> Result<Option<Self>, Error> {
+        let id = target.to_string();
+        let Some(row) = sqlx::query!(
+            r#"SELECT ent.kind AS "kind!: EntityKind", ent.slug AS "slug!",
+                      COALESCE(ev.name, p.name) AS "name!: String"
+               FROM entities ent
+               LEFT JOIN events ev ON ent.kind = 'Event' AND ev.event_id = ent.target
+               LEFT JOIN projects p ON ent.kind = 'Project' AND p.project_id = ent.target
+               WHERE ent.target = ? AND ent.kind IN ('Event', 'Project') AND ent.publish = 1
+                 AND COALESCE(ev.name, p.name) IS NOT NULL
+               LIMIT 1"#,
+            id
+        )
+        .fetch_optional(db())
+        .await?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Parent {
+            name: row.name,
+            path: row.kind.path(&row.slug),
+            is_event: row.kind == EntityKind::Event,
+        }))
+    }
+}
 
 /// A published event another may be part of.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -7,6 +7,7 @@ members = [
     "frontend",
     "location-service",
     "log-service",
+    "picture-link",
     "thumbnail-service",
     "user-service",
 ]

@@ -22,7 +22,6 @@
   let signed_in = visitor.signed_in();
   let platform_connected = self.platform.is_some() && visitor.platform_connected();
   let leaving = self.actions.leaving();
-  let collapses = self.collapses();
 %>
 <div class="detail project" id="detail-page">
   <div class="detail__wrapper">
@@ -34,15 +33,9 @@
     </nav>
     <% } %>
 
-    <%# Straight after a project is submitted for review, its submitter, who
-        sees it before anyone else can, is thanked for it. %>
-    <% if self.new_submission { %>
-    <p class="detail__thanks" role="status">Thank you for submitting your project. SciStarter staff will review it before publishing it, and will contact you if they have questions.</p>
-    <% } %>
-
     <header class="detail__header">
       <% if !project.publish_status.is_published() { %>
-      <p class="detail__status status-label"><%= project.publish_status.label() %></p>
+      <p class="detail__status"><%= project.publish_status.label() %></p>
       <% } %>
       <% if self.can_edit { %>
       <p class="project__state">Project status: <%= project.status.label() %></p>
@@ -58,7 +51,7 @@
         <div class="project__intro">
           <figure class="project__image">
             <div class="detail__frame">
-              <img src="<%= project.shown_image() %>" alt="">
+              <img src="<%= crate::thumbnail::shown(project.shown_image()) %>" alt="">
               <% if ended { %>
               <span class="project__ended">This project has ended</span>
               <% } %>
@@ -68,7 +61,7 @@
             <% } %>
           </figure>
           <div class="project__reactions">
-            <%+ LikeButton { target_id: &target_id, path: &page_path, likes: visitor.likes, signed_in } %>
+            <%+ LikeButton { target_id: &target_id, likes: visitor.likes, signed_in } %>
             <%+ ListsControl { target_id: &target_id, path: &page_path, signed_in, lists: &visitor.lists, open: false, problem: None } %>
           </div>
 
@@ -97,7 +90,7 @@
                 <p class="detail__note"><%= note %></p>
                 <% } %>
                 <% if let Some(geojson) = &project.coverage { %>
-                <div class="detail__map" id="detail-region-map" data-region="<%= geojson %>"></div>
+                <%+ crate::component::coverage_map::CoverageMap { geojson, key: "" } %>
                 <% } %>
               </div>
             </div>
@@ -118,10 +111,7 @@
           <% if !project.description_html.trim().is_empty() { %>
           <section class="detail__section">
             <h2>Details</h2>
-            <div class="detail__prose<% if collapses { %> project__collapsible<% } %>" id="project-description"><%- &project.description_html %></div>
-            <% if collapses { %>
-            <button type="button" class="detail__link-action project__more" aria-controls="project-description" aria-expanded="false" hidden>See more</button>
-            <% } %>
+            <div class="detail__prose" data-visit><%- &project.description_html %></div>
           </section>
           <% } %>
 
@@ -129,7 +119,7 @@
           <section class="detail__section">
             <h2>How to get started</h2>
             <% match project.opening(signed_in) { Opening::Written(written) => { %>
-            <div class="detail__prose"><%- written %></div>
+            <div class="detail__prose" data-visit><%- written %></div>
             <% } Opening::Hosted => { %>
             <div class="detail__prose">
               <p>Good news! This is a SciStarter Affiliate project. You can earn credit in your <a href="/dashboard">SciStarter Dashboard</a> for your participation.</p>
@@ -147,14 +137,14 @@
             </div>
             <% } Opening::Plain => {} } %>
             <% if !project.how_to_join_html.trim().is_empty() && !platform_connected { %>
-            <div class="detail__prose project__how-to" id="project-how-to"><%- &project.how_to_join_html %></div>
+            <div class="detail__prose project__how-to" id="project-how-to" data-visit><%- &project.how_to_join_html %></div>
             <% } %>
           </section>
           <% } %>
 
           <% include!("./project_rows.stpl.html"); %>
 
-          <%+ ReviewsSection { target_id: &target_id, path: &page_path, reviews: &self.reviews.reviews, count: self.reviews.count, signed_in, outcome: None } %>
+          <%+ ReviewsSection { target_id: &target_id, path: &page_path, reviews: &self.reviews, signed_in, private: self.review_private, outcome: None } %>
         </div>
       </div>
 
@@ -173,7 +163,7 @@
             <button type="button" class="project__question" data-open-dialog="project-affiliate" aria-haspopup="dialog" title="What is a SciStarter Affiliate?"><span aria-hidden="true">?</span><span class="sr-only">What is a SciStarter Affiliate?</span></button>
           </p>
           <% } %>
-          <%+ PanelActions { project, actions: &self.actions, saved: visitor.saved, note: None, out_of_band: false } %>
+          <%+ PanelActions { project, actions: &self.actions, save: visitor.save_state(), note: None, out_of_band: false } %>
         </aside>
 
         <aside class="project__related" aria-labelledby="project-related-title">
@@ -185,6 +175,9 @@
             <% } %>
           </ul>
           <% } %>
+          <% if self.suggestion.is_some() { %>
+          <p><button type="button" class="detail__link-action" data-open-dialog="project-suggestion" aria-haspopup="dialog">Suggest an edit</button></p>
+          <% } %>
         </aside>
       </div>
     </div>
@@ -192,11 +185,30 @@
 
   <%+ ProjectBar::of(project, &self.actions) %>
 
+  <% if signed_in { %>
+  <dialog class="detail__dialog" id="project-message" aria-labelledby="project-message-title">
+    <div class="detail__dialog-head">
+      <h2 id="project-message-title">Message <%= &project.name %></h2>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
+    </div>
+    <%+ crate::component::detail_page::project::message_form(&target_id) %>
+  </dialog>
+  <% } %>
+  <% if let Some(suggestion) = &self.suggestion { %>
+  <dialog class="detail__dialog" id="project-suggestion" aria-labelledby="project-suggestion-title">
+    <div class="detail__dialog-head">
+      <h2 id="project-suggestion-title"><%= crate::component::detail_page::project::SUGGESTION_TITLE %></h2>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
+    </div>
+    <%+ suggestion.clone() %>
+  </dialog>
+  <% } %>
+
   <% if let Some(href) = leaving { %>
   <dialog class="detail__dialog" id="project-leaving" aria-labelledby="project-leaving-title">
     <div class="detail__dialog-head">
       <p class="project__leaving">You are about to leave SciStarter</p>
-      <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
     </div>
     <h2 id="project-leaving-title">To find out more or join the project</h2>
     <a class="detail__primary" href="<%= href %>" target="_blank" rel="noopener" data-visit>Continue to <%= &project.name %><span class="sr-only"> (opens in a new tab)</span></a>
@@ -210,13 +222,22 @@
   <dialog class="detail__dialog" id="project-affiliate" aria-labelledby="project-affiliate-title">
     <div class="detail__dialog-head">
       <h2 id="project-affiliate-title">SciStarter Affiliates</h2>
-      <button type="button" class="detail__close" aria-label="Close" data-close-dialog>&times;</button>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
     </div>
     <p>Your participation in this project will be recorded and credited in your SciStarter dashboard!</p>
   </dialog>
   <% } %>
 
-  <script src="/-static/js/area-map.js" defer></script>
+  <% if self.new_submission { %>
+  <%# The add form comes here once the project it submitted is saved. %>
+  <dialog class="detail__dialog" id="detail-submitted" aria-labelledby="detail-submitted-message" data-open-on-load>
+    <div class="detail__dialog-head">
+      <p id="detail-submitted-message">Thank you for submitting your project. SciStarter staff will review it before publishing it, and will contact you if they have questions.</p>
+      <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
+    </div>
+  </dialog>
+  <% } %>
+
   <script src="/-static/js/detail-dialogs.js" defer></script>
   <script src="/-static/js/detail-page.js" defer></script>
 </div>

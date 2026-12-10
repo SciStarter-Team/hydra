@@ -1,13 +1,20 @@
 //! A project's stats page, as its editors and SciStarter's staff read it,
 //! and the feeds the log service gathers it from.
 //!
-//! The log service builds a snapshot of every project's numbers once a day
+//! The figures are as of now, by UTC day, as orrery's are. The log service
+//! builds a snapshot of every project's numbers once a day
 //! (`log-service/src/project_stats.rs`), since what each project is compared
 //! with is the same for every project and costs the same to work out for one
-//! as for all. The feeds below are what it asks the services that own the
-//! rest of the data for: the frontend for which slugs name which project,
-//! and the user service for joins, saves and who the viewers are. Each is
-//! paged by a cursor, since a whole feed does not fit in one NATS message.
+//! as for all, and reading a project's whole history from the logs costs
+//! seconds. A request then adds what has been logged since the snapshot's
+//! last day, and asks the user service for the figures it holds, which it
+//! reads as they stand.
+//!
+//! The paged feeds below are what the snapshot asks the services that own
+//! the rest of the data for: the frontend for which slugs name which
+//! project, and the user service for joins, saves and who the viewers are.
+//! Each is paged by a cursor, since a whole feed does not fit in one NATS
+//! message.
 
 use serde::{Deserialize, Serialize};
 use ulid::Ulid;
@@ -239,6 +246,10 @@ fn ymd(date: &str) -> Option<(i32, u32, u32)> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectStatsRequest {
     pub project_id: Ulid,
+    /// Every slug the project has been known by, as
+    /// `frontend.entity.project_slugs` gives them: what its page's views
+    /// and clicks since the snapshot are found by.
+    pub slugs: Vec<String>,
 }
 
 /// What `log.project_stats` answers. `Pending` until the first snapshot has
@@ -249,16 +260,17 @@ pub enum ProjectStatsResponse {
     Ready(Box<ProjectStats>),
 }
 
-/// The numbers a project's stats page shows, as of the last snapshot.
+/// The numbers a project's stats page shows, as of now.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectStats {
-    /// When the snapshot was built, RFC 3339.
-    pub updated: String,
-    /// The last UTC day the snapshot counts, `YYYY-MM-DD`. Windows end with
-    /// it.
-    pub through: String,
+    /// The UTC day the figures are as of, `YYYY-MM-DD`. Windows and `days`
+    /// end with it.
+    pub today: String,
+    /// When the snapshot was built, RFC 3339: when who viewed the page, and
+    /// what every project's figures are, were worked out.
+    pub snapshot_built: String,
     pub measures: Vec<MeasureStats>,
-    /// The last 90 days, oldest first, ending with `through`.
+    /// The last 90 days, oldest first, ending with `today`.
     pub days: Vec<DayCounts>,
     pub shares: Vec<ShareStats>,
     pub audience: Audience,
@@ -297,6 +309,14 @@ pub enum Measure {
 }
 
 impl Measure {
+    pub const ALL: [Measure; 5] = [
+        Measure::Views,
+        Measure::Visits,
+        Measure::Saves,
+        Measure::Joins,
+        Measure::Contributions,
+    ];
+
     pub fn key(self) -> &'static str {
         match self {
             Measure::Views => "views",
@@ -308,8 +328,7 @@ impl Measure {
     }
 }
 
-/// A span of days a measure is counted over, ending with the snapshot's
-/// last day.
+/// A span of days a measure is counted over, ending today.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Window {
     AllTime,
@@ -338,7 +357,8 @@ impl Window {
 
 /// One project's figure for a measure, beside the same figure for every
 /// project that has any of it, as orrery's stats compared them
-/// (`orrery/math.py`).
+/// (`orrery/math.py`). The project's own figure is as of now; every
+/// project's are as of the snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Comparison {
     pub value: f64,
@@ -507,12 +527,11 @@ impl Reason {
 
 /// Someone's word that they didn't join a project, as `user.stats.declines`
 /// gives it. Paged by `(user_id, project_id)`, the table's primary key.
+/// Why they didn't is read per project, as it stands (`user.stats.project`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Decline {
     pub user_id: Ulid,
     pub project_id: Ulid,
-    /// A [`Reason`]'s code, or their own words.
-    pub reason: String,
 }
 
 /// `log.user_clickthroughs`, asked with an account's id: every project
@@ -532,6 +551,49 @@ pub struct FirstClick {
     pub at: String,
     /// RFC 3339.
     pub when: String,
+}
+
+/// `user.stats.project`: the figures of one project that the user service
+/// holds, read as they stand: its saves and joins, and what those who said
+/// they didn't join said; with which accounts have answered since the
+/// snapshot's last day, and which of `visitors` have answered at all, for
+/// the log service to count who hasn't said by.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectFiguresRequest {
+    pub project_id: Ulid,
+    /// The first day whose saves and joins are given day by day,
+    /// `YYYY-MM-DD`.
+    pub from_day: String,
+    /// The first day after the snapshot's last, `YYYY-MM-DD`: the accounts
+    /// that joined or said they didn't on it or later are listed.
+    pub answered_from: String,
+    /// The accounts that first clicked through since the snapshot.
+    pub visitors: Vec<Ulid>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProjectFigures {
+    /// The project's current saves, by the UTC day each was made.
+    pub saves: DayTally,
+    /// The accounts that have joined it, by the UTC day each joined.
+    pub joins: DayTally,
+    /// Those who said they didn't join it and haven't joined it.
+    pub did_not_join: i64,
+    /// How many of them gave each of the reasons offered, every one of them
+    /// listed.
+    pub reasons: Vec<(Reason, i64)>,
+    /// The accounts that joined or said they didn't from `answered_from` on.
+    pub answered_since: Vec<Ulid>,
+    /// Those of `visitors` that have joined or said they didn't.
+    pub answered: Vec<Ulid>,
+}
+
+/// A count all told, and day by day from a day on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DayTally {
+    pub total: i64,
+    /// `YYYY-MM-DD` and the count of that day, for the days with any.
+    pub by_day: Vec<(String, i64)>,
 }
 
 /// `user.stats.written_reasons`: the latest reasons for not joining a

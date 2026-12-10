@@ -1,6 +1,6 @@
 //! The answers orrery's event form asks about signing up for an event and
 //! what attending it costs ("Registration required?" with the registration
-//! link and opening date, and "Admission" with the price or the suggested
+//! link, and "Admission" with the price or the suggested
 //! donation), as the add event form asks them and the event page's editors
 //! ask them again. Each set of fields is one component, so both places ask in
 //! the same words; `js/event-answers.js` shows each answer's own fields under
@@ -30,24 +30,14 @@ pub struct AdmissionFields<'a> {
 }
 
 /// "Registration required?", and, when people must or may register, where
-/// they register or get tickets, and when registration opens, on the clocks
-/// of a time zone named as of that date.
+/// they register or get tickets. When registration opens isn't asked, as
+/// orrery's form no longer asks it: what an event was saved with is kept.
 #[derive(TemplateOnce)]
 #[template(path = "site/registration_fields.stpl.html")]
 pub struct RegistrationFields<'a> {
     pub registration: Option<Registration>,
     pub ticket_url: &'a str,
-    pub ticketing_date: &'a str,
-    pub ticketing_time: &'a str,
-    pub ticketing_timezone: &'a str,
     pub errors: &'a FormErrors,
-}
-
-impl RegistrationFields<'_> {
-    /// Whether one of the errors is about the field `name`.
-    fn about(&self, name: &str) -> bool {
-        self.errors.is_about(name)
-    }
 }
 
 /// "Is this part of a larger event?": a search of the published events

@@ -141,6 +141,27 @@
     } catch (err) {}
   }
 
+  // Where whether `select`'s zone was picked by hand is kept: its row's
+  // field, when it's in a date/time row.
+  function chosenField(select) {
+    var scope = select.closest("[data-zone-scope]");
+    return scope ? scope.querySelector("input[data-zone-chosen]") : null;
+  }
+  function chosen(select) {
+    var field = chosenField(select);
+    return field ? field.value === "true" : !!select.dataset.userSet;
+  }
+  function setChosen(select, on) {
+    var field = chosenField(select);
+    if (field) {
+      field.value = on ? "true" : "";
+    } else if (on) {
+      select.dataset.userSet = "1";
+    } else {
+      delete select.dataset.userSet;
+    }
+  }
+
   // Move `row` onto `tz`'s clocks.
   function follow(row, tz) {
     var select = row.querySelector("select.tz-select");
@@ -170,7 +191,7 @@
   // Each hides the control that was used, so focus moves to the one that
   // takes its place. Most events end the day they start, so, as Facebook
   // does, the end date starts out as the start date and the end time is
-  // what's asked for.
+  // what's asked for; without a start date, the end date is.
   function setEnd(row, on) {
     var toggle = row.querySelector(".has-end-toggle");
     var block = row.querySelector(".end-block");
@@ -185,7 +206,8 @@
       var endDate = control(row, "end_date");
       if (endDate && !endDate.value) endDate.value = control(row, "begin_date").value;
       var endTime = control(row, "end_time");
-      if (endTime) endTime.focus();
+      var asked = endDate && !endDate.value ? endDate : endTime;
+      if (asked) asked.focus();
     } else if (!on && link) {
       link.focus();
     }
@@ -265,7 +287,7 @@
     });
     row.querySelectorAll("select.tz-select").forEach(function (select) {
       select.selectedIndex = 0;
-      delete select.dataset.userSet;
+      setChosen(select, false);
     });
     row.querySelectorAll(".end-block").forEach(function (end) { end.hidden = true; });
     row.querySelectorAll(".end-toggle").forEach(function (link) { link.hidden = false; });
@@ -290,12 +312,14 @@
   });
 
   // A hand-picked zone is an explicit choice; remember not to overwrite it.
+  // A date/time row remembers it in its form (`data-zone-chosen`), so that
+  // it survives a refused submission; a zone on its own, on the element.
   document.addEventListener("change", function (e) {
     if (e.target.matches && e.target.matches("[data-repeat-frequency]")) {
       repeatUntilShown(e.target.closest("[data-date-row]"));
     }
     if (e.target.matches && e.target.matches("select.tz-select")) {
-      if (e.isTrusted) e.target.dataset.userSet = "1";
+      if (e.isTrusted) setChosen(e.target, true);
       var row = e.target.closest("[data-date-row]");
       if (row) showStored(row, e.target.value);
       syncTz(e.target);
@@ -308,7 +332,7 @@
   document.addEventListener("ss:place-timezone", function (e) {
     placeTz = e.detail.timezone;
     document.querySelectorAll("select.tz-select").forEach(function (select) {
-      if (select.dataset.userSet || !hasOption(select, placeTz)) return;
+      if (chosen(select) || !hasOption(select, placeTz)) return;
       var row = select.closest("[data-date-row]");
       if (row) {
         follow(row, placeTz);

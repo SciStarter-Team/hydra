@@ -18,6 +18,7 @@ use sailfish::TemplateOnce;
 use serde::Deserialize;
 use ulid::Ulid;
 
+use crate::component::compose::refusal;
 use crate::component::{Component, Head, StandardLayout};
 use crate::dashboard::entity_summary;
 use crate::local_time::{TimeFormat, local_time};
@@ -205,6 +206,87 @@ pub struct SendForm {
     pub body: String,
 }
 
+/// What came of a member's message, as orrery's `send_message` says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sent {
+    /// It reached its recipient.
+    Delivered,
+    /// It waits for staff review.
+    Held,
+    /// It wasn't sent, for this reason.
+    Refused(String),
+}
+
+impl Sent {
+    /// What the sender is told: that it's sent, or held, or why it isn't.
+    pub fn said(self) -> Result<String, String> {
+        match self {
+            Sent::Delivered => Ok("Your message has been sent.".to_string()),
+            Sent::Held => Ok(format!("Your message is pending review. {SPAM_WARNING}")),
+            Sent::Refused(problem) => Err(problem),
+        }
+    }
+}
+
+/// What a member whose message waits for review is warned of, as orrery
+/// warns them.
+const SPAM_WARNING: &str =
+    "If we detect spam, your account will be flagged and potentially blocked.";
+
+/// Sends `user`'s message to `to`, a member or a project's or an event's
+/// message box, as orrery's `send_message` does: a subject and a body are
+/// required, a protected account may not write, and a member may write to
+/// at most [`DAILY_ENTITY_LIMIT`] different projects and events a day.
+pub async fn send_message(
+    user: &BasicInfo,
+    to: Ulid,
+    subject: String,
+    body: String,
+) -> Result<Sent, Error> {
+    if let Some(problem) = refusal(Some(&subject), &body) {
+        return Ok(Sent::Refused(problem.to_string()));
+    }
+
+    // forum-service refuses this too; saying so here turns a delivery error
+    // into an explanation the sender can read.
+    if !user.may_send_messages() {
+        return Ok(Sent::Refused(PROTECTED_SENDER_REFUSAL.to_string()));
+    }
+
+    // Messaging a project/event is subject to the daily limit; messaging a
+    // fellow user is not. Classify the recipient locally.
+    if let Some(entity) = entity_summary::lookup_batch(&[to.to_string()])
+        .await?
+        .into_iter()
+        .next()
+    {
+        if let Some(message) = daily_entity_limit_block(user.user_id, entity.id).await? {
+            return Ok(Sent::Refused(message));
+        }
+    }
+
+    let sent: SendMessageResponse = request(
+        "forum.messaging.send",
+        SendMessage {
+            from_user_id: user.user_id,
+            to_id: to,
+            subject,
+            body,
+            reply_ref: None,
+            // A member's message is delivered at once only to someone who has
+            // written to them; forum-service decides.
+            pre_approved: false,
+        },
+    )
+    .await?;
+
+    Ok(if sent.delivered {
+        Sent::Delivered
+    } else {
+        Sent::Held
+    })
+}
+
 #[handler]
 pub async fn send(
     Authenticated(user_info): Authenticated,
@@ -216,49 +298,14 @@ pub async fn send(
         .parse()
         .map_err(|err| anyhow!("Invalid recipient: {}", err))?;
 
-    if form.subject.trim().is_empty() || form.body.trim().is_empty() {
-        return Err(anyhow!("Subject and body are required"));
-    }
-
-    // forum-service refuses this too; saying so here turns a delivery error
-    // into an explanation the sender can read.
-    if !user_info.may_send_messages() {
-        return Ok(limit_error_fragment(PROTECTED_SENDER_REFUSAL));
-    }
-
-    // Messaging a project/event is subject to the one-per-day limit;
-    // messaging a fellow user is not. Classify the recipient locally.
-    if let Some(entity) = entity_summary::lookup_batch(&[to_id.to_string()])
-        .await?
-        .into_iter()
-        .next()
-    {
-        if let Some(message) = daily_entity_limit_block(user_info.user_id, entity.id).await? {
-            return Ok(limit_error_fragment(&message));
-        }
-    }
-
-    let sent: SendMessageResponse = request(
-        "forum.messaging.send",
-        SendMessage {
-            from_user_id: user_info.user_id,
-            to_id,
-            subject: form.subject,
-            body: form.body,
-            reply_ref: None,
-            // A member's message is delivered at once only to someone who has
-            // written to them; forum-service decides.
-            pre_approved: false,
+    // Tell the sender whether it went, or waits for staff review.
+    Ok(
+        match send_message(&user_info, to_id, form.subject, form.body).await? {
+            Sent::Delivered => sent_fragment("Your message has been sent."),
+            Sent::Held => pending_review_fragment(),
+            Sent::Refused(problem) => limit_error_fragment(&problem),
         },
     )
-    .await?;
-
-    // Tell the sender whether it went, or waits for staff review.
-    Ok(if sent.delivered {
-        sent_fragment("Your message has been sent.")
-    } else {
-        pending_review_fragment()
-    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -308,6 +355,7 @@ pub async fn thread(
             offset: Some(0),
             // The viewer sees approved posts plus their own pending ones.
             viewer_id: Some(user_info.user_id),
+            with_refused: false,
         },
     )
     .await?;
@@ -400,8 +448,8 @@ pub async fn reply(
         .parse()
         .map_err(|err| anyhow!("Invalid topic id: {}", err))?;
 
-    if form.body.trim().is_empty() {
-        return Err(anyhow!("Reply body is required"));
+    if let Some(problem) = refusal(None, &form.body) {
+        return Ok(limit_error_fragment(problem));
     }
 
     // Being written to does not lift a protected user's bar on writing back.
@@ -409,8 +457,8 @@ pub async fn reply(
         return Ok(limit_error_fragment(PROTECTED_SENDER_REFUSAL));
     }
 
-    // A reply a user sends *to* a project/event counts toward the one-per-day
-    // limit (the same project can always be continued; a different one can't).
+    // A reply a user sends *to* a project/event counts toward the daily limit
+    // (the same project can always be continued; a different one can't).
     // The other participant is the conversation's non-author side.
     let topic: TopicInfo = request("forum.topics.get", topic_id.clone()).await?;
     let other_participant = if topic.author_id == user_info.user_id {
@@ -558,4 +606,28 @@ struct ThreadContent {
 struct ComposeFragment {
     target_user_id: Ulid,
     target_handle: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+
+    use super::*;
+
+    #[test]
+    fn the_sender_is_told_what_came_of_a_message_in_orrerys_words() {
+        check!(Sent::Delivered.said() == Ok("Your message has been sent.".to_string()));
+        check!(
+            Sent::Held.said()
+                == Ok(
+                    "Your message is pending review. If we detect spam, your account will be \
+                       flagged and potentially blocked."
+                        .to_string()
+                )
+        );
+        check!(
+            Sent::Refused("A subject is required".into()).said()
+                == Err("A subject is required".to_string())
+        );
+    }
 }

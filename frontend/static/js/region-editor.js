@@ -1,319 +1,268 @@
-// Reusable map-based region editor.
-//
-// Markup convention (rendered by templates/site/region_editor.stpl.html):
-//
-//   <div data-region-editor data-target="some-hidden-id">
-//     <input type="hidden" id="some-hidden-id" name="regions" value="<existing GeoJSON>">
-//     <div class="region-editor-map"></div>
-//     <button class="region-editor-undo">…</button>
-//     <button class="region-editor-clear">…</button>
-//     <span class="region-editor-status"></span>
-//   </div>
-//
-// Click the map to add vertices to the current polygon; shift-click starts a
-// new polygon. 3+ vertices form a polygon; the geometry is written to the
-// hidden input as a GeoJSON **MultiPolygon** (matching the `regions` column).
-// Loaded only when Head::with_region_editor is set, so `maplibregl` is present.
+/* The area editor (templates/site/region_editor.stpl.html), as orrery's
+   forms have it: a map the area is drawn on, with a polygon tool, a
+   rectangle tool and a trash can (MapboxDraw's, but for the rectangle,
+   which is this file's), and a search for civil regions by name
+   (js/combobox.js), each of which, picked, joins what's drawn.
+
+   What's drawn is sent in the hidden field as one MultiPolygon, or nothing,
+   and the field is written only as the drawing changes: a form opened
+   with an area isn't changed by being opened. A map can't be drawn while
+   its editor is hidden (it would measure itself as nothing), so each is
+   drawn when its editor first shows, and resized as it changes size.
+
+   Loaded with Head::with_region_editor, after MapLibre and MapboxDraw. */
 (function () {
-  if (typeof maplibregl === "undefined") return;
+  "use strict";
+  if (typeof maplibregl === "undefined" || typeof MapboxDraw === "undefined") return;
 
-  var MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
-  var PRIMARY = "#037F9B";
-  var ACCENT = "#EE4323";
-  var registry = [];
+  var STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
-  function init(root) {
-    if (root.__regionEditorInit) return;
-    root.__regionEditorInit = true;
+  // Where a map with nothing drawn starts, as orrery's does, until the
+  // visitor's whereabouts are known (`crate::add::regions::centre`).
+  var START = { center: [-105.585522, 39.8333333], zoom: 3 };
+  var CENTRE_PATH = "/add/region-centre";
 
-    var mapEl = root.querySelector(".region-editor-map");
-    var targetId = root.getAttribute("data-target");
-    var hidden = targetId
-      ? document.getElementById(targetId)
-      : root.querySelector('input[type="hidden"]');
-    if (!mapEl || !hidden) return;
+  // MapboxDraw names the parts of the map it finds and makes as Mapbox GL
+  // names them; MapLibre's are named the same way, with its own prefix.
+  var classes = MapboxDraw.constants.classes;
+  classes.CANVAS = "maplibregl-canvas";
+  classes.CONTROL_BASE = "maplibregl-ctrl";
+  classes.CONTROL_PREFIX = "maplibregl-ctrl-";
+  classes.CONTROL_GROUP = "maplibregl-ctrl-group";
+  classes.ATTRIBUTION = "maplibregl-ctrl-attrib";
 
-    var statusEl = root.querySelector(".region-editor-status");
-    // An array of rings; each ring is an array of [lng, lat]. The last ring is
-    // the one currently being drawn. Always keep at least one (possibly empty).
-    var rings = parseInitial(hidden.value);
-    if (rings.length === 0) rings = [[]];
-
-    function firstPoint() {
-      for (var i = 0; i < rings.length; i++) {
-        if (rings[i].length) return rings[i][0];
-      }
-      return null;
-    }
-
-    var start = firstPoint();
-    var map = new maplibregl.Map({
-      container: mapEl,
-      style: MAP_STYLE,
-      center: start || [-98.5, 39.8],
-      zoom: start ? 6 : 3,
-    });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    // Free up shift-click (used to start a new polygon) from the default
-    // shift-drag box-zoom interaction.
-    map.boxZoom.disable();
-
-    function validRings() {
-      return rings.filter(function (r) { return r.length >= 3; });
-    }
-
-    // GeoJSON MultiPolygon of all rings with 3+ points (each closed), else null.
-    function geometry() {
-      var valid = validRings();
-      if (valid.length === 0) return null;
-      return {
-        type: "MultiPolygon",
-        coordinates: valid.map(function (r) {
-          var ring = r.slice();
-          ring.push(r[0]); // close
-          return [ring];
-        }),
-      };
-    }
-
-    function fillData() {
-      var g = geometry();
-      return {
-        type: "FeatureCollection",
-        features: g ? [{ type: "Feature", geometry: g, properties: {} }] : [],
-      };
-    }
-    function lineData() {
-      var features = [];
-      rings.forEach(function (r) {
-        if (r.length < 2) return;
-        var coords = r.slice();
-        if (r.length >= 3) coords.push(r[0]);
-        features.push({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: {} });
+  // A rectangle, drawn by two clicks at opposite corners, following the
+  // pointer between them. Escape, or the trash can, gives it up.
+  var Rectangle = {
+    onSetup: function () {
+      var rectangle = this.newFeature({
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Polygon", coordinates: [[]] },
       });
-      return { type: "FeatureCollection", features: features };
-    }
-    function vertexData() {
-      var features = [];
-      rings.forEach(function (r, ri) {
-        r.forEach(function (p, pi) {
-          features.push({ type: "Feature", geometry: { type: "Point", coordinates: p }, properties: { r: ri, p: pi } });
-        });
-      });
-      return { type: "FeatureCollection", features: features };
-    }
-
-    function status() {
-      if (!statusEl) return;
-      var valid = validRings().length;
-      var pending = rings[rings.length - 1].length;
-      if (valid === 0 && pending === 0) {
-        statusEl.textContent = "Look up a place, or click the map to add points — 3 or more outline an area";
-      } else if (valid === 0) {
-        statusEl.textContent = pending + " point" + (pending === 1 ? "" : "s") + " — add " + (3 - pending) + " more for a region";
-      } else {
-        statusEl.textContent = valid + " area" + (valid === 1 ? "" : "s") + " drawn — drag points to adjust, shift-click to start another";
-      }
-    }
-
-    function sync() {
-      var g = geometry();
-      hidden.value = g ? JSON.stringify(g) : "";
-      if (map.getSource("region-fill")) map.getSource("region-fill").setData(fillData());
-      if (map.getSource("region-line")) map.getSource("region-line").setData(lineData());
-      if (map.getSource("region-verts")) map.getSource("region-verts").setData(vertexData());
-      status();
-      // The form's field has been filled in by drawing rather than by typing
-      // (js/detail-form.js listens).
-      root.dispatchEvent(new CustomEvent("ss:changed", { bubbles: true }));
-    }
-
-    function fitToRings() {
-      var pts = [];
-      rings.forEach(function (r) { pts = pts.concat(r); });
-      if (pts.length > 1) {
-        var bounds = new maplibregl.LngLatBounds();
-        pts.forEach(function (p) { bounds.extend(p); });
-        map.fitBounds(bounds, { padding: 40, maxZoom: 12, duration: 0 });
-      }
-    }
-
-    // Replace the drawn area with a new set of rings (used by the place lookup).
-    function loadRings(rs) {
-      if (!rs.length) return false;
-      rings = rs;
-      sync();
-      fitToRings();
-      return true;
-    }
-
-    map.on("load", function () {
-      map.addSource("region-fill", { type: "geojson", data: fillData() });
-      map.addLayer({ id: "region-fill", type: "fill", source: "region-fill", paint: { "fill-color": PRIMARY, "fill-opacity": 0.25 } });
-      map.addSource("region-line", { type: "geojson", data: lineData() });
-      map.addLayer({ id: "region-line", type: "line", source: "region-line", paint: { "line-color": PRIMARY, "line-width": 2 } });
-      map.addSource("region-verts", { type: "geojson", data: vertexData() });
-      map.addLayer({ id: "region-verts", type: "circle", source: "region-verts", paint: { "circle-radius": 5, "circle-color": ACCENT, "circle-stroke-width": 1.5, "circle-stroke-color": "#fff" } });
-
-      fitToRings();
-      status();
-    });
-
-    // --- Vertex editing -----------------------------------------------------
-    // Click empty map to add a point; click an existing vertex to delete it;
-    // drag a vertex to move it. Shift-click empty map starts a new polygon.
-    var dragging = null; // { r, p } while moving a vertex
-    var moved = false; // did the current drag actually move
-    var lastVertexDragEnd = 0; // timestamp, to ignore a click right after a drag
-
-    function deleteVertex(r, p) {
-      if (!rings[r]) return;
-      rings[r].splice(p, 1);
-      if (rings[r].length === 0 && rings.length > 1) rings.splice(r, 1);
-      if (rings.length === 0) rings = [[]];
-      sync();
-    }
-
-    map.on("click", function (e) {
-      if (Date.now() - lastVertexDragEnd < 250) return; // ignore the click ending a drag
-      var box = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]];
-      var hits = map.queryRenderedFeatures(box, { layers: ["region-verts"] });
-      if (hits.length) {
-        deleteVertex(Number(hits[0].properties.r), Number(hits[0].properties.p));
+      this.addFeature(rectangle);
+      this.clearSelectedFeatures();
+      this.updateUIClasses({ mouse: "add" });
+      this.setActionableState({ trash: true });
+      return { rectangle: rectangle, corner: null };
+    },
+    onClick: function (state, e) {
+      if (!state.corner) {
+        state.corner = [e.lngLat.lng, e.lngLat.lat];
         return;
       }
-      var shift = e.originalEvent && e.originalEvent.shiftKey;
-      if (shift && rings[rings.length - 1].length > 0) rings.push([]);
-      rings[rings.length - 1].push([e.lngLat.lng, e.lngLat.lat]);
-      sync();
-    });
+      // A tap has no pointer to follow: the corner is where it lands.
+      Rectangle.onMouseMove.call(this, state, e);
+      this.changeMode("simple_select", { featureIds: [state.rectangle.id] });
+    },
+    onTap: function (state, e) {
+      Rectangle.onClick.call(this, state, e);
+    },
+    onMouseMove: function (state, e) {
+      if (!state.corner) return;
+      var a = state.corner;
+      var b = [e.lngLat.lng, e.lngLat.lat];
+      state.rectangle.setCoordinates([[a, [b[0], a[1]], b, [a[0], b[1]]]]);
+    },
+    onKeyUp: function (state, e) {
+      if (e.key === "Escape") this.changeMode("simple_select");
+    },
+    onTrash: function (state) {
+      this.deleteFeature([state.rectangle.id], { silent: true });
+      this.changeMode("simple_select");
+    },
+    onStop: function (state) {
+      this.updateUIClasses({ mouse: "none" });
+      if (this.getFeature(state.rectangle.id) === undefined) return;
+      // A rectangle with no width or no height is none.
+      var ring = state.rectangle.coordinates[0] || [];
+      var a = ring[0];
+      var b = ring[2];
+      if (a && b && a[0] !== b[0] && a[1] !== b[1]) {
+        this.fire("draw.create", { features: [state.rectangle.toGeoJSON()] });
+      } else {
+        this.deleteFeature([state.rectangle.id], { silent: true });
+        this.changeMode("simple_select", {}, { silent: true });
+      }
+    },
+    toDisplayFeatures: function (state, geojson, display) {
+      var active = geojson.properties.id === state.rectangle.id;
+      geojson.properties.active = active ? "true" : "false";
+      if (!active || state.corner) display(geojson);
+    },
+  };
 
-    function onVertexDragMove(e) {
-      if (!dragging || !rings[dragging.r]) return;
-      moved = true;
-      rings[dragging.r][dragging.p] = [e.lngLat.lng, e.lngLat.lat];
-      sync();
-    }
-    function onVertexDragEnd() {
-      map.off("mousemove", onVertexDragMove);
-      map.getCanvas().style.cursor = "";
-      if (moved) lastVertexDragEnd = Date.now(); // don't treat the release as a delete
-      dragging = null;
-    }
-    map.on("mousedown", "region-verts", function (e) {
-      if (!e.features || !e.features.length) return;
-      e.preventDefault(); // cancel map drag-pan for this gesture
-      dragging = { r: Number(e.features[0].properties.r), p: Number(e.features[0].properties.p) };
-      moved = false;
-      map.getCanvas().style.cursor = "grabbing";
-      map.on("mousemove", onVertexDragMove);
-      map.once("mouseup", onVertexDragEnd);
-    });
-    map.on("mouseenter", "region-verts", function () { if (!dragging) map.getCanvas().style.cursor = "move"; });
-    map.on("mouseleave", "region-verts", function () { if (!dragging) map.getCanvas().style.cursor = ""; });
-
-    var undo = root.querySelector(".region-editor-undo");
-    if (undo) undo.addEventListener("click", function () {
-      var last = rings[rings.length - 1];
-      last.pop();
-      // If the current ring is now empty and it isn't the only one, drop it so
-      // a subsequent undo affects the previous polygon.
-      if (last.length === 0 && rings.length > 1) rings.pop();
-      sync();
-    });
-    var clear = root.querySelector(".region-editor-clear");
-    if (clear) clear.addEventListener("click", function () { rings = [[]]; sync(); });
-
-    // Alternate input: type a place name (city/state/country) and load its
-    // simplified boundary polygon from the server (OSM Nominatim).
-    var lookupInput = root.querySelector(".region-lookup-input");
-    var lookupBtn = root.querySelector(".region-lookup-btn");
-    var lookupStatus = root.querySelector(".region-lookup-status");
-    function doLookup() {
-      if (!lookupInput) return;
-      var q = (lookupInput.value || "").trim();
-      if (!q) return;
-      if (lookupStatus) lookupStatus.textContent = "Searching…";
-      fetch("/add/region-lookup?q=" + encodeURIComponent(q), { headers: { Accept: "application/json" } })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (g) {
-          if (g && g.coordinates && loadRings(geometryToRings(g))) {
-            if (lookupStatus) lookupStatus.textContent = "Loaded — Clear to start over, or shift-click to add another area.";
-          } else if (lookupStatus) {
-            lookupStatus.textContent = "No matching place found.";
-          }
-        })
-        .catch(function () { if (lookupStatus) lookupStatus.textContent = "Lookup failed."; });
-    }
-    if (lookupBtn) lookupBtn.addEventListener("click", doLookup);
-    if (lookupInput) {
-      lookupInput.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") { e.preventDefault(); doLookup(); }
-      });
-    }
-
-    registry.push({ root: root, map: map });
-  }
-
-  // Parse existing GeoJSON into an array of rings (outer ring per polygon).
-  // Convert a GeoJSON Polygon/MultiPolygon geometry into our array of outer rings.
-  function geometryToRings(g) {
-    if (g && g.type === "MultiPolygon" && g.coordinates) {
-      return g.coordinates
-        .map(function (poly) { return openRing(poly && poly[0]); })
-        .filter(function (r) { return r && r.length; });
-    }
-    if (g && g.type === "Polygon" && g.coordinates) {
-      var r = openRing(g.coordinates[0]);
-      return r && r.length ? [r] : [];
-    }
+  // The polygons of a Polygon or a MultiPolygon, each as its rings.
+  function polygons(geometry) {
+    if (!geometry || !geometry.coordinates) return [];
+    if (geometry.type === "Polygon") return [geometry.coordinates];
+    if (geometry.type === "MultiPolygon") return geometry.coordinates;
     return [];
   }
 
-  function parseInitial(value) {
-    if (!value) return [];
-    try {
-      return geometryToRings(JSON.parse(value));
-    } catch (e) {
-      return [];
-    }
-  }
-
-  // Drop a ring's closing duplicate point if present.
-  function openRing(ring) {
-    if (!ring || !ring.length) return [];
-    var out = ring.slice();
-    if (out.length > 1) {
-      var first = out[0], last = out[out.length - 1];
-      if (first[0] === last[0] && first[1] === last[1]) out.pop();
-    }
-    return out;
-  }
-
-  function initAll() {
-    document.querySelectorAll("[data-region-editor]").forEach(init);
-  }
-
-  // Maps initialized while their container is hidden render at zero size;
-  // call this after revealing one.
-  function resizeAll() {
-    registry.forEach(function (entry) {
-      try { entry.map.resize(); } catch (e) {}
+  function features(geometry) {
+    return polygons(geometry).map(function (rings) {
+      return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: rings } };
     });
   }
 
-  window.RegionEditor = { init: init, initAll: initAll, resizeAll: resizeAll };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initAll);
-  } else {
-    initAll();
+  function hidden(editor) {
+    return document.getElementById(editor.getAttribute("data-target"));
   }
-  // Swapped in later, as the event page's location editor is: htmx fires
-  // this on each root of the new content once it's in the page.
+
+  // The map in its place, at its size, with what the field holds drawn on
+  // it.
+  function draw(editor) {
+    var display = editor.querySelector("[data-region-map]");
+    var map = new maplibregl.Map({ container: display, style: STYLE, center: START.center, zoom: START.zoom });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+    var drawing = new MapboxDraw({
+      displayControlsDefault: false,
+      controls: { polygon: true, trash: true },
+      modes: Object.assign({ draw_rectangle: Rectangle }, MapboxDraw.modes),
+    });
+    map.addControl(drawing, "top-left");
+    editor.regionMap = { map: map, drawing: drawing, ready: false };
+    tools(editor);
+
+    map.on("load", function () {
+      editor.regionMap.ready = true;
+      var value = hidden(editor).value;
+      if (value) {
+        try {
+          drawing.add({ type: "FeatureCollection", features: features(JSON.parse(value)) });
+        } catch (e) {}
+      }
+      zoom(editor);
+      if (!value) startNearby(editor);
+    });
+    map.on("draw.create", function () { drawn(editor); });
+    map.on("draw.update", function () { drawn(editor); });
+    map.on("draw.delete", function () { drawn(editor); });
+  }
+
+  // The rectangle's button, after the polygon's, and every button named
+  // for those who can't see its picture.
+  function tools(editor) {
+    var map = editor.regionMap.map;
+    var drawing = editor.regionMap.drawing;
+    var container = map.getContainer();
+    var polygon = container.querySelector(".mapbox-gl-draw_polygon");
+    var trash = container.querySelector(".mapbox-gl-draw_trash");
+    if (!polygon || !trash) return;
+    polygon.title = "Draw a polygon";
+    polygon.setAttribute("aria-label", "Draw a polygon");
+    trash.title = "Delete the shape clicked on";
+    trash.setAttribute("aria-label", "Delete the shape clicked on");
+    var rectangle = document.createElement("button");
+    rectangle.type = "button";
+    rectangle.className = "mapbox-gl-draw_ctrl-draw-btn region-editor-rectangle";
+    rectangle.title = "Draw a rectangle";
+    rectangle.setAttribute("aria-label", "Draw a rectangle");
+    polygon.after(rectangle);
+    rectangle.addEventListener("click", function () {
+      drawing.changeMode(drawing.getMode() === "draw_rectangle" ? "simple_select" : "draw_rectangle");
+      rectangle.classList.toggle("active", drawing.getMode() === "draw_rectangle");
+    });
+    map.on("draw.modechange", function (e) {
+      rectangle.classList.toggle("active", e.mode === "draw_rectangle");
+    });
+  }
+
+  // The field, from what's drawn, and the form told it's changed
+  // (js/detail-form.js).
+  function drawn(editor) {
+    var coordinates = editor.regionMap.drawing.getAll().features
+      .filter(function (feature) { return feature.geometry.type === "Polygon"; })
+      .map(function (feature) { return feature.geometry.coordinates; });
+    hidden(editor).value = coordinates.length ? JSON.stringify({ type: "MultiPolygon", coordinates: coordinates }) : "";
+    editor.dispatchEvent(new CustomEvent("ss:changed", { bubbles: true }));
+  }
+
+  // The map around what's drawn: a point's surroundings, a shape whole, or,
+  // with nothing drawn, where maps start.
+  function zoom(editor) {
+    var map = editor.regionMap.map;
+    var bounds = new maplibregl.LngLatBounds();
+    var any = false;
+    editor.regionMap.drawing.getAll().features.forEach(function (feature) {
+      polygons(feature.geometry).forEach(function (rings) {
+        rings.forEach(function (ring) {
+          ring.forEach(function (point) {
+            bounds.extend(point);
+            any = true;
+          });
+        });
+      });
+    });
+    if (!any) {
+      map.jumpTo(START);
+    } else if (bounds.getWest() === bounds.getEast() || bounds.getSouth() === bounds.getNorth()) {
+      map.jumpTo({ center: bounds.getCenter(), zoom: 5 });
+    } else {
+      map.fitBounds(bounds, { padding: 20, duration: 0 });
+    }
+  }
+
+  // A map with nothing drawn moves to where the visitor is, if that's known.
+  function startNearby(editor) {
+    fetch(CENTRE_PATH, { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (point) {
+        if (point && !editor.regionMap.drawing.getAll().features.length) editor.regionMap.map.panTo(point);
+      })
+      .catch(function () {});
+  }
+
+  // A region found by name joins what's drawn.
+  function picked(editor, option) {
+    var geometry;
+    try {
+      geometry = JSON.parse(option.getAttribute("data-geometry"));
+    } catch (e) {
+      return;
+    }
+    if (!editor.regionMap) return;
+    if (!editor.regionMap.ready) {
+      editor.regionMap.map.once("load", function () { picked(editor, option); });
+      return;
+    }
+    var name = option.textContent.trim();
+    editor.regionMap.drawing.add({ type: "FeatureCollection", features: features(geometry) });
+    drawn(editor);
+    zoom(editor);
+    editor.querySelector("[data-region-query]").value = name;
+    var status = editor.querySelector("[data-region-status]");
+    if (status) status.textContent = "Added " + name;
+  }
+
+  function init(editor) {
+    if (editor.regionWatched) return;
+    editor.regionWatched = true;
+    var display = editor.querySelector("[data-region-map]");
+    new ResizeObserver(function () {
+      if (editor.regionMap) {
+        editor.regionMap.map.resize();
+      } else if (display.clientWidth && display.clientHeight) {
+        draw(editor);
+      }
+    }).observe(display);
+  }
+
+  function initAll(root) {
+    if (root.matches && root.matches("[data-region-editor]")) init(root);
+    if (root.querySelectorAll) root.querySelectorAll("[data-region-editor]").forEach(init);
+  }
+
+  document.addEventListener("ss:pick", function (e) {
+    var editor = e.target.closest && e.target.closest("[data-region-editor]");
+    if (editor) picked(editor, e.target);
+  });
+
+  initAll(document);
+  // Swapped in later, as a refused submission's form is: htmx fires this
+  // on each root of the new content once it's in the page.
   document.addEventListener("htmx:after:process", function (e) {
-    if (!e.target || !e.target.querySelectorAll) return;
-    if (e.target.matches && e.target.matches("[data-region-editor]")) init(e.target);
-    e.target.querySelectorAll("[data-region-editor]").forEach(init);
+    if (e.target) initAll(e.target);
   });
 })();

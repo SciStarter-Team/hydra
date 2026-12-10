@@ -1,0 +1,40 @@
+<%# Members' suggested edits to pages (`SuggestionsPage`, crate::admin::suggestions). %>
+<% use common::primary::CopyKeeper; %>
+<div class="p-6">
+  <div class="flex items-center gap-4 mb-1">
+    <h1 class="text-2xl font-bold text-gray-900">Suggestions</h1>
+  </div>
+  <p class="text-sm text-gray-500 mb-4 max-w-3xl">
+    Edits members suggest with the "Suggest an edit" button on a project's page.
+    Make the change, or decide not to, then check <strong>Handled</strong> and save, with any notes for other staff.
+    <% if CopyKeeper::NOW.orrery_keeps_copies() { %>
+    Those marked <q>From orrery</q> are copies of orrery's, which are handled in orrery until the move to the new site; what staff do there shows here.
+    <% } %>
+    <% if self.all { %>
+    Showing every suggestion. <a class="text-indigo-600 hover:underline" href="/-admin/suggestions">Show only those not handled</a>.
+    <% } else { %>
+    Showing those not handled yet. <a class="text-indigo-600 hover:underline" href="/-admin/suggestions?all=1">Show handled ones too</a>.
+    <% } %>
+  </p>
+  <div class="overflow-x-auto border border-gray-200 rounded-lg">
+    <table class="min-w-full text-xs">
+      <thead class="bg-gray-50 text-left text-gray-600">
+        <tr>
+          <th class="px-2 py-2 font-medium">Received</th>
+          <th class="px-2 py-2 font-medium">About</th>
+          <th class="px-2 py-2 font-medium">From</th>
+          <th class="px-2 py-2 font-medium">Suggestion</th>
+          <th class="px-2 py-2 font-medium">Staff</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if self.rows.is_empty() { %>
+          <tr><td colspan="5" class="px-2 py-8 text-center text-gray-500">No suggestions<% if !self.all { %> waiting<% } %>.</td></tr>
+        <% } %>
+        <% for row in self.rows { %>
+          <%+ row %>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</div>

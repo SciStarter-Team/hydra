@@ -4,7 +4,6 @@
 //! its own, the way search engines ask for an event held on several dates;
 //! they share everything but their times.
 
-use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -122,8 +121,8 @@ fn described(event: &EventDetail) -> Map<String, Value> {
         set("keywords", json!(event.tags.join(", ")));
     }
 
-    // Hydra's events are part only of other events.
-    if let Some(larger) = &event.part_of {
+    // A project isn't an event, so an event part of one has no superEvent.
+    if let Some(larger) = event.part_of.as_ref().filter(|parent| parent.is_event) {
         set(
             "superEvent",
             json!({
@@ -237,24 +236,13 @@ fn locations(event: &EventDetail) -> Vec<Value> {
 }
 
 /// How to get in, when the event takes registrations at a link: where,
-/// from when, and what it costs, as the organizer wrote it. The price is
+/// and what it costs, as the organizer wrote it. The price is
 /// free text, so it's described rather than given as a number.
 fn offer(event: &EventDetail) -> Option<Value> {
     let url = event.ticket_url()?;
     let mut offer = Map::new();
     offer.insert("@type".into(), json!("Offer"));
     offer.insert("url".into(), json!(url));
-    if let Some(opens) = event
-        .registration
-        .ticketing_begins
-        .as_ref()
-        .and_then(|at| at.parse::<Timestamp>().ok())
-    {
-        offer.insert(
-            "validFrom".into(),
-            json!(iso_time(opens, event.zone.as_ref())),
-        );
-    }
     if let Some(admission) = event.admission.text() {
         offer.insert("description".into(), json!(admission));
     }

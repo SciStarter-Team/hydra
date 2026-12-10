@@ -581,6 +581,17 @@ impl EventSearch {
         self.whereabouts.is_near_somewhere() && self.area().is_none()
     }
 
+    /// Where the form says the results are from: where the search asked,
+    /// except that near the visitor, when there was no telling where they
+    /// are, is all locations, as the results are. Near a place not yet
+    /// named stays so, for the place to be typed.
+    pub fn whereabouts_shown(&self) -> Whereabouts {
+        match self.whereabouts {
+            Whereabouts::NearMe if self.place_unknown() => Whereabouts::AllLocations,
+            whereabouts => whereabouts,
+        }
+    }
+
     /// The lists the search's cards are shown in. A search of only what's
     /// online has the one; one in person anywhere has every list but that.
     fn sections(&self) -> Vec<Section> {
@@ -1173,6 +1184,7 @@ pub async fn event_finder(
         canonical: format!("https://{}{PATH}", env!("DOMAIN")),
         markdown: None,
         structured_data: None,
+        indexable: true,
     };
 
     let mut response = page_response(
@@ -1278,24 +1290,20 @@ async fn whereabouts_located(
 
 /// The event types the form offers, under each list's heading, as the event
 /// form and page name it ([`ChoiceList::heading`]): every value that isn't
-/// retired, and any other the search asked for. Only the lists that offer
-/// any.
+/// retired. A retired one the search asked for is kept unoffered
+/// ([`EventFinder::kept_picks`]), as orrery keeps it. Only the lists that
+/// offer any.
 fn type_groups(lists: &ChoiceLists, search: &EventSearch) -> Vec<TypeGroup> {
     OFFERED_TYPE_LISTS
         .into_iter()
         .map(|list| TypeGroup {
+            list,
             legend: list.heading(),
             name: choice_param(list),
             offered: lists
                 .get(list)
                 .iter()
-                .filter(|value| {
-                    value.deprecated.is_none()
-                        || search
-                            .types
-                            .iter()
-                            .any(|kind| kind.list == list && kind.slug == value.slug)
-                })
+                .filter(|value| value.deprecated.is_none())
                 .map(|value| (value.slug.clone(), value.name.clone()))
                 .collect(),
             chosen: search
@@ -1311,6 +1319,7 @@ fn type_groups(lists: &ChoiceLists, search: &EventSearch) -> Vec<TypeGroup> {
 
 /// One list of event types the form offers.
 pub struct TypeGroup {
+    pub list: ChoiceList,
     pub legend: &'static str,
     pub name: &'static str,
 
@@ -1328,7 +1337,9 @@ fn search_address(search: &EventSearch, page: u32) -> String {
     address(PATH, &params)
 }
 
-/// A chip for each filter `search` found the events with.
+/// A chip for each filter `search` found the events with, in orrery's
+/// order: the place, the days, the types, the topics, the ages, who may
+/// come, and the tag.
 fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
     let mut chips = Vec::new();
     let mut add = |label: String, without: EventSearch| {
@@ -1367,16 +1378,6 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
         );
     }
 
-    if search.who != Who::All {
-        add(
-            search.who.label().to_owned(),
-            EventSearch {
-                who: Who::All,
-                ..search.clone()
-            },
-        );
-    }
-
     for kind in &search.types {
         let named = lists
             .get(kind.list)
@@ -1395,6 +1396,16 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
                 add(value.name.clone(), search.without_pick(list, slug));
             }
         }
+    }
+
+    if search.who != Who::All {
+        add(
+            search.who.label().to_owned(),
+            EventSearch {
+                who: Who::All,
+                ..search.clone()
+            },
+        );
     }
 
     if !search.tag.is_empty() {
@@ -1470,8 +1481,8 @@ struct EventFinder {
 
 impl EventFinder {
     /// The picks the form doesn't offer, each as its parameter and value:
-    /// any topic not in its list, every age, and the types of the lists it
-    /// doesn't offer.
+    /// any topic not in its list, every age, and the types it doesn't offer,
+    /// retired ones and those of the lists it doesn't offer.
     fn kept_picks(&self) -> Vec<(&'static str, &String)> {
         let mut kept: Vec<_> = self.topic_checks().unoffered().collect();
         // Ages are searched by, but not offered (Daniel, 2026-12-09): the
@@ -1486,10 +1497,17 @@ impl EventFinder {
             self.search
                 .types
                 .iter()
-                .filter(|kind| !OFFERED_TYPE_LISTS.contains(&kind.list))
+                .filter(|kind| !self.offers_type(kind))
                 .map(|kind| (choice_param(kind.list), &kind.slug)),
         );
         kept
+    }
+
+    /// Whether the form offers the event type `kind` as a checkbox.
+    fn offers_type(&self, kind: &EventType) -> bool {
+        self.type_groups.iter().any(|group| {
+            group.list == kind.list && group.offered.iter().any(|(slug, _)| *slug == kind.slug)
+        })
     }
 
     /// The topics the form's More filters foldout offers.
@@ -1504,18 +1522,14 @@ impl EventFinder {
 
     /// How many of the choices the form's More filters foldout offers the
     /// search made, each a box it shows ticked: the types and topics it
-    /// offers, and only events open to everyone. Those it keeps without offering (`kept_picks`, and
-    /// `who=group`) are chips, not counted.
+    /// offers, and only events open to everyone. Those it keeps without
+    /// offering (`kept_picks`, and `who=group`) are chips, not counted.
     fn more_chosen(&self) -> usize {
         let types = self
-            .type_groups
+            .search
+            .types
             .iter()
-            .flat_map(|group| {
-                group
-                    .chosen
-                    .iter()
-                    .filter(|slug| group.offered.iter().any(|(offered, _)| offered == *slug))
-            })
+            .filter(|kind| self.offers_type(kind))
             .count();
         let topics = self.search.topics.len() - self.topic_checks().unoffered().count();
         types + topics + usize::from(self.search.who == Who::Everyone)

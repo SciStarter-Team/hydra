@@ -28,14 +28,15 @@ use handlers::{
     handle_contributors, handle_edit_log, handle_email_event, handle_entity_list_stats,
     handle_external_link_clickthrough, handle_external_links, handle_go_url_stats,
     handle_gourl_totals, handle_health_check, handle_join, handle_last_active_for,
-    handle_last_changed, handle_page_view, handle_participation_analytics,
+    handle_last_changed, handle_last_edits, handle_page_view, handle_participation_analytics,
     handle_participation_by_email, handle_participation_by_users, handle_participation_summary,
     handle_project_likes, handle_project_member_count, handle_project_participation,
     handle_project_participation_record, handle_project_reviews, handle_rating_set,
-    handle_recent_activity, handle_review_set, handle_reviewers_by_projects, handle_search_event,
-    handle_share, handle_top_performers_analytics, handle_user_emails_update,
-    handle_user_first_participation, handle_user_last_view, handle_user_participation,
-    handle_user_participation_breakdown, handle_user_tags_update, handle_users_active_since,
+    handle_recent_activity, handle_review_kept_private, handle_review_set,
+    handle_reviewers_by_projects, handle_search_event, handle_share,
+    handle_top_performers_analytics, handle_user_emails_update, handle_user_first_participation,
+    handle_user_last_view, handle_user_participation, handle_user_participation_breakdown,
+    handle_user_tags_update, handle_users_active_since,
 };
 use log_service::{Database, run_compactor_service};
 use parking_lot::RwLock;
@@ -380,8 +381,14 @@ async fn main() -> Result<()> {
         handle_reviewers_by_projects
     ));
     toplevel.spawn(handler!(log_group, "review_set", handle_review_set));
+    toplevel.spawn(handler!(
+        log_group,
+        "review_kept_private",
+        handle_review_kept_private
+    ));
     toplevel.spawn(handler!(log_group, "last_changed", handle_last_changed));
     toplevel.spawn(handler!(log_group, "edit_log", handle_edit_log));
+    toplevel.spawn(handler!(log_group, "last_edits", handle_last_edits));
     toplevel.spawn(handler!(
         log_group,
         "user_participation",
@@ -543,6 +550,7 @@ async fn main() -> Result<()> {
     println!("  - log.participation_by_users");
     println!("  - log.gourl_totals");
     println!("  - log.review_set");
+    println!("  - log.review_kept_private");
     println!("  - participation sync running in background");
     println!("  - bookmark sync running in background");
     println!("  - join sync running in background");

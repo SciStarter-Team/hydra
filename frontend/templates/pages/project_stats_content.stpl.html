@@ -1,9 +1,8 @@
 <% let slug = &self.slug; let view = self.view; %>
 <% let swap = |id: &str| format!(r##"hx-select="#{id}" hx-target="#{id}" hx-swap="outerHTML" hx-push-url="true""##); %>
 <div class="project-stats">
+  <p class="editor__note">Figures are as of now, by UTC day. Views count every time the page was opened; visits, saves and joins count people.</p>
   <% if let Some(stats) = &self.stats { %>
-  <p class="editor__note">Figures are counted through the end of <%= stats.through %> (UTC), and updated each day. Views count every time the page was opened; visits, saves and joins count people.</p>
-
   <section class="stats-section" aria-labelledby="stats-all-time-title">
     <h2 id="stats-all-time-title">All time</h2>
     <ul class="stats-cards">
@@ -88,7 +87,7 @@
           <tr>
             <td><%= written.reason %></td>
             <td><% if let Some(profile) = &written.profile { %><a href="<%= profile %>"><%= written.name %></a><% } else { %><%= written.name %><% } %></td>
-            <td><%= written.when %></td>
+            <td><time datetime="<%= &written.when %>"><%= &written.day %></time></td>
           </tr>
           <% } %>
         </tbody>
@@ -142,7 +141,7 @@
     <ol class="stats-elsewhere">
       <% for other in &audience.elsewhere { %>
       <li>
-        <% if let Some(image) = &other.image { %><img src="<%= image %>" alt="" loading="lazy" width="64" height="64"><% } else { %><span class="stats-elsewhere-blank" aria-hidden="true"></span><% } %>
+        <% if let Some(image) = &other.image { %><img src="<%= crate::thumbnail::shown(image) %>" alt="" loading="lazy" width="64" height="64"><% } else { %><span class="stats-elsewhere-blank" aria-hidden="true"></span><% } %>
         <a href="<%= other.link %>"><%= other.name %></a>
         <span class="stats-elsewhere-count"><%= thousands(other.members) %> of them</span>
       </li>
@@ -152,6 +151,6 @@
     <% } %>
   </section>
   <% } else { %>
-  <p class="editor__note">Project stats are worked out once a day, and the first count hasn't finished yet. Check back tomorrow.</p>
+  <p class="editor__note stats-working" role="status">Working out your project's figures. This can take a few minutes; reload the page to see them.</p>
   <% } %>
 </div>

@@ -4,7 +4,9 @@
 <% if let Some(head) = self.head { %>
 <%+ crate::project::editor_nav::EditorFrame { head, content: self.body } %>
 <% } else { %>
-<div class="ss-container !pt-8 !pb-12 mx-auto">
-  <%+ self.body %>
+<div class="add-form-page !pt-8 !pb-12">
+  <div class="add-form-page__wrapper">
+    <%+ self.body %>
+  </div>
 </div>
 <% } %>

@@ -127,6 +127,10 @@ MIRROR_FILES=(
   https://cdn.jsdelivr.net/npm/@turf/turf@7.4.0/turf.min.js
   # Every map's right-to-left labels (js/maplibre-rtl.js), for MapLibre 5
   https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js
+  # Drawing an area on the add forms' map (js/region-editor.js); ISC
+  # licence. Its rectangle tool is region-editor.js's own.
+  https://unpkg.com/@mapbox/mapbox-gl-draw@1.5.2/dist/mapbox-gl-draw.js
+  https://unpkg.com/@mapbox/mapbox-gl-draw@1.5.2/dist/mapbox-gl-draw.css
   # Design mockups
   https://cdn.jsdelivr.net/npm/flowbite@2.5.1/dist/flowbite.css
   https://cdn.jsdelivr.net/npm/flowbite@2.5.1/dist/flowbite.min.js

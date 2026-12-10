@@ -27,6 +27,7 @@ pub mod schedules;
 pub mod sets;
 pub mod signup_tag_grants;
 pub mod staff_picks;
+pub mod suggestions;
 pub mod trainings;
 pub mod translations;
 pub mod types;
@@ -61,6 +62,8 @@ pub fn routes() -> impl Endpoint {
         .nest("/users", users::routes())
         // Direct-message staff review queue
         .nest("/messages", messages::routes())
+        // Members' suggested edits to pages
+        .nest("/suggestions", suggestions::routes())
         // Ambassador application processing (staff-facing)
         .nest("/ambassadors", ambassadors::routes())
         // Girl Scouts Take Action submissions (staff-facing)

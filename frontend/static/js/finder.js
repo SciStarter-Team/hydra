@@ -281,13 +281,9 @@
         }
 
         const events = JSON.parse(payload.textContent);
-        const map = new maplibregl.Map({
-            container: container.querySelector('.finder__map-display'),
-            style: 'https://tiles.openfreemap.org/styles/liberty',
+        const map = scistarter_maps.base_map(container.querySelector('.finder__map-display'), {
             center: [-98.35, 39.5],
-            zoom: 3,
         });
-        map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
 
         events.forEach(function (event) {
             const link = document.createElement('a');
@@ -302,7 +298,7 @@
         if (events.length) {
             const bounds = new maplibregl.LngLatBounds();
             events.forEach(function (event) { bounds.extend([event.longitude, event.latitude]); });
-            map.fitBounds(bounds, { padding: 24, maxZoom: 12, duration: 0 });
+            scistarter_maps.fit(map, bounds, { padding: 24, duration: 0 });
         }
     }
 

@@ -13,7 +13,7 @@
   </a>
   <button type="button" aria-label="Share on Instagram" data-share-instagram hidden class="text-primary-action hover:text-primary-action-dark cursor-pointer bg-transparent border-0 p-0 leading-none"
           data-share-url="<%= self.url %>"
-          data-share-image="<%= self.image %>"
+          data-share-image="<%= crate::thumbnail::shown(self.image) %>"
           data-share-caption="<%= self.text %>"
           <% if let Some(target_id) = self.target_id { %>data-share-target="<%= target_id %>"<% } %>
           data-share-platform="instagram"

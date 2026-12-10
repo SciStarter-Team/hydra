@@ -417,6 +417,7 @@ pub async fn page(Authenticated(user_info): Authenticated) -> poem::Result<Respo
         canonical: format!("https://{}{PATH}", env!("DOMAIN")),
         markdown: None,
         structured_data: Some(crate::organization::json_ld()),
+        indexable: true,
     };
 
     page_response(BrandPage, Head::default(), head, PATH.to_owned(), user_info)

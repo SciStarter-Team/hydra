@@ -7,12 +7,13 @@ use common::{
         BadgeHolderInfo, BadgeHoldersRequest, BadgeHoldersResponse, BasicInfo, EmailAdd,
         EmailAdded, EmailDrop, EmailDropped, InterestedRequest, InterestedUser, MasqueradeRequest,
         PRIVATE_DISPLAY_NAME, PageManagerSyncRequest, PageManagerSyncResponse,
-        PageManagerUpdateRequest, PageManagerUpdateResponse, TagCohortMember, TagCohortRequest,
-        UserAndBadge, UserBadge, UserDetails, UserDetailsBatchGetRequest,
-        UserDetailsBatchGetResponse, UserDetailsCreateRequest, UserDetailsDeleteRequest,
-        UserDetailsDeleteResponse, UserDetailsExportRequest, UserDetailsExportResponse,
-        UserDetailsGetRequest, UserDetailsListRequest, UserDetailsListResponse,
-        UserDetailsResponse, UserDetailsSearchRequest, UserDetailsUpdateRequest, UserDisplayInfo,
+        PageManagerUpdateRequest, PageManagerUpdateResponse, ReviewAuthor, ReviewAuthorsRequest,
+        ReviewAuthorsResponse, TagCohortMember, TagCohortRequest, UserAndBadge, UserBadge,
+        UserDetails, UserDetailsBatchGetRequest, UserDetailsBatchGetResponse,
+        UserDetailsCreateRequest, UserDetailsDeleteRequest, UserDetailsDeleteResponse,
+        UserDetailsExportRequest, UserDetailsExportResponse, UserDetailsGetRequest,
+        UserDetailsListRequest, UserDetailsListResponse, UserDetailsResponse,
+        UserDetailsSearchRequest, UserDetailsUpdateRequest, UserDisplayInfo,
         UserDisplayInfoBatchRequest, UserDisplayInfoBatchResponse, UserEmail, UserEmailAddRequest,
         UserEmailDeleteRequest, UserEmailInfo, UserEmailInfoRequest, UserEmailResponse,
         UserEmailToggleVerifiedRequest, UserEmailUpdateRequest, UserNameMapping, UserPointsRequest,
@@ -1783,6 +1784,46 @@ pub async fn user_display_info_batch(req: &Request) -> Result<UserDisplayInfoBat
         .collect();
 
     Ok(UserDisplayInfoBatchResponse { users: users? })
+}
+
+/// Who wrote the reviews asked about, as a reader is told: every author but
+/// a protected one, by handle, saying whether their profile is public.
+pub async fn review_authors(req: &Request) -> Result<ReviewAuthorsResponse, Error> {
+    let request: ReviewAuthorsRequest = decode_structured_message(req.message.clone())?;
+
+    if request.user_ids.is_empty() {
+        return Ok(ReviewAuthorsResponse {
+            authors: Vec::new(),
+        });
+    }
+
+    let mut query_builder = sqlx::QueryBuilder::new(
+        r#"SELECT "user_id", "handle", "public", "image" FROM "users" WHERE NOT "protected" AND "user_id" IN ("#,
+    );
+    let mut separated = query_builder.separated(", ");
+    for user_id in &request.user_ids {
+        separated.push_bind(user_id.to_string());
+    }
+    separated.push_unseparated(")");
+
+    let authors = query_builder
+        .build_query_as::<(String, String, bool, String)>()
+        .fetch_all(db())
+        .await?
+        .into_iter()
+        .map(|(user_id, handle, public, image)| {
+            Ok(ReviewAuthor {
+                user_id: user_id
+                    .as_ulid()
+                    .map_err(|e| anyhow::anyhow!("Invalid user ID in database: {}", e))?,
+                handle,
+                public,
+                image,
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+
+    Ok(ReviewAuthorsResponse { authors })
 }
 
 pub async fn user_details_create(req: &Request) -> Result<UserDetailsResponse, Error> {

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Error;
 use common::{
@@ -314,7 +314,7 @@ async fn import_single_event(event: ImportEvent) -> Result<(), Error> {
         None => begin.clone(),
     };
 
-    let tags: HashSet<InsensitiveString> = event
+    let tags: indexmap::IndexSet<InsensitiveString> = event
         .tags
         .into_iter()
         .map(InsensitiveString::from)

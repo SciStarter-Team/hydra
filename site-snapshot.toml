@@ -212,21 +212,23 @@ files = [
     "frontend/static/js/turnstile-widget.js",
     "frontend/static/img/affiliate-inline.svg",
     "frontend/static/img/no-project-image.png",
+    "frontend/static/img/logo-robot.png",
 ]
 pages = ["@detail"]
 
-# Maps: an area's coverage on the detail pages and the finders' cards, and
-# the ambassador map.
+# Maps: an area's coverage on the detail pages, the exchange pages and the
+# finders' cards, and the ambassador map.
 [[map]]
 files = [
     "frontend/templates/site/coverage_map_*.stpl.html",
     "frontend/src/component/coverage_map.rs",
     "frontend/static/js/area-map.js",
+    "frontend/static/js/coverage-map.js",
     "frontend/static/js/detail-dialogs.js",
     "frontend/static/js/maplibre-rtl.js",
     "frontend/static/mirror/unpkg.com/@mapbox/**",
 ]
-pages = ["@detail", "@finders", "/ambassador/directory"]
+pages = ["@detail", "@exchange", "@finders", "/ambassador/directory"]
 
 # --- Content pages ----------------------------------------------------------
 

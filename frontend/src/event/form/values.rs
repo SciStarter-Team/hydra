@@ -3,7 +3,7 @@
 //! from the saved event for an edit, or as submitted when a submission comes
 //! back.
 
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use serde::Deserialize;
 
 use super::build::Saved;
@@ -108,13 +108,6 @@ pub struct EventForm {
     pub image_credit: String,
     #[serde(default)]
     pub tags: String,
-    /// When registration opens, unless nobody registers.
-    #[serde(default)]
-    pub ticketing_date: String,
-    #[serde(default)]
-    pub ticketing_time: String,
-    #[serde(default)]
-    pub ticketing_timezone: String,
     /// Where people register or get tickets, taken only when they must or
     /// may register.
     #[serde(default)]
@@ -175,6 +168,9 @@ pub struct InstanceInput {
     pub end_date: String,
     #[serde(default)]
     pub end_time: String,
+    /// "true" when the zone was picked by hand (`data-zone-chosen`).
+    #[serde(default)]
+    pub tz_chosen: String,
     /// How the date/time repeats, and through when.
     #[serde(default)]
     pub repeat_frequency: RepeatFrequency,
@@ -204,6 +200,7 @@ impl InstanceInput {
             has_end: self.has_end.is_some(),
             end_date: self.end_date.clone(),
             end_time: self.end_time.clone(),
+            tz_chosen: self.tz_chosen == "true",
         }
     }
 }
@@ -242,9 +239,6 @@ pub struct FormValues {
     pub image: String,
     pub image_credit: String,
     pub tags: String,
-    pub ticketing_date: String,
-    pub ticketing_time: String,
-    pub ticketing_timezone: String,
     pub ticket_url: String,
     pub registration: Option<Registration>,
     pub admission: Option<Admission>,
@@ -350,9 +344,6 @@ impl FormValues {
             image: form.image.clone(),
             image_credit: form.image_credit.clone(),
             tags: form.tags.clone(),
-            ticketing_date: form.ticketing_date.clone(),
-            ticketing_time: form.ticketing_time.clone(),
-            ticketing_timezone: form.ticketing_timezone.clone(),
             ticket_url: form.ticket_url.clone(),
             registration: form.registration,
             admission: form.admission,
@@ -386,20 +377,6 @@ impl FormValues {
         if instances.is_empty() {
             instances.push(InstanceValues::default());
         }
-
-        let (ticketing_date, ticketing_time, ticketing_timezone) = event
-            .ticketing_begins
-            .as_deref()
-            .and_then(|opens| opens.parse::<Timestamp>().ok())
-            .map(|opens| {
-                let opens = opens.to_zoned(zone.clone());
-                (
-                    opens.strftime("%Y-%m-%d").to_string(),
-                    opens.strftime("%H:%M").to_string(),
-                    zone.iana_name().unwrap_or("UTC").to_string(),
-                )
-            })
-            .unwrap_or_default();
 
         let (latitude, longitude) = saved
             .address
@@ -446,9 +423,6 @@ impl FormValues {
             image: event.image.clone(),
             image_credit: event.image_credit.clone(),
             tags: crate::tag::shown_list(event.tags.iter().map(|tag| tag.as_str()), is_staff),
-            ticketing_date,
-            ticketing_time,
-            ticketing_timezone,
             ticket_url: event.ticket_url.clone(),
             registration: event.registration,
             admission: event.admission,

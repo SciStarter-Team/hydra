@@ -1,11 +1,17 @@
-<%# The heart, and how many like the project (`LikeButton`): liking it, or
-    taking the like back, swaps it for itself. Liking needs an account. %>
-<% if !self.signed_in { %>
-<a class="detail__link-action project__like" id="project-like" href="/login?next=<%= urlencoding::encode(self.path).to_string() %>">
-  <%+ crate::component::line_icon::LineIcon::Heart.with_class("detail__icon") %><%= self.likes.count %><span class="sr-only"> likes. Log in to like this project</span>
-</a>
-<% } else { %>
-<button type="button" class="detail__link-action project__like" id="project-like" hx-post="/-detail/<%= self.target_id %>/like" hx-swap="outerHTML" aria-pressed="<%= self.likes.liked %>">
-  <%+ crate::component::line_icon::LineIcon::Heart.with_class(if self.likes.liked { "detail__icon detail__icon--filled" } else { "detail__icon" }) %><%= self.likes.count %><span class="sr-only"><% if self.likes.liked { %> likes, yours among them<% } else { %> likes. Like this project<% } %></span>
+<%# The heart, and how many like the project (`LikeButton`), as orrery's
+    templates/project/like.stpl.html has it: anyone, signed in or not, may
+    like it, and the heart is filled for them; one signed in may take the
+    like back. Each swaps it for itself. %>
+<% if !self.likes.liked { %>
+<button type="button" class="detail__link-action project__like" id="project-like" hx-post="/-detail/<%= self.target_id %>/like" hx-swap="outerHTML" aria-pressed="false">
+  <%+ crate::component::line_icon::LineIcon::Heart.with_class("detail__icon") %><%= self.likes.count %><span class="sr-only"> likes. Like this project</span>
 </button>
+<% } else if self.signed_in { %>
+<button type="button" class="detail__link-action project__like" id="project-like" hx-post="/-detail/<%= self.target_id %>/unlike" hx-swap="outerHTML" aria-pressed="true">
+  <%+ crate::component::line_icon::LineIcon::Heart.with_class("detail__icon detail__icon--filled") %><%= self.likes.count %><span class="sr-only"> likes, yours among them</span>
+</button>
+<% } else { %>
+<span class="detail__link-action project__like" id="project-like">
+  <%+ crate::component::line_icon::LineIcon::Heart.with_class("detail__icon detail__icon--filled") %><%= self.likes.count %><span class="sr-only"> likes, yours among them</span>
+</span>
 <% } %>

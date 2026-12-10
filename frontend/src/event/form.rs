@@ -56,7 +56,7 @@ use crate::{
     event::{admission::Admission, all::persist_new_event, choice_checkboxes},
     exchange::SubmissionExchange,
     form::QsForm,
-    middleware::authorization::Authenticated,
+    middleware::{authorization::Authenticated, same_origin::SameOrigin},
     page_change::record_edit,
     peering::LoadStorePeered,
     rewrite::{Described, RewriteOffer},
@@ -119,6 +119,8 @@ pub struct FormShell {
     image: ImageField,
     /// Whether the last submission saved the edit, until the next change.
     just_saved: bool,
+    /// Whether the form is a draft brought back, unsubmitted ([`add_draft`]).
+    restored: bool,
     /// The answer to "Admission" the event was saved with.
     kept_admission: Option<Admission>,
     /// The offer to rewrite the description.
@@ -167,6 +169,8 @@ impl FormShell {
             required: true,
             problem: errors.described_by(ImageUrlInput::NAME),
             errors: Some(errors.clone()),
+            link: true,
+            saved: original.saved().map(|saved| saved.event.image.clone()),
         };
         // Whether the event is online, and the kind of venue it's held at,
         // are asked with its location, and who it's for in a section of its
@@ -244,6 +248,7 @@ impl FormShell {
             location,
             image,
             just_saved: false,
+            restored: false,
             kept_admission: original.kept_admission(),
             rewrite: RewriteOffer::new(Described::Event, "event-description"),
             action,
@@ -340,7 +345,7 @@ fn go_to(req: &Request, path: &str) -> Response {
 }
 
 /// GET `/add/event` -- the (empty) form for a new event. Adding one requires
-/// signing in, so a visitor who isn't is sent to first.
+/// signing in, so a visitor who isn't is invited to, in its place.
 #[handler]
 #[tracing::instrument]
 pub async fn add_page(
@@ -352,7 +357,9 @@ pub async fn add_page(
     let exchange = session_exchange(session, &query).await?;
 
     if user_info.is_none() {
-        return Ok(query.login_redirect(ADD_PATH).into_response());
+        return crate::add::SignIn::new("Add Your Event", "an event", ADD_PATH, &query)
+            .page(ADD_PATH)
+            .await;
     }
 
     let values = FormValues::blank(
@@ -406,6 +413,28 @@ pub async fn add_submit(
             respond(req, shell, ADD_PATH.to_string(), user_info).await
         }
     }
+}
+
+/// POST `/add/event/draft` -- a draft of a new event brought back, as the
+/// form's script kept it in the tab (js/detail-form.js), so that what was
+/// entered survives leaving the page and signing in again: the form filled
+/// in with it, its problems not yet shown. Someone signed out is sent to the
+/// form, which sends them to sign in.
+#[handler]
+#[tracing::instrument(skip(form))]
+pub async fn add_draft(
+    _: SameOrigin,
+    Authenticated(user_info): Authenticated,
+    req: &Request,
+    QsForm(form): QsForm<EventForm>,
+) -> Result<Response, anyhow::Error> {
+    let Some(user) = user_info.clone() else {
+        return Ok(go_to(req, ADD_PATH));
+    };
+    let values = FormValues::submitted(&form, None);
+    let mut shell = FormShell::new(&Original::New, values, FormErrors::new(), Some(&user)).await?;
+    shell.restored = true;
+    respond(req, shell, ADD_PATH.to_string(), user_info).await
 }
 
 /// Save the new `event`, checked and built from `form`, as `user` adds it:

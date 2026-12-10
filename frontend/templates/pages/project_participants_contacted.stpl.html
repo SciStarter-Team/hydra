@@ -1,4 +1,4 @@
 <%# When the project last wrote to someone (`ContactedCell`,
     crate::project::participants); out of band, once a message to them
     is sent. %>
-<td id="volunteer-contacted-<%= self.user | disp %>"<% if self.oob { %> hx-swap-oob="true"<% } %>><% if let Some(contacted) = &self.contacted { %><%= contacted %><% } else { %><span class="volunteers-none">Never</span><% } %></td>
+<td id="volunteer-contacted-<%= self.user | disp %>"<% if self.oob { %> hx-swap-oob="true"<% } %>><% if let Some(contacted) = &self.contacted { %><time datetime="<%= contacted %>"><%= date(contacted) %></time><% } else { %><span class="volunteers-none">Never</span><% } %></td>

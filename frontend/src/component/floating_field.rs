@@ -32,6 +32,10 @@ pub struct FloatingField {
     told: Option<FieldProblems>,
     limit: Option<usize>,
     hint: Option<&'static str>,
+    /// What the form's answers must be for the field to be required, as
+    /// the form's stylesheet names it (`data-required-when`), when it's
+    /// required only for some answers.
+    required_when: Option<&'static str>,
 }
 
 impl FloatingField {
@@ -56,6 +60,7 @@ impl FloatingField {
             told: None,
             limit: None,
             hint: None,
+            required_when: None,
         }
     }
 
@@ -100,12 +105,22 @@ impl FloatingField {
         self
     }
 
-    /// Count the value's characters (code points) against `limit`, at the
-    /// right inside the field's box, turning red past it. The field doesn't
-    /// cut the value short: the form refuses one over the limit, and a pasted
-    /// value can then be trimmed by hand.
+    /// Hold the value to `limit` characters (`maxlength`, which counts as
+    /// `value.length` does), counting down under the field's box the last
+    /// characters it has left, as orrery's forms do (`count`,
+    /// js/detail-form.js). Reaching the limit is never a problem with the
+    /// field: only a value saved longer before there was one is told how far
+    /// over it is, and refused if it's edited without being shortened.
     pub fn limit(mut self, limit: usize) -> Self {
         self.limit = Some(limit);
+        self
+    }
+
+    /// Mark the field required while the form's answers meet `condition`,
+    /// which the form's stylesheet names (`data-required-when`); the check
+    /// says what it needs.
+    pub fn required_when(mut self, condition: &'static str) -> Self {
+        self.required_when = Some(condition);
         self
     }
 
@@ -116,15 +131,23 @@ impl FloatingField {
         self
     }
 
-    /// The count of the value's characters, against the field's limit.
-    fn length(&self) -> usize {
-        self.value.chars().count()
+    /// The control's id: its own, or, for a field with a limit, whose
+    /// countdown is named after it, one made from its name, as orrery's
+    /// `id_for` makes it (`resources[3][name]` is `resources-3-name`).
+    fn control_id(&self) -> Option<String> {
+        self.id
+            .clone()
+            .or_else(|| self.limit.map(|_| id_for(&self.name)))
     }
 
-    /// The id of the field's character count, from the control's id or, for
-    /// a field without one, its name.
-    fn counter_id(&self) -> String {
-        format!("{}-count", self.id.as_deref().unwrap_or(&self.name))
+    /// The ids of the countdown under a limited field, and of the notice of
+    /// what a paste too long for it lost.
+    fn counter_id(&self) -> Option<String> {
+        Some(format!("{}-counter", self.control_id()?))
+    }
+
+    fn cut_id(&self) -> Option<String> {
+        Some(format!("{}-cut", self.control_id()?))
     }
 
     /// Mark the field invalid when one of `errors` is about it, and tell
@@ -147,17 +170,31 @@ impl FloatingField {
     }
 
     /// The ids the control's `aria-describedby` lists: its problem's message
-    /// when it has one, then its guidance, then its character count.
+    /// when it has one, then its guidance, then its countdown and what a
+    /// paste lost.
     fn description_ids(&self) -> String {
-        let counter = self.limit.map(|_| self.counter_id());
         self.problem
             .clone()
             .into_iter()
             .chain(self.description_id.as_deref().map(str::to_string))
-            .chain(counter)
+            .chain(self.counter_id())
+            .chain(self.cut_id())
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// An id made from a control's `name`, as orrery's forms make one: a
+/// bracket opens a part (`-`), a closing one is dropped, and anything else
+/// not a letter, digit, `_` or `-` is a `-`.
+pub fn id_for(name: &str) -> String {
+    name.chars()
+        .filter(|c| *c != ']')
+        .map(|c| match c {
+            c if c.is_ascii_alphanumeric() || c == '_' || c == '-' => c,
+            _ => '-',
+        })
+        .collect()
 }
 
 /// One thing wrong with a submitted form: a message for the visitor and, where
@@ -392,19 +429,32 @@ pub enum FieldKind {
     Url,
     Date,
     Time,
-    TextArea { rows: u8 },
+    /// A number with a fraction, such as a price: text, typed on a touch
+    /// screen's number keyboard.
+    Decimal,
+    TextArea {
+        rows: u8,
+    },
 }
 
 impl FieldKind {
     fn control(self) -> Control {
         match self {
-            FieldKind::Text => Control::Input("text"),
+            FieldKind::Text | FieldKind::Decimal => Control::Input("text"),
             FieldKind::Email => Control::Input("email"),
             FieldKind::Tel => Control::Input("tel"),
             FieldKind::Url => Control::Input("url"),
             FieldKind::Date => Control::Input("date"),
             FieldKind::Time => Control::Input("time"),
             FieldKind::TextArea { rows } => Control::TextArea { rows },
+        }
+    }
+
+    /// The keyboard a touch screen offers for it, when it's a number's.
+    fn input_mode(self) -> Option<&'static str> {
+        match self {
+            FieldKind::Decimal => Some("decimal"),
+            _ => None,
         }
     }
 }
@@ -610,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn a_limited_field_counts_its_characters_after_its_guidance() {
+    fn a_limited_field_is_held_to_its_limit_and_counts_down_under_its_box() {
         let field = |value: &str| {
             FloatingField::new(FieldKind::Text, "name", "Name", value)
                 .id("event-name")
@@ -620,15 +670,45 @@ mod tests {
                 .unwrap()
         };
 
-        // Counted in code points, not bytes or UTF-16 units.
         let html = field("Café");
-        check!(html.contains(r#"<span id="event-name-count" class="pill-counter">4 / 5</span>"#));
-        check!(html.contains(r#"aria-describedby="name-help event-name-count""#));
-        check!(html.contains("hx-on:input="));
+        check!(html.contains(r#"maxlength="5" data-limit="5""#));
+        check!(html.contains(r#"aria-describedby="name-help event-name-counter event-name-cut""#));
+        // The script says how many are left; the box says nothing itself.
+        check!(html.contains(r#"<p id="event-name-counter" class="pill-counter" hidden></p>"#));
+        check!(html.contains(
+            r#"<span id="event-name-counter-said" class="sr-only" aria-live="polite"></span>"#
+        ));
+        check!(html.contains(r#"<p id="event-name-cut" class="pill-cut"></p>"#));
+        check!(!html.contains("hx-on:input"));
 
-        let html = field("Cafés!");
-        check!(html.contains(r#"class="pill-counter pill-counter-over">6 / 5</span>"#));
-        check!(html.contains(r#"value="Cafés!""#));
+        // A row's field, with no id of its own, is named for its control.
+        let html = FloatingField::new(FieldKind::Text, "resources[3][name]", "Name", "")
+            .limit(255)
+            .render_once()
+            .unwrap();
+        check!(html.contains(r#"id="resources-3-name""#));
+        check!(html.contains(r#"id="resources-3-name-counter""#));
+    }
+
+    #[test]
+    fn an_answer_dependent_asterisk_names_its_condition() {
+        let html = FloatingField::new(FieldKind::Url, "url", "Event webpage", "")
+            .required_when("webpage")
+            .render_once()
+            .unwrap();
+        check!(html.contains(
+            r#"<span class="pill-required" aria-hidden="true" data-required-when="webpage"> *</span>"#
+        ));
+        check!(!html.contains(" required"));
+    }
+
+    #[test]
+    fn a_decimal_asks_for_the_number_keyboard() {
+        let html = FloatingField::new(FieldKind::Decimal, "total_expense", "Cost", "")
+            .render_once()
+            .unwrap();
+        check!(html.contains(r#"type="text""#));
+        check!(html.contains(r#"inputmode="decimal""#));
     }
 
     #[test]

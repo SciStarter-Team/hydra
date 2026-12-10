@@ -22,6 +22,10 @@ pub struct DateRowValues {
     pub has_end: bool,
     pub end_date: String,
     pub end_time: String,
+    /// Whether the zone was picked by hand, so that a place picked since
+    /// doesn't move it, even across a refused submission
+    /// (`data-zone-chosen`, js/date-rows.js).
+    pub tz_chosen: bool,
 }
 
 impl DateRowValues {
@@ -51,6 +55,7 @@ impl DateRowValues {
             has_end,
             end_date,
             end_time,
+            tz_chosen: false,
         }
     }
 }

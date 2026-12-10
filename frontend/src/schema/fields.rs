@@ -1626,15 +1626,13 @@ pub const EVENT: Schema = Schema {
                     api: Api::Same,
                     kind: Kind::Link,
                 },
-                Field {
-                    key: "ticketing_begins",
-                    label: Some("Registration opens on"),
-                    holds: "A timestamp: milliseconds since 1970-01-01 UTC",
-                    required: Required::No,
-                    about: "When registration opens, if there's a set time. Leave it out when there's no registration.",
-                    api: Api::Same,
-                    kind: Kind::Moment,
-                },
+                api_only(
+                    "ticketing_begins",
+                    "A timestamp: milliseconds since 1970-01-01 UTC",
+                    Required::No,
+                    "When registration opens. The form no longer asks for it, and the event's page doesn't show it.",
+                    Kind::Moment,
+                ),
                 Field {
                     key: "facebook_page",
                     label: Some("Facebook page"),

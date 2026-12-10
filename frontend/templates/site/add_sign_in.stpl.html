@@ -1,0 +1,13 @@
+<%# An add page for a visitor who isn't signed in (`SignIn`, src/add.rs):
+    the form's heading, and an invitation to log in or sign up, which come
+    back here. %>
+<div class="add-form-shell">
+  <h1 class="add-form-title"><%= self.title %></h1>
+  <div class="ss-add-sign-in">
+    <p>You need a free SciStarter account to add <%= self.adding %>. Log in or sign up, and you'll come right back here.</p>
+    <div class="ss-add-sign-in-actions">
+      <a href="/login?action=login&amp;next=<%= &self.next %>">Log in</a>
+      <a href="/login?action=signup&amp;next=<%= &self.next %>">Sign up</a>
+    </div>
+  </div>
+</div>

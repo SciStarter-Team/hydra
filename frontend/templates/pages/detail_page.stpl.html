@@ -4,6 +4,9 @@
     <%+ self.head %>
     <% let page = &self.page; %>
     <title><%= &page.title %> - SciStarter</title>
+    <% if !page.indexable { %>
+    <meta name="robots" content="noindex">
+    <% } %>
     <link rel="canonical" href="<%= &page.canonical %>">
     <% if let Some(markdown) = &page.markdown { %>
     <link rel="alternate" type="text/markdown" href="<%= markdown %>">
@@ -16,9 +19,9 @@
     <meta property="og:url" content="<%= &page.canonical %>">
     <meta property="og:type" content="website">
     <% if !page.image.is_empty() { %>
-    <meta property="og:image" content="<%= &page.image %>">
+    <meta property="og:image" content="<%= crate::thumbnail::shown(&page.image) %>">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:image" content="<%= &page.image %>">
+    <meta name="twitter:image" content="<%= crate::thumbnail::shown(&page.image) %>">
     <% } else { %>
     <meta name="twitter:card" content="summary">
     <% } %>

@@ -1,15 +1,15 @@
 //! How people sign up for an event, as orrery's event form asks it: whether
-//! they must register ("Registration required?"), where they register or get
-//! tickets, and when registration opens. An event saved before the question
-//! was asked has no answer, and keeps its link and opening date alone.
+//! they must register ("Registration required?"), and where they register or
+//! get tickets. An event saved before the question was asked has no answer,
+//! and keeps its link alone. When registration opens is kept as it was saved
+//! (through the API, or from orrery), but no longer asked or shown, as orrery
+//! no longer asks or shows it.
 //!
-//! The three are one value to change: an event nobody registers for has no
-//! opening date, and one that requires registration says where. So the event
-//! page edits them together.
+//! They're one value to change, since one that requires registration says
+//! where.
 
 use anyhow::Error;
 use common::{shared::db, timestring::TimeString};
-use jiff::Timestamp;
 use ulid::Ulid;
 
 /// The answer to "Registration required?".
@@ -76,12 +76,6 @@ impl Registration {
         )
     }
 
-    /// Whether an event answering `answer` may say when registration opens:
-    /// unless nobody registers.
-    pub fn asks_opening(answer: Option<Registration>) -> bool {
-        answer != Some(Registration::NotNeeded)
-    }
-
     /// `answer` as its column stores it: empty for none.
     pub fn stored(answer: Option<Registration>) -> &'static str {
         answer.map_or("", Registration::as_str)
@@ -96,38 +90,11 @@ pub struct EventRegistration {
     /// Where people register or get tickets. Asked only of an event people
     /// register for, but kept by any that has one.
     pub ticket_url: String,
-    /// When registration opens; never set for an event nobody registers for.
+    /// When registration opens, as it was saved; neither asked nor shown.
     pub ticketing_begins: Option<TimeString>,
 }
 
-/// What the event page says of when registration opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Opening<'a> {
-    /// It opens at this time, still to come.
-    Upcoming(&'a TimeString),
-    /// It has opened, and the event isn't over.
-    Open,
-}
-
 impl EventRegistration {
-    /// What to say at `now` of when registration opens, for an event people
-    /// register for that says when, whose last date ends at `ends`: when it
-    /// opens, while that's to come; that it's open, once it has opened,
-    /// until the event is over; and nothing after that.
-    pub fn opening(&self, now: Timestamp, ends: Option<Timestamp>) -> Option<Opening<'_>> {
-        let opens = self
-            .ticketing_begins
-            .as_ref()
-            .filter(|_| Registration::asks_opening(self.registration))?;
-        if opens.parse::<Timestamp>().ok()? > now {
-            Some(Opening::Upcoming(opens))
-        } else if ends.is_some_and(|ends| ends < now) {
-            None
-        } else {
-            Some(Opening::Open)
-        }
-    }
-
     /// Whether the event page has anything to say of it.
     pub fn is_shown(&self) -> bool {
         self.registration.is_some() || !self.ticket_url.trim().is_empty()
@@ -176,50 +143,6 @@ mod tests {
     use assert2::check;
 
     use super::*;
-
-    fn registration(answer: Option<Registration>, opens: &str) -> EventRegistration {
-        EventRegistration {
-            registration: answer,
-            ticket_url: String::new(),
-            ticketing_begins: Some(TimeString::try_from(opens.to_string()).unwrap()),
-        }
-    }
-
-    fn now() -> Timestamp {
-        "2027-03-10T12:00:00Z".parse().unwrap()
-    }
-
-    #[test]
-    fn an_opening_is_told_unless_nobody_registers() {
-        let ahead = "2027-04-01T15:00:00Z";
-        let upcoming = |answer| {
-            matches!(
-                registration(answer, ahead).opening(now(), None),
-                Some(Opening::Upcoming(_))
-            )
-        };
-        check!(upcoming(Some(Registration::Required)));
-        check!(upcoming(None));
-        check!(
-            registration(Some(Registration::NotNeeded), ahead)
-                .opening(now(), None)
-                .is_none()
-        );
-        check!(EventRegistration::default().opening(now(), None).is_none());
-    }
-
-    #[test]
-    fn registration_is_open_once_it_opens_until_the_event_is_over() {
-        let opened = registration(Some(Registration::Optional), "2027-03-01T15:00:00Z");
-        let ends = |at: &str| Some(at.parse::<Timestamp>().unwrap());
-        check!(opened.opening(now(), ends("2027-03-20T15:00:00Z")) == Some(Opening::Open));
-        check!(opened.opening(now(), None) == Some(Opening::Open));
-        check!(
-            opened
-                .opening(now(), ends("2027-03-05T15:00:00Z"))
-                .is_none()
-        );
-    }
 
     #[test]
     fn answers_read_as_they_are_stored() {

@@ -233,6 +233,51 @@ pub async fn count_by_projects(req: &Request) -> Result<JoinCountsByProjectsResp
     })
 }
 
+/// How many users have joined each project and event anyone has joined
+/// (`user.joins.count_all`), in one grouped read of the per-project index:
+/// what the finders rank the most joined first by.
+pub async fn count_all(_req: &Request) -> Result<JoinCountsByProjectsResponse, Error> {
+    let primary_since = crate::primary_since::read(db()).await?;
+
+    Ok(JoinCountsByProjectsResponse {
+        counts: counts_of_all(db(), primary_since.as_ref()).await?,
+        primary_since,
+    })
+}
+
+/// The counts for every project and event with a join. `since` is as
+/// [`counts_by_projects`] takes it.
+async fn counts_of_all(
+    pool: &SqlitePool,
+    since: Option<&TimeString>,
+) -> Result<Vec<(String, JoinCount)>, Error> {
+    let rows = sqlx::query!(
+        r#"SELECT "project_id" AS "project_id!",
+                  COUNT(*) AS "total!: i64",
+                  COALESCE(SUM("source" <> 'legacy_orrery'
+                      AND unixepoch("when", 'subsec') >= unixepoch(?, 'subsec')), 0)
+                      AS "since_primary!: i64"
+           FROM "project_joins"
+           GROUP BY "project_id""#,
+        since,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            (
+                row.project_id,
+                JoinCount {
+                    total: row.total,
+                    since_primary: since.map(|_| row.since_primary),
+                },
+            )
+        })
+        .collect())
+}
+
 /// The counts for each of `project_ids`. `since` is the instant
 /// [`JoinCount::since_primary`] counts from; where there is none, there is no
 /// such count.
@@ -488,6 +533,43 @@ mod tests {
             .await
             .unwrap();
         check!(stored(&pool, GRACE).await == Some((orrery.to_string(), JoinSource::Explicit)));
+    }
+
+    /// Everything anyone has joined is counted at once, and what no one has
+    /// joined isn't listed.
+    #[tokio::test]
+    async fn every_join_is_counted_by_what_was_joined() {
+        const OWL: &str = "01JOWL00000000000000000000";
+        let pool = fixture().await;
+        let orrery = at("2019-03-04T05:06:07Z");
+        let hydra = at("2027-01-02T00:00:00Z");
+
+        store_join(&pool, ADA, SQUIRREL, &orrery, JoinSource::LegacyOrrery)
+            .await
+            .unwrap();
+        store_join(&pool, GRACE, SQUIRREL, &hydra, JoinSource::Explicit)
+            .await
+            .unwrap();
+        store_join(&pool, GRACE, OWL, &hydra, JoinSource::Explicit)
+            .await
+            .unwrap();
+
+        let mut counts = counts_of_all(&pool, Some(&at("2026-01-01T00:00:00Z")))
+            .await
+            .unwrap();
+        counts.sort_by(|a, b| a.0.cmp(&b.0));
+        let counts: Vec<(&str, i64, Option<i64>)> = counts
+            .iter()
+            .map(|(id, count)| (id.as_str(), count.total, count.since_primary))
+            .collect();
+        check!(counts == [(OWL, 1, Some(1)), (SQUIRREL, 2, Some(1))]);
+
+        let without_since = counts_of_all(&pool, None).await.unwrap();
+        check!(
+            without_since
+                .iter()
+                .all(|(_, count)| count.since_primary.is_none())
+        );
     }
 
     #[tokio::test]

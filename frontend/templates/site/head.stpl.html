@@ -22,7 +22,17 @@
   <script src='/-static/maplibre-gl.js'></script>
   <script src='/-static/js/maplibre-rtl.js'></script>
 <% } %>
+<% if self.enable_combobox { %>
+  <script src="/-static/js/combobox.js" defer></script>
+<% } %>
 <% if self.enable_region_editor { %>
+  <%# https://github.com/mapbox/mapbox-gl-draw (ISC), drawing on MapLibre.
+      A module, so that the names its bundle declares at its top (`e`, `t`)
+      stay its own: as a classic script's they'd be the page's, and a later
+      script declaring the same names with `let` would fail to run. It runs,
+      as a deferred script does, before region-editor.js. %>
+  <link href="/-static/mirror/unpkg.com/@mapbox/mapbox-gl-draw@1.5.2/dist/mapbox-gl-draw.css" rel="stylesheet" />
+  <script type="module" src="/-static/mirror/unpkg.com/@mapbox/mapbox-gl-draw@1.5.2/dist/mapbox-gl-draw.js"></script>
   <script src="/-static/js/region-editor.js" defer></script>
 <% } %>
 <% if self.enable_quill { %>

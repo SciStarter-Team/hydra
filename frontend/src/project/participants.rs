@@ -12,6 +12,7 @@ use common::{
     message::{
         forum::{SendBulkMessage, SendBulkResponse},
         participants::{ParticipantKind, RosterFilters, SortOrder, StarRequest},
+        user::BasicInfo,
     },
     service::request,
     shared::db,
@@ -24,7 +25,7 @@ use poem::{
 };
 use sailfish::TemplateOnce;
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 use ulid::Ulid;
 
 use self::roster::{PAGE_SIZE, Row, SortBy};
@@ -34,8 +35,10 @@ use crate::{
         compose::{Compose, Written},
     },
     form::empty_as_none,
+    htmx::from_htmx,
     middleware::authorization::Authenticated,
     number::thousands,
+    profile::NO_NAME,
     project::editor_nav::{EditorFrame, EditorPage, Gate, gate},
 };
 
@@ -319,12 +322,9 @@ fn column_label(column: SortBy) -> &'static str {
     }
 }
 
-/// What the list calls a participant who has given no name and has no
-/// handle. They are never called by their number, so the list shows no
-/// numbers at all.
-const NO_NAME: &str = "No name given";
-
-/// A participant's name as the list shows and announces it.
+/// A participant's name as the list shows and announces it: one who has
+/// given no name and has no handle is never called by their number, so the
+/// list shows no numbers at all.
 fn shown_name(name: &str) -> &str {
     if name.trim().is_empty() {
         NO_NAME
@@ -376,11 +376,25 @@ pub async fn page(
         } => (user, project_id),
         Gate::Closed(response) => return Ok(response),
     };
+    let form = message_form(&slug);
+    render(slug, project_id, user, view, form).await
+}
+
+/// The tab of project `project_id`, whose slug is `slug`, for `user`, as
+/// `view` shows it, with the message `form` as written.
+async fn render(
+    slug: String,
+    project_id: Ulid,
+    user: Arc<BasicInfo>,
+    view: View,
+    form: Compose,
+) -> Result<Response, Error> {
+    let here = view.url(&slug);
     let Some((name, terms)) = Terms::load(project_id).await? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
 
-    let page = roster::page(
+    let listed = roster::page(
         project_id,
         &view.filters(),
         view.sort(),
@@ -388,18 +402,18 @@ pub async fn page(
         view.page(),
     )
     .await?;
-    if page.rows.is_empty() && view.page() > 0 {
+    if listed.rows.is_empty() && view.page() > 0 {
         let first = View { page: None, ..view };
         return Ok(poem::web::Redirect::see_other(first.url(&slug)).into_response());
     }
 
     let content = VolunteerManager {
-        message: message_form(&slug),
-        pages: page.matching.div_ceil(PAGE_SIZE),
+        message: form,
+        pages: listed.matching.div_ceil(PAGE_SIZE),
         slug: slug.clone(),
         view,
-        rows: page.rows,
-        matching: page.matching,
+        rows: listed.rows,
+        matching: listed.matching,
         terms,
     };
     EditorFrame::of(
@@ -530,78 +544,71 @@ const SEND_PART: usize = 500;
 /// `POST /projects/<slug>/participants/message`: sends a message as the
 /// project to the participants it's for: those checked, or everyone the
 /// filters choose. Only participants are sent it, whoever else is named.
+/// With htmx, the form says what came of it, and the list's "Last
+/// contacted" of those it was sent to is brought up to date out of band;
+/// otherwise the tab is shown again, with the form saying so, as the
+/// filters posted with it list it.
 #[handler]
 pub async fn message(
     Path(slug): Path<String>,
     Authenticated(user_info): Authenticated,
+    req: &poem::Request,
     body: Vec<u8>,
 ) -> Result<Response, Error> {
-    let project_id = match gate(&slug, &path(&slug), user_info).await? {
+    let (user, project_id) = match gate(&slug, &path(&slug), user_info).await? {
         Gate::Open {
-            target: project_id, ..
-        } => project_id,
+            user,
+            target: project_id,
+        } => (user, project_id),
         Gate::Closed(response) => return Ok(response),
     };
     let posted = Posted::parse(&body);
     let form = message_form(&slug);
 
-    let outcome = match form.problem(&posted.written) {
-        Some(problem) => Err(problem.to_owned()),
-        None => {
-            let recipients: Vec<Ulid> = match posted.audience {
-                Some(Audience::Checked) => roster::among(project_id, &posted.checked)
-                    .await?
-                    .into_iter()
-                    .map(|p| p.user_id)
-                    .collect(),
-                Some(Audience::Matching) => {
-                    roster::everyone_matching(project_id, &posted.view.filters())
-                        .await?
-                        .into_iter()
-                        .map(|entry| entry.user_id)
-                        .collect()
-                }
-                None => Vec::new(),
-            };
-            if recipients.is_empty() {
-                Err(match posted.audience {
-                    Some(Audience::Checked) | None => {
-                        "Please check the participants to send it to, or choose everyone listed."
-                    }
-                    Some(Audience::Matching) => "No participants are listed to send it to.",
-                }
-                .to_owned())
-            } else {
-                let sent = send(project_id, &posted.written, &recipients).await?;
-                Ok((sent, recipients))
+    let recipients: Vec<Ulid> = match posted.audience {
+        Some(Audience::Checked) => roster::among(project_id, &posted.checked)
+            .await?
+            .into_iter()
+            .map(|p| p.user_id)
+            .collect(),
+        Some(Audience::Matching) => roster::everyone_matching(project_id, &posted.view.filters())
+            .await?
+            .into_iter()
+            .map(|entry| entry.user_id)
+            .collect(),
+        None => Vec::new(),
+    };
+    let outcome = if recipients.is_empty() {
+        Err(match posted.audience {
+            Some(Audience::Checked) | None => {
+                "Please check the participants to send it to, or choose everyone listed."
             }
+            Some(Audience::Matching) => "No participants are listed to send it to.",
         }
+        .to_owned())
+    } else if let Some(problem) = form.problem(&posted.written) {
+        Err(problem.to_owned())
+    } else {
+        send(project_id, &posted.written, &recipients).await?;
+        Ok(SENT.to_owned())
+    };
+    let contacted: HashSet<Ulid> = match outcome {
+        Ok(_) => recipients.into_iter().collect(),
+        Err(_) => HashSet::new(),
     };
 
-    let (outcome, contacted) = match outcome {
-        Ok((sent, recipients)) => (
-            Ok(format!(
-                "Sent to {} {}.",
-                thousands(sent),
-                if sent == 1 {
-                    "participant"
-                } else {
-                    "participants"
-                },
-            )),
-            recipients,
-        ),
-        Err(problem) => (Err(problem), Vec::new()),
-    };
+    let form = form.sent(posted.written, outcome);
+    if !from_htmx(req) {
+        return render(slug, project_id, user, posted.view, form).await;
+    }
 
-    let mut html = form.sent(posted.written, outcome).render_once()?;
-    let contacted: HashSet<Ulid> = contacted.into_iter().collect();
-    let today = date(&Timestamp::now().to_string());
+    let mut html = form.render_once()?;
+    let now = Timestamp::now().to_string();
     for user in posted.shown.iter().filter(|user| contacted.contains(user)) {
         html.push_str(
             &ContactedCell {
                 user: *user,
-                contacted: Some(today.clone()),
+                contacted: Some(now.clone()),
                 oob: true,
             }
             .render_once()?,
@@ -610,11 +617,13 @@ pub async fn message(
     Ok(Html(html).into_response())
 }
 
+/// What the tab says of a message once it's sent, as orrery's does.
+const SENT: &str = "Your message has been sent.";
+
 /// Sends `written` as project `project_id` to `recipients`, at once and as
-/// one batch, in as many parts as they need; how many it was sent to.
-async fn send(project_id: Ulid, written: &Written, recipients: &[Ulid]) -> Result<i64, Error> {
+/// one batch, in as many parts as they need.
+async fn send(project_id: Ulid, written: &Written, recipients: &[Ulid]) -> Result<(), Error> {
     let mut batch = None;
-    let mut sent = 0;
     for part in recipients.chunks(SEND_PART) {
         let response: SendBulkResponse = request(
             "forum.messaging.send_bulk",
@@ -629,9 +638,8 @@ async fn send(project_id: Ulid, written: &Written, recipients: &[Ulid]) -> Resul
         )
         .await?;
         batch = Some(response.batch);
-        sent += response.sent;
     }
-    Ok(sent)
+    Ok(())
 }
 
 /// When the project last wrote to someone; with `oob`, sent out of band to
@@ -640,6 +648,8 @@ async fn send(project_id: Ulid, written: &Written, recipients: &[Ulid]) -> Resul
 #[template(path = "pages/project_participants_contacted.stpl.html")]
 struct ContactedCell {
     user: Ulid,
+
+    /// RFC 3339.
     contacted: Option<String>,
     oob: bool,
 }

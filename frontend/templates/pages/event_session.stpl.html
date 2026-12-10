@@ -1,7 +1,7 @@
 <%# One of the dates the event's page lists: `session`, its days, then its
     hours, unless its days say them. Only the `first` has the calendar and
     clock icons; the rest line up beside where they are. %>
-<li class="event__session">
+<li class="event__session<% if session.is_over(now) { %> event__session--over<% } %>">
   <div class="detail__fact">
     <% if first { %><%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon event__icon--date") %><% } %>
     <span><span class="event__date"><%- session.dates(crate::local_time::TimeFormat::LongDate, self.clocks()) %></span><% if session.is_over(now) { %> <span class="event__over">(ended)</span><% } %></span>

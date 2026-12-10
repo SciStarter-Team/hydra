@@ -871,6 +871,10 @@ pub enum TriggerEvent {
     /// Sent to confirm Acts of Science participation
     ActsOfScienceConfirmation,
 
+    /// Sent when a member suggests an edit to a page, as orrery sends
+    /// `new-suggestion` (staff notification)
+    NewSuggestion,
+
     /// Generic notification sent to staff
     StaffNotification,
 }
@@ -943,6 +947,7 @@ impl TriggerEvent {
                 "When an Acts of Science Connected application is submitted"
             }
             Self::ActsOfScienceConfirmation => "When Acts of Science participation is confirmed",
+            Self::NewSuggestion => "When a member suggests an edit to a page (staff notification)",
             Self::StaffNotification => "Generic notification sent to staff",
         }
     }
@@ -991,7 +996,7 @@ impl TriggerEvent {
             Self::ForumNewPost | Self::ForumPostReply | Self::ForumPostEdited => "forum",
             Self::PeopleFinderConfirmation | Self::PeopleFinderNewRequest => "messaging",
             Self::ActsOfScienceApplication | Self::ActsOfScienceConfirmation => "acts",
-            Self::StaffNotification => "staff",
+            Self::NewSuggestion | Self::StaffNotification => "staff",
         }
     }
 

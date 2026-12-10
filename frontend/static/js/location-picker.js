@@ -48,21 +48,22 @@
         fs.hidden = !active;
         fs.disabled = !active;
       });
-      // The answer to where an in-person event takes place is the mode.
-      root.querySelectorAll("input[data-mode-choice]").forEach(function (choice) {
-        choice.checked = choice.value === mode;
-      });
+      // The answer to where an in-person event takes place is the mode;
+      // another mode leaves it as it was, for when In person is chosen again.
+      if (inPerson && mode === inPerson.value) {
+        root.querySelectorAll("input[data-mode-choice]").forEach(function (choice) {
+          choice.checked = choice.value === mode;
+        });
+      }
       // A control shown in only the modes it lists.
       root.querySelectorAll("[data-only-mode]").forEach(function (el) {
         el.hidden = el.getAttribute("data-only-mode").split(" ").indexOf(mode) < 0;
       });
-      // The region map is initialized while hidden, so it renders at zero size
-      // until its pane is shown — fix it up once the region pane is visible.
-      if (mode === "region" && window.RegionEditor) window.RegionEditor.resizeAll();
-      // The URL and location-note fields apply to every mode, but stay out of
-      // the way until the in-person-or-virtual question is answered.
+      // The URL and location-note fields apply to every mode, but a
+      // project's stay out of the way until the in-person-or-virtual
+      // question is answered.
       var common = root.querySelector("[data-location-common]");
-      if (common) common.hidden = mode === "";
+      if (common) common.hidden = mode === "" && !common.hasAttribute("data-shown-unanswered");
       var note = root.querySelector(".location-note");
       // An online event has no location note; the server drops one anyway.
       if (note && note.hasAttribute("data-no-online-note")) note.hidden = mode === "online";
@@ -86,11 +87,15 @@
       if (input) input.required = online;
     }
 
-    // Choosing In person on the toggle means a single place, whichever kind
-    // of in person was chosen before another mode.
+    // Choosing In person on the toggle means the kind of in person answered
+    // under it (an event's "Where does it take place?", which keeps its
+    // answer while another mode is chosen); without one, a single place.
     radios.forEach(function (radio) {
       radio.addEventListener("change", function () {
-        if (radio === inPerson) inPerson.value = "in_person";
+        if (radio === inPerson) {
+          var kind = root.querySelector("input[data-mode-choice]:checked");
+          inPerson.value = kind ? kind.value : "in_person";
+        }
         apply();
       });
     });
@@ -356,10 +361,10 @@
         return;
       }
       announce(suggestions.length === 0
-        ? "No places found; use the arrow keys to use what you typed as the venue name"
+        ? "No places found; press Enter to use what you typed as the venue name"
         : suggestions.length === 1
-          ? "1 place found; use the arrow keys to choose it, or to use what you typed as the venue name"
-          : suggestions.length + " places found; use the arrow keys to choose one, or to use what you typed as the venue name");
+          ? "1 place found; use the arrow keys to choose it, or to use what you typed"
+          : suggestions.length + " places found; use the arrow keys to choose one, or to use what you typed");
     }
 
     // Searches for what's typed. Until the first answer comes, the list
@@ -385,7 +390,7 @@
         .catch(function () {
           if (mine !== seq) return;
           render([], q, "The place search isn\u2019t answering just now.");
-          announce("The place search isn\u2019t answering just now; use the arrow keys to use what you typed as the venue name");
+          announce("The place search isn\u2019t answering just now; press Enter to use what you typed as the venue name");
         });
     }
 

@@ -11,7 +11,7 @@
         <% let id = each.id(); let card = &each.project; %>
         <li class="visited-card" id="visited-<%= id %>">
             <% if let Some(image) = &card.image { %>
-            <a href="<%= card.link %>" class="ss-entity-thumb visited-thumb" tabindex="-1" aria-hidden="true"><img src="<%= image %>" alt="" loading="lazy" /></a>
+            <a href="<%= card.link %>" class="ss-entity-thumb visited-thumb" tabindex="-1" aria-hidden="true"><img src="<%= crate::thumbnail::shown(image) %>" alt="" loading="lazy" /></a>
             <% } %>
             <div class="visited-body">
                 <span class="visited-when">Visited <%- local_time(&each.first, TimeFormat::Date) %></span>

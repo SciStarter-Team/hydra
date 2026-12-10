@@ -1,15 +1,18 @@
+<%# The tags picked, as pills (js/tags-input.js), in the order given, over
+    the search that adds more, which isn't the form's to submit
+    (`form=""`). %>
 <div class="field-group" data-tag-input>
-  <ul class="tag-pills flex flex-wrap gap-2 empty:hidden list-none m-0 p-0" aria-label="Tags added"></ul>
+  <ul class="tag-pills" aria-label="Tags added" hidden></ul>
   <input type="hidden" name="tags" class="tags-value" value="<%= self.value %>">
-  <div class="relative">
+  <div class="tag-search">
     <div class="pill-field">
       <label class="pill-body">
         <span class="pill-label">Tags</span>
-        <input type="text" name="q" class="tag-input" placeholder="<%= crate::add::words::TAG_HINT %>" autocomplete="off" aria-describedby="tag-input-help"
+        <input type="text" name="q" form="" class="tag-input" placeholder="<%= crate::add::words::TAG_HINT %>" autocomplete="off" aria-describedby="tag-input-help"
           hx-get="/add/tag-search" hx-trigger="input changed delay:200ms" hx-target="next .tag-suggestions" hx-swap="innerHTML">
       </label>
     </div>
-    <div class="tag-suggestions border border-linework rounded-md mt-1 bg-white empty:hidden"></div>
+    <div class="tag-suggestions"></div>
   </div>
   <p id="tag-input-help" class="field-help"><%= self.help %></p>
   <%# Present from the start, so changes to it are announced: suggestion counts

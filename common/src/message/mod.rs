@@ -8,6 +8,7 @@ pub mod log;
 pub mod participants;
 pub mod people_finder;
 pub mod project_stats;
+pub mod suggestion;
 pub mod sync;
 pub mod user;
 pub mod webauthn;

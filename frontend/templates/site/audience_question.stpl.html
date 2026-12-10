@@ -31,7 +31,7 @@
     <% for (label, offered) in &self.groups { %>
     <fieldset class="audience-groups-kind">
       <legend class="audience-groups-title"><%= label %></legend>
-      <div class="choice-checkboxes stacked-options">
+      <div class="choice-options choice-checkboxes stacked-options">
         <% for group in offered { %>
         <label class="checkbox-option">
           <input type="checkbox" name="audience_groups[]" value="<%= group.slug %>"<% if group.checked { %> checked<% } %>>
@@ -63,7 +63,7 @@
     <fieldset class="choice-group choice-category" data-when="chosen-ages" data-problem-holder aria-describedby="audience-ages-help<% if let Some(problem) = &self.ages_problem { %> <%= problem %><% } %>">
       <legend class="sr-only"><%= self.ages_legend %></legend>
       <p id="audience-ages-help" class="field-help"><%= AGES_HELP %></p>
-      <div class="choice-checkboxes stacked-options">
+      <div class="choice-options choice-checkboxes stacked-options">
         <% for band in &self.bands { %>
         <label class="checkbox-option">
           <input type="checkbox" name="audience[]" value="<%= band.slug %>" data-from="<%= band.from %>"<% if band.checked { %> checked<% } %><% if self.ages_problem.is_some() { %> aria-invalid="true"<% } %>>

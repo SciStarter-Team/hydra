@@ -319,7 +319,8 @@ async fn project_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
                   p.goal, p.task, p.location_type, p.location_landuse,
                   p.regions_description, p.location_description,
                   p.address, p.city, p.state, p.country,
-                  AsGeoJSON(p.regions) AS "regions: Option<String>"
+                  (SELECT geojson FROM coverage_display WHERE target = p.project_id)
+                      AS "regions: Option<String>"
            FROM projects p
            JOIN entities e ON e.kind = 'Project' AND e.target = p.project_id
            WHERE p.project_id IN (SELECT value FROM json_each(?))"#,
@@ -381,7 +382,8 @@ async fn event_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
                   ev.address, ev.city, ev.state, ev.zip, ev.country,
                   ST_Y(ev.point) AS "latitude: f64",
                   ST_X(ev.point) AS "longitude: f64",
-                  AsGeoJSON(ev.regions) AS "regions: Option<String>"
+                  (SELECT geojson FROM coverage_display WHERE target = ev.event_id)
+                      AS "regions: Option<String>"
            FROM events ev
            JOIN entities e ON e.kind = 'Event' AND e.target = ev.event_id
            WHERE ev.event_id IN (SELECT value FROM json_each(?))"#,

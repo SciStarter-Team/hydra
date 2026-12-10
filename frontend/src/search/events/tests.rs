@@ -33,6 +33,17 @@ fn lists() -> ChoiceLists {
             other: false,
         },
         ChoiceValue {
+            list: ChoiceList::EventFormat,
+            slug: "webinar".into(),
+            name: "Webinar".into(),
+            position: 3,
+            orrery_id: Some(11),
+            deprecated: Some(common::timestring::TimeString::now()),
+            age_from: None,
+            audience_kind: None,
+            other: false,
+        },
+        ChoiceValue {
             list: ChoiceList::EventVenue,
             slug: "park".into(),
             name: "Park".into(),
@@ -429,6 +440,28 @@ fn a_chip_says_the_choice_and_takes_it_away() {
     let labels: Vec<&str> = chips.iter().map(|chip| chip.label.as_str()).collect();
     check!(labels == ["April 2027", "Bioblitz"]);
     check!(chips[0].address == "/events?format=bioblitz");
+
+    // The place, the days, the types, the topics, the ages, who may come,
+    // then the tag.
+    let all = search(
+        "tag=owls&who=everyone&audience=ages-13-17&topic=birds&format=bioblitz&when=this-weekend&where=any",
+    );
+    let labels: Vec<String> = super::chips(&all, &lists())
+        .into_iter()
+        .map(|chip| chip.label)
+        .collect();
+    check!(
+        labels
+            == [
+                "All locations",
+                "This weekend",
+                "Bioblitz",
+                "Birds",
+                "Teens (13-17)",
+                "Open to everyone",
+                "Tag: owls"
+            ]
+    );
 
     // Neither the retired type Online nor the kind of venue is offered.
     let offered = type_groups(&lists(), &search(""))
@@ -901,6 +934,9 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
     let unknown = html("").await;
     check!(unknown.contains("We couldn&rsquo;t tell where you are"));
     check!(unknown.contains("Events in all locations</h1>"));
+    // Where says so too, as the results are from all locations.
+    check!(unknown.contains(r#"<option value="any" selected>All locations</option>"#));
+    check!(!unknown.contains(r#"<option value="near" data-default selected>"#));
 
     let nome = "where=place&location=Nome&longitude=-165.4&latitude=64.5";
     let nome = html(nome).await;
@@ -940,6 +976,15 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
     // One that names no value has no box, and isn't counted.
     let unknown = html("where=any&format=nothing").await;
     check!(unknown.contains("<summary>More filters</summary>"));
+    // A retired type asked for has no box either: it's kept as it is, and
+    // isn't counted.
+    let retired = html("where=any&format=webinar").await;
+    check!(!retired.contains(r#"type="checkbox" name="format" value="webinar""#));
+    check!(
+        retired.contains(r#"<input type="hidden" name="format" value="webinar" data-clearable>"#)
+    );
+    check!(retired.contains("<summary>More filters</summary>"));
+    check!(retired.contains(">Webinar <span"));
 
     // Everything but where and when is in the one foldout, open and
     // counted when something in it is chosen: the types, the topics, then

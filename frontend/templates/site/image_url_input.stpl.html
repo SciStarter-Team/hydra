@@ -4,5 +4,10 @@
 <% let help = (self.layout == ImageLayout::Cover).then_some(IMAGE_HELP_ID); %>
 <% let described_by = self.problem.into_iter().chain(help).collect::<Vec<_>>().join(" "); %>
 <%# In the cover layout, the placeholder is a hint shown while the field has
-    focus, as `FloatingField::hint` is. %>
+    focus, as `FloatingField::hint` is. A field that offers no link carries
+    the address unseen; the upload control is what a problem marks. %>
+<% if !self.link { %>
+<input type="hidden" id="add-image" name="<%= ImageUrlInput::NAME %>" value="<%= self.value %>"<% if self.oob { %> hx-swap-oob="true"<% } %>>
+<% } else { %>
 <input type="url" id="add-image" name="<%= ImageUrlInput::NAME %>" data-problem-for="<%= ImageUrlInput::NAME %>" value="<%= self.value %>" placeholder="https://&hellip;"<% if self.problem.is_some() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %><% if self.oob { %> hx-swap-oob="true"<% } %>>
+<% } %>

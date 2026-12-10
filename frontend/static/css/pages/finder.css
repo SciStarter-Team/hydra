@@ -392,44 +392,133 @@
     }
 }
 
-/* On a phone, where the form comes before the results, it's kept short. */
-@media (max-width: 767px) {
+/* Side by side on a phone, where the form comes before the results and is
+   kept short; stacked beside the results. */
+#finder-page .finder__buttons--beside {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 16px;
+}
+
+#finder-page .finder__buttons--beside button.finder__secondary,
+#finder-page .finder__buttons--beside button.detail__primary {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding-left: 8px;
+    padding-right: 8px;
+}
+
+@media (min-width: 768px) {
     #finder-page .finder__buttons--beside {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        margin-top: 16px;
+        display: flex;
+        grid-template-columns: none;
+        margin-top: 0;
     }
 
     #finder-page .finder__buttons--beside button.finder__secondary,
     #finder-page .finder__buttons--beside button.detail__primary {
-        box-sizing: border-box;
-        width: 100%;
-        margin: 0;
-        padding-left: 8px;
-        padding-right: 8px;
+        width: auto;
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+
+    #finder-page .finder__buttons--beside button.detail__primary {
+        margin: 16px 0 0;
+        padding-left: 20px;
+        padding-right: 20px;
     }
 }
 
-/* The location autocomplete (OpenCage's), sized to the form. Its own styles
-   are in no cascade layer, so only `!important` outranks them. */
-#finder-page .aa-Form {
-    min-height: 44px;
+/* The location autocomplete (OpenCage's), as the form's other fields look:
+   one border, around the box and its buttons, the magnifier before the
+   words. On a phone it's a button that opens a search over the page. The
+   autocomplete's own styles, and the site head's changes to them, are in no
+   cascade layer, so only `!important` outranks them; the head's (which hide
+   the magnifier and pad the box) are put back as orrery's finders have
+   them. The search that opens over the page, and the suggestions, are
+   outside the page's region, so they're matched while the page is a
+   finder. */
+#finder-page .aa-Autocomplete {
+    --aa-primary-color-rgb: 26, 136, 101 !important;
+}
+
+#finder-page .aa-InputWrapperPrefix {
+    display: flex !important;
+}
+
+#finder-page input.aa-Input[type="search"] {
+    display: block !important;
+    min-height: 42px !important;
+    margin: 0 !important;
+    padding: 8px 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    color: var(--detail-text) !important;
+    font: inherit !important;
+    font-size: 16px !important;
+}
+
+#finder-page input.aa-Input[type="search"]:focus-visible {
+    outline: none !important;
+}
+
+#finder-page .aa-Form:focus-within,
+#finder-page .aa-DetachedSearchButton:focus {
     border-color: #8A8A8A !important;
-    border-radius: 4px;
-}
-
-#finder-page .aa-Form:focus-within {
     outline: 3px solid var(--detail-heading) !important;
-    outline-offset: 1px;
+    outline-offset: 1px !important;
+    box-shadow: none !important;
 }
 
-/* On a phone, the box is a button that opens a search over the page; a
-   place's name too long for it ends in an ellipsis. */
+#finder-page .aa-DetachedSearchButton {
+    min-height: 44px !important;
+    border-color: #8A8A8A !important;
+    border-radius: 4px !important;
+    font-size: 16px !important;
+    color: var(--detail-text) !important;
+}
+
+/* The whole button opens the search, its magnifier too, which the theme
+   gives no pointer. */
+#finder-page .aa-DetachedSearchButtonIcon {
+    cursor: pointer !important;
+}
+
+/* The place on the phone's button is one line, cut short if it's too
+   long; the search it opens shows the whole. */
 #finder-page .aa-DetachedSearchButtonQuery {
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+body:has(#finder-page) .aa-Panel,
+body:has(#finder-page) .aa-DetachedContainer,
+body:has(#finder-page) .aa-DetachedContainer :is(.aa-Input, .aa-DetachedCancelButton) {
+    font-family: Inter, Roboto, 'Helvetica Neue', Arial, ui-sans-serif, system-ui, sans-serif !important;
+}
+
+body:has(#finder-page) .aa-DetachedContainer .aa-Form:focus-within {
+    border-color: #8A8A8A !important;
+    outline: 3px solid #23284E !important;
+    outline-offset: -1px !important;
+    box-shadow: none !important;
+}
+
+#finder-page .aa-Input::placeholder,
+#finder-page .aa-DetachedSearchButtonPlaceholder,
+body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
+    color: #5F5F5F !important;
+    opacity: 1 !important;
+}
+
+#finder-page .aa-Form {
+    min-height: 44px !important;
+    border-color: #8A8A8A !important;
+    border-radius: 4px !important;
 }
 
 /* The results */
@@ -441,28 +530,29 @@
     margin-bottom: 16px;
 }
 
-/* Each filter in use is a small button that removes it; its look is the
-   button's, kept tall enough to tap on a phone, as people tap one after
-   another here. A label too long for the width, a place's name, wraps. */
-#finder-page a.finder__chip {
+/* Each filter in use is a small button (pages/detail.css) that takes it
+   off; "Clear filters" after them is a plain link as tall as they are, so
+   its text lines up with theirs. */
+#finder-page a.finder__clear {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    height: auto;
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: left;
-}
-
-#finder-page a.finder__clear {
-    align-self: center;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 15px;
     text-decoration: underline;
 }
 
-#finder-page .finder__notice {
+@media (min-width: 768px) {
+    #finder-page a.finder__clear {
+        min-height: 36px;
+    }
+}
+
+#finder-page p.finder__notice:not(:last-child) {
     margin-bottom: 16px;
+}
+
+#finder-page .finder__notice {
     padding: 12px 16px;
     border-left: 4px solid var(--detail-accent);
     background: var(--detail-tint);
@@ -550,9 +640,13 @@
     #finder-page .finder__change a,
     #finder-page .finder__all a,
     #finder-page .finder__back a,
-    #finder-page .finder__jump,
     #finder-page .finder__tab {
         display: inline;
+        min-height: auto;
+    }
+
+    #finder-page .finder__jump {
+        display: inline-block;
         min-height: auto;
     }
 }
@@ -589,7 +683,6 @@
 
 @media (min-width: 768px) {
     #finder-page .finder__jump {
-        display: inline-block;
         padding: 4px 0;
     }
 }
@@ -598,17 +691,40 @@
     outline: none;
 }
 
+/* The orders stay together: on a phone, too wide to follow the count,
+   they go under it whole. */
 #finder-page .finder__sort {
     margin-left: 4px;
     font-weight: 400;
     color: var(--detail-text);
+    white-space: nowrap;
 }
 
+/* Each order a finger's width and height on a phone; narrower with a
+   mouse. "Best match" is a word, padded as the arrows are wide. */
 #finder-page .finder__sort a,
 #finder-page .finder__sort [aria-current] {
-    display: inline-block;
-    min-width: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    vertical-align: middle;
     text-align: center;
+}
+
+#finder-page .finder__sort .finder__sort-word {
+    padding: 0 8px;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder__sort a,
+    #finder-page .finder__sort [aria-current] {
+        display: inline-block;
+        min-width: 28px;
+        min-height: auto;
+        vertical-align: baseline;
+    }
 }
 
 #finder-page .finder__sort [aria-current] {
@@ -852,11 +968,18 @@
     font-size: 14px;
 }
 
+/* A finger's height on a phone (its line is 20px). */
 #finder-page .finder-card__affiliate summary {
     display: list-item;
-    padding: 6px 10px;
+    padding: 12px 10px;
     font-weight: 600;
     cursor: pointer;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder-card__affiliate summary {
+        padding: 6px 10px;
+    }
 }
 
 #finder-page .finder-card__affiliate p {
@@ -926,7 +1049,7 @@
 }
 
 /* Where, six lines at most: enough for a venue's name, street, town,
-   country and "Also online", a long name or street wrapping; a long note
+   country and "Also virtual", a long name or street wrapping; a long note
    about the place is cut short, whole on its page and in the title. */
 #finder-page .finder-card__place {
     display: -webkit-box;
@@ -936,14 +1059,38 @@
 }
 
 #finder-page .finder-card__more {
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     border: 0;
     background: none;
     color: var(--detail-action-dark);
     font: inherit;
     font-size: 15px;
+    text-align: left;
     cursor: pointer;
     text-decoration: underline;
+}
+
+@media (min-width: 768px) {
+    #finder-page .finder-card__more {
+        min-width: 0;
+        min-height: 0;
+    }
+}
+
+/* A card's "View map" (`CoverageMapOpener`): a finger's height on a phone. */
+#finder-page [data-coverage-dialog] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+}
+
+@media (min-width: 768px) {
+    #finder-page [data-coverage-dialog] {
+        display: inline;
+        min-height: auto;
+    }
 }
 
 #finder-page .finder-card__facts {
@@ -985,4 +1132,11 @@
     height: min(600px, calc(100vh - 160px));
     border-radius: 4px;
     overflow: hidden;
+}
+
+/* The maps' zoom buttons a finger's size, as orrery's (Leaflet's touch
+   buttons, which every browser with pointer events gets). */
+#finder-page .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
 }

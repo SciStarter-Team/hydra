@@ -10,15 +10,16 @@ use common::{
         EditLogEntry, EditLogRequest, EditLogResponse, EntityListContributions,
         EntityListParticipant, EntityListStatsRequest, EntityListStatsResponse,
         ExternalLinkClickthroughResponse, ExternalLinksResponse, GoUrlStatsRequest,
-        GoUrlStatsResponse, Housekeeping, LastChangedRequest, LastChangedResponse, PageChange,
-        ProjectLikesRequest, ProjectLikesResponse, ProjectMemberCountRequest,
-        ProjectMemberCountResponse, ProjectParticipationRecord, ProjectParticipationRequest,
-        ProjectParticipationResponse, ProjectReviewsRequest, ProjectReviewsResponse,
-        RatingSetRequest, RecentActivityRequest, RecentActivityResponse, ReviewEntry,
-        ReviewSetRequest, ReviewersByProjectsRequest, ReviewersByProjectsResponse,
-        UserLastViewRequest, UserLastViewResponse, UserParticipationBreakdownEntry,
-        UserParticipationBreakdownRequest, UserParticipationBreakdownResponse,
-        UserParticipationEntry, UserParticipationRequest, UserParticipationResponse,
+        GoUrlStatsResponse, Housekeeping, LastChangedRequest, LastChangedResponse, LastEdits,
+        LastEditsRequest, PageChange, ProjectLikesRequest, ProjectLikesResponse,
+        ProjectMemberCountRequest, ProjectMemberCountResponse, ProjectParticipationRecord,
+        ProjectParticipationRequest, ProjectParticipationResponse, ProjectReviewsRequest,
+        ProjectReviewsResponse, RatingSetRequest, RecentActivityRequest, RecentActivityResponse,
+        ReviewEntry, ReviewKeptPrivateRequest, ReviewSetRequest, ReviewersByProjectsRequest,
+        ReviewersByProjectsResponse, UserLastViewRequest, UserLastViewResponse,
+        UserParticipationBreakdownEntry, UserParticipationBreakdownRequest,
+        UserParticipationBreakdownResponse, UserParticipationEntry, UserParticipationRequest,
+        UserParticipationResponse,
     },
     query::{QUERY_TIMEOUT, QueryRequest, QueryResponse},
     service::{
@@ -31,10 +32,10 @@ use ulid::Ulid;
 use log_service::{
     analytics::{
         get_clickthrough_analytics_realtime, get_go_url_stats, get_go_url_totals,
-        get_last_active_for, get_last_changed, get_participation_analytics_realtime,
-        get_participation_by_email, get_participation_by_users, get_participation_summary,
-        get_recent_activity, get_top_performers, get_user_first_participation,
-        get_users_active_since,
+        get_last_active_for, get_last_changed, get_last_edits,
+        get_participation_analytics_realtime, get_participation_by_email,
+        get_participation_by_users, get_participation_summary, get_recent_activity,
+        get_top_performers, get_user_first_participation, get_users_active_since,
     },
     cache::{update_user_emails_cache, update_user_tags_cache},
     health::HealthResponse,
@@ -1502,6 +1503,14 @@ pub async fn handle_project_likes(
 pub async fn handle_rating_set(req: &async_nats::service::Request) -> Result<ProjectLikesResponse> {
     let request: RatingSetRequest = decode_structured_message(req.message.clone())?;
 
+    // A like from someone signed out is one of its own, under a synthetic
+    // id as the sync gives orrery's anonymous ones, which no one can take
+    // back.
+    let user_id = match request.user_id {
+        Some(user_id) => user_id,
+        None if request.liked => format!("anon:{}", ulid::Ulid::new()),
+        None => anyhow::bail!("Only a signed-in visitor's like can be taken back"),
+    };
     let amount: i64 = if request.liked { 1 } else { 0 };
     let when = common::timestring::TimeString::now().to_string();
 
@@ -1511,14 +1520,14 @@ pub async fn handle_rating_set(req: &async_nats::service::Request) -> Result<Pro
            ON CONFLICT (project_id, user_id)
            DO UPDATE SET amount = excluded.amount, "when" = excluded."when""#,
         request.project_id,
-        request.user_id,
+        user_id,
         amount,
         when
     )
     .execute(common::shared::db())
     .await?;
 
-    project_likes(&request.project_id, Some(&request.user_id)).await
+    project_likes(&request.project_id, Some(&user_id)).await
 }
 
 pub async fn handle_project_reviews(
@@ -1596,10 +1605,17 @@ pub async fn handle_reviewers_by_projects(
 pub async fn handle_review_set(req: &async_nats::service::Request) -> Result<ReviewEntry> {
     let request: ReviewSetRequest = decode_structured_message(req.message.clone())?;
 
+    store_review(common::shared::db(), request).await
+}
+
+/// Stores a review, in place of any its author wrote before of the project.
+async fn store_review(db: &sqlx::SqlitePool, request: ReviewSetRequest) -> Result<ReviewEntry> {
     let private: i64 = if request.private { 1 } else { 0 };
     let when = common::timestring::TimeString::now().to_string();
 
-    // Preserve orrery's `checked` flag on edit (it defaults to 0 for new reviews).
+    // A review rewritten is private or not as its author says this time.
+    // Preserve orrery's `checked` flag on edit (it defaults to 0 for new
+    // reviews).
     sqlx::query!(
         r#"INSERT INTO project_reviews_cache (project_id, user_id, text, private, "when")
            VALUES (?, ?, ?, ?, ?)
@@ -1611,7 +1627,7 @@ pub async fn handle_review_set(req: &async_nats::service::Request) -> Result<Rev
         private,
         when
     )
-    .execute(common::shared::db())
+    .execute(db)
     .await?;
 
     Ok(ReviewEntry {
@@ -1619,6 +1635,34 @@ pub async fn handle_review_set(req: &async_nats::service::Request) -> Result<Rev
         text: request.text,
         when,
     })
+}
+
+/// Whether a user's review of a project is kept private
+/// (`log.review_kept_private`), false when they've written none. Unlike
+/// `log.project_reviews`, this reads a private review too: it's only ever
+/// asked about the visitor's own.
+pub async fn handle_review_kept_private(req: &async_nats::service::Request) -> Result<bool> {
+    let request: ReviewKeptPrivateRequest = decode_structured_message(req.message.clone())?;
+
+    review_kept_private(common::shared::db(), &request.project_id, &request.user_id).await
+}
+
+async fn review_kept_private(
+    db: &sqlx::SqlitePool,
+    project_id: &str,
+    user_id: &str,
+) -> Result<bool> {
+    let private = sqlx::query_scalar!(
+        r#"SELECT private AS "private: bool"
+           FROM project_reviews_cache
+           WHERE project_id = ? AND user_id = ?"#,
+        project_id,
+        user_id
+    )
+    .fetch_optional(db)
+    .await?;
+
+    Ok(private.unwrap_or(false))
 }
 
 /// When each of the requested targets last changed: the latest
@@ -1637,6 +1681,18 @@ pub async fn handle_last_changed(
     get_last_changed(database, request)
         .await
         .map_err(Into::into)
+}
+
+pub async fn handle_last_edits(req: &async_nats::service::Request) -> Result<LastEdits> {
+    let request: LastEditsRequest = decode_structured_message(req.message.clone())?;
+
+    let database = DATABASE
+        .read()
+        .as_ref()
+        .expect("Database not initialized")
+        .clone();
+
+    get_last_edits(database, request).await.map_err(Into::into)
 }
 
 pub async fn handle_user_participation(
@@ -1943,4 +1999,56 @@ pub async fn handle_last_active_for(
     get_last_active_for(database, request)
         .await
         .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+
+    use super::*;
+
+    fn review(text: &str, private: bool) -> ReviewSetRequest {
+        ReviewSetRequest {
+            project_id: "01JN83CEPG945JDYRZAJT1BQRW".into(),
+            user_id: "01JN83CEPG945JDYRZAJT1BQRA".into(),
+            text: text.into(),
+            private,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_review_is_kept_private_as_its_author_last_said() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!().run(&pool).await.unwrap();
+        let kept_private = || {
+            review_kept_private(
+                &pool,
+                "01JN83CEPG945JDYRZAJT1BQRW",
+                "01JN83CEPG945JDYRZAJT1BQRA",
+            )
+        };
+
+        check!(!kept_private().await.unwrap(), "none written");
+
+        store_review(&pool, review("Quiet fun.", true))
+            .await
+            .unwrap();
+        check!(kept_private().await.unwrap());
+
+        store_review(&pool, review("Loud fun.", false))
+            .await
+            .unwrap();
+        check!(!kept_private().await.unwrap());
+
+        let rows: Vec<(String, bool)> =
+            sqlx::query_as(r#"SELECT text, private FROM project_reviews_cache"#)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        check!(rows == [("Loud fun.".to_string(), false)]);
+    }
 }

@@ -163,8 +163,7 @@ pub struct RosterAmongRequest {
 }
 
 /// `log.project_participants`: what each of `user_ids` has contributed to
-/// the project, as of the daily stats snapshot. Those who have contributed
-/// nothing are left out.
+/// the project, as of now. Those who have contributed nothing are left out.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContributionsRequest {
     pub project_id: Ulid,
@@ -172,8 +171,8 @@ pub struct ContributionsRequest {
 }
 
 /// `log.project_contributors`: one page of everyone who has contributed to
-/// the project, as of the daily stats snapshot, by `user_id`, after
-/// `after`. A page shorter than `limit` is the last.
+/// the project, as of now, by `user_id`, after `after`. A page shorter than
+/// `limit` is the last.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContributorsRequest {
     pub project_id: Ulid,

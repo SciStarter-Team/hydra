@@ -20,6 +20,10 @@ const UNNAMED: &str = "Your current location";
 /// tell.
 const UNTOLD: &str = "-";
 
+/// What a visitor's address in the US names the country, as orrery's does
+/// (IP2Location calls it "United States of America").
+const US_NAME: &str = "United States";
+
 /// A place a search is centred on.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Location {
@@ -58,9 +62,14 @@ impl Location {
     }
 
     /// The visitor's surroundings, by where their network address is
-    /// (`location.ip`), named for the city and region it's in. Nowhere when
-    /// that can't be told: the lookup's `(0, 0)`, or an address it places in
-    /// no city, whose point stands for its whole country.
+    /// (`location.ip`), named as orrery names them (`NamedPlace::addressed`),
+    /// as an address names the place: city, state and country in the US
+    /// ("Raleigh, NC, United States"), city and country elsewhere ("Beirut,
+    /// Lebanon"), since a region outside the US is seldom one anybody would
+    /// know by its name here. The country goes unsaid wherever the name is
+    /// shown after a US state ([`Location::nearness`]). Nowhere when that
+    /// can't be told: the lookup's `(0, 0)`, or an address it places in no
+    /// city, whose point stands for its whole country.
     pub fn of_visitor(found: &LocationInfo) -> Location {
         let told = |part: &str| {
             let part = part.trim();
@@ -73,7 +82,16 @@ impl Location {
             return Location::default();
         };
 
-        let name = [Some(city), told(&found.region_name)]
+        let in_us = found.country_code.trim().eq_ignore_ascii_case("US");
+        let (region, country) = if in_us {
+            let region = told(&found.region_name)
+                .map(|region| us_states::state_code(&region).map_or(region, str::to_owned));
+            (region, Some(US_NAME.to_owned()))
+        } else {
+            (None, told(&found.country_name))
+        };
+
+        let name = [Some(city), region, country]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
@@ -178,12 +196,38 @@ mod tests {
         }
     }
 
+    fn in_country(found: LocationInfo, code: &str, country: &str) -> LocationInfo {
+        LocationInfo {
+            country_code: code.into(),
+            country_name: country.into(),
+            ..found
+        }
+    }
+
+    /// In the US, the city, the state's code and the country, which the
+    /// page leaves unsaid after the state; elsewhere, the city and the
+    /// country.
     #[test]
-    fn a_visitor_is_named_for_their_city_and_region() {
-        let location = Location::of_visitor(&found("35.78", "-78.64", "Raleigh", "North Carolina"));
-        check!(location.name == "Raleigh, North Carolina");
+    fn a_visitor_is_named_for_their_city_state_and_country() {
+        let raleigh = in_country(
+            found("35.78", "-78.64", "Raleigh", "North Carolina"),
+            "US",
+            "United States of America",
+        );
+        let location = Location::of_visitor(&raleigh);
+        check!(location.name == "Raleigh, NC, United States");
+        check!(location.nearness() == "near Raleigh, NC");
         check!(location.latitude() == Some(35.78));
         check!(location.longitude() == Some(-78.64));
+
+        let beirut = in_country(
+            found("33.89", "35.50", "Beirut", "Beyrouth"),
+            "LB",
+            "Lebanon",
+        );
+        let location = Location::of_visitor(&beirut);
+        check!(location.name == "Beirut, Lebanon");
+        check!(location.nearness() == "near Beirut, Lebanon");
     }
 
     #[test]
@@ -201,9 +245,19 @@ mod tests {
     }
 
     #[test]
-    fn a_region_that_cant_be_told_is_left_out() {
+    fn what_cant_be_told_is_left_out() {
         check!(Location::of_visitor(&found("33.89", "35.50", "Beirut", "-")).name == "Beirut");
-        check!(Location::of_visitor(&found("33.89", "35.50", "Beirut", " ")).name == "Beirut");
+        let boston = |region: &str| {
+            Location::of_visitor(&in_country(
+                found("42.36", "-71.06", "Boston", region),
+                "US",
+                "-",
+            ))
+            .name
+        };
+        check!(boston("-") == "Boston, United States");
+        check!(boston(" ") == "Boston, United States");
+        check!(boston("Nowhere") == "Boston, Nowhere, United States");
     }
 
     #[test]

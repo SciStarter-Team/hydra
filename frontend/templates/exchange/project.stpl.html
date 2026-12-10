@@ -81,7 +81,7 @@
             <div class="u-fl-l@bp2 u-width-1/3@bp2 u-mb image-holder">
               <figure class="section frame entity-image u-mb-sm">
                 <div class="entity-image__container">
-                  <img loading="lazy" src="<%= self.project.image %>" alt="project image">
+                  <img loading="lazy" src="<%= crate::thumbnail::shown(&self.project.image) %>" alt="project image">
                 </div>
                 <figcaption class="u-mt-xs"><% if self.project.image_credit != "null"  { %><%= self.project.image_credit %><% } %></figcaption>
               </figure>
@@ -124,14 +124,8 @@
                   <td class="b">
                     <div class="ss-project-location">
                       <span><%= location %></span>
-                      <% if let Some(coverage) = self.project.coverage.as_deref() { %>
-                      <p>
-                        <a href="#coverage-map" id="coverage-map-toggle" role="button" aria-expanded="false" aria-controls="coverage-map">View map&hellip;</a>
-                      </p>
-                      <div class="ss-map reset-exempt" id="coverage-map" hidden>
-                        <div class="display" id="coverage-map-display"></div>
-                      </div>
-                      <script id="coverage-geojson" type="application/json"><%- coverage %></script>
+                      <% if let Some(geojson) = self.project.coverage.as_deref() { %>
+                      <%+ crate::component::coverage_map::CoverageMap { geojson, key: "" } %>
                       <% } %>
                     </div>
                   </td>
@@ -561,7 +555,6 @@
     })
     </script>
 
-    <% include!("coverage_map_script.stpl.html"); %>
       <%+ crate::component::Notifications %>
   </body>
 </html>

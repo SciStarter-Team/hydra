@@ -6,7 +6,7 @@
     counts the visit (pagelife.js). %>
 <%
   use crate::component::detail_page::{SaveButtonInclude, project::ActionLink};
-  use crate::project::visitor::TOOK_PART;
+
   let actions = self.actions;
   let target_id = self.project.project_id.to_string();
 %>
@@ -14,22 +14,23 @@
   <% if let Some(action) = &actions.primary { %>
   <%+ ActionLink { action, primary: true, name: &self.project.name } %>
   <% } %>
-  <% if !actions.others.is_empty() || actions.took_part { %>
+  <% if !actions.others.is_empty() || actions.took_part.is_some() { %>
   <ul class="project__links">
     <% for action in actions.others.iter() { %>
     <li><%+ ActionLink { action, primary: false, name: &self.project.name } %></li>
     <% } %>
-    <% if actions.took_part { %>
-    <li><button type="button" class="detail__link-action project__took-part" hx-post="/-detail/<%= target_id %>/join" hx-target="#project-actions" hx-swap="outerHTML"><%= TOOK_PART %></button></li>
+    <% if let Some(offer) = actions.took_part { %>
+    <li><button type="button" class="detail__link-action project__took-part" hx-post="/-detail/<%= target_id %>/join" hx-target="#project-actions" hx-swap="outerHTML"><%= offer.label() %></button></li>
     <% } %>
   </ul>
   <% } %>
+  <% if actions.save || actions.message || actions.share { %>
   <div class="detail__actions">
     <% if actions.save { %>
-    <%+ SaveButtonInclude { saved: self.saved, target_id: &target_id } %>
+    <%+ SaveButtonInclude { state: self.save, target_id: &target_id, page: &self.project.path() } %>
     <% } %>
     <% if actions.message { %>
-    <button type="button" class="detail__link-action" hx-get="/-detail/<%= target_id %>/message" hx-target="body" hx-swap="beforeend" aria-haspopup="dialog">
+    <button type="button" class="detail__link-action" data-open-dialog="project-message" aria-haspopup="dialog">
       <%+ crate::component::line_icon::LineIcon::Mail.with_class("detail__icon") %>Message
     </button>
     <% } %>
@@ -37,6 +38,7 @@
     <%+ self.share() %>
     <% } %>
   </div>
+  <% } %>
   <% if actions.joined { %>
   <p class="project__joined">You have joined this project!</p>
   <% } %>

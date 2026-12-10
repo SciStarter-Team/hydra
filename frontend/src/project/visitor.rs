@@ -62,11 +62,7 @@ pub struct Visitor {
     /// Whether they saved the page.
     pub saved: bool,
 
-    /// Whether they may edit the project, which leaves them nothing to
-    /// message it about.
-    pub may_edit: bool,
-
-    /// Their lists, which they own or help keep, by name; none for a
+    /// Their lists, which they own or help keep, oldest first; none for a
     /// visitor signed out.
     pub lists: Vec<ListEntry>,
 
@@ -76,13 +72,8 @@ pub struct Visitor {
 }
 
 impl Visitor {
-    /// What `user`, who may edit the project or not (`may_edit`), has done
-    /// at `project`.
-    pub async fn of(
-        user: Option<&BasicInfo>,
-        project: &ProjectDetail,
-        may_edit: bool,
-    ) -> Result<Visitor, Error> {
+    /// What `user` has done at `project`.
+    pub async fn of(user: Option<&BasicInfo>, project: &ProjectDetail) -> Result<Visitor, Error> {
         let (count, liked) = crate::component::detail_page::likes(project.project_id, user).await?;
         let likes = Likes { count, liked };
         let Some(user) = user else {
@@ -90,7 +81,6 @@ impl Visitor {
                 standing: Standing::SignedOut,
                 likes,
                 saved: false,
-                may_edit,
                 lists: Vec::new(),
                 platform_username: None,
             });
@@ -143,7 +133,6 @@ impl Visitor {
             },
             likes,
             saved,
-            may_edit,
             lists,
             platform_username: platform_username.filter(|name| !name.trim().is_empty()),
         })
@@ -153,16 +142,27 @@ impl Visitor {
         self.standing != Standing::SignedOut
     }
 
+    /// Whether they saved the page, or can't, not being signed in.
+    pub fn save_state(&self) -> crate::component::detail_page::SaveState {
+        crate::component::detail_page::SaveState::of(self.signed_in(), self.saved)
+    }
+
     /// Whether their account on the project's platform is connected.
     pub fn platform_connected(&self) -> bool {
         self.platform_username.is_some()
     }
 }
 
-/// The lists `user` owns or helps keep, by name, each with the entry of the
-/// page `slug` on it, if it's on it.
+/// The lists `user` owns or helps keep, oldest first, as orrery's page
+/// lists them, each with the entry of the page `slug` on it, if it's on it.
 pub async fn lists(user: Ulid, slug: &str) -> Result<Vec<ListEntry>, Error> {
-    let lists = EntityList::get_user_lists(user).await?;
+    let mut lists = EntityList::get_user_lists(user).await?;
+    lists.sort_by_key(|list| {
+        (
+            list.created_at.parse::<jiff::Timestamp>().ok(),
+            list.list_id,
+        )
+    });
     let ids: Vec<String> = lists.iter().map(|list| list.list_id.to_string()).collect();
     let ids = serde_json::to_string(&ids)?;
     let entries = sqlx::query!(
@@ -224,11 +224,39 @@ impl Action {
     }
 }
 
-/// The offer to record that the visitor has joined the project.
-pub const TOOK_PART: &str = "I have already joined this project, add to my dashboard";
+/// What the visitor says they've done: joined the project, or taken part
+/// in it (for a project whose options make taking part a click), as
+/// orrery's page offers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TookPart {
+    Joined,
+    Participated,
+}
 
-/// What the panel says once they have.
-pub const TOOK_PART_THANKS: &str = "Added to your dashboard";
+impl TookPart {
+    pub fn of(project: &ProjectDetail) -> TookPart {
+        if project.click_is_participation {
+            TookPart::Participated
+        } else {
+            TookPart::Joined
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TookPart::Joined => "I have already joined this project, add to my dashboard",
+            TookPart::Participated => "I participated in this project.",
+        }
+    }
+
+    /// What the panel says once they have.
+    pub fn thanks(self) -> &'static str {
+        match self {
+            TookPart::Joined => "Added to your dashboard",
+            TookPart::Participated => "Congratulations!",
+        }
+    }
+}
 
 /// What the panel offers a visitor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,8 +273,8 @@ pub struct Actions {
     pub share: bool,
     pub message: bool,
 
-    /// Whether to offer [`TOOK_PART`].
-    pub took_part: bool,
+    /// What the visitor is offered to say they've done, if anything.
+    pub took_part: Option<TookPart>,
 
     /// Whether to say they've joined.
     pub joined: bool,
@@ -270,8 +298,8 @@ impl Actions {
             others: Vec::new(),
             save: published && !joined,
             share: published,
-            message: signed_in && !visitor.may_edit,
-            took_part: false,
+            message: signed_in,
+            took_part: None,
             joined,
         };
 
@@ -285,7 +313,7 @@ impl Actions {
                 if joined {
                     actions.primary = Some(Action::Dashboard);
                 } else if signed_in {
-                    actions.took_part = true;
+                    actions.took_part = Some(TookPart::of(project));
                 }
             }
             Flavour::OffSite => match standing {
@@ -294,7 +322,7 @@ impl Actions {
                 }
                 Standing::NotJoined => {
                     actions.primary = visit();
-                    actions.took_part = true;
+                    actions.took_part = Some(TookPart::of(project));
                 }
                 Standing::Joined => actions.primary = visit(),
             },
@@ -348,7 +376,6 @@ mod tests {
                 liked: false,
             },
             saved: false,
-            may_edit: false,
             lists: Vec::new(),
             platform_username: None,
         }
@@ -367,12 +394,12 @@ mod tests {
         check!(signed_out.leaving() == Some(website().as_str()));
         check!(signed_out.save);
         check!(!signed_out.message);
-        check!(!signed_out.took_part);
+        check!(signed_out.took_part.is_none());
 
         let not_joined = Actions::of(&project, &visitor(Standing::NotJoined));
         check!(not_joined.primary == Some(Action::Visit { href: website() }));
         check!(not_joined.message);
-        check!(not_joined.took_part);
+        check!(not_joined.took_part == Some(TookPart::Joined));
         check!(not_joined.leaving() == None);
 
         let joined = Actions::of(&project, &visitor(Standing::Joined));
@@ -396,11 +423,20 @@ mod tests {
     }
 
     #[test]
-    fn an_editor_has_nothing_to_message_the_project_about() {
-        let mut editor = visitor(Standing::NotJoined);
-        editor.may_edit = true;
+    fn a_project_whose_taking_part_is_a_click_offers_to_say_you_did() {
+        let mut project = inspector();
+        project.click_is_participation = true;
 
-        check!(!Actions::of(&inspector(), &editor).message);
+        let actions = Actions::of(&project, &visitor(Standing::NotJoined));
+        check!(actions.took_part == Some(TookPart::Participated));
+        check!(TookPart::Participated.label() == "I participated in this project.");
+        check!(TookPart::Participated.thanks() == "Congratulations!");
+    }
+
+    #[test]
+    fn anyone_signed_in_may_message_the_project_and_no_one_signed_out() {
+        check!(Actions::of(&inspector(), &visitor(Standing::NotJoined)).message);
+        check!(!Actions::of(&inspector(), &visitor(Standing::SignedOut)).message);
     }
 
     #[test]
@@ -428,7 +464,7 @@ mod tests {
                         href: "/form/inspector".into()
                     })
             );
-            check!(!actions.took_part);
+            check!(actions.took_part.is_none());
         }
     }
 
@@ -440,7 +476,7 @@ mod tests {
 
         let not_joined = Actions::of(&project, &visitor(Standing::NotJoined));
         check!(not_joined.primary == None);
-        check!(not_joined.took_part);
+        check!(not_joined.took_part == Some(TookPart::Joined));
 
         let joined = Actions::of(&project, &visitor(Standing::Joined));
         check!(joined.primary == Some(Action::Dashboard));

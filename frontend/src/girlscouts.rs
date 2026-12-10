@@ -71,6 +71,8 @@ impl TakeActionContent {
                 required: false,
                 problem: None,
                 errors: None,
+                link: true,
+                saved: None,
             },
         }
     }

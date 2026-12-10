@@ -208,7 +208,7 @@ fn write_page(
         }
     }
 
-    let rows = project.rows();
+    let rows = project.rows(false);
     if !rows.is_empty() {
         writeln!(page)?;
         writeln!(page, "## More about the project")?;
@@ -245,10 +245,10 @@ fn write_page(
     for review in reviews {
         writeln!(page)?;
         for line in review.text.trim().lines() {
-            writeln!(page, "> {}", inline(line))?;
+            writeln!(page, "> {line}")?;
         }
         writeln!(page)?;
-        writeln!(page, "— {}, {}", inline(&review.user_handle), review.day())?;
+        writeln!(page, "— {}, {}", inline(&review.author), review.day())?;
     }
 
     writeln!(page)?;
@@ -290,7 +290,8 @@ mod tests {
     fn review() -> ReviewForDisplay {
         ReviewForDisplay {
             user_id: ulid::Ulid::nil().to_string(),
-            user_handle: "stargazer".into(),
+            author: "stargazer".into(),
+            public: true,
             user_image: String::new(),
             text: "A very useful project.".into(),
             when: TimeString::from(at("2026-11-11T12:00:00Z")),

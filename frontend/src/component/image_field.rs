@@ -31,6 +31,31 @@ pub struct ImageField {
     /// image's are then told under the image, which holds them, and its
     /// credit's under the credit.
     pub errors: Option<crate::component::floating_field::FormErrors>,
+    /// Whether an image already online may be given by its link instead of
+    /// an upload, in a [`ImageLayout::Cover`] field: an event's may, a
+    /// project's not, as orrery's forms have them. Without it, the address
+    /// is carried unseen.
+    pub link: bool,
+    /// The address the image is saved under, when it's saved.
+    pub saved: Option<String>,
+}
+
+impl ImageField {
+    /// Whether the image's source and credit, and any link, show when the
+    /// form opens, as orrery's (`CoverImage`): once there's a credit; or,
+    /// where a link is offered, a link typed in place of what's saved and
+    /// not an upload, or a problem with the image, which the link may be.
+    fn disclosed(&self) -> bool {
+        let credited = self
+            .credit
+            .as_deref()
+            .is_some_and(|credit| !credit.trim().is_empty());
+        let value = self.value.trim();
+        let typed = !value.is_empty()
+            && Some(value) != self.saved.as_deref().map(str::trim)
+            && crate::upload::storage::untracked_file_id(value).is_none();
+        credited || (self.link && (typed || self.problem.is_some()))
+    }
 }
 
 /// What a [`ImageLayout::Cover`] field says of the image, on the event and
@@ -89,6 +114,9 @@ pub struct ImageUrlInput<'a> {
     /// The id of the message telling this input's problem, when it has one,
     /// which marks it `aria-invalid` and is what describes it first.
     pub problem: Option<&'a str>,
+    /// Whether it's a field to type a link in, or the address carried
+    /// unseen ([`ImageField::link`]).
+    pub link: bool,
 }
 
 impl ImageUrlInput<'_> {
@@ -104,4 +132,80 @@ impl ImageUrlInput<'_> {
 pub struct ImageUploadResult {
     pub url: String,
     pub layout: ImageLayout,
+    /// Whether the field offers a link ([`ImageField::link`]).
+    pub link: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+    use sailfish::TemplateOnce;
+
+    use super::*;
+
+    fn cover(link: bool, value: &str, saved: Option<&str>, credit: &str) -> ImageField {
+        ImageField {
+            label: "Image link (instead of uploading)".to_string(),
+            value: value.to_string(),
+            credit: Some(credit.to_string()),
+            layout: ImageLayout::Cover,
+            heading: Some("Cover image"),
+            required: true,
+            problem: None,
+            errors: None,
+            link,
+            saved: saved.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_field_without_a_link_carries_the_address_unseen() {
+        let html = cover(false, "/-uploaded/01M3AC977GY2W0R6FF0SHAWXFE", None, "")
+            .render_once()
+            .unwrap();
+
+        check!(html.contains(r#"<input type="hidden" id="add-image" name="image" value="/-uploaded/01M3AC977GY2W0R6FF0SHAWXFE">"#));
+        check!(!html.contains(r#"type="url""#));
+        check!(!html.contains("Image link (instead of uploading)"));
+        check!(html.contains(r#""image_link": "false""#));
+        check!(html.contains("+ Image source and credit"));
+    }
+
+    #[test]
+    fn the_credit_opens_once_there_is_something_to_see_in_it() {
+        let saved = "https://example.org/a.jpg";
+        // As saved, with no credit: closed.
+        check!(!cover(true, saved, Some(saved), "").disclosed());
+        // A credit opens it, link or not.
+        check!(cover(false, saved, Some(saved), "Jo").disclosed());
+        // A link typed in place of what's saved, where a link is offered.
+        check!(cover(true, "https://example.org/b.jpg", Some(saved), "").disclosed());
+        check!(!cover(false, "https://example.org/b.jpg", None, "").disclosed());
+        // An upload is no link typed.
+        check!(
+            !cover(
+                true,
+                "/-uploaded/01M3AC977GY2W0R6FF0SHAWXFE",
+                Some(saved),
+                ""
+            )
+            .disclosed()
+        );
+        // A problem with the image may be the link's.
+        let mut problem = cover(true, saved, Some(saved), "");
+        problem.problem = Some("image-problem".to_string());
+        check!(problem.disclosed());
+    }
+
+    #[test]
+    fn a_picture_on_another_site_is_shown_through_the_thumbnail_service() {
+        let html = cover(true, "https://example.org/a.jpg", None, "")
+            .render_once()
+            .unwrap();
+        check!(!html.contains(r#"<img src="https://example.org/a.jpg""#));
+        check!(html.contains(&format!(
+            r#"<img src="{}""#,
+            crate::component::html_escape(&crate::thumbnail::shown("https://example.org/a.jpg"))
+        )));
+    }
 }

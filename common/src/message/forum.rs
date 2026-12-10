@@ -67,6 +67,11 @@ pub struct PostInfo {
 }
 
 impl PostInfo {
+    /// Where the message stands with review, as its sender sees it.
+    pub fn delivery(&self) -> Delivery {
+        Delivery::of(self.approved, self.is_deleted)
+    }
+
     pub fn paragraphs(&self) -> impl IntoIterator<Item = &str> {
         self.content.split("\n\n")
     }
@@ -102,6 +107,11 @@ pub struct PostListQuery {
     /// still awaiting staff review. `None` (no specific viewer) sees only
     /// approved posts.
     pub viewer_id: Option<Ulid>,
+
+    /// Whether the viewer's own messages that review refused are listed
+    /// too, as their sender's Sent folder shows them ([`Delivery::Refused`]).
+    #[serde(default)]
+    pub with_refused: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -459,6 +469,30 @@ pub struct ReviewBatchDecision {
 /// it's older, as orrery's `RECENT_DAYS`.
 pub const RECENT_DAYS: i64 = 14;
 
+/// Where a direct message stands with SciStarter's review, as its sender
+/// sees it, as orrery's `Message.review_status` has it: delivered (approved,
+/// or let through without review), waiting, or refused.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Delivered,
+    Pending,
+    Refused,
+}
+
+impl Delivery {
+    /// A message's, from its post's `approved` and `is_deleted`. Review
+    /// refuses a message by deleting it unapproved; one deleted once
+    /// delivered was removed, which is no part of its review, and isn't
+    /// listed to anyone.
+    pub fn of(approved: bool, deleted: bool) -> Delivery {
+        match (approved, deleted) {
+            (true, _) => Delivery::Delivered,
+            (false, false) => Delivery::Pending,
+            (false, true) => Delivery::Refused,
+        }
+    }
+}
+
 /// Which of a message box's conversations a folder holds: those in which it
 /// was written to, or in which it wrote.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -467,8 +501,13 @@ pub enum BoxFolder {
     Sent,
 }
 
+/// The most conversations `forum.messaging.folder` lists in a page, which
+/// keeps a page well within one NATS message.
+pub const BOX_FOLDER_PAGE: u32 = 500;
+
 /// `forum.messaging.folder`: a page of the conversations in a folder of the
-/// box `box_id` (a project's, say), the latest first.
+/// box `box_id` (a project's, say), the latest first; at most
+/// [`BOX_FOLDER_PAGE`] of them, whatever `limit` asks for.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct BoxFolderQuery {
     pub box_id: Ulid,
@@ -494,14 +533,12 @@ pub struct BoxFolderResponse {
 }
 
 /// A conversation as a folder lists it: with whom, about what, and when the
-/// latest message in the folder's direction went.
+/// latest message in the folder's direction went. Whoever reads the folder
+/// names the correspondent, as they name people.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BoxConversation {
     pub topic_id: Ulid,
     pub correspondent_id: Ulid,
-
-    /// `None` for an account since deleted.
-    pub correspondent_name: Option<String>,
     pub subject: String,
 
     /// RFC 3339.
@@ -510,6 +547,7 @@ pub struct BoxConversation {
     /// Whether the box has read it: always, for one it sent.
     pub seen: bool,
 
-    /// Whether the latest message the box sent in it waits for review.
-    pub pending: bool,
+    /// Where the latest message in the folder's direction stands with
+    /// review: always delivered, for one received.
+    pub delivery: Delivery,
 }

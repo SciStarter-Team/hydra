@@ -8,6 +8,7 @@ pub struct Head {
     enable_quill: bool,
     enable_maplibre: bool,
     enable_region_editor: bool,
+    enable_combobox: bool,
     enable_slick: bool,
     enable_jquery: bool,
     enable_geosearch: bool,
@@ -24,6 +25,7 @@ impl Default for Head {
             enable_quill: false,
             enable_maplibre: false,
             enable_region_editor: false,
+            enable_combobox: false,
             enable_slick: false,
             enable_jquery: false,
             enable_geosearch: false,
@@ -60,11 +62,20 @@ impl Head {
     }
 
     /// Enable the reusable map-based region editor. Implies (and builds on)
-    /// `with_maplibre`, since the editor is driven by MapLibre.
+    /// `with_maplibre`, since the editor is driven by MapLibre, and
+    /// `with_combobox`, which its search is.
     #[tracing::instrument]
     pub fn with_region_editor(mut self) -> Self {
         self.enable_region_editor = true;
-        self.with_maplibre()
+        self.with_maplibre().with_combobox()
+    }
+
+    /// Enable the script behind every search whose options the server sends
+    /// (js/combobox.js).
+    #[tracing::instrument]
+    pub fn with_combobox(mut self) -> Self {
+        self.enable_combobox = true;
+        self
     }
 
     #[tracing::instrument]
@@ -141,8 +152,11 @@ impl Head {
     #[tracing::instrument]
     pub fn with_project_form(mut self) -> Self {
         self.enable_project_form = true;
-        // Where a project is done is drawn on a map, as an area.
-        self.with_region_editor().with_image_upload()
+        // Where a project is done is drawn on a map, as an area; related
+        // projects are found by searches.
+        self.with_region_editor()
+            .with_image_upload()
+            .with_combobox()
     }
 
     /// Enable the script that shrinks a picture chosen for an image field
@@ -179,6 +193,10 @@ mod tests {
             "detail-form.js",
             "event-form.js",
             "image-upload.js",
+            "combobox.js",
+            "mapbox-gl-draw.js",
+            "mapbox-gl-draw.css",
+            "region-editor.js",
         ];
 
         let html = Head::default().with_event_form().render_once().unwrap();
@@ -201,6 +219,10 @@ mod tests {
             "detail-form.js",
             "project-form.js",
             "image-upload.js",
+            "combobox.js",
+            "mapbox-gl-draw.js",
+            "mapbox-gl-draw.css",
+            "region-editor.js",
         ];
 
         let html = Head::default().with_project_form().render_once().unwrap();
