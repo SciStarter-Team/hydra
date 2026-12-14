@@ -7,6 +7,7 @@ pub mod health;
 pub mod ledger;
 pub mod participation_feed;
 pub mod participation_ledger;
+pub mod participation_matching;
 pub mod query;
 
 // Re-export commonly used types and functions for convenience

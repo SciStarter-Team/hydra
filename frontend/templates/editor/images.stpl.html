@@ -1,0 +1,25 @@
+<div class="ss-container mx-auto px-4 py-8 max-w-3xl">
+  <p class="text-sm"><a href="/-editor">Editing pages</a></p>
+  <h1>Image library</h1>
+  <p>Your assistant can put these pictures on pages, and no others. Give each a name, and say what it shows: that becomes its alt text, for people who can&rsquo;t see it.</p>
+
+  <form id="editor-upload" class="mb-6 rounded-lg border-2 border-dashed border-linework p-4"
+        hx-post="/-editor/images" hx-encoding="multipart/form-data"
+        hx-target="#editor-images" hx-swap="afterbegin">
+    <label for="editor-files" class="block font-semibold mb-2">Add pictures</label>
+    <p class="text-sm mt-0">Choose them, drop them here, or paste one.</p>
+    <input id="editor-files" name="files" type="file" accept="image/*" multiple class="block w-full min-h-[44px]"
+           hx-on:change="this.form.requestSubmit()">
+    <noscript><button type="submit" class="btn btn-primary min-h-[44px] mt-2">Upload</button></noscript>
+  </form>
+
+  <ul id="editor-images" class="m-0 p-0 list-none divide-y divide-linework border-y border-linework">
+    <% for row in &self.images { %>
+    <%+ crate::editor::area::ImageRow { row, problem: None, saved: false, max_text: self.max_text } %>
+    <% } %>
+  </ul>
+  <% if self.images.is_empty() { %>
+  <p id="editor-images-empty">There are no pictures yet.</p>
+  <% } %>
+</div>
+<script src="/-static/js/editor-images.js" defer></script>

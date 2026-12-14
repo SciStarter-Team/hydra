@@ -152,6 +152,23 @@ fn words_left_in_the_place_search_are_not_an_address() {
     check!(event.city == "Chicago");
 }
 
+/// A place picked, whose street and city were then taken out, is no
+/// address, and says what would make it one.
+#[test]
+fn a_place_picked_without_its_street_or_city_still_wants_one() {
+    let picked = [
+        ("location_mode", "in_person"),
+        ("url", ""),
+        ("state", "New York"),
+        ("latitude", "40.96"),
+        ("longitude", "-72.8"),
+    ];
+    let refused = submit_event(&picked).unwrap_err();
+    check!(refused.is_about("address"));
+    check!(refused.is_about("city"));
+    check!(refused.message == "Add the venue\u{2019}s city or street address.");
+}
+
 #[test]
 fn an_in_person_event_is_held_at_its_address() {
     let in_person = [("location_mode", "in_person"), ("url", "")];
@@ -332,7 +349,7 @@ fn more_about_who_its_for_is_kept_only_for_specific_audiences() {
     check!(event.audience_groups.is_empty());
 
     // The audiences aren't offered to choose (`OFFER_GROUPS`), so one sent
-    // anyway isn't saved.
+    // anyway isn't saved; nor are ages, which aren't asked.
     let event = submit_event(&[
         ("limited", "limited"),
         ("audience_groups[]", "girl-scouts"),
@@ -344,7 +361,7 @@ fn more_about_who_its_for_is_kept_only_for_specific_audiences() {
     check!(event.specific_audience);
     check!(event.audience_groups.is_empty());
     check!(event.limited_to == "Scouts and their families");
-    check!(event.audience == BTreeSet::from(["ages-6-9".to_string()]));
+    check!(event.audience.is_empty());
 }
 
 #[test]
@@ -383,29 +400,40 @@ fn specific_audiences_are_described_briefly() {
     check!(refused.message == "Shorten this to 140 characters or fewer.");
 }
 
+/// An event's ages aren't asked (`ages_asked`): for specific audiences,
+/// those it was saved with are kept as they are; open to everyone, it's for
+/// all of them.
 #[test]
-fn ages_are_asked_only_of_an_event_for_specific_audiences() {
-    let refused = submit_event(&[
-        ("limited", "limited"),
-        ("limited_to", "Teens"),
-        ("ages", "chosen"),
-    ])
-    .unwrap_err();
-    check!(refused.is_about("audience"));
-    check!(refused.message == "Choose the ages your event is suitable for.");
+fn an_events_ages_arent_asked_but_open_to_everyone_is_every_age() {
+    let teens = submit_event(&[("limited", "limited"), ("limited_to", "Teens")]).unwrap();
+    check!(teens.audience.is_empty());
 
-    let teens = submit_event(&[
+    let mut original = saved_event(&[], &["2099-11-01T15:00:00Z"]);
+    let Original::Saved(saved) = &mut original else {
+        unreachable!()
+    };
+    let adults: BTreeSet<String> = bands().from(18).into_iter().collect();
+    saved.event.specific_audience = true;
+    saved.event.limited_to = "Adults".into();
+    saved.event.audience = adults.clone();
+    let edited = |changes: &[(&str, &str)]| {
+        let changes = changes
+            .iter()
+            .map(|(name, value)| (name.to_string(), *value))
+            .collect::<Vec<_>>();
+        submit_edit(&original, &changes).unwrap()
+    };
+    let kept = edited(&[
         ("limited", "limited"),
-        ("limited_to", "Teens and adults"),
+        ("limited_to", "Adults and teens"),
         ("ages", "13"),
-    ])
-    .unwrap();
-    check!(teens.audience == bands().from(13).into_iter().collect::<BTreeSet<_>>());
+    ]);
+    check!(kept.limited_to == "Adults and teens");
+    check!(kept.audience == adults);
 
-    // Open to everyone, it's for all ages, whatever the hidden question
-    // sent.
-    for ages in ["13", "chosen"] {
-        let event = submit_event(&[("limited", "everyone"), ("ages", ages)]).unwrap();
+    // Open to everyone, it's for all ages, whatever a hidden question sent.
+    for ages in ["", "13", "chosen"] {
+        let event = edited(&[("limited", "everyone"), ("ages", ages)]);
         check!(event.audience == bands().all().into_iter().collect::<BTreeSet<_>>());
     }
 }
@@ -417,6 +445,9 @@ fn fresh_event() -> FormValues {
         ..Default::default()
     }
 }
+
+/// The account a new form's draft is kept for in these tests.
+const DRAFT_OWNER: &str = "01M9KVC3XT4G236WKWB3689EVM";
 
 /// A new event's form, showing `values` and refused over `error`.
 fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
@@ -446,6 +477,7 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
             value: String::new(),
             help: crate::add::words::tags_help(crate::rewrite::Described::Event),
         },
+        same_name: crate::add::same_name::SameNameHolder::none(crate::rewrite::Described::Event),
         audience: audience(),
         saved_audience: None,
         location: LocationPicker::build("online", "", "", "", "", "", "", "", "", "", "", "")
@@ -465,6 +497,7 @@ fn new_event_form(values: FormValues, error: Option<FormError>) -> FormShell {
         },
         just_saved: false,
         restored: false,
+        draft_owner: Some(DRAFT_OWNER.parse().unwrap()),
         kept_admission: None,
         rewrite: RewriteOffer::new(Described::Event, "event-description"),
         action: ADD_PATH.to_string(),
@@ -485,22 +518,23 @@ fn the_sections_come_in_orrerys_order() {
         "<span>When and where</span></h2>",
         "Start date",
         "How will people attend?",
+        "<span>Event links &amp; registration</span></h2>",
+        "Event webpage",
+        "Is registration required?",
+        "Registration link",
         "<span>Event details</span></h2>",
         "Event cover image",
         "Event description",
         "Host organization",
         ">Who can participate?<span",
-        "What ages is this event suitable for?",
-        "<span>Event links &amp; registration</span></h2>",
-        "Event webpage",
-        "Registration required?",
-        "Registration or ticket URL",
+        "Audience details",
         ">Admission<span",
         "<span>Help people discover your event</span></h2>",
         "<legend>Topics<span",
         "Press Enter or type a comma",
+        r#"class="add-subsection-title">Social media</h3>"#,
         "<span>Related projects and events</span></h2>",
-        "Projects people take part through",
+        r#"<span class="pill-label">Related projects</span>"#,
         "Part of a larger event",
         "Once you submit your event, SciStarter staff will review it",
         "Submit event for review",
@@ -509,8 +543,13 @@ fn the_sections_come_in_orrerys_order() {
         check!(at(pair[0]) < at(pair[1]), "{} before {}", pair[0], pair[1]);
     }
     // Orrery's form asks the larger event again, at Darlene's request, with
-    // the projects people take part through.
+    // the projects related to it.
     check!(html.contains(r#"data-related="projects" data-problem-holder"#));
+    check!(html.contains(
+        "Help attendees get involved in citizen science by linking projects related to your event."
+    ));
+    check!(html.contains(r#"placeholder="Search SciStarter projects""#));
+    check!(html.contains(r#"placeholder="Search SciStarter events""#));
     check!(html.contains("/add/related?kind=project&amp;picker=projects&amp;not="));
     check!(html.contains(r#"data-related="part_of" data-single data-problem-holder"#));
     check!(html.contains("/add/related?kind=event&amp;picker=part_of&amp;not="));
@@ -539,18 +578,17 @@ fn who_its_for_is_asked_without_a_list_of_audiences() {
     // The audiences aren't offered to choose (`OFFER_GROUPS`).
     check!(!html.contains("Which audiences?"));
     check!(!html.contains("audience_groups"));
-    // Who, then the ages, all ages to begin with, are asked only of an
-    // event for a specific audience.
-    check!(html.contains(r#"<option value="all" selected>All ages</option>"#));
-    check!(html.contains(r#"data-when="chosen-ages""#));
+    // Who is asked only of an event for a specific audience, and its ages
+    // aren't asked at all (`ages_asked`), so the help leaves nothing to a
+    // question below.
     check!(html.contains("Audience details"));
     check!(html.contains(
-        r#"<p id="limited-to-help" class="field-help">Say who can take part. Include any professional roles, membership requirements, or age limits the question below"#
+        r#"<p id="limited-to-help" class="field-help">Say who can take part. Include any professional roles, membership requirements, or age limits.</p>"#
     ));
-    let details = html.find(r#"<div class="field-group" data-when="limited">"#);
-    let ages = html.find(r#"<div class="field-group audience-ages" data-when="limited">"#);
-    check!(details.is_some());
-    check!(details < ages);
+    check!(html.contains(r#"<div class="field-group" data-when="limited">"#));
+    check!(!html.contains("audience-ages"));
+    check!(!html.contains("What ages is this event suitable for?"));
+    check!(!html.contains(r#"name="ages""#));
 }
 
 #[test]
@@ -838,8 +876,8 @@ fn every_link_must_be_a_whole_web_address() {
 
 #[test]
 fn checks_come_in_orrerys_order() {
-    // The name, then the dates, then the audience, then the webpage's
-    // shape, then admission, then the topics.
+    // The name, then the dates, then the webpage's shape, then the
+    // audience, then admission, then the topics, in the form's order.
     let changes = [
         ("limited", "limited"),
         ("topics[]", ""),
@@ -851,8 +889,8 @@ fn checks_come_in_orrerys_order() {
     let fields = [
         "name",
         "instances[0][repeat_until]",
-        "limited_to",
         "url",
+        "limited_to",
         "admission",
         "topics",
     ];
@@ -918,6 +956,27 @@ fn a_repeating_date_needs_a_date_to_repeat_until() {
     // Never repeating, a stray date is ignored.
     let event = submit_event(&[("instances[0][repeat_until]", "2099-11-15")]).unwrap();
     check!(event.instances.len() == 1);
+}
+
+#[test]
+fn a_date_repeats_until_a_later_date() {
+    for until in ["2099-10-31", "2099-11-01"] {
+        let refused = submit_event(&[
+            ("instances[0][repeat_frequency]", "weekly"),
+            ("instances[0][repeat_until]", until),
+        ])
+        .unwrap_err();
+        check!(refused.is_about("instances[0][repeat_until]"));
+        check!(
+            refused.message == "Choose a \u{201c}repeat until\u{201d} date after the start date."
+        );
+    }
+    let event = submit_event(&[
+        ("instances[0][repeat_frequency]", "weekly"),
+        ("instances[0][repeat_until]", "2099-11-08"),
+    ])
+    .unwrap();
+    check!(event.instances.len() == 2);
 }
 
 #[test]
@@ -1150,7 +1209,17 @@ fn the_larger_event_and_the_projects_are_saved_by_id_in_order() {
     check!(html.contains(&format!(
         r#"<input type="hidden" name="projects[1][id]" value="{FIRST_PROJECT}" data-related-id>"#
     )));
-    check!(html.contains(r#"aria-label="Remove Land Cover""#));
+    check!(html.contains(
+        r#"<button type="button" class="link-btn" aria-label="Remove project: Land Cover" data-remove-related>Remove project</button>"#
+    ));
+    // With one picked, the field that holds several puts its search away
+    // behind "+ Add another"; the larger event's, holding one, keeps it.
+    check!(html.contains(r#"data-related="projects" data-collapsed data-problem-holder"#));
+    check!(html.contains(
+        r#"<button type="button" class="link-btn related-more" data-related-more>+ Add another project</button>"#
+    ));
+    check!(html.contains(r#"data-related="part_of" data-single data-problem-holder"#));
+    check!(!html.contains("+ Add another event"));
 }
 
 /// An event can't be part of itself, nor of an event under it, which is

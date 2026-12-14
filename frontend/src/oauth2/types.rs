@@ -5,22 +5,81 @@ use anyhow::Error;
 use common::{shared::db, timestring::TimeString};
 use serde::{Deserialize, Serialize};
 
+/// A fresh random 256-bit secret, encoded as URL-safe base64: the form of
+/// every code, token and client secret the provider issues.
+pub fn random_token() -> String {
+    use base64::engine::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use rand::Rng;
+
+    let mut rng = rand::thread_rng();
+    let bytes: Vec<u8> = (0..32).map(|_| rng.r#gen::<u8>()).collect();
+    URL_SAFE_NO_PAD.encode(&bytes)
+}
+
+/// How a client proves who it is at the token endpoint.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::AsRefStr, strum::EnumString,
+)]
+pub enum ClientAuth {
+    /// Its secret, in the request body.
+    #[strum(serialize = "client_secret_post")]
+    SecretPost,
+    /// Its secret, as HTTP Basic credentials.
+    #[strum(serialize = "client_secret_basic")]
+    SecretBasic,
+    /// Nothing: a public client (an assistant's app, which cannot keep a
+    /// secret) proves itself with PKCE alone.
+    #[strum(serialize = "none")]
+    Public,
+}
+
+/// How a client came to be known.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::AsRefStr, strum::EnumString,
+)]
+#[strum(serialize_all = "snake_case")]
+pub enum ClientRegistration {
+    /// Made by staff in the admin.
+    Admin,
+    /// Registered itself (RFC 7591).
+    Registered,
+    /// Its `client_id` is the URL of a Client ID Metadata Document, which is
+    /// fetched when it is used.
+    MetadataDocument,
+}
+
 /// OAuth2 Client
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Client {
     pub client_id: String,
+    /// Empty for a public client.
     pub client_secret: String,
     pub client_name: String,
     pub redirect_uris: Vec<String>,
     pub allowed_scopes: Vec<String>,
     pub created: TimeString,
     pub owner_user_id: Option<String>,
+    pub auth: ClientAuth,
+    pub registration: ClientRegistration,
+    /// Its home page, as it described itself.
+    pub client_uri: Option<String>,
+    /// When its metadata document was last fetched, for a
+    /// [`ClientRegistration::MetadataDocument`] client.
+    pub fetched: Option<TimeString>,
 }
 
 impl Client {
+    /// Whether it is a public client, which has no secret.
+    pub fn is_public(&self) -> bool {
+        self.auth == ClientAuth::Public
+    }
+
     /// Verify redirect URI is allowed for this client
     pub fn verify_redirect_uri(&self, uri: &str) -> bool {
-        self.redirect_uris.iter().any(|allowed| allowed == uri)
+        self.redirect_uris
+            .iter()
+            .any(|allowed| super::redirect::RedirectPolicy::matches(allowed, uri))
     }
 
     /// Verify scope is allowed for this client
@@ -35,6 +94,12 @@ impl Client {
     /// the secret through timing side channels.
     pub fn verify_secret(&self, secret: &str) -> bool {
         use subtle::ConstantTimeEq;
+
+        // A public client has no secret, and nothing presented matches one.
+        if self.client_secret.is_empty() {
+            return false;
+        }
+
         self.client_secret
             .as_bytes()
             .ct_eq(secret.as_bytes())
@@ -51,27 +116,39 @@ impl LoadStorePeered for Client {
         let redirect_uris = self.redirect_uris.join("\n");
         let allowed_scopes = self.allowed_scopes.join(" ");
         let created_str = self.created.to_string();
+        let auth = self.auth.as_ref();
+        let registration = self.registration.as_ref();
+        let fetched = self.fetched.as_ref().map(|fetched| fetched.to_string());
 
         // An upsert: REPLACE would delete the row first, and the delete
         // cascades to every token and authorization code issued to the client.
         sqlx::query!(
             "INSERT INTO oauth2_clients
-             (client_id, client_secret, client_name, redirect_uris, allowed_scopes, created, owner_user_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+             (client_id, client_secret, client_name, redirect_uris, allowed_scopes, created,
+              owner_user_id, token_endpoint_auth_method, registration, client_uri, fetched)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (client_id) DO UPDATE SET
                client_secret = excluded.client_secret,
                client_name = excluded.client_name,
                redirect_uris = excluded.redirect_uris,
                allowed_scopes = excluded.allowed_scopes,
                created = excluded.created,
-               owner_user_id = excluded.owner_user_id",
+               owner_user_id = excluded.owner_user_id,
+               token_endpoint_auth_method = excluded.token_endpoint_auth_method,
+               registration = excluded.registration,
+               client_uri = excluded.client_uri,
+               fetched = excluded.fetched",
             self.client_id,
             self.client_secret,
             self.client_name,
             redirect_uris,
             allowed_scopes,
             created_str,
-            self.owner_user_id
+            self.owner_user_id,
+            auth,
+            registration,
+            self.client_uri,
+            fetched,
         )
         .execute(db())
         .await?;
@@ -81,7 +158,8 @@ impl LoadStorePeered for Client {
 
     async fn read_from_database(client_id: Self::DatabaseKey) -> Result<Self, Error> {
         let row = sqlx::query!(
-            "SELECT client_id, client_secret, client_name, redirect_uris, allowed_scopes, created, owner_user_id
+            "SELECT client_id, client_secret, client_name, redirect_uris, allowed_scopes, created,
+                    owner_user_id, token_endpoint_auth_method, registration, client_uri, fetched
              FROM oauth2_clients WHERE client_id = ?",
             client_id
         )
@@ -89,6 +167,10 @@ impl LoadStorePeered for Client {
         .await?;
 
         Ok(Client {
+            auth: row.token_endpoint_auth_method.parse()?,
+            registration: row.registration.parse()?,
+            client_uri: row.client_uri,
+            fetched: row.fetched.map(TimeString::try_from).transpose()?,
             client_id: row.client_id,
             client_secret: row.client_secret,
             client_name: row.client_name,
@@ -101,6 +183,13 @@ impl LoadStorePeered for Client {
             created: row.created.try_into()?,
             owner_user_id: row.owner_user_id,
         })
+    }
+
+    async fn delete_from_database(client_id: Self::DatabaseKey) -> Result<(), Error> {
+        sqlx::query!("DELETE FROM oauth2_clients WHERE client_id = ?", client_id)
+            .execute(db())
+            .await?;
+        Ok(())
     }
 }
 
@@ -116,6 +205,8 @@ pub struct AuthorizationCode {
     pub code_challenge: Option<String>,
     pub code_challenge_method: Option<String>,
     pub created: TimeString,
+    /// The URL of the resource the grant is for (RFC 8707).
+    pub resource: Option<String>,
 }
 
 impl AuthorizationCode {
@@ -127,17 +218,9 @@ impl AuthorizationCode {
         scope: String,
         code_challenge: Option<String>,
         code_challenge_method: Option<String>,
+        resource: Option<String>,
     ) -> Self {
-        use rand::Rng;
-
-        // Generate random code
-        let code = {
-            use base64::engine::Engine;
-            use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-            let mut rng = rand::thread_rng();
-            let bytes: Vec<u8> = (0..32).map(|_| rng.r#gen::<u8>()).collect();
-            URL_SAFE_NO_PAD.encode(&bytes)
-        };
+        let code = random_token();
 
         let created = TimeString::now();
         let expires_at = {
@@ -157,6 +240,7 @@ impl AuthorizationCode {
             code_challenge,
             code_challenge_method,
             created,
+            resource,
         }
     }
 
@@ -180,8 +264,8 @@ impl LoadStorePeered for AuthorizationCode {
 
         sqlx::query!(
             "INSERT OR REPLACE INTO oauth2_authorization_codes
-             (code, client_id, user_id, redirect_uri, scope, expires_at, code_challenge, code_challenge_method, created)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             (code, client_id, user_id, redirect_uri, scope, expires_at, code_challenge, code_challenge_method, created, resource)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             self.code,
             self.client_id,
             self.user_id,
@@ -190,7 +274,8 @@ impl LoadStorePeered for AuthorizationCode {
             expires_str,
             self.code_challenge,
             self.code_challenge_method,
-            created_str
+            created_str,
+            self.resource,
         )
         .execute(db())
         .await?;
@@ -200,7 +285,7 @@ impl LoadStorePeered for AuthorizationCode {
 
     async fn read_from_database(code: Self::DatabaseKey) -> Result<Self, Error> {
         let row = sqlx::query!(
-            "SELECT code, client_id, user_id, redirect_uri, scope, expires_at, code_challenge, code_challenge_method, created
+            "SELECT code, client_id, user_id, redirect_uri, scope, expires_at, code_challenge, code_challenge_method, created, resource
              FROM oauth2_authorization_codes WHERE code = ?",
             code
         )
@@ -217,6 +302,7 @@ impl LoadStorePeered for AuthorizationCode {
             code_challenge: row.code_challenge,
             code_challenge_method: row.code_challenge_method,
             created: row.created.try_into()?,
+            resource: row.resource,
         })
     }
 
@@ -240,21 +326,20 @@ pub struct AccessToken {
     pub scope: String,
     pub expires_at: TimeString,
     pub created: TimeString,
+    /// The URL of the resource it may be used at (RFC 8707); `None` for the
+    /// provider's own endpoints.
+    pub resource: Option<String>,
 }
 
 impl AccessToken {
     /// Create a new access token
-    pub fn new(client_id: String, user_id: String, scope: String) -> Self {
-        use rand::Rng;
-
-        // Generate random token
-        let token = {
-            use base64::engine::Engine;
-            use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-            let mut rng = rand::thread_rng();
-            let bytes: Vec<u8> = (0..32).map(|_| rng.r#gen::<u8>()).collect();
-            URL_SAFE_NO_PAD.encode(&bytes)
-        };
+    pub fn new(
+        client_id: String,
+        user_id: String,
+        scope: String,
+        resource: Option<String>,
+    ) -> Self {
+        let token = random_token();
 
         let created = TimeString::now();
         let expires_at = {
@@ -271,6 +356,7 @@ impl AccessToken {
             scope,
             expires_at,
             created,
+            resource,
         }
     }
 
@@ -293,14 +379,15 @@ impl LoadStorePeered for AccessToken {
         let created_str = self.created.to_string();
 
         sqlx::query!(
-            "INSERT OR REPLACE INTO oauth2_access_tokens (token, client_id, user_id, scope, expires_at, created)
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO oauth2_access_tokens (token, client_id, user_id, scope, expires_at, created, resource)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
             self.token,
             self.client_id,
             self.user_id,
             self.scope,
             expires_str,
-            created_str
+            created_str,
+            self.resource,
         )
         .execute(db())
         .await?;
@@ -310,7 +397,7 @@ impl LoadStorePeered for AccessToken {
 
     async fn read_from_database(token: Self::DatabaseKey) -> Result<Self, Error> {
         let row = sqlx::query!(
-            "SELECT token, client_id, user_id, scope, expires_at, created
+            "SELECT token, client_id, user_id, scope, expires_at, created, resource
              FROM oauth2_access_tokens WHERE token = ?",
             token
         )
@@ -324,6 +411,7 @@ impl LoadStorePeered for AccessToken {
             scope: row.scope,
             expires_at: row.expires_at.try_into()?,
             created: row.created.try_into()?,
+            resource: row.resource,
         })
     }
 
@@ -345,21 +433,14 @@ pub struct RefreshToken {
     pub scope: String,
     pub expires_at: TimeString,
     pub created: TimeString,
+    /// The resource the access tokens it brings may be used at.
+    pub resource: Option<String>,
 }
 
 impl RefreshToken {
-    /// Create a new refresh token
-    pub fn new(access_token: String, client_id: String, user_id: String, scope: String) -> Self {
-        use rand::Rng;
-
-        // Generate random token
-        let token = {
-            use base64::engine::Engine;
-            use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-            let mut rng = rand::thread_rng();
-            let bytes: Vec<u8> = (0..32).map(|_| rng.r#gen::<u8>()).collect();
-            URL_SAFE_NO_PAD.encode(&bytes)
-        };
+    /// Create a new refresh token, for the same grant as `access_token`.
+    pub fn new(access_token: &AccessToken) -> Self {
+        let token = random_token();
 
         let created = TimeString::now();
         let expires_at = {
@@ -371,12 +452,13 @@ impl RefreshToken {
 
         Self {
             token,
-            access_token,
-            client_id,
-            user_id,
-            scope,
+            access_token: access_token.token.clone(),
+            client_id: access_token.client_id.clone(),
+            user_id: access_token.user_id.clone(),
+            scope: access_token.scope.clone(),
             expires_at,
             created,
+            resource: access_token.resource.clone(),
         }
     }
 
@@ -399,15 +481,16 @@ impl LoadStorePeered for RefreshToken {
         let created_str = self.created.to_string();
 
         sqlx::query!(
-            "INSERT OR REPLACE INTO oauth2_refresh_tokens (token, access_token, client_id, user_id, scope, expires_at, created)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO oauth2_refresh_tokens (token, access_token, client_id, user_id, scope, expires_at, created, resource)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             self.token,
             self.access_token,
             self.client_id,
             self.user_id,
             self.scope,
             expires_str,
-            created_str
+            created_str,
+            self.resource,
         )
         .execute(db())
         .await?;
@@ -417,7 +500,7 @@ impl LoadStorePeered for RefreshToken {
 
     async fn read_from_database(token: Self::DatabaseKey) -> Result<Self, Error> {
         let row = sqlx::query!(
-            "SELECT token, access_token, client_id, user_id, scope, expires_at, created
+            "SELECT token, access_token, client_id, user_id, scope, expires_at, created, resource
              FROM oauth2_refresh_tokens WHERE token = ?",
             token
         )
@@ -432,6 +515,7 @@ impl LoadStorePeered for RefreshToken {
             scope: row.scope,
             expires_at: row.expires_at.try_into()?,
             created: row.created.try_into()?,
+            resource: row.resource,
         })
     }
 

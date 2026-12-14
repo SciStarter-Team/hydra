@@ -8,9 +8,11 @@ pub mod badges;
 pub mod choice_lists;
 pub mod communities;
 pub mod content;
+pub mod content_editors;
 pub mod dashboard;
 pub mod dashboard_settings;
 pub mod email;
+pub mod engine_room;
 pub mod entities;
 pub mod events;
 pub mod exchanges;
@@ -21,6 +23,7 @@ pub mod libraries;
 pub mod mcp_tokens;
 pub mod messages;
 pub mod news;
+#[cfg(feature = "page-builder")]
 pub mod pagebuilder;
 pub mod projects;
 pub mod schedules;
@@ -53,7 +56,7 @@ use sailfish::TemplateOnce;
 use serde::Deserialize;
 
 pub fn routes() -> impl Endpoint {
-    Route::new()
+    let routes = Route::new()
         // Dashboard and help
         .nest("/", dashboard::routes())
         // Home Page / Dashboard settings
@@ -83,7 +86,6 @@ pub fn routes() -> impl Endpoint {
         // Entities
         .nest("/entities", entities::routes())
         // Content management
-        .nest("/wysiwyg", content::wysiwyg_routes())
         .nest("/pagecontent", content::pagecontent_routes())
         .at("/clear-modal", post(content::clear_modal))
         // Schedules
@@ -100,6 +102,8 @@ pub fn routes() -> impl Endpoint {
         .nest("/email", email::routes())
         .nest("/email/address-sets", sets::address_sets_routes())
         .nest("/email/user-sets", sets::user_sets_routes())
+        // Who may edit pages through an AI assistant
+        .nest("/content-editors", content_editors::routes())
         // Integrations
         .nest("/exchanges", exchanges::routes())
         .nest("/oauth2-clients", integrations::oauth2_routes())
@@ -115,9 +119,6 @@ pub fn routes() -> impl Endpoint {
         .nest("/zooniverse-projects", zooniverse_projects::routes())
         // Archive
         .nest("/archive", archive::routes())
-        // Page Builder
-        .nest("/engine-room", pagebuilder::engine_room_routes())
-        .nest("/component-pages", pagebuilder::pages_routes())
         // MCP content-management tokens (shown under Engine Room in the sidebar)
         .nest("/mcp-tokens", mcp_tokens::routes())
         // Training-page text content (shown under Engine Room in the sidebar)
@@ -134,7 +135,17 @@ pub fn routes() -> impl Endpoint {
         .at("/api/recipient-remove", post(api_recipient_remove))
         // Autocomplete
         .nest("/autocomplete", autocomplete::routes())
-        .with(StaffOnly)
+        // Operations staff run by hand
+        .nest("/engine-room", engine_room::routes());
+
+    // The page builder and the Simple page editor, retired in favour of the
+    // content editors' MCP (crate::editor).
+    #[cfg(feature = "page-builder")]
+    let routes = routes
+        .nest("/component-pages", pagebuilder::pages_routes())
+        .nest("/wysiwyg", content::wysiwyg_routes());
+
+    routes.with(StaffOnly)
 }
 
 // ============================================================================

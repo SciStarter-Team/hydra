@@ -59,7 +59,7 @@ struct OrreryTemplate {
 
 /// Copy orrery's message templates, until hydra keeps its own.
 pub async fn synchronize() {
-    if !CopyKeeper::NOW.orrery_keeps_copies() {
+    if !CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 

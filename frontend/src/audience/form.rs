@@ -12,6 +12,10 @@
 //! them back from the bands ([`AgeBands::reach`]). Specific audiences chosen
 //! for one then made open to everyone are dropped, and so is what was said
 //! about them.
+//!
+//! An event isn't asked its ages ([`ages_asked`]): open to everyone, it
+//! saves all of them, as one asked would, and for specific audiences it
+//! keeps those it was saved with.
 
 use std::collections::BTreeSet;
 
@@ -20,8 +24,8 @@ use sailfish::TemplateOnce;
 
 use super::{
     AgeBands, AudienceGroups, AudienceKind, DETAILS_HINT, DETAILS_LABEL, DETAILS_LIMIT,
-    OTHER_MISSING, Reach, SavedAudience, ages_legend, ages_missing, audience_missing,
-    audience_undescribed,
+    OTHER_MISSING, Reach, SavedAudience, ages_asked, ages_legend, ages_missing, audience_missing,
+    audience_undescribed, details_help,
 };
 use crate::{
     choice::{ChoiceList, ChoiceLists},
@@ -133,18 +137,19 @@ pub struct AudienceAnswers {
 }
 
 impl AudienceAnswers {
-    /// As `audience` was saved. Who and the ages are asked only for
-    /// specific audiences, so one saved open to everyone but with more about
-    /// who it's for, or for fewer than all ages, is told back as for
+    /// As `audience`, one of `of`'s, was saved. Who and the ages are asked
+    /// only for specific audiences, so one saved open to everyone but with
+    /// more about who it's for, or, where its ages are asked
+    /// ([`ages_asked`]), for fewer than all ages, is told back as for
     /// specific audiences, rather than have an edit drop or widen them
-    /// unseen; one saved open to everyone without ages is for all ages. One
+    /// unseen; one saved open to everyone otherwise is for all ages. One
     /// saved for specific audiences without ages is asked them one by one,
     /// none chosen.
-    pub fn saved(audience: &SavedAudience, bands: &AgeBands) -> AudienceAnswers {
+    pub fn saved(of: Described, audience: &SavedAudience, bands: &AgeBands) -> AudienceAnswers {
         let mut reach = bands.reach(&audience.ages);
         let mut specific = audience.specific || !audience.details.trim().is_empty();
         if !specific {
-            if audience.ages.is_empty() {
+            if audience.ages.is_empty() || !ages_asked(of) {
                 reach = Reach::All;
             } else if reach != Reach::All {
                 specific = true;
@@ -196,16 +201,23 @@ impl AudienceAnswers {
         if self.specific { &self.groups } else { &[] }
     }
 
-    /// What it saves, with `choices` the lists it picks from and `kept` the
-    /// audiences it was saved with: only bands, only audiences offered to it
-    /// ([`AudienceGroups::offered`]), and more about who it's for only for
-    /// specific audiences. While the audiences aren't
-    /// offered ([`AudienceChoices::offer_groups`]), it keeps those it was
-    /// saved with, unless it's now open to everyone.
-    pub fn saves(&self, choices: &AudienceChoices, kept: &BTreeSet<String>) -> SavedAudience {
+    /// What one of `of`'s saves, with `choices` the lists it picks from and
+    /// `kept` what it was saved with (nothing, for a new one): only bands,
+    /// only audiences offered to it ([`AudienceGroups::offered`]), and more
+    /// about who it's for only for specific audiences. While the audiences
+    /// aren't offered ([`AudienceChoices::offer_groups`]), it keeps those it
+    /// was saved with, unless it's now open to everyone; so it does the
+    /// ages, while they aren't asked ([`ages_asked`]), unless it's now open
+    /// to everyone, which is for all of them.
+    pub fn saves(
+        &self,
+        of: Described,
+        choices: &AudienceChoices,
+        kept: &SavedAudience,
+    ) -> SavedAudience {
         let groups = if !choices.offer_groups {
             if self.specific {
-                kept.clone()
+                kept.groups.clone()
             } else {
                 BTreeSet::new()
             }
@@ -216,19 +228,23 @@ impl AudienceAnswers {
                     choices
                         .groups
                         .get(slug)
-                        .is_some_and(|group| group.offered_to(kept))
+                        .is_some_and(|group| group.offered_to(&kept.groups))
                 })
                 .cloned()
                 .collect()
         };
+        let ages = if ages_asked(of) || !self.specific {
+            self.bands(&choices.bands)
+                .into_iter()
+                .filter(|slug| choices.bands.get(slug).is_some())
+                .collect()
+        } else {
+            kept.ages.clone()
+        };
         SavedAudience {
             specific: self.specific,
             groups,
-            ages: self
-                .bands(&choices.bands)
-                .into_iter()
-                .filter(|slug| choices.bands.get(slug).is_some())
-                .collect(),
+            ages,
             details: if self.specific {
                 self.details.trim().to_string()
             } else {
@@ -239,10 +255,12 @@ impl AudienceAnswers {
 
     /// What's wrong with the answers for `of`, as `errors` tells it: no age
     /// groups chosen one by one (unless it was saved without ages, and
-    /// still is); specific audiences at all ages not described (while the
-    /// audiences aren't offered, [`AudienceChoices::offer_groups`], ages
-    /// narrowed say who it's for), or neither chosen nor described, or "Other" not described; or more about who it's for
-    /// than [`DETAILS_LIMIT`], which is asked only for specific audiences.
+    /// still is), where they're asked ([`ages_asked`]); specific audiences
+    /// at all ages not described (while the audiences aren't offered,
+    /// [`AudienceChoices::offer_groups`], ages asked and narrowed say who
+    /// it's for), or neither chosen nor described, or "Other" not
+    /// described; or more about who it's for than [`DETAILS_LIMIT`], which
+    /// is asked only for specific audiences.
     pub fn check(
         &self,
         errors: &mut FormErrors,
@@ -251,7 +269,8 @@ impl AudienceAnswers {
         saved: Option<&AudienceAnswers>,
     ) {
         let saved_without_ages = saved.is_some_and(|saved| saved.bands(&choices.bands).is_empty());
-        if self.bands(&choices.bands).is_empty() && !saved_without_ages {
+        let asked = ages_asked(of);
+        if asked && self.bands(&choices.bands).is_empty() && !saved_without_ages {
             errors.require(AGES_FIELD, ages_missing(of));
         }
 
@@ -270,7 +289,7 @@ impl AudienceAnswers {
         } else if details.is_empty() {
             let groups = self.groups_saved();
             let ages = self.bands(&choices.bands);
-            let narrowed = !ages.is_empty() && ages != choices.bands.all();
+            let narrowed = asked && !ages.is_empty() && ages != choices.bands.all();
             if !choices.offer_groups {
                 if !narrowed {
                     errors.require(DETAILS_FIELD, audience_undescribed(of));
@@ -299,6 +318,12 @@ pub struct Offered<'a> {
 #[template(path = "site/audience_question.stpl.html")]
 pub struct AudienceQuestion<'a> {
     specific: bool,
+
+    /// Whether the ages are asked ([`ages_asked`]).
+    ages_asked: bool,
+
+    /// The help under more about who it's for ([`details_help`]).
+    details_help: &'static str,
 
     /// The audiences offered, under the kinds they are.
     groups: Vec<(&'static str, Vec<Offered<'a>>)>,
@@ -374,6 +399,8 @@ impl<'a> AudienceQuestion<'a> {
 
         AudienceQuestion {
             specific: answers.specific,
+            ages_asked: ages_asked(of),
+            details_help: details_help(of),
             groups,
             ages_legend: ages_legend(of),
             reaches: reaches_offered(of, saved),
@@ -421,13 +448,22 @@ mod tests {
         }
     }
 
-    /// The problems with `answers`, by field, for an event.
+    /// The problems with `answers`, by field, for a project, whose ages are
+    /// asked.
     fn problems(
         answers: &AudienceAnswers,
         saved: Option<&AudienceAnswers>,
     ) -> Vec<(String, String)> {
+        problems_of(Described::Project, answers, saved)
+    }
+
+    fn problems_of(
+        of: Described,
+        answers: &AudienceAnswers,
+        saved: Option<&AudienceAnswers>,
+    ) -> Vec<(String, String)> {
         let mut errors = FormErrors::new();
-        answers.check(&mut errors, Described::Event, &choices(), saved);
+        answers.check(&mut errors, of, &choices(), saved);
         errors
             .iter()
             .map(|error| {
@@ -437,8 +473,17 @@ mod tests {
             .collect()
     }
 
+    /// What a new project's `answers` save.
     fn saves(answers: &AudienceAnswers) -> SavedAudience {
-        answers.saves(&choices(), &BTreeSet::new())
+        answers.saves(Described::Project, &choices(), &SavedAudience::default())
+    }
+
+    /// What it saves, saved with `groups`.
+    fn kept(groups: BTreeSet<String>) -> SavedAudience {
+        SavedAudience {
+            groups,
+            ..SavedAudience::default()
+        }
     }
 
     fn set(slugs: &[&str]) -> BTreeSet<String> {
@@ -468,7 +513,7 @@ mod tests {
             AudienceAnswers::submitted("limited", vec![], "chosen", vec![], "Teachers".into());
         check!(
             problems(&answers, None)
-                == vec![(AGES_FIELD.into(), ages_missing(Described::Event).into())]
+                == vec![(AGES_FIELD.into(), ages_missing(Described::Project).into())]
         );
 
         let saved_without = AudienceAnswers {
@@ -496,7 +541,7 @@ mod tests {
             problems(&nothing, None)
                 == vec![(
                     DETAILS_FIELD.into(),
-                    audience_missing(Described::Event).into()
+                    audience_missing(Described::Project).into()
                 )]
         );
 
@@ -554,7 +599,12 @@ mod tests {
         // Ages narrowed say who it's for.
         let teens = AudienceAnswers::submitted("limited", vec![], "13", vec![], "".into());
         check!(problems(&teens).is_empty());
-        check!(teens.saves(&choices, &BTreeSet::new()).details.is_empty());
+        check!(
+            teens
+                .saves(Described::Project, &choices, &SavedAudience::default())
+                .details
+                .is_empty()
+        );
         let everyone = AudienceAnswers::submitted("everyone", vec![], "all", vec![], "".into());
         check!(problems(&everyone).is_empty());
     }
@@ -570,9 +620,19 @@ mod tests {
             vec![],
             "Scouts".into(),
         );
-        check!(specific.saves(&choices, &saved).groups == saved);
+        check!(
+            specific
+                .saves(Described::Project, &choices, &kept(saved.clone()))
+                .groups
+                == saved
+        );
         let everyone = AudienceAnswers::submitted("everyone", vec![], "all", vec![], "".into());
-        check!(everyone.saves(&choices, &saved).groups.is_empty());
+        check!(
+            everyone
+                .saves(Described::Project, &choices, &kept(saved.clone()))
+                .groups
+                .is_empty()
+        );
 
         let html = AudienceQuestion::of(
             Described::Event,
@@ -620,8 +680,18 @@ mod tests {
             vec![],
             "".into(),
         );
-        check!(answers.saves(&choices, &BTreeSet::new()).groups.is_empty());
-        check!(answers.saves(&choices, &set(&["osher"])).groups == set(&["osher"]));
+        check!(
+            answers
+                .saves(Described::Project, &choices, &SavedAudience::default())
+                .groups
+                .is_empty()
+        );
+        check!(
+            answers
+                .saves(Described::Project, &choices, &kept(set(&["osher"])))
+                .groups
+                == set(&["osher"])
+        );
     }
 
     #[test]
@@ -645,7 +715,7 @@ mod tests {
             details: "Teachers".into(),
             ..SavedAudience::default()
         };
-        let answers = AudienceAnswers::saved(&noted, &bands());
+        let answers = AudienceAnswers::saved(Described::Project, &noted, &bands());
         check!(answers.specific);
         check!(answers.reach == Reach::From(18));
         check!(answers.details == "Teachers");
@@ -655,7 +725,7 @@ mod tests {
             ages: bands().all().into_iter().collect(),
             ..noted
         };
-        check!(!AudienceAnswers::saved(&blank, &bands()).specific);
+        check!(!AudienceAnswers::saved(Described::Project, &blank, &bands()).specific);
     }
 
     #[test]
@@ -672,7 +742,7 @@ mod tests {
             ]),
             details: "Current members only.".into(),
         };
-        let answers = AudienceAnswers::saved(&audience, &bands());
+        let answers = AudienceAnswers::saved(Described::Project, &audience, &bands());
         check!(answers.reach == Reach::From(13));
         check!(answers.groups == slugs(&["girl-scouts"]));
         check!(answers.bands(&bands()) == bands().from(13));
@@ -720,7 +790,7 @@ mod tests {
             ages: bands().from(18).into_iter().collect(),
             ..SavedAudience::default()
         };
-        let answers = AudienceAnswers::saved(&adults, &bands());
+        let answers = AudienceAnswers::saved(Described::Project, &adults, &bands());
         check!(answers.specific);
         check!(answers.reach == Reach::From(18));
 
@@ -728,7 +798,7 @@ mod tests {
             ages: BTreeSet::new(),
             ..adults
         };
-        let answers = AudienceAnswers::saved(&unsaid, &bands());
+        let answers = AudienceAnswers::saved(Described::Project, &unsaid, &bands());
         check!(!answers.specific);
         check!(answers.reach == Reach::All);
     }
@@ -758,11 +828,67 @@ mod tests {
                 .render_once()
                 .unwrap()
         };
+        // An event's aren't asked at all.
         let event = question(Described::Event);
-        check!(event.contains(r#"<div class="field-group audience-ages" data-when="limited">"#));
-        check!(!event.contains(r#"<option value="chosen""#));
+        check!(!event.contains("audience-ages"));
+        check!(!event.contains(r#"name="ages""#));
+        check!(!event.contains(r#"name="audience[]""#));
+        check!(event.contains(r#"<div class="field-group" data-when="limited">"#));
         let project = question(Described::Project);
         check!(project.contains(r#"<div class="field-group audience-ages" data-when="limited">"#));
         check!(project.contains(r#"<option value="chosen""#));
+    }
+
+    #[test]
+    fn an_events_ages_are_neither_asked_nor_saved_unless_its_open_to_everyone() {
+        let saved = SavedAudience {
+            specific: true,
+            ages: bands().from(18).into_iter().collect(),
+            details: "Teachers".into(),
+            ..SavedAudience::default()
+        };
+
+        // For a specific audience, it's asked no ages, and those it has are
+        // kept as they are.
+        let teachers = AudienceAnswers::submitted("limited", vec![], "", vec![], "Teachers".into());
+        check!(problems_of(Described::Event, &teachers, None).is_empty());
+        check!(teachers.saves(Described::Event, &choices(), &saved).ages == saved.ages);
+        check!(
+            teachers
+                .saves(Described::Event, &choices(), &SavedAudience::default())
+                .ages
+                .is_empty()
+        );
+
+        // Its ages don't say who it's for, since they aren't asked.
+        let nobody = AudienceAnswers::submitted("limited", vec![], "", vec![], "".into());
+        let mut errors = FormErrors::new();
+        nobody.check(&mut errors, Described::Event, &dormant(), None);
+        check!(
+            errors
+                .iter()
+                .map(|error| error.message.to_string())
+                .collect::<Vec<_>>()
+                == vec![audience_undescribed(Described::Event).to_string()]
+        );
+
+        // Open to everyone, it's for every age.
+        let everyone = AudienceAnswers::submitted("everyone", vec![], "", vec![], "".into());
+        check!(
+            everyone.saves(Described::Event, &choices(), &saved).ages
+                == bands().all().into_iter().collect()
+        );
+    }
+
+    #[test]
+    fn an_event_saved_open_to_everyone_for_fewer_ages_is_still_open_to_everyone() {
+        let adults = SavedAudience {
+            specific: false,
+            ages: bands().from(18).into_iter().collect(),
+            ..SavedAudience::default()
+        };
+        let answers = AudienceAnswers::saved(Described::Event, &adults, &bands());
+        check!(!answers.specific);
+        check!(answers.reach == Reach::All);
     }
 }

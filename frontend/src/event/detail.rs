@@ -17,6 +17,7 @@ use super::{
     zone::EventVenue,
 };
 use crate::{
+    admin_area::StandsFor,
     audience::Who,
     choice::{ChoiceList, ChoiceValue},
     component::{
@@ -24,11 +25,13 @@ use crate::{
             PublishStatus,
             address::Address,
             events::{self, ListedEvent, Naming},
+            linked::Related,
             parent::Parent,
         },
         line_icon::LineIcon,
     },
     project::location::LocationMode,
+    rewrite::Described,
     search::link::FinderLink,
     share::Handles,
 };
@@ -80,6 +83,14 @@ pub enum Place {
     Area {
         label: String,
         coverage: Option<String>,
+
+        /// What the organizer gave of an address (a town, a state), which
+        /// an area's page doesn't show; each part empty when not given.
+        address: Address,
+
+        /// The states or countries the area stands for: one, several for
+        /// an area across borders, or none.
+        stands_for: Vec<StandsFor>,
     },
 
     /// At an address.
@@ -166,6 +177,10 @@ pub struct StoredPlace<'a> {
 
     /// Its regions as GeoJSON, when it has any.
     pub coverage: Option<String>,
+
+    /// The states or countries its area stands for; a card gives no
+    /// address, so it reads none.
+    pub stands_for: Vec<StandsFor>,
 }
 
 impl Place {
@@ -195,6 +210,15 @@ impl Place {
                     &street,
                 ),
                 coverage: stored.coverage,
+                address: Address {
+                    name: String::new(),
+                    street,
+                    city,
+                    state,
+                    zip: trimmed(stored.zip),
+                    country,
+                },
+                stands_for: stored.stands_for,
             },
             Some(LocationMode::InPerson) => Place::Venue {
                 address: Address {
@@ -280,24 +304,14 @@ impl Action {
     }
 }
 
-/// The side a project people take part in an event through is shown at, in
-/// CSS pixels: the event page's square picture of it.
-const PROJECT_PICTURE: u32 = 64;
-
 /// A project people take part in an event through, as the event's page
-/// links it: a row with its picture, name and goal.
+/// links it, by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedProject {
     pub name: String,
 
     /// The address of its page.
     pub path: String,
-
-    /// Its picture, sized for the row, when it has one.
-    pub picture: Option<String>,
-
-    /// What it sets out to do.
-    pub goal: String,
 }
 
 impl LinkedProject {
@@ -305,7 +319,7 @@ impl LinkedProject {
     /// the order they were picked.
     pub async fn of_event(event_id: &str) -> Result<Vec<LinkedProject>, Error> {
         let rows = sqlx::query!(
-            r#"SELECT p.name, e.slug AS "slug!", p.image, p.goal
+            r#"SELECT p.name, e.slug AS "slug!"
                FROM event_projects ep
                JOIN projects p ON p.project_id = ep.project_id
                JOIN entities e ON e.kind = 'Project' AND e.target = p.project_id
@@ -315,29 +329,13 @@ impl LinkedProject {
         )
         .fetch_all(db())
         .await?;
-        let mut linked = Vec::with_capacity(rows.len());
-        for row in rows {
-            let image = row.image.trim();
-            // Twice the size shown, to stay sharp on dense screens.
-            let picture = match image.is_empty() {
-                true => None,
-                false => Some(
-                    crate::thumbnail::thumbnail_url(
-                        image,
-                        2 * PROJECT_PICTURE,
-                        2 * PROJECT_PICTURE,
-                    )
-                    .await,
-                ),
-            };
-            linked.push(LinkedProject {
+        Ok(rows
+            .into_iter()
+            .map(|row| LinkedProject {
                 name: row.name,
                 path: crate::project::detail::path(&row.slug),
-                picture,
-                goal: row.goal.trim().to_owned(),
-            });
-        }
-        Ok(linked)
+            })
+            .collect())
     }
 }
 
@@ -396,15 +394,15 @@ pub struct EventDetail {
     /// The tags the viewer is shown, in the order they were given.
     pub tags: Vec<String>,
 
-    /// The larger event it's part of, while that one is published, which
-    /// its page names over its name.
+    /// The larger event it's part of, while that one is published.
     pub part_of: Option<Parent>,
 
     /// The published projects people take part in it through, in the order
     /// they were picked.
     pub projects: Vec<LinkedProject>,
 
-    /// The published events part of it, as its page lists them.
+    /// The published events part of it; its page relates those that aren't
+    /// over.
     pub parts: Vec<ListedEvent>,
 
     /// The label and address of what came of it, which staff add after it.
@@ -421,6 +419,12 @@ pub struct EventDetail {
 }
 
 impl EventDetail {
+    /// The projects and events related to it at `now`, which its page and
+    /// its Markdown list.
+    pub fn related(&self, now: Timestamp) -> Related {
+        Related::of_event(&self.projects, self.part_of.as_ref(), &self.parts, now)
+    }
+
     /// How people attend it, which its page says over its name.
     pub fn attendance(&self) -> Option<Attendance> {
         Attendance::of(&self.place)
@@ -500,14 +504,28 @@ impl EventDetail {
             picks(ChoiceList::EventVenue, &id),
             picks(ChoiceList::EventProgram, &id),
             picks(ChoiceList::Topic, &id),
-            Who::read(&id, row.specific_audience, &row.limited_to),
+            Who::read(
+                Described::Event,
+                &id,
+                row.specific_audience,
+                &row.limited_to
+            ),
             crate::component::detail_page::last_updated(event_id, &row.created),
         )?;
 
-        let (part_of, projects, parts) = tokio::try_join!(
+        let in_area = LocationMode::of_event(&row.location_type, row.entirely_online)
+            == Some(LocationMode::Region);
+        let (part_of, projects, parts, stands_for) = tokio::try_join!(
             Parent::of_stored(row.part_of.as_deref()),
             LinkedProject::of_event(&id),
             events::naming(event_id, Naming::PartOf),
+            async {
+                if in_area {
+                    StandsFor::of_event(&id).await
+                } else {
+                    Ok(Vec::new())
+                }
+            },
         )?;
 
         let zone = EventVenue {
@@ -536,6 +554,7 @@ impl EventDetail {
             latitude: row.latitude,
             longitude: row.longitude,
             coverage: row.region_geojson.flatten(),
+            stands_for,
         });
 
         let location_note = match &place {
@@ -738,6 +757,8 @@ pub(crate) mod tests {
         let area = Place::Area {
             label: "Long Island".into(),
             coverage: None,
+            address: Address::default(),
+            stands_for: Vec::new(),
         };
         let attending = |place: &Place| Attendance::of(place).map(Attendance::label);
         check!(attending(&Place::Unstated) == None);
@@ -921,6 +942,8 @@ pub(crate) mod tests {
         event.place = Place::Area {
             label: "Along the Sound shoreline".into(),
             coverage: None,
+            address: Address::default(),
+            stands_for: Vec::new(),
         };
         event.location_note = "Along the Sound shoreline".into();
         check!(event.separate_location_note() == "");
@@ -928,6 +951,8 @@ pub(crate) mod tests {
         event.place = Place::Area {
             label: "Suffolk County".into(),
             coverage: None,
+            address: Address::default(),
+            stands_for: Vec::new(),
         };
         check!(event.separate_location_note() == "Along the Sound shoreline");
 

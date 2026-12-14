@@ -2,18 +2,24 @@
 <%# The projects or events a field links to (`RelatedPicker`,
     src/add/related.rs): those picked, each removable, over the search that
     adds them (`related_search`, by `kind`), a combobox whose options the
-    search sends (js/combobox.js, js/related-picker.js). Those picked, and
+    search sends (js/combobox.js, js/related-picker.js), which says so where
+    they would be when it finds nothing. Those picked, and
     the one being edited, aren't offered. Each picked one carries its id and
     its name, which the form shows again if a submission is refused; a new
-    one is copied from the blank one in the picker's template. %>
+    one is copied from the blank one in the picker's template. Once a field
+    that holds several has one, the search is put away behind "+ Add
+    another" (`data-collapsed`), and the field's label stands over what's
+    picked in its place. %>
 <% let name = self.list.name(); let results_id = self.list.results_id(); let help_id = self.list.help_id(); let problem = self.errors.described_by(name); %>
-<div class="related-picker field-group" data-related="<%= name %>"<% if self.list.single() { %> data-single<% } %> data-problem-holder>
+<div class="related-picker field-group" data-related="<%= name %>"<% if self.list.single() { %> data-single<% } %><% if !self.list.single() && !self.picked.is_empty() { %> data-collapsed<% } %> data-problem-holder>
+  <p class="related-picked-title" aria-hidden="true"><%= self.label %></p>
   <ul class="related-picked" aria-label="<%= self.label %>" data-related-picked<% if self.picked.is_empty() { %> hidden<% } %>>
     <% for (i, item) in self.picked.iter().enumerate() { %>
-    <%+ RelatedItem { prefix: self.list.prefix(i), id: &item.id, name: &item.name } %>
+    <%+ RelatedItem { prefix: self.list.prefix(i), id: &item.id, name: &item.name, finds: self.finds } %>
     <% } %>
   </ul>
-  <template data-related-template><%+ RelatedItem { prefix: String::new(), id: "", name: "" } %></template>
+  <template data-related-template><%+ RelatedItem { prefix: String::new(), id: "", name: "", finds: self.finds } %></template>
+  <% if !self.list.single() { %><button type="button" class="link-btn related-more" data-related-more><%= self.finds.add_another() %></button><% } %>
   <div class="place-search" data-combobox>
     <div class="pill-field">
       <label class="pill-body">
@@ -21,12 +27,13 @@
         <%# No part of the form (`form=""`), which would send each picker's;
             the field's problems are told under it all the same
             (`data-problem-for`, js/detail-form.js). %>
-        <input type="search" name="q" form="" placeholder="Search by name" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="<%= &results_id %>" aria-expanded="false" aria-describedby="<% if let Some(problem) = &problem { %><%= problem %> <% } %><%= &help_id %>"<% if problem.is_some() { %> aria-invalid="true"<% } %> data-problem-for="<%= name %>" data-combobox-query data-related-query
+        <input type="search" name="q" form="" placeholder="<%= self.finds.placeholder() %>" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="<%= &results_id %>" aria-expanded="false" aria-describedby="<% if let Some(problem) = &problem { %><%= problem %> <% } %><%= &help_id %>"<% if problem.is_some() { %> aria-invalid="true"<% } %> data-problem-for="<%= name %>" data-combobox-query data-related-query
           hx-get="<%= SEARCH_PATH %>?kind=<%= self.finds.key() %>&amp;picker=<%= name %>&amp;not=<%= self.not %>" hx-include="previous [data-related-picked]" hx-trigger="input changed delay:250ms, search"
           hx-target="#<%= &results_id %>" hx-swap="innerHTML">
       </label>
     </div>
     <ul id="<%= &results_id %>" class="place-search-results" role="listbox" aria-label="<%= self.label %>" data-combobox-options></ul>
+    <%+ crate::add::related::RelatedNothing { picker: self.list, finds: self.finds, shown: false, oob: false } %>
     <span id="<%= self.list.status_id() %>" class="sr-only" aria-live="polite" data-related-status></span>
   </div>
   <%+ FieldProblems::under(self.errors, name) %>

@@ -247,7 +247,9 @@ fn text<'a>(result: &'a Value, key: &str) -> &'a str {
 /// a place standing for its address) is offered by its street address; a
 /// locality files its name under the part of an address it names. A place
 /// with nothing to show can't be told apart from anything, and isn't
-/// offered.
+/// offered; nor is a locality with no city, bigger than one (a county, a
+/// state, a country), which is no one place to go: an address needs its
+/// street or its city.
 fn place(result: &Value, categories: Vec<&str>, as_address: bool) -> Option<PlaceSuggestion> {
     let longitude = result["lon"].as_f64()?;
     let latitude = result["lat"].as_f64()?;
@@ -307,6 +309,9 @@ fn place(result: &Value, categories: Vec<&str>, as_address: bool) -> Option<Plac
                     found.location_name = name.to_string();
                 }
             }
+        }
+        if found.city.is_empty() {
+            return None;
         }
         let kind = match result_type {
             "city" => "City",
@@ -537,6 +542,24 @@ mod tests {
         }]}));
         check!(s.kind == "Postal code");
         check!(place.zip == "85281");
+    }
+
+    #[test]
+    fn a_region_bigger_than_a_city_isnt_offered() {
+        let beirut = json!({"results": [
+            {"name": "Beirut", "city": "Beirut", "state": "Beirut Governorate", "country": "Lebanon",
+             "lon": 35.5, "lat": 33.89, "result_type": "city",
+             "address_line1": "Beirut", "address_line2": "Beirut, Beirut Governorate, Lebanon"},
+            {"name": "Beirut Governorate", "state": "Beirut Governorate", "country": "Lebanon",
+             "lon": 35.5, "lat": 33.88, "result_type": "state",
+             "address_line1": "Beirut Governorate", "address_line2": "Lebanon"},
+            {"name": "Lebanon", "country": "Lebanon", "lon": 35.86, "lat": 33.87,
+             "result_type": "country", "address_line1": "Lebanon", "address_line2": ""},
+        ]});
+        let offered = results(&beirut);
+        check!(offered.len() == 1);
+        check!(offered[0].kind == "City");
+        check!(offered[0].place.city == "Beirut");
     }
 
     #[test]

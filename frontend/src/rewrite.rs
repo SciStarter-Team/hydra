@@ -11,6 +11,7 @@
 //! tell each other what they count ([`Rewrites`]).
 
 use std::{
+    borrow::Cow,
     collections::{BTreeSet, HashMap},
     sync::{LazyLock, Mutex, MutexGuard},
 };
@@ -63,7 +64,7 @@ pub enum Described {
 }
 
 impl Described {
-    fn noun(self) -> &'static str {
+    pub fn noun(self) -> &'static str {
         match self {
             Described::Event => "event",
             Described::Project => "project",
@@ -147,19 +148,25 @@ impl Problem {
     }
 
     /// The problem, in words for the person who asked.
-    pub fn message(self) -> &'static str {
+    pub fn message(self) -> Cow<'static, str> {
         match self {
-            Problem::SignedOut => "Sign in to use this.",
-            Problem::Blank => "Write a description first.",
-            Problem::TooLong => {
-                "This description is too long to rewrite. Shorten it, then try again."
-            }
+            Problem::SignedOut => "Sign in to use this.".into(),
+            Problem::Blank => "Write a description first.".into(),
+            Problem::TooLong => format!(
+                "The writing assistant takes descriptions of up to {} characters. \
+                 Shorten this one, then try again.",
+                crate::number::thousands(LIMIT as i64)
+            )
+            .into(),
             Problem::LinkChanged => {
                 "The rewrite changed a link, so your description was left as it was. Try again."
+                    .into()
             }
-            Problem::AskedEnough => "You’ve used all of today’s rewrites. Try again tomorrow.",
+            Problem::AskedEnough => {
+                "You’ve used all of today’s rewrites. Try again tomorrow.".into()
+            }
             Problem::Unavailable => {
-                "The rewrite isn’t available right now. Your description was left as it was."
+                "The rewrite isn’t available right now. Your description was left as it was.".into()
             }
         }
     }
@@ -405,6 +412,15 @@ mod tests {
     use assert2::check;
 
     use super::*;
+
+    #[test]
+    fn a_description_too_long_is_told_the_limit() {
+        check!(
+            Problem::TooLong.message()
+                == "The writing assistant takes descriptions of up to 8,000 characters. \
+                    Shorten this one, then try again."
+        );
+    }
 
     #[test]
     fn the_offer_names_its_field() {

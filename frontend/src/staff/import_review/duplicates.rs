@@ -146,7 +146,7 @@ pub async fn page() -> Result<Response, Error> {
                 url: row.m_url,
             },
             why: why(row.same_name, row.same_website),
-            kept_by_orrery: CopyKeeper::NOW.orrery_owns(row.orrery_id.map(i64::from)),
+            kept_by_orrery: CopyKeeper::now().orrery_owns(row.orrery_id.map(i64::from)),
         };
 
         match groups.last_mut() {

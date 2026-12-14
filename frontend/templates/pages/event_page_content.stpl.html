@@ -6,7 +6,7 @@
   way to the event form; the page itself isn't edited.
 %>
 <%
-  use crate::component::{coverage_map::CoverageMap, detail_page::link::{Chips, Link}};
+  use crate::component::{coverage_map::CoverageMap, detail_page::{link::{Chips, Link}, linked::RelatedRows}};
 
   let event = &self.event;
   let now = self.now;
@@ -35,9 +35,6 @@
       <% if let Some(attendance) = event.attendance() { %>
       <p class="event__attendance"><%+ attendance.icon().with_class("detail__icon") %><span><%= attendance.label() %></span></p>
       <% } %>
-      <% if let Some(parent) = &event.part_of { %>
-      <p class="detail__part-of">Part of <a href="<%= &parent.path %>"><%= &parent.name %></a></p>
-      <% } %>
       <h1 class="detail__title"><%= &event.name %></h1>
       <% if !event.presenter.is_empty() { %>
       <p class="detail__presenter">Presented by <%= &event.presenter %></p>
@@ -62,7 +59,7 @@
         </ul>
         <% if !later.is_empty() { %>
         <details class="event__later">
-          <summary class="detail__link-action"><span class="event__later-show">Show all <%= listed.len() %> dates</span><span class="event__later-hide">Show fewer dates</span></summary>
+          <summary class="detail__link-action"><span class="event__later-show">Show <%= later.len() %> more <% if later.len() == 1 { %>date<% } else { %>dates<% } %></span><span class="event__later-hide">Show fewer dates</span></summary>
           <ul class="event__sessions">
             <% for session in later.iter() { %>
             <% let first = false; %>
@@ -70,6 +67,16 @@
             <% } %>
           </ul>
         </details>
+        <% } %>
+        <%# The hours every date shares, said once, under the dates, when
+            they're all at the same time on the reader's clocks: the page's
+            script judges that, as it's the reader's clocks they're shown
+            on, and fills this in (js/detail-page.js). %>
+        <% if listed.len() > 1 { %>
+        <div class="detail__fact" hidden data-shared-hours>
+          <%+ crate::component::line_icon::LineIcon::Clock.with_class("detail__icon") %>
+          <span data-shared-hours-text></span>
+        </div>
         <% } %>
         <% } %>
 
@@ -170,32 +177,13 @@
         </section>
         <% } %>
 
-        <%# The projects people take part through, each a row that's one
-            link: its picture, name and goal. %>
-        <% if !event.projects.is_empty() { %>
-        <section class="detail__section">
-          <h2>Take part through</h2>
-          <ul class="detail__link-list">
-            <% for project in &event.projects { %>
-            <li>
-              <a class="detail__link-row event__project" href="<%= &project.path %>">
-                <% if let Some(picture) = &project.picture { %><img class="event__project-picture" src="<%= picture %>" alt="" loading="lazy"><% } else { %><span class="event__project-picture event__project-picture--none"><%+ crate::component::line_icon::LineIcon::Flask.with_class("detail__icon") %></span><% } %>
-                <span class="event__project-text">
-                  <span class="detail__link-row-name"><%= &project.name %></span>
-                  <% if !project.goal.is_empty() { %><span class="event__project-goal"><%= &project.goal %></span><% } %>
-                </span>
-              </a>
-            </li>
-            <% } %>
-          </ul>
-        </section>
-        <% } %>
-
-        <%+ crate::component::detail_page::events::EventList::new("event-parts-title", format!("Events in {}", event.name), &event.parts, now) %>
-
-        <%# In the order the form asks them: the kind of venue with where it's
-            held, then topics, formats and programs. %>
+        <%# What else on SciStarter belongs with it -- the projects people take
+            part through, then the larger event it's part of and the events
+            part of it, those not over -- then, in the order the form asks
+            them, the kind of venue with where it's held, then topics,
+            formats and programs. %>
         <dl class="detail__rows">
+          <%+ RelatedRows { related: &event.related(now) } %>
           <% if !event.venues.is_empty() { %>
           <div><dt><%= crate::choice::ChoiceList::EventVenue.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.venues) } %></dd></div>
           <% } %>

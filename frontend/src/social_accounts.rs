@@ -202,7 +202,8 @@ pub enum Of {
     Project,
 }
 
-/// The accounts' fields, under their own subheading, in either form.
+/// The accounts' fields, under their own heading in the section on helping
+/// people discover the project or event, in either form.
 #[derive(TemplateOnce)]
 #[template(path = "site/social_accounts.stpl.html")]
 pub struct SocialAccounts {
@@ -336,11 +337,14 @@ mod tests {
     }
 
     #[test]
-    fn the_fields_are_under_their_own_subheading() {
+    fn the_fields_are_a_subsection_with_their_own_heading() {
         let html = SocialAccounts::of(Of::Event, Accounts::default(), &FormErrors::new())
             .render_once()
             .unwrap();
-        check!(html.contains(r#"<h3 class="add-subsection-title">Social media</h3>"#));
+        check!(html.contains(
+            r#"<h3 id="add-subsection-social" class="add-subsection-title">Social media</h3>"#
+        ));
+        check!(!html.contains("<section"));
         check!(html.contains("Add your event or organization’s social media accounts"));
         for key in [
             "facebook_page",

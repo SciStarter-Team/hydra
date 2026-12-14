@@ -21,6 +21,7 @@ use crate::{
         repeat::{RepeatFrequency, Repetition},
     },
     project::location::LocationMode,
+    rewrite::Described,
     social_accounts::Accounts,
 };
 
@@ -445,7 +446,11 @@ impl FormValues {
                 .await?
                 .unwrap_or_default(),
             topics: slugs(ChoiceList::Topic),
-            audience: AudienceAnswers::saved(&event.saved_audience(), &AgeBands::load().await?),
+            audience: AudienceAnswers::saved(
+                Described::Event,
+                &event.saved_audience(),
+                &AgeBands::load().await?,
+            ),
             presenter: event.presenter.clone(),
             image: event.image.clone(),
             image_credit: event.image_credit.clone(),

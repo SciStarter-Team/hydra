@@ -288,10 +288,11 @@ async fn process_next_email(ses_client: &SesClient) -> Result<QueueStep, Error> 
             offer_unsubscribe.then_some(unsubscribe_url.as_str()),
         );
 
-        // Everything up to here runs whether or not this build is the
+        // Everything up to here runs whether or not this process is the
         // primary, so that a send exercises the whole path; only handing the
-        // message to SES is withheld, since orrery is sending its own copy.
-        if !common::primary::PRIMARY {
+        // message to SES is withheld: orrery is sending its own copy, or this
+        // is a run outside production.
+        if !common::primary::is_primary() {
             tracing::info!(
                 email = %email_address,
                 subject = %merged_subject,

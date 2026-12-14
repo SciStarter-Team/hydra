@@ -108,7 +108,11 @@ mod tests {
     #[test]
     fn a_value_is_written_into_html_as_text() {
         let template = r#"<p>New: <a href="{{LINK}}">{{PROJECT_NAME}}</a></p><p>{{BODY}}</p>"#;
-        let names = vec!["LINK".to_string(), "PROJECT_NAME".to_string(), "BODY".to_string()];
+        let names = vec![
+            "LINK".to_string(),
+            "PROJECT_NAME".to_string(),
+            "BODY".to_string(),
+        ];
         let values = vec![
             "https://scistarter.org/p?a=1&b=2".to_string(),
             r#"<a href="https://evil.example">Fish</a> & "Chips""#.to_string(),
@@ -128,7 +132,8 @@ mod tests {
     fn a_subject_takes_values_as_they_are() {
         let names = vec!["PROJECT_NAME".to_string()];
         let values = vec!["Fish & Chips".to_string()];
-        let result = merge_template("About {{PROJECT_NAME}}", &names, &values, Merged::Text).unwrap();
+        let result =
+            merge_template("About {{PROJECT_NAME}}", &names, &values, Merged::Text).unwrap();
         assert_eq!(result, "About Fish & Chips");
     }
 

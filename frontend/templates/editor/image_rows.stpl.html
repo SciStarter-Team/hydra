@@ -1,0 +1,10 @@
+<% for problem in &self.problems { %>
+<li class="py-3 text-accent1-dark" role="alert"><%= problem %></li>
+<% } %>
+<% for row in &self.images { %>
+<%+ crate::editor::area::ImageRow { row, problem: None, saved: false, max_text: self.max_text } %>
+<% } %>
+<%# The library is no longer empty. %>
+<% if !self.images.is_empty() { %>
+<p id="editor-images-empty" hx-swap-oob="delete"></p>
+<% } %>

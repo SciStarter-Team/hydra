@@ -804,7 +804,7 @@ pub async fn recipients_since(req: &Request) -> Result<Vec<Ulid>, anyhow::Error>
 /// deleted (rejected), in a personal-forum (DM) topic. Until cutover, a copy
 /// of one of orrery's messages is orrery's to review, and isn't listed.
 pub async fn pending_list(_req: &Request) -> Result<Vec<ReviewMessageRow>> {
-    let orrery_reviews = CopyKeeper::NOW.orrery_keeps_copies();
+    let orrery_reviews = CopyKeeper::now().orrery_keeps_copies();
     let rows = sqlx::query!(
         r#"SELECT p.post_id as "post_id!: String", p.content as "content!: String",
                   p.author_id as "author_id!: String", p.created_at as "created_at!: String",
@@ -861,7 +861,7 @@ pub async fn review_message(req: &Request) -> Result<()> {
     let decision: ReviewMessageDecision = flexbuffers::from_slice(&req.message.payload)?;
     let post_id_str = decision.post_id.to_string();
 
-    if CopyKeeper::NOW.orrery_keeps_copies() {
+    if CopyKeeper::now().orrery_keeps_copies() {
         let copied = sqlx::query_scalar!(
             r#"SELECT 1 AS "copied!: i64" FROM "orrery_messages" WHERE "post_id" = ?"#,
             post_id_str,

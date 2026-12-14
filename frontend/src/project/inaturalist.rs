@@ -8,7 +8,7 @@ use async_nats::service::Request;
 use common::{
     elect,
     message::user::{InatProject, InatProjectMap},
-    primary::PRIMARY,
+    primary::is_primary,
     shared::db,
     ulid::AsUlid,
 };
@@ -244,7 +244,7 @@ async fn derive_link_unboxed(project_id: Ulid) -> Result<(), Error> {
         if inaturalist != project_id && project.part_of != Some(inaturalist.to_string()) {
             store_field(project_id, ProjectFieldValue::PartOf(Some(inaturalist))).await?;
         }
-    } else if !linked && PRIMARY && project_slug(&project.url).is_some() {
+    } else if !linked && is_primary() && project_slug(&project.url).is_some() {
         tokio::spawn(async move {
             if let Err(err) = link(project_id).await {
                 tracing::warn!(
@@ -293,11 +293,11 @@ async fn link(project_id: Ulid) -> Result<(), Error> {
 /// Each day, try again to link every project whose URL is an iNaturalist
 /// project page but which has no iNaturalist project id: those whose lookup
 /// failed when they were saved, and those saved before saving looked them
-/// up. One instance is elected to do it, and only while this build is the
+/// up. One instance is elected to do it, and only while this process is the
 /// primary; until then orrery looks the projects up and its sync brings the
 /// ids here.
 pub async fn link_periodically() {
-    if !PRIMARY {
+    if !is_primary() {
         tracing::info!("iNaturalist linking: orrery is still the primary, so not looking up ids.");
         return;
     }

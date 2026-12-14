@@ -3,13 +3,17 @@
 //! identical to it.
 //!
 //! Each partner catalog knows its projects by its own ids, so nothing an
-//! importer matches on tells it that a project new to it is one SciStarter
-//! already lists, sent by another catalog or added by hand (a project on both
-//! CitSci.org and Anecdata arrives once from each). When an importer adds a
-//! project, [`note_possible_duplicates`] compares it with SciStarter's other
-//! projects by name and by website, and records each match as a
+//! importer matches on tells it that a project new to it is one it has
+//! already sent under another. When an importer adds a project,
+//! [`note_possible_duplicates`] compares it with the other projects from the
+//! same origin by name and by website, and records each match as a
 //! [`PossibleDuplicate`] for staff to decide on. Until they do, the import
 //! isn't published with its batch (`crate::staff::import_review::Hold`).
+//!
+//! Only the same origin: one project listed by two partners (on both
+//! CitSci.org and Anecdata, say) is two listings, not a duplicate. Each is
+//! the way to take part through its own partner, with that partner's
+//! description and instructions (Darlene, December 2026).
 //!
 //! A website matches only when it names a page, not just a site: unrelated
 //! projects send people to a platform's home page (inaturalist.org). Even a
@@ -120,9 +124,9 @@ impl PossibleDuplicate {
         (self.project_id, self.matches_id)
     }
 
-    /// Whether orrery keeps this pair, and so decides it, in this build.
+    /// Whether orrery keeps this pair, and so decides it, for this process.
     pub fn kept_by_orrery(&self) -> bool {
-        CopyKeeper::NOW.orrery_owns(self.orrery_id.map(i64::from))
+        CopyKeeper::now().orrery_owns(self.orrery_id.map(i64::from))
     }
 
     /// The project `resolution` marks the duplicate, if it marks one.
@@ -339,7 +343,15 @@ pub struct Listed {
     pub project_id: Ulid,
     pub name: String,
     pub url: String,
+    pub origin: String,
     pub status: ProjectStatus,
+}
+
+/// An origin as projects are compared by it: case aside, as orrery's
+/// `iexact` has it, since "SciStarter" and "scistarter" both mark a project
+/// added by hand.
+fn origin_key(origin: &str) -> String {
+    origin.to_uppercase()
 }
 
 /// A project a new one may be listed twice as.
@@ -351,22 +363,28 @@ pub struct Match {
 }
 
 /// The projects among `others` that the project `project_id`, named `name`
-/// with the website `url`, may be listed twice as, in the order of
-/// `others`. Projects already marked duplicates or tests are left out of
-/// `others` by the caller; those whose status isn't [`compared`], and the
-/// project itself, are left out here.
+/// with the website `url`, from `origin`, may be listed twice as, in the
+/// order of `others`. Projects already marked duplicates or tests are left
+/// out of `others` by the caller; those from another origin, those whose
+/// status isn't [`compared`], and the project itself, are left out here.
 pub fn matches(
     project_id: Ulid,
     name: &str,
     url: &str,
+    origin: &str,
     others: impl IntoIterator<Item = Listed>,
 ) -> Vec<Match> {
     let name = name_key(name);
     let website = website_key(url);
+    let origin = origin_key(origin);
 
     others
         .into_iter()
-        .filter(|other| other.project_id != project_id && compared(other.status))
+        .filter(|other| {
+            other.project_id != project_id
+                && origin_key(&other.origin) == origin
+                && compared(other.status)
+        })
         .filter_map(|other| {
             let same_name = !name.is_empty() && name_key(&other.name) == name;
             let same_website = !website.is_empty() && website_key(&other.url) == website;
@@ -389,13 +407,16 @@ pub(crate) async fn note_in(pairs: &impl Pairs, project_id: Ulid) -> Result<usiz
     let pool = pairs.pool();
     let id = project_id.to_string();
 
-    let project = sqlx::query!(r#"SELECT name, url FROM projects WHERE project_id = ?"#, id)
-        .fetch_one(pool)
-        .await?;
+    let project = sqlx::query!(
+        r#"SELECT name, url, origin FROM projects WHERE project_id = ?"#,
+        id
+    )
+    .fetch_one(pool)
+    .await?;
 
     // Earliest first, as orrery orders them.
     let others = sqlx::query!(
-        r#"SELECT project_id, name, url, status AS "status: ProjectStatus"
+        r#"SELECT project_id, name, url, origin, status AS "status: ProjectStatus"
            FROM projects
            WHERE NOT duplicate AND NOT is_test
            ORDER BY unixepoch(created, 'subsec'), project_id"#
@@ -408,12 +429,19 @@ pub(crate) async fn note_in(pairs: &impl Pairs, project_id: Ulid) -> Result<usiz
             project_id: row.project_id.parse().ok()?,
             name: row.name,
             url: row.url,
+            origin: row.origin,
             status: row.status,
         })
     });
 
     let mut recorded = 0;
-    for found in matches(project_id, &project.name, &project.url, others) {
+    for found in matches(
+        project_id,
+        &project.name,
+        &project.url,
+        &project.origin,
+        others,
+    ) {
         let other = found.project_id.to_string();
         let known = sqlx::query_scalar!(
             r#"SELECT 1 AS "known!: i64" FROM "possible_duplicates"
@@ -543,6 +571,7 @@ pub(crate) mod tests {
             project_id,
             name: name.to_string(),
             url: url.to_string(),
+            origin: "CitSci".to_string(),
             status,
         }
     }
@@ -590,6 +619,7 @@ pub(crate) mod tests {
             new,
             " Sea Search",
             "https://www.example.org/sea-search/",
+            "CitSci",
             [
                 listed(
                     by_name,
@@ -658,6 +688,7 @@ pub(crate) mod tests {
             Ulid::new(),
             "  ",
             "https://example.org",
+            "CitSci",
             [listed(
                 Ulid::new(),
                 "",
@@ -666,6 +697,36 @@ pub(crate) mod tests {
             )],
         );
         check!(found.is_empty());
+    }
+
+    /// One project listed by two partners is two listings; a project added
+    /// by hand is one however its origin is spelled.
+    #[test]
+    fn only_projects_from_the_same_origin_case_aside_are_compared() {
+        let (anecdata, by_hand) = (Ulid::new(), Ulid::new());
+        let other_origin = |id, origin: &str| Listed {
+            origin: origin.to_string(),
+            ..listed(id, "Sea Search", "", ProjectStatus::Active)
+        };
+
+        let found = matches(
+            Ulid::new(),
+            "Sea Search",
+            "",
+            "SciStarter",
+            [
+                other_origin(anecdata, "Anecdata"),
+                other_origin(by_hand, "scistarter"),
+            ],
+        );
+
+        check!(
+            found
+                .iter()
+                .map(|found| found.project_id)
+                .collect::<Vec<_>>()
+                == vec![by_hand]
+        );
     }
 
     #[test]
@@ -737,6 +798,15 @@ pub(crate) mod tests {
         .await;
         project(&pool, copy, "Sea Search", "", 3, "duplicate = 1").await;
         project(&pool, test, "Sea Search", "", 4, "is_test = 1").await;
+        project(
+            &pool,
+            Ulid::new(),
+            "Sea Search",
+            "https://example.org/sea",
+            4,
+            "origin = 'Anecdata'",
+        )
+        .await;
         project(&pool, new, "sea search", "http://example.org/sea", 5, "").await;
 
         check!(note_in(&pairs, new).await.unwrap() == 2);

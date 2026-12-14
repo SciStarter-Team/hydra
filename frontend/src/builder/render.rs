@@ -1420,14 +1420,21 @@ fn render_nodes<'a>(
                     // Param declarations render nothing - they're just metadata
                 }
                 Node::Widget { name, params } => {
-                    let widget = super::widget::lookup(name)
+                    let widget = crate::widget::lookup(name)
                         .ok_or_else(|| anyhow!("Unknown widget: {}", name))?;
+
+                    let url: super::context::RequestUrl = ctx.get()?.unwrap_or_default();
+                    let request = crate::widget::WidgetRequest {
+                        path: url.path,
+                        query: url.query,
+                        user: ctx.user(),
+                    };
 
                     // Rendered the same way in both modes: the editor shows the
                     // real thing rather than a stand-in, which is the point of
                     // being able to compose it there.
                     let html = widget
-                        .render(ctx, super::widget::WidgetParams::new(params))
+                        .render(&request, crate::widget::WidgetParams::new(params))
                         .await?;
 
                     buffer.extend_from_slice(html.as_bytes());
@@ -1514,7 +1521,7 @@ mod tests {
     /// what reached it.
     struct EchoWidget;
 
-    impl super::super::widget::Widget for EchoWidget {
+    impl crate::widget::Widget for EchoWidget {
         fn name(&self) -> &'static str {
             "test_echo"
         }
@@ -1523,10 +1530,22 @@ mod tests {
             "Echo (test only)"
         }
 
+        fn description(&self) -> &'static str {
+            "Shows its greeting in brackets."
+        }
+
+        fn params(&self) -> &'static [crate::widget::WidgetParam] {
+            &[crate::widget::WidgetParam {
+                name: "greeting",
+                required: true,
+                description: "What to show.",
+            }]
+        }
+
         fn render<'a>(
             &'a self,
-            _ctx: &'a Arc<Context>,
-            params: super::super::widget::WidgetParams<'a>,
+            _request: &'a crate::widget::WidgetRequest,
+            params: crate::widget::WidgetParams<'a>,
         ) -> futures::future::BoxFuture<'a, Result<String, Error>> {
             Box::pin(async move { Ok(format!("[{}]", params.get_or_empty("greeting"))) })
         }

@@ -13,8 +13,10 @@
 //! `program`, by slug), since a slug names a value only within its list;
 //! orrery's `type`, an orrery id or a name, is read too, so that its links
 //! ask for the same here. A type orrery merged into another asks for the
-//! one it became. The topics and ages are given as the Project
-//! Finder's are, and offered as its are.
+//! one it became. The topics are given as the Project Finder's are, and
+//! offered as its are. An event's ages aren't searched by
+//! ([`crate::audience::ages_asked`]): an old address's `audience` is let
+//! go.
 
 use std::net::IpAddr;
 
@@ -266,9 +268,8 @@ pub struct EventSearch {
 
     pub types: Vec<EventType>,
 
-    /// The slugs of the topics and ages asked for.
+    /// The slugs of the topics asked for.
     pub topics: Vec<String>,
-    pub ages: Vec<String>,
     pub tag: String,
     pub display: Display,
 }
@@ -417,7 +418,6 @@ impl EventSearch {
             who: Who::from_param(params.last("who").unwrap_or_default()),
             types,
             topics: params.choices(ChoiceList::Topic, lists),
-            ages: params.choices(ChoiceList::Audience, lists),
             tag: params.last("tag").unwrap_or_default().to_owned(),
             display,
         }
@@ -466,9 +466,11 @@ impl EventSearch {
                     .map(|kind| (choice_param(list), kind.slug.clone())),
             );
         }
-        for (list, chosen) in self.picks() {
-            params.extend(chosen.iter().map(|slug| (choice_param(list), slug.clone())));
-        }
+        params.extend(
+            self.topics
+                .iter()
+                .map(|slug| (choice_param(ChoiceList::Topic), slug.clone())),
+        );
         if !self.tag.is_empty() {
             params.push(("tag", self.tag.clone()));
         }
@@ -476,29 +478,6 @@ impl EventSearch {
             params.push(("map", String::new()));
         }
         params
-    }
-
-    /// The lists besides the types an address may ask for values of, and
-    /// the slugs of those it did.
-    fn picks(&self) -> [(ChoiceList, &Vec<String>); 2] {
-        [
-            (ChoiceList::Topic, &self.topics),
-            (ChoiceList::Audience, &self.ages),
-        ]
-    }
-
-    /// The search without the pick `slug` of the list `list`.
-    fn without_pick(&self, list: ChoiceList, slug: &str) -> EventSearch {
-        let mut without = self.clone();
-        for (of, picks) in [
-            (ChoiceList::Topic, &mut without.topics),
-            (ChoiceList::Audience, &mut without.ages),
-        ] {
-            if of == list {
-                picks.retain(|pick| pick != slug);
-            }
-        }
-        without
     }
 
     /// Where the search is, its results shown as `display` shows them. The
@@ -742,9 +721,13 @@ impl EventSearch {
             qb.push(")");
         }
 
-        for (list, chosen) in self.picks() {
-            push_picks_any(qb, "ev.event_id", list, ValueKey::Slug, chosen);
-        }
+        push_picks_any(
+            qb,
+            "ev.event_id",
+            ChoiceList::Topic,
+            ValueKey::Slug,
+            &self.topics,
+        );
     }
 
     /// Narrow to the events in `section`. A search of only what's online
@@ -1149,7 +1132,6 @@ pub async fn event_finder(
             latitude: search.location.latitude(),
             tag: search.tag.clone(),
             topic: search.topics.clone(),
-            audience: search.ages.clone(),
             projects: false,
             ..FinderQuery::default()
         };
@@ -1338,8 +1320,8 @@ fn search_address(search: &EventSearch, page: u32) -> String {
 }
 
 /// A chip for each filter `search` found the events with, in orrery's
-/// order: the place, the days, the types, the topics, the ages, who may
-/// come, and the tag.
+/// order: the place, the days, the types, the topics, who may come, and
+/// the tag.
 fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
     let mut chips = Vec::new();
     let mut add = |label: String, without: EventSearch| {
@@ -1389,12 +1371,15 @@ fn chips(search: &EventSearch, lists: &ChoiceLists) -> Vec<Chip> {
         add(value.name.clone(), without);
     }
 
-    for (list, chosen) in search.picks() {
-        for slug in chosen {
-            let named = lists.get(list).iter().find(|value| value.slug == *slug);
-            if let Some(value) = named {
-                add(value.name.clone(), search.without_pick(list, slug));
-            }
+    for slug in &search.topics {
+        let named = lists
+            .get(ChoiceList::Topic)
+            .iter()
+            .find(|value| value.slug == *slug);
+        if let Some(value) = named {
+            let mut without = search.clone();
+            without.topics.retain(|topic| topic != slug);
+            add(value.name.clone(), without);
         }
     }
 
@@ -1481,18 +1466,10 @@ struct EventFinder {
 
 impl EventFinder {
     /// The picks the form doesn't offer, each as its parameter and value:
-    /// any topic not in its list, every age, and the types it doesn't offer,
-    /// retired ones and those of the lists it doesn't offer.
+    /// any topic not in its list, and the types it doesn't offer, retired
+    /// ones and those of the lists it doesn't offer.
     fn kept_picks(&self) -> Vec<(&'static str, &String)> {
         let mut kept: Vec<_> = self.topic_checks().unoffered().collect();
-        // Ages are searched by, but not offered (Daniel, 2026-12-09): the
-        // Project Finder keeps its Ages filter.
-        kept.extend(
-            self.search
-                .ages
-                .iter()
-                .map(|slug| (choice_param(ChoiceList::Audience), slug)),
-        );
         kept.extend(
             self.search
                 .types

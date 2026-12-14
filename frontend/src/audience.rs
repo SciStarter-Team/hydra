@@ -12,6 +12,8 @@
 //! ([`ChoiceValue::age_from`]) and runs to the next one's start, the oldest
 //! without end. So "13 and older" is every band starting at 13 or later,
 //! which the finders' age filters find as they find any band.
+//!
+//! An event's ages aren't asked or shown ([`ages_asked`]).
 
 pub mod form;
 
@@ -24,6 +26,19 @@ use crate::{
     choice::{ChoiceList, ChoiceValue, OrreryValue},
     rewrite::Described,
 };
+
+/// Whether `of`'s ages are asked and shown, as orrery's `ages_asked`. An
+/// event's aren't (Darlene, Dec 11 2026): its form doesn't ask them, and
+/// its page, card, Markdown, structured data and the Event Finder don't show
+/// them or search by them. What an event has saved is kept, for when
+/// they're asked again, but one made open to everyone saves every band, as
+/// that means.
+pub const fn ages_asked(of: Described) -> bool {
+    match of {
+        Described::Event => false,
+        Described::Project => true,
+    }
+}
 
 /// The question the forms' section asks, and the pages' row.
 pub const WHO_TITLE: &str = "Who can participate?";
@@ -47,11 +62,18 @@ pub const AGES_HELP: &str = "Select all that apply.";
 /// The title of more about who it's for (`limited_to`).
 pub const DETAILS_LABEL: &str = "Audience details";
 
-/// The help under more about who it's for: what it may say, which is too
-/// long for the field to show while it's empty on a phone. It's needed for
-/// specific audiences, which it describes, and the form says so when it's
-/// missing.
-pub const DETAILS_HELP: &str = "Say who can take part. Include any professional roles, membership requirements, or age limits the question below doesn't cover.";
+/// The help under more about who one of `of` is for: what it may say,
+/// which is too long for the field to show while it's empty on a phone.
+/// It's needed for specific audiences, which it describes, and the form
+/// says so when it's missing. Where the ages aren't asked ([`ages_asked`]),
+/// there's no question below for it to leave age limits to.
+pub const fn details_help(of: Described) -> &'static str {
+    if ages_asked(of) {
+        "Say who can take part. Include any professional roles, membership requirements, or age limits the question below doesn't cover."
+    } else {
+        "Say who can take part. Include any professional roles, membership requirements, or age limits."
+    }
+}
 
 /// What the field for more about who it's for shows while it's empty.
 pub const DETAILS_HINT: &str = "e.g., Girl Scout members ages 13 and older";
@@ -489,6 +511,15 @@ pub struct Audience {
 }
 
 impl Audience {
+    /// Who it is for as one of `of` shows it: without its ages, if they
+    /// aren't shown ([`ages_asked`]).
+    pub fn shown(mut self, of: Described) -> Audience {
+        if !ages_asked(of) {
+            self.ages.clear();
+        }
+        self
+    }
+
     /// Who `target`, a project or an event, saying `specific` and `details`
     /// of itself, is for: with the audiences and ages it picks.
     pub async fn read(target: &str, specific: bool, details: &str) -> Result<Audience, Error> {
@@ -689,7 +720,8 @@ impl SavedAudience {
 }
 
 /// Who something is for, with the age bands that put its ages in words: as
-/// its page, its card and its Markdown show it.
+/// its page, its card and its Markdown show it, which is without its ages
+/// if they aren't shown ([`ages_asked`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Who {
     pub audience: Audience,
@@ -697,13 +729,27 @@ pub struct Who {
 }
 
 impl Who {
-    /// Who `target`, saying `specific` and `details` of itself, is for
-    /// ([`Audience::read`]).
-    pub async fn read(target: &str, specific: bool, details: &str) -> Result<Who, Error> {
-        Ok(Who {
-            audience: Audience::read(target, specific, details).await?,
-            bands: AgeBands::load().await?,
-        })
+    /// Who one of `of` is for, saved as `audience`, as it's shown.
+    pub fn shown(of: Described, audience: Audience, bands: AgeBands) -> Who {
+        Who {
+            audience: audience.shown(of),
+            bands,
+        }
+    }
+
+    /// Who `target`, one of `of`, saying `specific` and `details` of itself,
+    /// is for ([`Audience::read`]), as it's shown.
+    pub async fn read(
+        of: Described,
+        target: &str,
+        specific: bool,
+        details: &str,
+    ) -> Result<Who, Error> {
+        Ok(Who::shown(
+            of,
+            Audience::read(target, specific, details).await?,
+            AgeBands::load().await?,
+        ))
     }
 
     /// On a card ([`Audience::line`]).

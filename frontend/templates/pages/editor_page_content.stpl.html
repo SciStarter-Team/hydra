@@ -1,0 +1,39 @@
+<% if let Some(bar) = &self.bar { %>
+<aside class="ss-container mx-auto px-4 pt-4" aria-label="Page preview">
+  <div class="rounded-lg border border-linework bg-primary-light px-4 py-3 text-sm">
+    <p class="m-0 font-semibold">
+      <% if !bar.published { %>
+        Not published. Only editors can see this page.
+      <% } else if bar.showing_draft { %>
+        Draft. Visitors don&rsquo;t see these changes yet.
+      <% } else if bar.unpublished_changes { %>
+        Published. This is what visitors see; the page has a newer draft.
+      <% } else { %>
+        Published. This is what visitors see.
+      <% } %>
+    </p>
+    <% if bar.published && bar.unpublished_changes { %>
+    <p class="m-0 mt-2">
+      <% if bar.showing_draft { %>
+        <a class="inline-flex items-center min-h-[44px]" href="<%= bar.version_link(false) %>">See the published page</a>
+      <% } else { %>
+        <a class="inline-flex items-center min-h-[44px]" href="<%= bar.version_link(true) %>">See the draft</a>
+      <% } %>
+    </p>
+    <% } %>
+    <p class="m-0 mt-2">See it as:</p>
+    <ul class="m-0 p-0 list-none flex flex-wrap gap-2">
+      <li><a class="inline-flex items-center min-h-[44px] px-3 rounded-sm border border-linework bg-white no-underline" href="<%= bar.as_link(None) %>"<% if bar.previewed_as.is_none() { %> aria-current="true"<% } %>>Yourself</a></li>
+      <% for (viewer, label) in [("signed-out", "Someone signed out"), ("signed-in", "Someone signed in")] { %>
+      <li><a class="inline-flex items-center min-h-[44px] px-3 rounded-sm border border-linework bg-white no-underline" href="<%= bar.as_link(Some(viewer)) %>"<% if bar.previewed_as.as_deref() == Some(viewer) { %> aria-current="true"<% } %>><%= label %></a></li>
+      <% } %>
+      <% for badge in &bar.badges { let viewer = format!("badge:{badge}"); %>
+      <li><a class="inline-flex items-center min-h-[44px] px-3 rounded-sm border border-linework bg-white no-underline" href="<%= bar.as_link(Some(&viewer)) %>"<% if bar.previewed_as.as_deref() == Some(viewer.as_str()) { %> aria-current="true"<% } %>>Someone with the <%= badge %> badge</a></li>
+      <% } %>
+    </ul>
+  </div>
+</aside>
+<% } %>
+<div class="ss-container !pt-8 !pb-8 mx-auto px-4 <%= &self.viewer_classes %>">
+  <%- &self.body %>
+</div>

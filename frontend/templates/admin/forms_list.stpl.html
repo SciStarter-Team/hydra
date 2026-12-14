@@ -42,7 +42,7 @@
                     </td>
                     <td class="px-6 py-3 text-sm text-gray-600">
                         <%= if listed.form.closed { "Closed" } else { "Open" } %>
-                        <% if common::primary::CopyKeeper::NOW.orrery_owns(listed.form.orrery_id) { %>&middot; kept by orrery<% } %>
+                        <% if common::primary::CopyKeeper::now().orrery_owns(listed.form.orrery_id) { %>&middot; kept by orrery<% } %>
                     </td>
                     <td class="px-6 py-3 text-sm text-right">
                         <a href="/-form/<%= listed.form.form_id|disp %>/submissions" class="text-indigo-700 hover:underline">Submissions</a>

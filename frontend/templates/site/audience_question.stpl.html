@@ -1,9 +1,10 @@
-<% use crate::audience::{AGES_HELP, DETAILS_HELP, EVERYONE_WELCOME, GROUPS_HELP, GROUPS_LEGEND, SPECIFIC_AUDIENCES, WHO_TITLE}; %>
+<% use crate::audience::{AGES_HELP, EVERYONE_WELCOME, GROUPS_HELP, GROUPS_LEGEND, SPECIFIC_AUDIENCES, WHO_TITLE}; %>
 <%# Who can participate (`AudienceQuestion`, src/audience/form.rs): open to
     everyone or for specific audiences, which then asks which, under the
     kinds they are, while they're offered (`OFFER_GROUPS`, which isn't now),
-    and who they are in the organizer's words; then the ages, the age groups
-    shown only once they're asked one by one. Who and the ages are asked
+    and who they are in the organizer's words; then the ages, where they're
+    asked (`ages_asked`, not of an event), the age groups shown only once
+    they're asked one by one. Who and the ages are asked
     only for specific audiences. What's shown for which
     answer is add-form.css's (`data-when`), so it holds without the page's
     script, which only moves focus on and ticks the age groups an answer
@@ -46,9 +47,10 @@
 
   <div class="field-group" data-when="limited">
     <%+ self.details %>
-    <p id="limited-to-help" class="field-help"><%= DETAILS_HELP %></p>
+    <p id="limited-to-help" class="field-help"><%= self.details_help %></p>
   </div>
 
+  <% if self.ages_asked { %>
   <div class="field-group audience-ages" data-when="limited">
     <div class="pill-field">
       <label class="pill-body">
@@ -74,4 +76,5 @@
       <%+ self.ages_told %>
     </fieldset>
   </div>
+  <% } %>
 </div>

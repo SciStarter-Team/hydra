@@ -2,7 +2,7 @@
 
 use crate::component::{AdminLayout, Component};
 use crate::middleware::authorization::Authenticated;
-use crate::oauth2::types::Client;
+use crate::oauth2::types::{Client, ClientAuth, ClientRegistration};
 use crate::peering::LoadStorePeered;
 use common::shared::db;
 use poem::{
@@ -85,32 +85,7 @@ fn validate_client_id(client_id: &str) -> Result<(), anyhow::Error> {
 }
 
 fn validate_redirect_uri(uri: &str) -> Result<(), anyhow::Error> {
-    let parsed =
-        url::Url::parse(uri).map_err(|e| anyhow::anyhow!("Invalid URI '{}': {}", uri, e))?;
-
-    // Require HTTPS in production (allow http://localhost for dev)
-    if parsed.scheme() != "https" {
-        if cfg!(debug_assertions) {
-            // Allow http://localhost in development
-            if parsed.scheme() != "http"
-                || !parsed.host_str().unwrap_or("").starts_with("localhost")
-            {
-                anyhow::bail!(
-                    "Only HTTPS URIs allowed (except http://localhost in dev): {}",
-                    uri
-                );
-            }
-        } else {
-            anyhow::bail!("Only HTTPS redirect URIs allowed in production: {}", uri);
-        }
-    }
-
-    // No fragment allowed
-    if parsed.fragment().is_some() {
-        anyhow::bail!("Redirect URIs cannot contain fragments: {}", uri);
-    }
-
-    Ok(())
+    crate::oauth2::redirect::RedirectPolicy::Web.check(uri)
 }
 
 fn parse_redirect_uris(input: &str) -> Vec<String> {
@@ -135,6 +110,7 @@ async fn oauth2_clients_list(
     let rows = sqlx::query!(
         "SELECT client_id, client_name, owner_user_id, redirect_uris, allowed_scopes, created
          FROM oauth2_clients
+         WHERE registration = 'admin'
          ORDER BY created DESC"
     )
     .fetch_all(db())
@@ -216,6 +192,10 @@ async fn oauth2_client_create(
             Some(form.owner_user_id.clone())
         },
         created: common::timestring::TimeString::now(),
+        auth: ClientAuth::SecretPost,
+        registration: ClientRegistration::Admin,
+        client_uri: None,
+        fetched: None,
     };
 
     // Use LoadStorePeered to save and broadcast

@@ -13,6 +13,8 @@
 //! codes `ANY`/`NEAR`/`AT`, and its sync translates them into the display
 //! strings hydra stores, so each side matches on what it holds.
 
+use crate::event::location::picked_point;
+
 /// The `location_type` of a project doable anywhere.
 pub const ANYWHERE: &str = "Global, anywhere on the planet";
 
@@ -100,6 +102,10 @@ pub struct PlaceGiven<'a> {
     pub location_name: &'a str,
     pub address: &'a str,
     pub city: &'a str,
+    /// Where the place picked in the place search is, or where it was saved
+    /// pinned; blank when none was.
+    pub latitude: &'a str,
+    pub longitude: &'a str,
     /// What was left typed in the place search, never picked or used.
     pub place_query: &'a str,
 }
@@ -125,7 +131,7 @@ impl PlaceOf {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingPlace {
     /// A venue named (as the words typed in the place search are used, as
-    /// orrery's forms use them) still needs its address.
+    /// orrery's forms use them), or a place picked, still needs its address.
     VenueWithoutAddress,
     /// Words left in the search were never picked or used.
     Unpicked,
@@ -152,7 +158,8 @@ impl MissingPlace {
 
     /// Whether the address fields themselves, the street and the city, are
     /// what's to be filled in, and so are marked with the problem and shown:
-    /// for a venue named without them, as orrery's place check marks them.
+    /// for a venue named or a place picked without them, as orrery's place
+    /// check marks them.
     pub fn marks_address_fields(self) -> bool {
         self == MissingPlace::VenueWithoutAddress
     }
@@ -164,7 +171,8 @@ pub fn missing_place(place: PlaceGiven) -> Option<MissingPlace> {
     if !place.address.trim().is_empty() || !place.city.trim().is_empty() {
         return None;
     }
-    Some(if !place.location_name.trim().is_empty() {
+    let picked = picked_point(place.latitude, place.longitude).is_some();
+    Some(if !place.location_name.trim().is_empty() || picked {
         MissingPlace::VenueWithoutAddress
     } else if !place.place_query.trim().is_empty() {
         MissingPlace::Unpicked

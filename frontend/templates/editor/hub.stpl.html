@@ -1,0 +1,48 @@
+<div class="ss-container mx-auto px-4 py-8 max-w-3xl">
+  <h1>Editing pages</h1>
+  <% if !self.editor { %>
+  <p>Content editors write SciStarter&rsquo;s pages with the help of an AI assistant, such as Claude or ChatGPT. Editing is for the people SciStarter&rsquo;s staff have made editors.</p>
+  <% if self.is_staff { %>
+  <p>Staff give the right on the <a href="/-admin/content-editors">Content editors</a> page, to themselves as well as others.</p>
+  <% } else { %>
+  <p>If you should be one, ask the staff to make you an editor.</p>
+  <% } %>
+  <% } else { %>
+  <p>You write pages by asking an AI assistant, such as Claude or ChatGPT, to write them for you. It follows SciStarter&rsquo;s design guide, and shows you a draft before anything is published.</p>
+
+  <h2>Connect your assistant</h2>
+  <p>Give your assistant this address. It will ask you to sign in to SciStarter and allow it to edit pages for you.</p>
+  <div class="flex flex-col sm:flex-row sm:items-center gap-2 mb-4">
+    <code id="editor-server" class="block rounded-sm border border-linework bg-neutral-xlight px-3 py-2 break-all"><%= &self.server %></code>
+    <button type="button" class="btn btn-secondary min-h-[44px]" data-copies="editor-server" data-copied="Copied">Copy <span aria-live="polite"></span></button>
+  </div>
+  <ul class="bullets">
+    <li><strong>Claude</strong>: add a custom connector (in Settings, under Connectors) with this address, then choose Connect.</li>
+    <li><strong>ChatGPT</strong>: with developer mode on (in Settings, under Apps &amp; Connectors), create a connector with this address, signing in with OAuth.</li>
+    <li><strong>Another assistant</strong>: any that can use an MCP server with sign-in can connect. Give it the address.</li>
+  </ul>
+  <p>Then ask it for what you want, for example: &ldquo;Read the SciStarter design guide, then write a page about borrowing citizen science kits from libraries, using the pictures in my image library.&rdquo;</p>
+
+  <h2>Your tools</h2>
+  <ul class="bullets">
+    <li><a href="/-editor/images">Image library</a> (<%= self.images %> <% if self.images == 1 { %>picture<% } else { %>pictures<% } %>): upload the pictures your assistant may put on pages.</li>
+    <li><a href="/-editor/assistants">Connected assistants</a> (<%= self.assistants %>): see and disconnect them.</li>
+  </ul>
+
+  <h2>Pages</h2>
+  <% if self.pages.is_empty() { %>
+  <p>There are no pages yet.</p>
+  <% } else { %>
+  <ul class="m-0 p-0 list-none divide-y divide-linework border-y border-linework">
+    <% for page in &self.pages { %>
+    <li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+      <div>
+        <a class="font-semibold" href="<%= &page.preview %>"><%= &page.title %></a>
+        <div class="text-sm text-neutral-dark"><%= &page.path %> &middot; <%= page.status %></div>
+      </div>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <% } %>
+</div>

@@ -2,6 +2,7 @@
 <% use crate::component::floating_field::{FieldIcon, FieldKind, FieldProblems, FloatingField}; %>
 <% use crate::project::form::{FormShell, ReferenceRow, InvestigatorRow, ResourceRow, options, text_field}; %>
 <% use crate::add::related::{Finds, RelatedList, RelatedPicker}; %>
+<% use crate::add::same_name::SameNameHolder; %>
 <% use crate::project::form::values::{Flag, List, RETIRED_WAYS, Text, WAYS}; %>
 <% use crate::schema::fields::{PROJECT_DIFFICULTIES, PROJECT_PROMOTION_TIMES, PROJECT_STATUSES, PROMOTE_ON_TARGET}; %>
 <% use crate::add::words::{PRESENTER_LABEL, description_help, description_hint, description_label, name_hint, presenter_help, review_note, webpage_help, webpage_label}; %>
@@ -45,7 +46,7 @@
       and the warning about leaving unsaved would all be the blank form's. %>
   <form method="post" action="<%= &self.action %>" class="add-form" id="project-form" novalidate autocomplete="off"
         hx-post="<%= &self.action %>" hx-target="#project-form-shell" hx-swap="outerHTML" hx-disable="find .add-form-submit"
-        data-detail-form data-project-form data-check="<%= &check_path %>" data-next-key="<%= values.next_key() %>"<% if editing { %> data-editing<% } %>>
+        data-detail-form data-project-form data-check="<%= &check_path %>"<% if let Some(owner) = &self.draft_owner { %> data-draft-owner="<%= owner|disp %>"<% } %> data-next-key="<%= values.next_key() %>"<% if editing { %> data-editing<% } %>>
     <% if !editing { %>
     <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &values.exchange %>">
     <% } %>
@@ -59,7 +60,10 @@
     </div>
 
     <div class="add-area add-area-name">
-      <%+ FloatingField::new(FieldKind::Text, "name", "Project name", values.name.as_str()).id("project-name").hint(name_hint(Described::Project)).required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
+      <div class="field-group">
+        <%+ FloatingField::new(FieldKind::Text, "name", "Project name", values.name.as_str()).id("project-name").hint(name_hint(Described::Project)).described_by(SameNameHolder::id(Described::Project)).required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
+        <%+ self.same_name %>
+      </div>
     </div>
 
     <%# When and where it happens, as an event's form asks them first, then
@@ -218,9 +222,9 @@
     </section>
 
     <%# The project's webpage, then where people sign up, as an event's form
-        has its webpage and then registration; then its how-to video, and its
-        social media accounts, as an event's. Its blog isn't asked for: one a
-        project has is kept, and its page still links it. %>
+        has its webpage and then registration; then its how-to video. Its
+        social media accounts follow, a section of their own. Its blog isn't
+        asked for: one a project has is kept, and its page still links it. %>
     <section class="add-section" aria-labelledby="add-section-links">
       <h2 id="add-section-links" class="add-section-title"><%+ LineIcon::Clipboard.with_class("add-section-icon") %><span>Project links &amp; sign-up</span></h2>
       <div class="add-stack">
@@ -238,7 +242,6 @@
         </div>
         <% if !values.text(Text::BlogUrl).is_empty() { %><input type="hidden" name="<%= Text::BlogUrl.name() %>" value="<%= values.text(Text::BlogUrl) %>"><% } %>
       </div>
-      <%+ crate::social_accounts::SocialAccounts::of(crate::social_accounts::Of::Project, values.accounts(), errors) %>
     </section>
 
     <%# What taking part costs, after the links, as an event's admission
@@ -343,13 +346,14 @@
         </div>
       </div>
       <%+ self.tags %>
+      <%+ crate::social_accounts::SocialAccounts::of(crate::social_accounts::Of::Project, values.accounts(), errors) %>
     </section>
 
     <section class="add-section" aria-labelledby="add-section-related">
       <h2 id="add-section-related" class="add-section-title"><%+ LineIcon::Link.with_class("add-section-icon") %><span>Related projects</span></h2>
       <div class="add-stack">
         <%+ RelatedPicker { list: RelatedList::PartOf, finds: Finds::Projects, label: "Part of a larger project", help: "Place your project under the umbrella of a larger one.", picked: values.part_of.iter().collect(), not: &not, errors } %>
-        <%+ RelatedPicker { list: RelatedList::AssociatedProjects, finds: Finds::Projects, label: "Connected projects", help: "Shown on your project's page, so participants can find other projects connected to it.", picked: values.associated_projects.iter().collect(), not: &not, errors } %>
+        <%+ RelatedPicker { list: RelatedList::AssociatedProjects, finds: Finds::Projects, label: "Related projects", help: "Shown on your project's page, so participants can find other projects connected to it.", picked: values.associated_projects.iter().collect(), not: &not, errors } %>
       </div>
     </section>
 

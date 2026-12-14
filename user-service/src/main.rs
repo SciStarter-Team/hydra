@@ -57,6 +57,7 @@ pub mod user_sets;
 pub mod users;
 pub mod webauthn;
 pub mod workflow;
+pub mod zoom_webinars;
 pub mod zooniverse;
 
 async fn cleanup() {
@@ -3162,7 +3163,7 @@ async fn ambassador_connections_synchronize() {
 /// when it is missing from the set. The tokens keep orrery's strings.
 async fn link_tokens_synchronize() {
     // Once hydra keeps the copies, there is no orrery to copy Link Tokens from.
-    if !common::primary::CopyKeeper::NOW.orrery_keeps_copies() {
+    if !common::primary::CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 
@@ -3200,7 +3201,7 @@ async fn link_tokens_synchronize() {
 /// the set.
 async fn signup_tag_grants_synchronize() {
     // Once hydra keeps the copies, there is no orrery to copy signup tag grants from.
-    if !common::primary::CopyKeeper::NOW.orrery_keeps_copies() {
+    if !common::primary::CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 
@@ -3238,7 +3239,7 @@ async fn signup_tag_grants_synchronize() {
 /// is deleted here when it is missing from the set.
 async fn solar_system_ambassadors_synchronize() {
     // Once hydra keeps the copies, there is no orrery to copy the roster from.
-    if !common::primary::CopyKeeper::NOW.orrery_keeps_copies() {
+    if !common::primary::CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 
@@ -3269,6 +3270,73 @@ async fn solar_system_ambassadors_synchronize() {
         }
 
         sleep(Duration::from_secs(60 * 60)).await;
+    }
+}
+
+/// Mirror orrery's copy of the webinars on SciStarter's Zoom account, which
+/// staff import on orrery's `/ssa-progress`, for the report's DNSL figures.
+///
+/// Paged by `(imported, id)`, each webinar whole: every import sets
+/// `imported` on each webinar it finds, so after one every webinar comes
+/// again and replaces the copy of it (`zoom_webinars::mirror_orrery`). Hydra
+/// never asks Zoom itself while orrery imports, so the two never share
+/// Zoom's rate limits.
+async fn zoom_webinars_synchronize() {
+    // Once hydra keeps the copies, it imports from Zoom itself.
+    if !common::primary::CopyKeeper::now().orrery_keeps_copies() {
+        return;
+    }
+
+    loop {
+        let since: String = misc::get("zoom-webinar-sync-bookmark")
+            .await
+            .expect("Retrieving sync bookmark failed")
+            .unwrap_or_else(|| String::from(zoom_webinars::START));
+        let last_id: i64 = misc::get("zoom-webinar-sync-last-id")
+            .await
+            .expect("Retrieving sync last_id failed")
+            .unwrap_or(0);
+
+        let client = reqwest::Client::new();
+        let fetched = match client
+            .get("https://scistarter.org/staff/sync/zoom_webinars")
+            .bearer_auth(env!("SYNC_TOKEN"))
+            .query(&[("since", since.as_str()), ("last_id", &last_id.to_string())])
+            .send()
+            .await
+            .and_then(|response| response.error_for_status())
+        {
+            Ok(response) => response.json::<Vec<zoom_webinars::OrreryWebinar>>().await,
+            Err(e) => Err(e),
+        };
+
+        let webinars = match fetched {
+            Ok(webinars) => webinars,
+            Err(e) => {
+                eprintln!("Zoom webinar sync error: {}", e);
+                sleep(Duration::from_secs(60 * 60)).await;
+                continue;
+            }
+        };
+
+        let Some(last) = webinars.last() else {
+            sleep(Duration::from_secs(60 * 60)).await;
+            continue;
+        };
+        let (bookmark, bookmark_id) = (last.imported.clone(), last.id);
+
+        if let Err(e) = zoom_webinars::mirror_orrery(&webinars).await {
+            eprintln!("Failed to save the Zoom webinars: {}", e);
+            sleep(Duration::from_secs(60 * 60)).await;
+            continue;
+        }
+
+        misc::set("zoom-webinar-sync-bookmark", bookmark)
+            .await
+            .expect("Setting sync bookmark failed");
+        misc::set("zoom-webinar-sync-last-id", bookmark_id)
+            .await
+            .expect("Setting sync last_id failed");
     }
 }
 
@@ -3508,6 +3576,7 @@ async fn main() {
     let _link_tokens_sync_task = spawn(link_tokens_synchronize());
     let _signup_tag_grants_sync_task = spawn(signup_tag_grants_synchronize());
     let _solar_system_ambassadors_sync_task = spawn(solar_system_ambassadors_synchronize());
+    let _zoom_webinars_sync_task = spawn(zoom_webinars_synchronize());
     let _forms_sync_task = spawn(forms::mirror::synchronize());
     let _suggestions_sync_task = spawn(suggestions::mirror::synchronize());
 
@@ -3898,6 +3967,12 @@ async fn main() {
         ssa_group,
         "load_roster",
         solar_system_ambassadors::load_roster
+    ));
+    toplevel.spawn(handler!(ssa_group, "webinars", zoom_webinars::page));
+    toplevel.spawn(handler!(
+        ssa_group,
+        "zoom_import",
+        zoom_webinars::zoom_import
     ));
 
     // The monthly Foundations completions report.

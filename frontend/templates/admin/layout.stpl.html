@@ -90,6 +90,11 @@
                         <span>Events</span>
                     </a>
 
+                    <a href="/-admin/content-editors" class="<%= if self.sidebar_active == "content-editors" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700 border-r-2 border-indigo-500" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
+                        <wa-icon name="pen-nib" class="w-5 h-5 flex-shrink-0"></wa-icon>
+                        <span>Content Editors</span>
+                    </a>
+
                     <a href="/-admin/choice-lists" class="<%= if self.sidebar_active == "choice-lists" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700 border-r-2 border-indigo-500" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
                         <wa-icon name="tags" class="w-5 h-5 flex-shrink-0"></wa-icon>
                         <span>Choice Lists</span>
@@ -100,15 +105,19 @@
                         <span>Forms</span>
                     </a>
 
+                    <% if cfg!(feature = "page-builder") { %>
                     <a href="/-admin/wysiwyg" class="<%= if self.sidebar_active == "wysiwyg" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700 border-r-2 border-indigo-500" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
                         <wa-icon name="file-pen" class="w-5 h-5 flex-shrink-0"></wa-icon>
                         <span>Simple Pages</span>
                     </a>
+                    <% } %>
 
+                    <% if cfg!(feature = "page-builder") { %>
                     <a href="/-admin/component-pages" class="<%= if self.sidebar_active == "component-pages" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700 border-r-2 border-indigo-500" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
                         <wa-icon name="puzzle-piece" class="w-5 h-5 flex-shrink-0"></wa-icon>
                         <span>Component Pages</span>
                     </a>
+                    <% } %>
 
                     <a href="/-admin/files-links" class="<%= if self.sidebar_active == "files-links" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700 border-r-2 border-indigo-500" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
                         <wa-icon name="link" class="w-5 h-5 flex-shrink-0"></wa-icon>
@@ -219,9 +228,11 @@
                             <a href="/-admin/pagecontent/RawHtml" class="<%= if self.sidebar_active == "engine-room-raw-html" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
                                 <span>Raw HTML</span>
                             </a>
+                            <% if cfg!(feature = "page-builder") { %>
                             <a href="/-admin/engine-room/components" class="<%= if self.sidebar_active == "engine-room-components" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
                                 <span>Components</span>
                             </a>
+                            <% } %>
                             <a href="/-admin/mcp-tokens" class="<%= if self.sidebar_active == "engine-room-mcp-tokens" { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700" } else { "flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors duration-200" } %>">
                                 <span>MCP Tokens</span>
                             </a>

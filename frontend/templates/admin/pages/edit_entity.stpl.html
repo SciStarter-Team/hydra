@@ -63,8 +63,12 @@
                             <option value="Redirect"<% if self.kind == "Redirect" { %> selected<% } %>>Redirect</option>
                             <option value="RawHTML"<% if self.kind == "RawHTML" { %> selected<% } %>>Raw HTML</option>
                             <option value="DressedHtml"<% if self.kind == "DressedHtml" { %> selected<% } %>>Dressed HTML</option>
+                            <% if cfg!(feature = "page-builder") || self.kind == "Wysiwyg" { %>
                             <option value="Wysiwyg"<% if self.kind == "Wysiwyg" { %> selected<% } %>>Simple Editor</option>
+                            <% } %>
+                            <% if cfg!(feature = "page-builder") || self.kind == "PageBuilder" { %>
                             <option value="PageBuilder"<% if self.kind == "PageBuilder" { %> selected<% } %>>Component Page</option>
+                            <% } %>
                             <option value="Form"<% if self.kind == "Form" { %> selected<% } %>>Form</option>
                             <option value="Placeholder"<% if self.kind == "Placeholder" { %> selected<% } %>>Placeholder</option>
                         </select>

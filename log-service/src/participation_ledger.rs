@@ -24,6 +24,12 @@
 //! the log holds rows for is also taken back when coverage that has since
 //! changed now covers it: [`cover`].
 //!
+//! Where a bridge can't be taken to cover an event whole, it is matched with
+//! the bridge's own rows instead (see [`crate::participation_matching`]),
+//! and the log holds only the repetitions they don't account for. How many
+//! that is can change with the other events matched beside it, without a
+//! write to this one: [`rematch`].
+//!
 //! Nobody participates in the future, so an event orrery dates after the
 //! moment it is read is logged as of that moment, as everything reported to
 //! hydra is (see [`common::contribution_time`]). Its later deliveries keep
@@ -47,6 +53,19 @@ pub struct Entry {
     pub logged: u32,
     /// Whether a bridge here has been the importer of record for the event.
     pub covered: bool,
+}
+
+/// How much of an event a bridge here accounts for, as things stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Coverage {
+    /// None of it: the log holds every repetition.
+    Not,
+    /// All of it, the bridge being its importer of record, which it stays.
+    Whole,
+    /// This many of its repetitions, matched with the bridge's own rows.
+    /// The log holds the rest. Matching is decided afresh each time, so it
+    /// overrides coverage the event had before.
+    Matched(u32),
 }
 
 /// What the log has to gain and lose for one delivery, and what it then
@@ -167,25 +186,61 @@ pub fn same_row(a: &ParticipationRow, b: &ParticipationRow) -> bool {
 /// `source_id`, read at `now`.
 ///
 /// `event` is the event as orrery now holds it, `None` once orrery has
-/// deleted it; `covered_now` is whether a bridge here is the importer of
-/// record for it as things stand.
+/// deleted it; `coverage` is how much of it a bridge here accounts for as
+/// things stand.
 pub fn reconcile(
     entry: &Entry,
     source_id: i32,
     event: Option<&ParticipationEventData>,
-    covered_now: bool,
+    coverage: Coverage,
     now: Timestamp,
 ) -> Reconciliation {
-    let covered = entry.covered || (event.is_some() && covered_now);
+    let (covered, accounted) = match (event, coverage) {
+        (None, _) => (entry.covered, 0),
+        (Some(_), Coverage::Not) => (entry.covered, 0),
+        (Some(_), Coverage::Whole) => (true, 0),
+        (Some(_), Coverage::Matched(matched)) => (false, matched),
+    };
 
     let target = match event {
         Some(event) if !covered => Some((
             row_at_latest(entry, source_id, event, now),
-            event.repetitions.max(0) as u32,
+            (event.repetitions.max(0) as u32).saturating_sub(accounted),
         )),
         _ => None,
     };
 
+    toward(entry, event.is_none(), target, covered)
+}
+
+/// What the log has to gain and lose for an event matched with a bridge's
+/// rows, now that `matched` of its `repetitions` are accounted for by them,
+/// as the other events matched beside it have changed. The event itself is
+/// as it was logged, so an event never logged is left to its own delivery.
+pub fn rematch(entry: &Entry, repetitions: u32, matched: u32) -> Reconciliation {
+    let target = entry
+        .row
+        .clone()
+        .map(|row| (row, repetitions.saturating_sub(matched)));
+
+    match target {
+        Some(target) => toward(entry, false, Some(target), false),
+        None => Reconciliation {
+            next: entry.clone(),
+            append: None,
+            retract: None,
+        },
+    }
+}
+
+/// What the log has to gain and lose to hold `target` -- a row and how many
+/// copies of it -- for an event it holds `entry` for, `None` being nothing.
+fn toward(
+    entry: &Entry,
+    deleted: bool,
+    target: Option<(ParticipationRow, u32)>,
+    covered: bool,
+) -> Reconciliation {
     match (&entry.row, target) {
         (Some(logged_row), Some((row, repetitions))) if same_row(logged_row, &row) => {
             // Later copies repeat the logged row rather than the delivered
@@ -215,10 +270,10 @@ pub fn reconcile(
             }
         }
         (_, target) => {
-            let reason = match (event, &target) {
-                (None, _) => Reason::Deleted,
-                (Some(_), None) => Reason::Covered,
-                (Some(_), Some(_)) => Reason::Rewritten,
+            let reason = match (deleted, &target) {
+                (true, _) => Reason::Deleted,
+                (false, None) => Reason::Covered,
+                (false, Some(_)) => Reason::Rewritten,
             };
 
             replace(entry, target, reason, covered)
@@ -492,7 +547,13 @@ mod tests {
 
     #[test]
     fn a_new_event_is_logged_once_per_repetition() {
-        let r = reconcile(&Entry::default(), 1, Some(&event(WHEN, 3)), false, now());
+        let r = reconcile(
+            &Entry::default(),
+            1,
+            Some(&event(WHEN, 3)),
+            Coverage::Not,
+            now(),
+        );
 
         check!(r.append == Some((row_of(&event(WHEN, 3)), 3)));
         check!(r.retract == None);
@@ -502,14 +563,20 @@ mod tests {
     #[test]
     fn a_redelivery_changes_nothing() {
         let entry = logged(WHEN, 3);
-        let r = reconcile(&entry, 1, Some(&event(WHEN, 3)), false, now());
+        let r = reconcile(&entry, 1, Some(&event(WHEN, 3)), Coverage::Not, now());
 
         check!(!r.is_change(&entry));
     }
 
     #[test]
     fn a_fold_logs_only_the_repetitions_it_added() {
-        let r = reconcile(&logged(WHEN, 34), 1, Some(&event(WHEN, 310)), false, now());
+        let r = reconcile(
+            &logged(WHEN, 34),
+            1,
+            Some(&event(WHEN, 310)),
+            Coverage::Not,
+            now(),
+        );
 
         check!(r.append == Some((row_of(&event(WHEN, 1)), 276)));
         check!(r.retract == None);
@@ -522,7 +589,7 @@ mod tests {
         let mut entry = logged(WHEN, 1);
         entry.row.as_mut().unwrap().when = "2026-03-01T12:00:00.250000Z".to_string();
 
-        let r = reconcile(&entry, 1, Some(&event(WHEN, 2)), false, now());
+        let r = reconcile(&entry, 1, Some(&event(WHEN, 2)), Coverage::Not, now());
 
         check!(r.append.unwrap().0.when == "2026-03-01T12:00:00.250000Z");
         check!(r.next.row == entry.row);
@@ -530,7 +597,13 @@ mod tests {
 
     #[test]
     fn fewer_repetitions_take_back_the_difference() {
-        let r = reconcile(&logged(WHEN, 5), 1, Some(&event(WHEN, 2)), false, now());
+        let r = reconcile(
+            &logged(WHEN, 5),
+            1,
+            Some(&event(WHEN, 2)),
+            Coverage::Not,
+            now(),
+        );
 
         check!(r.append == None);
         check!(r.retract == Some((row_of(&event(WHEN, 1)), 3, Reason::FewerRepetitions)));
@@ -544,7 +617,7 @@ mod tests {
             &logged(WHEN, 4),
             1,
             Some(&event(corrected, 4)),
-            false,
+            Coverage::Not,
             now(),
         );
 
@@ -558,7 +631,7 @@ mod tests {
         let mut renumbered = event(WHEN, 2);
         renumbered.origin = 5;
 
-        let r = reconcile(&logged(WHEN, 2), 1, Some(&renumbered), false, now());
+        let r = reconcile(&logged(WHEN, 2), 1, Some(&renumbered), Coverage::Not, now());
 
         check!(r.retract.map(|(_, count, reason)| (count, reason)) == Some((2, Reason::Rewritten)));
         check!(r.append == Some((row_of(&renumbered), 2)));
@@ -566,7 +639,7 @@ mod tests {
 
     #[test]
     fn a_deleted_event_is_taken_back() {
-        let r = reconcile(&logged(WHEN, 4), 1, None, false, now());
+        let r = reconcile(&logged(WHEN, 4), 1, None, Coverage::Not, now());
 
         check!(r.retract == Some((row_of(&event(WHEN, 1)), 4, Reason::Deleted)));
         check!(r.append == None);
@@ -575,14 +648,20 @@ mod tests {
 
     #[test]
     fn a_covered_event_is_taken_back_and_stays_covered() {
-        let r = reconcile(&logged(WHEN, 4), 1, Some(&event(WHEN, 4)), true, now());
+        let r = reconcile(
+            &logged(WHEN, 4),
+            1,
+            Some(&event(WHEN, 4)),
+            Coverage::Whole,
+            now(),
+        );
 
         check!(r.retract == Some((row_of(&event(WHEN, 1)), 4, Reason::Covered)));
         check!(r.next.covered);
 
         // Unlinking the platform later leaves the bridge's rows where they
         // are, so the event is still not imported.
-        let later = reconcile(&r.next, 1, Some(&event(WHEN, 6)), false, now());
+        let later = reconcile(&r.next, 1, Some(&event(WHEN, 6)), Coverage::Not, now());
         check!(later.append == None);
         check!(!later.is_change(&r.next));
     }
@@ -593,12 +672,28 @@ mod tests {
 
         check!(r.retract == Some((row_of(&event(WHEN, 1)), 4, Reason::Covered)));
         check!(r.append == None);
-        check!(r.next == reconcile(&logged(WHEN, 4), 1, Some(&event(WHEN, 4)), true, now()).next);
+        check!(
+            r.next
+                == reconcile(
+                    &logged(WHEN, 4),
+                    1,
+                    Some(&event(WHEN, 4)),
+                    Coverage::Whole,
+                    now()
+                )
+                .next
+        );
     }
 
     #[test]
     fn a_covered_event_that_was_never_logged_is_only_marked() {
-        let r = reconcile(&Entry::default(), 1, Some(&event(WHEN, 4)), true, now());
+        let r = reconcile(
+            &Entry::default(),
+            1,
+            Some(&event(WHEN, 4)),
+            Coverage::Whole,
+            now(),
+        );
 
         check!(r.append == None);
         check!(r.retract == None);
@@ -606,8 +701,88 @@ mod tests {
     }
 
     #[test]
+    fn a_matched_event_logs_only_what_the_bridge_does_not_account_for() {
+        let r = reconcile(
+            &Entry::default(),
+            1,
+            Some(&event(WHEN, 471)),
+            Coverage::Matched(9),
+            now(),
+        );
+
+        check!(r.append == Some((row_of(&event(WHEN, 1)), 462)));
+        check!(r.next == logged(WHEN, 462));
+    }
+
+    /// An event covered whole before matching was decided on is brought
+    /// back, less what the bridge's rows account for: matching overrides
+    /// the coverage the event had.
+    #[test]
+    fn matching_brings_back_what_whole_coverage_took() {
+        let covered = reconcile(
+            &logged(WHEN, 471),
+            1,
+            Some(&event(WHEN, 471)),
+            Coverage::Whole,
+            now(),
+        )
+        .next;
+
+        let r = reconcile(
+            &covered,
+            1,
+            Some(&event(WHEN, 471)),
+            Coverage::Matched(0),
+            now(),
+        );
+
+        check!(r.retract == None);
+        check!(r.append == Some((row_of(&event(WHEN, 1)), 471)));
+        check!(r.next == logged(WHEN, 471));
+    }
+
+    #[test]
+    fn an_event_the_bridge_accounts_for_whole_logs_nothing() {
+        let r = reconcile(
+            &logged(WHEN, 24),
+            1,
+            Some(&event(WHEN, 24)),
+            Coverage::Matched(24),
+            now(),
+        );
+
+        check!(r.retract == Some((row_of(&event(WHEN, 1)), 24, Reason::FewerRepetitions)));
+        check!(r.next == logged(WHEN, 0));
+        check!(!r.next.covered);
+    }
+
+    #[test]
+    fn rematching_logs_or_takes_back_the_difference() {
+        let more = rematch(&logged(WHEN, 10), 24, 4);
+        check!(more.append == Some((row_of(&event(WHEN, 1)), 10)));
+        check!(more.next == logged(WHEN, 20));
+
+        let fewer = rematch(&logged(WHEN, 10), 24, 20);
+        check!(fewer.retract == Some((row_of(&event(WHEN, 1)), 6, Reason::FewerRepetitions)));
+        check!(fewer.next == logged(WHEN, 4));
+
+        check!(!rematch(&logged(WHEN, 10), 24, 14).is_change(&logged(WHEN, 10)));
+    }
+
+    #[test]
+    fn an_event_never_logged_is_left_to_its_own_delivery() {
+        let covered = Entry {
+            row: None,
+            logged: 0,
+            covered: true,
+        };
+
+        check!(!rematch(&covered, 24, 0).is_change(&covered));
+    }
+
+    #[test]
     fn a_deletion_of_an_event_never_logged_changes_nothing() {
-        let r = reconcile(&Entry::default(), 1, None, false, now());
+        let r = reconcile(&Entry::default(), 1, None, Coverage::Not, now());
 
         check!(!r.is_change(&Entry::default()));
     }
@@ -615,20 +790,32 @@ mod tests {
     #[test]
     fn an_event_dated_in_the_future_is_logged_as_of_when_it_was_read() {
         let future = "2027-04-02T12:00:00Z";
-        let r = reconcile(&Entry::default(), 1, Some(&event(future, 1)), false, now());
+        let r = reconcile(
+            &Entry::default(),
+            1,
+            Some(&event(future, 1)),
+            Coverage::Not,
+            now(),
+        );
 
         check!(r.append.unwrap().0.when == now().to_string());
 
         // Read again later, it is the same event logged at the same time.
         let later: Timestamp = "2026-10-19T13:00:00Z".parse().unwrap();
-        let again = reconcile(&r.next, 1, Some(&event(future, 1)), false, later);
+        let again = reconcile(&r.next, 1, Some(&event(future, 1)), Coverage::Not, later);
         check!(!again.is_change(&r.next));
     }
 
     #[test]
     fn a_future_time_already_in_the_log_is_brought_back_to_now() {
         let future = "2027-04-02T12:00:00Z";
-        let r = reconcile(&logged(future, 1), 1, Some(&event(future, 1)), false, now());
+        let r = reconcile(
+            &logged(future, 1),
+            1,
+            Some(&event(future, 1)),
+            Coverage::Not,
+            now(),
+        );
 
         check!(r.retract == Some((row_of(&event(future, 1)), 1, Reason::Rewritten)));
         check!(r.append.unwrap().0.when == now().to_string());
@@ -637,8 +824,14 @@ mod tests {
     #[test]
     fn a_corrected_future_time_replaces_the_one_logged() {
         let future = "2027-04-02T12:00:00Z";
-        let first = reconcile(&Entry::default(), 1, Some(&event(future, 1)), false, now());
-        let corrected = reconcile(&first.next, 1, Some(&event(WHEN, 1)), false, now());
+        let first = reconcile(
+            &Entry::default(),
+            1,
+            Some(&event(future, 1)),
+            Coverage::Not,
+            now(),
+        );
+        let corrected = reconcile(&first.next, 1, Some(&event(WHEN, 1)), Coverage::Not, now());
 
         check!(
             corrected.retract.map(|(_, count, reason)| (count, reason))

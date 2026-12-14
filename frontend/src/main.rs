@@ -2,6 +2,7 @@ pub mod account_deletion;
 pub mod acts_connected;
 pub mod add;
 pub mod admin;
+pub mod admin_area;
 pub mod ambassador;
 pub mod api;
 pub mod articulate;
@@ -9,6 +10,7 @@ pub mod audience;
 pub mod auth;
 pub mod badge;
 mod brand;
+#[cfg(feature = "page-builder")]
 pub mod builder;
 pub mod catalogue;
 pub mod certificates;
@@ -24,6 +26,7 @@ pub mod dashboard;
 pub mod design;
 pub mod dev;
 pub mod edit_access;
+pub mod editor;
 pub mod emailer;
 pub mod embed;
 pub mod entity;
@@ -42,9 +45,12 @@ pub mod hosted_form;
 pub mod htmx;
 pub mod i18n;
 pub mod invitation;
+pub mod keepalive;
 pub mod lazy_cache;
 pub mod library_signup;
+pub mod llms;
 pub mod local_time;
+pub mod loopback;
 pub mod lru_cache;
 pub mod markdown;
 pub mod mcp;
@@ -60,6 +66,7 @@ pub mod organization;
 pub mod orrery_address;
 pub mod page_change;
 pub mod page_manager;
+#[cfg(feature = "page-builder")]
 pub mod pagebuilder;
 pub mod pagecontent;
 pub mod pages;
@@ -100,6 +107,7 @@ pub mod verify_email;
 pub mod video;
 pub mod web_address;
 pub mod webinar;
+pub mod widget;
 pub mod wiki;
 pub mod wordpress;
 pub mod zipcode;
@@ -139,7 +147,7 @@ use middleware::session_cookie::server_session;
 // #[cfg(not(debug_assertions))]
 #[derive(Embed)]
 #[folder = "dist/"]
-struct Static;
+pub(crate) struct Static;
 
 type StaticFiles = EmbeddedFilesEndpoint<Static>;
 type StaticFile = EmbeddedFileEndpoint<Static>;
@@ -161,6 +169,17 @@ async fn entity_page(
     req: &poem::Request,
     Path(slug): Path<String>,
 ) -> poem::Result<poem::Response> {
+    if let Some(answer) = loopback::answer_probe(req) {
+        return Ok(answer);
+    }
+
+    // An editors' page as Markdown is at its address with `.md` on the end,
+    // as a project's or an event's is.
+    let slug = match slug.strip_suffix(component::detail_page::markdown::SUFFIX) {
+        Some(page) if editor::page::EditorPage::at(page).await?.is_some() => page.to_string(),
+        _ => slug,
+    };
+
     if &slug == "" {
         Ok(index_page_pseudo_handler(session, client_ip, user_info).await?)
     } else {
@@ -362,12 +381,17 @@ fn user_facing() -> impl Endpoint {
                 .with(poem::middleware::SizeLimit::new(ssa_progress::UPLOAD_LIMIT)),
         )
         .at(
+            common::ssa_progress::page::ZOOM_IMPORT_URL,
+            post(ssa_progress::zoom_import),
+        )
+        .at(
             project::form::ADD_PATH,
             get(project::form::add_page).post(project::form::add_submit),
         )
         .at("/add/project/check", post(project::form::add_check))
         .at("/add/project/draft", post(project::form::add_draft))
         .at(add::related::SEARCH_PATH, get(add::related::related_search))
+        .at(add::same_name::PATH, get(add::same_name::same_name))
         .at("/demo-forum", get(demo_forum))
         .at("/go/*friendly_url", get(gourl::handle_go_url))
         .at("/-link/:link_id", get(external_link::handle_external_link))
@@ -693,6 +717,7 @@ fn dynamic() -> impl Endpoint {
             "/-admin",
             admin::routes().with(middleware::error_pages::ErrorPages),
         )
+        .nest(editor::area::PATH, editor::area::routes())
         .nest("/-channel", channel::routes())
         .nest("/-ui", ui::routes())
         .at(
@@ -753,6 +778,7 @@ async fn main() -> Result<(), Error> {
             StaticFile::new("apple-touch-icon.png"),
         )
         .at("/robots.txt", get(sitemap::robots_txt))
+        .at("/llms.txt", get(llms::llms_txt))
         .at("/sitemap.xml", get(sitemap::sitemap_index))
         .at("/sitemap/:file_name", get(sitemap::section_sitemap))
         // Static HTML pages (the design mockups) embed videos too.
@@ -769,18 +795,10 @@ async fn main() -> Result<(), Error> {
             emailer::messaging_unsubscribe(),
         )
         .nest("/api", api::routes().with(api::middleware::api_cors()))
-        .at("/-mcp", post(mcp::mcp_handler))
-        .at("/-content-mcp", post(mcp::content::content_mcp_handler))
-        .nest(
-            "/oauth2",
-            // The authorize endpoint reads the logged-in user via the session and
-            // the `Authenticated` extractor, so the OAuth2 routes need the same
-            // session + auth middleware as the main route tree. Without this the
-            // `Authenticated` extractor panics.
-            oauth2::oauth2_routes()
-                .with(middleware::authorization::AuthMiddleware)
-                .with(server_session()),
-        )
+        .at("/-mcp", mcp::public_endpoint())
+        .at("/-content-mcp", mcp::content::endpoint())
+        .at(oauth2::resource::EDITOR_MCP.path, editor::mcp::endpoint())
+        .nest("/oauth2", oauth2::oauth2_routes())
         .nest("/.well-known", oauth2::well_known_routes())
         .nest_no_strip("/", dynamic())
         .with_if(
@@ -818,10 +836,21 @@ async fn main() -> Result<(), Error> {
     let _staff_pick_updates = tokio::spawn(staff_pick::StaffPick::peering_task());
     let _translation_updates = tokio::spawn(i18n::Phrase::peering_task());
     let _webinar_updates = tokio::spawn(webinar::Webinar::peering_task());
+    let _content_editor_updates = tokio::spawn(editor::grant::ContentEditor::peering_task());
+    let _editor_page_updates = tokio::spawn(editor::page::EditorPage::peering_task());
+    let _editor_image_updates = tokio::spawn(editor::images::EditorImage::peering_task());
+    let _oauth2_client_sweep = tokio::spawn(oauth2::registration::sweep_hourly());
+    tokio::spawn(async {
+        if let Err(error) = editor::style::check_installation().await {
+            tracing::error!("Editors' pages cannot be saved: {error:#}");
+        }
+    });
     concierge::spawn_background_tasks();
     tokio::spawn(rewrite::Rewrites::peering_task());
+    #[cfg(feature = "page-builder")]
     let _pagebuilder_component_updates =
         tokio::spawn(pagebuilder::PageBuilderComponent::peering_task());
+    #[cfg(feature = "page-builder")]
     let _pagebuilder_page_updates = tokio::spawn(pagebuilder::PageBuilderPage::peering_task());
     let _project_reference_updates =
         tokio::spawn(project::reference::ProjectReference::peering_task());
@@ -869,6 +898,7 @@ async fn main() -> Result<(), Error> {
     let _synchronize_entity_lists = tokio::spawn(sync::synchronize_entity_lists());
     let _synchronize_go_urls = tokio::spawn(sync::synchronize_go_urls());
     let _synchronize_regions = tokio::spawn(sync::synchronize_regions());
+    let _admin_areas = tokio::spawn(admin_area::keep());
     let _synchronize_exchanges = tokio::spawn(sync::synchronize_exchanges());
     let _synchronize_possible_duplicates =
         tokio::spawn(project::possible_duplicate::mirror::synchronize());
@@ -984,6 +1014,10 @@ async fn main() -> Result<(), Error> {
     });
 
     // Run server with graceful shutdown
+    // The site asks itself where its links lead (crate::loopback).
+    let routes = std::sync::Arc::new(routes.map_to_response().boxed());
+    loopback::install(routes.clone());
+
     let server = Server::new(TcpListener::bind(env!("LISTEN_ON")));
     let server_task = tokio::spawn(server.run(routes));
 

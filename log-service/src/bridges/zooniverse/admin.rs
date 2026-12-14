@@ -35,7 +35,7 @@ use super::{access, announce_projects};
 /// NATS `log.zooniverse.admin.list`: every connected project, in Panoptes id
 /// order.
 pub async fn handle_list(_req: &Request) -> Result<Vec<ZooniverseProject>> {
-    connected(db(), None, CopyKeeper::NOW).await
+    connected(db(), None, CopyKeeper::now()).await
 }
 
 /// NATS `log.zooniverse.admin.add`.
@@ -43,7 +43,7 @@ pub async fn handle_add(req: &Request) -> Result<ZooniverseProjectAdded> {
     let add: ZooniverseProjectAdd = decode_structured_message(req.message.clone())?;
     let client = access::client()?;
 
-    let added = add_connection(db(), &add, CopyKeeper::NOW, async |reader, project_id| {
+    let added = add_connection(db(), &add, CopyKeeper::now(), async |reader, project_id| {
         access::check(&client, reader, project_id).await
     })
     .await?;
@@ -63,7 +63,7 @@ pub async fn handle_update(req: &Request) -> Result<ZooniverseProjectUpdated> {
     let updated = update_connection(
         db(),
         &update,
-        CopyKeeper::NOW,
+        CopyKeeper::now(),
         async |reader, project_id| access::check(&client, reader, project_id).await,
     )
     .await?;
@@ -79,7 +79,7 @@ pub async fn handle_update(req: &Request) -> Result<ZooniverseProjectUpdated> {
 pub async fn handle_delete(req: &Request) -> Result<()> {
     let delete: ZooniverseProjectDelete = decode_structured_message(req.message.clone())?;
 
-    delete_connection(db(), delete.zooniverse_id, CopyKeeper::NOW).await?;
+    delete_connection(db(), delete.zooniverse_id, CopyKeeper::now()).await?;
     announce_projects().await;
 
     Ok(())

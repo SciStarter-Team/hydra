@@ -7,7 +7,7 @@
   <p class="text-sm text-gray-500 mb-4 max-w-3xl">
     Edits members suggest with the "Suggest an edit" button on a project's page.
     Make the change, or decide not to, then check <strong>Handled</strong> and save, with any notes for other staff.
-    <% if CopyKeeper::NOW.orrery_keeps_copies() { %>
+    <% if CopyKeeper::now().orrery_keeps_copies() { %>
     Those marked <q>From orrery</q> are copies of orrery's, which are handled in orrery until the move to the new site; what staff do there shows here.
     <% } %>
     <% if self.all { %>

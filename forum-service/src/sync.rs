@@ -136,7 +136,7 @@ struct OrreryMessage {
 
 /// Copy orrery's messages, until hydra keeps its own.
 pub async fn synchronize_messages() {
-    if !CopyKeeper::NOW.orrery_keeps_copies() {
+    if !CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 

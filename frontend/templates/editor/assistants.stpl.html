@@ -1,0 +1,24 @@
+<div class="ss-container mx-auto px-4 py-8 max-w-3xl">
+  <p class="text-sm"><a href="/-editor">Editing pages</a></p>
+  <h1>Connected assistants</h1>
+  <p>These assistants may edit SciStarter&rsquo;s pages for you. Disconnecting one stops it at once; you can connect it again whenever you like.</p>
+  <% if self.assistants.is_empty() { %>
+  <p>No assistant is connected. <a href="/-editor">How to connect one</a>.</p>
+  <% } else { %>
+  <ul class="m-0 p-0 list-none divide-y divide-linework border-y border-linework">
+    <% for assistant in &self.assistants { %>
+    <li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div>
+        <div class="font-semibold"><%= &assistant.name %></div>
+        <div class="text-sm text-neutral-dark">
+          <% if let Some(home) = &assistant.home { %><%= home %> &middot; <% } %>connected since <%= &assistant.since %>
+        </div>
+      </div>
+      <button type="button" class="btn btn-secondary min-h-[44px] self-start sm:self-auto"
+              hx-delete="/-editor/assistants?client=<%= urlencoding::encode(&assistant.client_id) %>"
+              hx-target="closest li" hx-swap="outerHTML">Disconnect</button>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+</div>

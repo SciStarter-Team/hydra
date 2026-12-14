@@ -249,7 +249,8 @@ mod tests {
             "CREATE TABLE entities (slug TEXT, kind TEXT, target TEXT, publish BOOLEAN NOT NULL DEFAULT 1);
              CREATE TABLE projects (project_id TEXT, name TEXT, presenter TEXT DEFAULT '',
                  description TEXT DEFAULT '', goal TEXT DEFAULT '', task TEXT DEFAULT '',
-                 search_terms TEXT DEFAULT '', tags_text TEXT DEFAULT '', url TEXT DEFAULT '');
+                 search_terms TEXT DEFAULT '', tags_text TEXT DEFAULT '', url TEXT DEFAULT '',
+                 origin TEXT NOT NULL DEFAULT '', limited_to TEXT NOT NULL DEFAULT '');
              CREATE TABLE events (event_id TEXT, name TEXT, presenter TEXT DEFAULT '',
                  entirely_online INTEGER DEFAULT 0, location_name TEXT DEFAULT '',
                  description TEXT DEFAULT '', tags_text TEXT DEFAULT '',
@@ -277,6 +278,10 @@ mod tests {
             include_str!(
                 "../migrations/20261209112705_entities_fts_event_audience_and_choices.sql"
             ),
+            include_str!(
+                "../migrations/20261210152934_entities_fts_project_origin_event_place.sql"
+            ),
+            include_str!("../migrations/20261211180724_entities_fts_project_audience.sql"),
         ] {
             sqlx::raw_sql(migration).execute(&pool).await.unwrap();
         }
@@ -393,6 +398,23 @@ mod tests {
         assert_eq!(fts_matches(&pool, "activities").await, ["owl-prowl"]);
         assert!(fts_matches(&pool, "\"citizen science\"").await.is_empty());
         assert!(fts_matches(&pool, "birds").await.is_empty());
+    }
+
+    /// A project is found by more about who it's for, as an event is, and
+    /// follows its edits.
+    #[tokio::test]
+    async fn a_project_matches_by_who_its_for() {
+        let pool = fts_database().await;
+        add_project(&pool, "moths", "Moth Night", "", "").await;
+        assert!(fts_matches(&pool, "teachers").await.is_empty());
+
+        sqlx::query(
+            "UPDATE projects SET limited_to = 'Classroom teachers' WHERE project_id = 'moths'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(fts_matches(&pool, "teachers").await, ["moths"]);
     }
 
     #[tokio::test]

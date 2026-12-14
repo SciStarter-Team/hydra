@@ -9,10 +9,15 @@
 //!
 //! The user service holds the rosters and the accounts, and reads the day
 //! each matching account reached each milestone (`user.ssa.history`); the
-//! frontend decides who may look, renders, and takes new rosters
+//! log service counts what those accounts contributed to affiliate projects,
+//! by day (`log.participation_by_users`); the user service also keeps a copy
+//! of the Do NASA Science LIVE webinars from orrery's Zoom import, which it
+//! hands over with the history; the frontend names those projects,
+//! decides who may look, renders, and takes new rosters
 //! (`user.ssa.load_roster`) once hydra keeps the roster.
 
 pub mod chart;
+pub mod dnsl;
 pub mod page;
 pub mod report;
 pub mod roster;

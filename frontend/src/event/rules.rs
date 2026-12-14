@@ -593,6 +593,12 @@ pub fn date_row(
             "An event can't start on a date that has already passed.",
         );
     }
+    if instance.begin.timestamp() < now.timestamp() {
+        return refuse(
+            RowPart::BeginTime,
+            "An event can't start at a time that has already passed.",
+        );
+    }
     // An end at the start would be stored as no end at all, so an end has to
     // come after the start.
     if instance
@@ -611,8 +617,9 @@ pub fn date_row(
 }
 
 /// Whether `begin` falls on a day before `now`'s, both read in `begin`'s own
-/// zone: "today" is the event's today, wherever the person is. Earlier the
-/// same day is allowed, so an event can be listed while it's under way.
+/// zone: "today" is the event's today, wherever the person is. A start
+/// earlier today is refused too, but as a time that has passed rather than
+/// a date ([`date_row`]).
 fn starts_before_today(begin: &Zoned, now: &Zoned) -> bool {
     begin.date() < now.with_time_zone(begin.time_zone().clone()).date()
 }
@@ -750,6 +757,15 @@ mod tests {
         let refusal = date_row(row("2027-03-09", "10:00", None), None, &now()).unwrap_err();
         check!(refusal.field == Field::Date(RowPart::BeginDate));
         check!(refusal.message == "An event can't start on a date that has already passed.");
+    }
+
+    #[test]
+    fn a_new_date_cant_start_at_a_time_that_has_passed() {
+        // It's noon in New York.
+        let refusal = date_row(row("2027-03-10", "11:30", None), None, &now()).unwrap_err();
+        check!(refusal.field == Field::Date(RowPart::BeginTime));
+        check!(refusal.message == "An event can't start at a time that has already passed.");
+        check!(date_row(row("2027-03-10", "12:30", None), None, &now()).is_ok());
     }
 
     #[test]

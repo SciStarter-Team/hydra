@@ -163,7 +163,7 @@ async fn served<T: DeserializeOwned>(response: reqwest::Response) -> Result<Opti
 
 /// Copy orrery's possible duplicates, until hydra keeps its own.
 pub async fn synchronize() {
-    if !CopyKeeper::NOW.orrery_keeps_copies() {
+    if !CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 
@@ -542,6 +542,6 @@ mod tests {
     #[test]
     fn a_copy_is_orrerys_to_decide_until_cutover() {
         let copy = orrery(7, 600).copy().unwrap();
-        check!(copy.kept_by_orrery() == CopyKeeper::NOW.orrery_keeps_copies());
+        check!(copy.kept_by_orrery() == CopyKeeper::now().orrery_keeps_copies());
     }
 }

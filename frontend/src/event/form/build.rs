@@ -127,8 +127,13 @@ impl Original {
     /// Who it was saved for, as its form asked it, with `choices` the lists
     /// it's asked from.
     pub fn saved_audience(&self, choices: &AudienceChoices) -> Option<AudienceAnswers> {
-        self.saved()
-            .map(|saved| AudienceAnswers::saved(&saved.event.saved_audience(), &choices.bands))
+        self.saved().map(|saved| {
+            AudienceAnswers::saved(
+                Described::Event,
+                &saved.event.saved_audience(),
+                &choices.bands,
+            )
+        })
     }
 
     /// The answer to "Admission" it was saved with, which goes on being
@@ -250,6 +255,8 @@ pub fn build(
                     location_name: &form.location_name,
                     address: &form.address,
                     city: &form.city,
+                    latitude: &form.latitude,
+                    longitude: &form.longitude,
                     place_query: &form.place_query,
                 },
             )
@@ -258,21 +265,7 @@ pub fn build(
         errors.take(rules::area(mode, &form.regions, &form.location_description).map_err(refused));
     }
 
-    // Event details, the section after "When and where".
-    errors.take(
-        rules::image(&form.image, original.stored(|event| event.image.as_str())).map_err(refused),
-    );
-    errors.take(rules::description(&form.description).map_err(refused));
-
-    // Who can participate, the section after "Event details".
-    let answers = form.audience_answers();
-    answers.check(
-        &mut errors,
-        Described::Event,
-        audience,
-        original.saved_audience(audience).as_ref(),
-    );
-
+    // Event links & registration, the section after "When and where".
     let stored_ticket_url = original.stored(|event| event.ticket_url.as_str());
     let ticket_url =
         rules::settled_ticket_link(&form.ticket_url, form.registration, stored_ticket_url);
@@ -288,12 +281,20 @@ pub fn build(
         rules::ticket_link(ticket_url, form.registration, stored_ticket_url).map_err(refused),
     );
 
-    // Its social media accounts, the last of "Event links & registration".
-    let accounts = form.accounts();
-    let saved_accounts = original.saved().map(|saved| saved.event.accounts());
-    accounts.check(&mut errors, |account| {
-        saved_accounts.is_none_or(|saved| saved.get(account).trim() != accounts.get(account).trim())
-    });
+    // Event details, the section after "Event links & registration".
+    errors.take(
+        rules::image(&form.image, original.stored(|event| event.image.as_str())).map_err(refused),
+    );
+    errors.take(rules::description(&form.description).map_err(refused));
+
+    // Who can participate, the section after "Event details".
+    let answers = form.audience_answers();
+    answers.check(
+        &mut errors,
+        Described::Event,
+        audience,
+        original.saved_audience(audience).as_ref(),
+    );
 
     let stored_admission = original.saved().map(|saved| EventAdmission {
         admission: saved.event.admission,
@@ -325,6 +326,13 @@ pub fn build(
         )
         .map_err(refused),
     );
+
+    // Its social media accounts, the last section.
+    let accounts = form.accounts();
+    let saved_accounts = original.saved().map(|saved| saved.event.accounts());
+    accounts.check(&mut errors, |account| {
+        saved_accounts.is_none_or(|saved| saved.get(account).trim() != accounts.get(account).trim())
+    });
 
     // A check that settles a value told what was wrong with it.
     let (Some(mode), Some(admission)) = (mode, admission) else {
@@ -363,7 +371,11 @@ pub fn build(
     event.registration = form.registration;
     event.admission = admission.admission;
     event.cost = admission.cost;
-    event.set_audience(answers.saves(audience, original.kept(ChoiceList::AudienceGroup)));
+    let kept = original
+        .saved()
+        .map(|saved| saved.event.saved_audience())
+        .unwrap_or_default();
+    event.set_audience(answers.saves(Described::Event, audience, &kept));
     event.tags = crate::tag::as_set_by(
         crate::tag::split(&form.tags),
         saved

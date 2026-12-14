@@ -24,10 +24,12 @@ use crate::{
         PublishStatus,
         address::Address,
         events::{self, ListedEvent, Naming},
+        linked::Related,
         parent::Parent,
     },
     entity::{Entity, EntityKind},
     participant_file::ParticipantFile,
+    rewrite::Described,
     search::{link::FinderLink, query::Filter},
     share::Handles,
 };
@@ -166,6 +168,13 @@ pub struct Linked {
     pub path: String,
 }
 
+impl ProjectDetail {
+    /// The projects and events related to it at `now`, which its rows list.
+    pub fn related(&self, now: jiff::Timestamp) -> Related {
+        Related::of_project(self.part_of.as_ref(), &self.connected, &self.events, now)
+    }
+}
+
 /// A project as its page shows it.
 #[derive(Debug, Clone)]
 pub struct ProjectDetail {
@@ -248,8 +257,9 @@ pub struct ProjectDetail {
     pub video: Option<(String, String)>,
 
     pub social: Vec<Social>,
-    /// The larger project it's part of, while that one is published, which
-    /// its page names over its name.
+
+    /// The larger project or event it's part of, while that one is
+    /// published, which its page relates to it.
     pub part_of: Option<Parent>,
 
     /// What taking part costs, when it costs anything.
@@ -292,7 +302,7 @@ pub struct ProjectDetail {
     pub connected: Vec<Linked>,
 
     /// The published events people take part in it at, which name it among
-    /// their projects.
+    /// their projects; its page relates those that aren't over.
     pub events: Vec<ListedEvent>,
 
     /// The tags the viewer is shown.
@@ -507,7 +517,12 @@ impl ProjectDetail {
                 .await
                 .map_err(Error::from)
             },
-            Who::read(&id, row.specific_audience, &row.limited_to),
+            Who::read(
+                Described::Project,
+                &id,
+                row.specific_audience,
+                &row.limited_to
+            ),
             picks(ChoiceList::Activity, &id),
             picks(ChoiceList::Topic, &id),
             async {

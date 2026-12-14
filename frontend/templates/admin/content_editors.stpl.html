@@ -1,0 +1,26 @@
+<div class="space-y-6">
+    <div class="bg-white rounded-lg shadow border border-gray-200">
+        <div class="px-6 py-4 border-b border-gray-200">
+            <h3 class="text-lg font-medium text-gray-900">Content editors</h3>
+            <p class="mt-1 text-sm text-gray-500">
+                Editors write the site&rsquo;s pages through an AI assistant they connect at
+                <a class="text-indigo-600 hover:underline" href="/-editor">/-editor</a>, and keep the
+                pictures it may use in the image library. Their assistants can publish to the public
+                site, so being staff is not enough: name each editor here, staff included. Removing
+                someone disconnects every assistant they connected.
+            </p>
+        </div>
+        <div class="px-6 py-4">
+            <form class="flex flex-col sm:flex-row gap-2 sm:items-end"
+                  hx-post="/-admin/content-editors" hx-target="#content-editors" hx-swap="outerHTML">
+                <div class="flex-1">
+                    <label for="editor-email" class="block text-sm font-medium text-gray-700">Make an editor of the account with the address</label>
+                    <input id="editor-email" type="email" name="email" required autocomplete="off"
+                           class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
+                </div>
+                <button type="submit" class="inline-flex justify-center items-center min-h-[44px] px-4 rounded-md bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">Make an editor</button>
+            </form>
+        </div>
+        <%+ crate::admin::content_editors::EditorList { editors: self.editors, problem: self.problem } %>
+    </div>
+</div>

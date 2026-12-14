@@ -103,11 +103,12 @@
 
     <%# A location note (the area for a region, or a "meet at the north
         entrance"-style note), meaningful in every mode a place is joined in
-        person, and, for a project, online too; the server drops an online
-        event's. Collapsed behind a quiet disclosure until there's one, or
-        it's marked with a problem. %>
-    <% let note_hidden = online_active && self.for_event; %>
-    <details class="quiet-disclosure location-note"<% if self.for_event { %> data-no-online-note<% } %> <% if !self.location_description.is_empty() || error.is_about("location_description") { %>open<% } %><% if note_hidden { %> hidden<% } %>>
+        person, and, for a project, online too. An event's is offered only
+        once In person is chosen, as orrery's form offers it; the server
+        drops an online event's. Collapsed behind a quiet disclosure until
+        there's one, or it's marked with a problem. %>
+    <% let note_hidden = self.for_event && !in_person_toggled; %>
+    <details class="quiet-disclosure location-note"<% if self.for_event { %> data-in-person-note<% } %> <% if !self.location_description.is_empty() || error.is_about("location_description") { %>open<% } %><% if note_hidden { %> hidden<% } %>>
       <summary>+ Add a location note</summary>
       <div class="field-group">
         <%+ FloatingField::new(FieldKind::Text, "location_description", "Location note", self.location_description.as_str()).id("location-description").hint("e.g., Meet by the boathouse").described_by("location-description-help").errors(error) %>

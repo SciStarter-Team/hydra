@@ -137,6 +137,8 @@ pub enum EntityKind {
     WordPress, // Used for publishing WordPress pages
     Wysiwyg,
     PageBuilder,
+    /// A page written by a content editor's assistant (crate::editor::page).
+    EditorPage,
     Form,
     Project,
     Event,
@@ -155,6 +157,7 @@ impl EntityKind {
             | EntityKind::DressedHtml
             | EntityKind::Wysiwyg
             | EntityKind::PageBuilder
+            | EntityKind::EditorPage
             | EntityKind::Form
             | EntityKind::Project
             | EntityKind::Event => true,
@@ -240,6 +243,7 @@ impl EntityTarget {
                 | EntityKind::DressedHtml
                 | EntityKind::Wysiwyg
                 | EntityKind::PageBuilder
+                | EntityKind::EditorPage
                 | EntityKind::Form
                 | EntityKind::Project
                 | EntityKind::Event => Ok(EntityTarget::Ulid(s.parse::<Ulid>()?)),
@@ -311,6 +315,7 @@ impl TryFrom<EntityDB> for Entity {
                 | EntityKind::DressedHtml
                 | EntityKind::Wysiwyg
                 | EntityKind::PageBuilder
+                | EntityKind::EditorPage
                 | EntityKind::Form
                 | EntityKind::Project
                 | EntityKind::Event => match value.target.parse() {
@@ -358,6 +363,9 @@ async fn check_entity_access(
             (EntityKind::Event, EntityTarget::Ulid(event_id)) => {
                 crate::edit_access::may_edit(crate::edit_access::Page::Event(*event_id), editor)
                     .await?
+            }
+            (EntityKind::EditorPage, _) => {
+                crate::editor::render::may_preview(Some(user_info)).await?
             }
             _ => editor.is_staff,
         };
@@ -498,8 +506,6 @@ impl Entity {
         session: &poem::session::Session,
         req: &poem::Request,
     ) -> poem::Result<poem::Response> {
-        let query = req.uri().query().unwrap_or("");
-
         // Check access permissions for unpublished entities
         let password_authorized = is_password_authorized(session, &self.slug);
         match check_entity_access(self, user_info.as_deref(), password_authorized).await? {
@@ -586,6 +592,34 @@ impl Entity {
                     return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
                 }
             }
+            #[cfg(not(feature = "page-builder"))]
+            EntityKind::PageBuilder => {
+                let ulid = self
+                    .target
+                    .as_ulid()
+                    .ok_or_else(|| poem::Error::from_status(StatusCode::NOT_FOUND))?;
+                let (_, source) = crate::editor::convert::page_builder_page(ulid)
+                    .await
+                    .map_err(|_| poem::Error::from_status(StatusCode::NOT_FOUND))?;
+                let html = crate::editor::convert::baked_html(&source)?;
+
+                let layout = StandardLayout::new(
+                    self.canonical_path(),
+                    ContentPageContent {
+                        content: Literal::new(&html),
+                    },
+                )
+                .prepare(user_info.clone())
+                .await?;
+
+                ContentPage {
+                    head: Head::default().prepare(None).await?,
+                    layout,
+                }
+                .into_response(None)
+                .await?
+            }
+            #[cfg(feature = "page-builder")]
             EntityKind::PageBuilder => {
                 if let Some(ulid) = self.target.as_ulid() {
                     use crate::builder::context::{Context, ContextMode, RequestUrl};
@@ -616,7 +650,7 @@ impl Entity {
                     // aim their own forms back at the page with it.
                     ctx.set(RequestUrl {
                         path: self.canonical_path(),
-                        query: query.to_string(),
+                        query: req.uri().query().unwrap_or("").to_string(),
                     })
                     .map_err(|e| {
                         poem::Error::from_string(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR)
@@ -643,6 +677,9 @@ impl Entity {
                 } else {
                     return Err(poem::Error::from_status(StatusCode::NOT_FOUND));
                 }
+            }
+            EntityKind::EditorPage => {
+                crate::editor::render::response(self, user_info.clone(), req).await?
             }
             EntityKind::Form => {
                 let form_id = self.target.as_ulid().ok_or_else(|| {

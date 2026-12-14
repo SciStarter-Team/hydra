@@ -69,13 +69,25 @@
               <tbody>
                 <tr>
                   <td><a href="https://fonts.google.com/specimen/Inter">Inter</a></td>
-                  <td>Everything except large headings: paragraphs, H3 and H4, buttons, labels, captions.</td>
-                  <td>Regular (400) for text, Bold (700) for headings and emphasis. Italic for titles of works.</td>
+                  <td>Everything except large headings: paragraphs, H3 and H4, smaller headings such as a form’s
+                    section titles, buttons, labels, form fields, captions.</td>
+                  <td>
+                    <ul class="bullets">
+                      <li>Regular (400) for text, for what is typed into a field, and for a label inside a field’s
+                        box.</li>
+                      <li>Medium (500) for tags and for the place names suggested as you type a location.</li>
+                      <li>Semibold (600) for a label above a group of fields, for buttons, and for a problem told under
+                        a field.</li>
+                      <li>Bold (700) for headings and emphasis.</li>
+                      <li>Italic for titles of works.</li>
+                    </ul>
+                  </td>
                 </tr>
                 <tr>
                   <td><a href="https://fonts.google.com/specimen/Barlow">Barlow</a></td>
-                  <td>H1, H2 and large display headlines only. It is narrower than Inter, which suits big type but makes
-                    body text harder to read.</td>
+                  <td>H1 and H2 at <span data-var-px="--text-xl"></span> or larger, and large display headlines. Nothing
+                    else: a heading set smaller, such as a form’s section titles, is Inter Bold. Barlow is narrower
+                    than Inter, which suits big type but makes smaller text harder to read.</td>
                   <td>Bold (700).</td>
                 </tr>
               </tbody>
@@ -171,6 +183,10 @@
             <li><strong>Body text is <span data-var-px="--text-base"></span>.</strong> Don’t set reading text smaller
               than <span data-var-px="--text-sm"></span>. Use <span data-var-px="--text-xs"></span> only for credits and
               fine print.</li>
+            <li><strong>Text in a form is <span data-measure-like="form div.pill-field textarea"
+                  data-prop="fontSize"></span>:</strong> its labels, its help and what is typed into it. The larger
+              body size is for reading at length, which a form doesn’t ask of anyone. Never set what is typed into a field smaller than <span
+                data-literal>16px</span>, or iPhones zoom in on the field when it is tapped.</li>
           </ul>
         </section>
 

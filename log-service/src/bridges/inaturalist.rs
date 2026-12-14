@@ -129,6 +129,7 @@ pub async fn coverage() -> anyhow::Result<Platform> {
             .map(|project| (project, None))
             .collect(),
         links,
+        matched: None,
     })
 }
 

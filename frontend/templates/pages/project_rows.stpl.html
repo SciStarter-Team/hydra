@@ -1,11 +1,11 @@
 <%#
   The rows of details under a project's description
   (`ProjectDetail::rows`, src/project/rows.rs), which its Markdown writes
-  too. Included in the project's page, with `project`, `self.is_staff` and
-  `target_id` set.
+  too. Included in the project's page, with `project`, `self.is_staff`,
+  `self.now` and `target_id` set.
 %>
 <dl class="detail__rows">
-  <% for row in project.rows(self.is_staff) { %>
+  <% for row in project.rows(self.is_staff, self.now) { %>
   <div>
     <dt><%= row.label %></dt>
     <% match &row.value { Shown::Text(text) => { %>

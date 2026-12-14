@@ -1,6 +1,7 @@
 pub mod name_match;
 pub mod regions;
 pub mod related;
+pub mod same_name;
 pub mod words;
 
 use poem::{
@@ -621,8 +622,11 @@ mod tests {
         check!(!html.contains("Kind of venue"));
     }
 
+    /// An event's location note is offered once it's held in person, as
+    /// orrery's form offers it: not online, nor before the question is
+    /// answered.
     #[test]
-    fn an_online_event_is_asked_no_location_note() {
+    fn only_an_event_in_person_is_asked_a_location_note() {
         let note = |html: &str| {
             let at = html
                 .find(r#"<details class="quiet-disclosure location-note""#)
@@ -631,16 +635,21 @@ mod tests {
         };
 
         let online_event = picker("online").for_events().render_once().unwrap();
-        check!(note(&online_event).contains(" data-no-online-note"));
+        check!(note(&online_event).contains(" data-in-person-note"));
         check!(note(&online_event).ends_with(" hidden"));
 
-        let in_person_event = picker("in_person").for_events().render_once().unwrap();
-        check!(note(&in_person_event).contains(" data-no-online-note"));
-        check!(!note(&in_person_event).ends_with(" hidden"));
+        let unanswered_event = picker("").for_events().render_once().unwrap();
+        check!(note(&unanswered_event).ends_with(" hidden"));
+
+        for mode in ["in_person", "region", "anywhere"] {
+            let in_person_event = picker(mode).for_events().render_once().unwrap();
+            check!(note(&in_person_event).contains(" data-in-person-note"));
+            check!(!note(&in_person_event).ends_with(" hidden"), "{mode}");
+        }
 
         // A project joined online may still say where.
         let online_project = picker("online").render_once().unwrap();
-        check!(!note(&online_project).contains("data-no-online-note"));
+        check!(!note(&online_project).contains("data-in-person-note"));
         check!(!note(&online_project).ends_with(" hidden"));
     }
 

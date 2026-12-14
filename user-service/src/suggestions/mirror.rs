@@ -125,7 +125,7 @@ async fn served<T: DeserializeOwned>(response: reqwest::Response) -> Result<Opti
 
 /// Copy orrery's suggestions, until hydra keeps its own.
 pub async fn synchronize() {
-    if !CopyKeeper::NOW.orrery_keeps_copies() {
+    if !CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 

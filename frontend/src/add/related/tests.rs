@@ -71,15 +71,18 @@ fn the_search_offers_options_and_says_how_many() {
     let found = |names: &[&str]| {
         RelatedResults {
             picker: RelatedList::AssociatedProjects,
-            found: names
-                .iter()
-                .map(|name| Found {
-                    id: format!("id-{name}"),
-                    name: name.to_string(),
-                    when: None,
-                    unpublished: false,
-                })
-                .collect(),
+            finds: Finds::Projects,
+            found: Some(
+                names
+                    .iter()
+                    .map(|name| Found {
+                        id: format!("id-{name}"),
+                        name: name.to_string(),
+                        when: None,
+                        unpublished: false,
+                    })
+                    .collect(),
+            ),
         }
         .render_once()
         .unwrap()
@@ -97,6 +100,39 @@ fn the_search_offers_options_and_says_how_many() {
     ));
 }
 
+/// A search that finds nothing says so where its options would be, as well
+/// as aloud; one that finds something, or nothing searched for, hides the
+/// line again.
+#[test]
+fn a_search_finding_nothing_says_so_where_the_options_would_be() {
+    let reply = |found: Option<Vec<Found>>| {
+        RelatedResults {
+            picker: RelatedList::PartOf,
+            finds: Finds::Events,
+            found,
+        }
+        .render_once()
+        .unwrap()
+    };
+    let line = |hidden: &str| {
+        format!(
+            r#"<p id="part_of-nothing" class="place-search-results related-nothing" hx-swap-oob="true" data-combobox-nothing{hidden}>No matching events found. Try another search.</p>"#
+        )
+    };
+
+    check!(reply(Some(Vec::new())).contains(&line("")));
+    let found = reply(Some(vec![Found {
+        id: THEM.to_string(),
+        name: "Snow Week".to_string(),
+        when: None,
+        unpublished: false,
+    }]));
+    check!(found.contains(&line(" hidden")));
+    let cleared = reply(None);
+    check!(cleared.contains(&line(" hidden")));
+    check!(cleared.contains(r#"<span id="part_of-status" hx-swap-oob="innerHTML"></span>"#));
+}
+
 /// An event found says when it is, and whether it's still waiting to be
 /// published, which tells same-named ones apart.
 #[test]
@@ -104,12 +140,13 @@ fn an_event_found_says_when_it_is_and_whether_its_published() {
     let event = |when: Option<&str>, unpublished| {
         RelatedResults {
             picker: RelatedList::PartOf,
-            found: vec![Found {
+            finds: Finds::Events,
+            found: Some(vec![Found {
                 id: THEM.to_string(),
                 name: "Snow Week".to_string(),
                 when: when.map(str::to_string),
                 unpublished,
-            }],
+            }]),
         }
         .render_once()
         .unwrap()

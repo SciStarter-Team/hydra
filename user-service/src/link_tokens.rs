@@ -25,7 +25,7 @@ use ulid::Ulid;
 
 pub async fn ensure_by_user(req: &Request) -> Result<Vec<LinkToken>, Error> {
     let user_id: Ulid = flexbuffers::from_slice::<String>(&req.message.payload)?.parse()?;
-    ensure(db(), user_id, CopyKeeper::NOW).await
+    ensure(db(), user_id, CopyKeeper::now()).await
 }
 
 /// The account's tokens, oldest first. An account with none is given one here,
@@ -137,7 +137,7 @@ async fn add_token(pool: &SqlitePool, user_id: Ulid, label: &str) -> Result<Link
 
 pub async fn delete(req: &Request) -> Result<(), Error> {
     let delete: LinkTokenDelete = decode_structured_message(req.message.clone())?;
-    delete_token(db(), &delete, CopyKeeper::NOW).await
+    delete_token(db(), &delete, CopyKeeper::now()).await
 }
 
 /// Delete one of `delete.user_id`'s tokens, unless it is a copy orrery keeps:

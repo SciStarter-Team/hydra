@@ -1,23 +1,33 @@
 //! Lightweight MCP (Model Context Protocol) implementation for SciStarter.
 //!
 //! This module provides read-only access to SciStarter data for AI agents.
-//! It implements a minimal subset of MCP over HTTP using JSON-RPC 2.0.
+//! It is served over HTTP as the protocol's Streamable HTTP transport.
 //!
-//! The handler in this file (`mcp_handler`, mounted at `/-mcp`) is
+//! The server in this file ([`public_endpoint`], mounted at `/-mcp`) is
 //! public and read-only. The [`content`] submodule provides a separate,
 //! token-authenticated endpoint for staff, serving both its own content
 //! editing tools, the email tools in [`email`], and the database query
-//! tools in [`query`]. It reuses the JSON-RPC scaffolding defined here.
+//! tools in [`query`]. Both are served through [`server`], which adapts the
+//! official SDK's transport to poem.
 
 pub mod content;
+pub mod editor_pages;
 pub mod email;
 pub mod golinks;
 pub mod query;
+pub(crate) mod server;
 
 use anyhow::Error;
 use common::shared::db;
-use poem::{IntoResponse, Response, handler, web::Json};
-use serde::{Deserialize, Serialize};
+use poem::Endpoint;
+use rmcp::{
+    ErrorData, RoleServer, ServerHandler,
+    model::{
+        CallToolRequestParams, CallToolResponse, Implementation, ListToolsResult,
+        PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    },
+    service::RequestContext,
+};
 use serde_json::{Value, json};
 use ulid::Ulid;
 
@@ -27,75 +37,13 @@ use crate::project::{ProjectStatus, push_listing_rule};
 /// Base URL for SciStarter
 const SCISTARTER_BASE_URL: &str = "https://scistarter.org";
 
-/// JSON-RPC 2.0 request
-#[derive(Debug, Deserialize)]
-pub struct JsonRpcRequest {
-    pub jsonrpc: String,
-    pub method: String,
-    #[serde(default)]
-    pub params: Option<Value>,
-    pub id: Option<Value>,
-}
-
-/// JSON-RPC 2.0 response
-#[derive(Debug, Serialize)]
-pub struct JsonRpcResponse {
-    pub jsonrpc: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub result: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<JsonRpcError>,
-    pub id: Option<Value>,
-}
-
-impl JsonRpcResponse {
-    pub fn success(id: Option<Value>, result: Value) -> Self {
-        Self {
-            jsonrpc: "2.0",
-            result: Some(result),
-            error: None,
-            id,
-        }
-    }
-
-    pub fn error(id: Option<Value>, code: i32, message: impl Into<String>) -> Self {
-        Self {
-            jsonrpc: "2.0",
-            result: None,
-            error: Some(JsonRpcError {
-                code,
-                message: message.into(),
-                data: None,
-            }),
-            id,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct JsonRpcError {
-    pub code: i32,
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<Value>,
-}
-
-// Standard JSON-RPC error codes
-pub(crate) const INVALID_REQUEST: i32 = -32600;
-pub(crate) const METHOD_NOT_FOUND: i32 = -32601;
-pub(crate) const INVALID_PARAMS: i32 = -32602;
-pub(crate) const INTERNAL_ERROR: i32 = -32603;
-
-/// MCP protocol version we support
-pub(crate) const PROTOCOL_VERSION: &str = "2024-11-05";
-
 /// Server information
 const SERVER_NAME: &str = "SciStarter MCP";
 pub(crate) const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Tool definitions for MCP
-pub(crate) fn get_tools() -> Value {
-    json!([
+pub(crate) fn tool_definitions() -> Vec<Value> {
+    let Value::Array(tools) = json!([
         {
             "name": "search_projects",
             "description": "Search for citizen science projects by keyword. Returns matching projects with basic info.",
@@ -178,104 +126,56 @@ pub(crate) fn get_tools() -> Value {
                 "properties": {}
             }
         }
-    ])
+    ]) else {
+        unreachable!("the tool list is an array literal")
+    };
+
+    tools
 }
 
-/// Handle MCP JSON-RPC requests
-#[handler]
-pub async fn mcp_handler(Json(request): Json<JsonRpcRequest>) -> Response {
-    if request.jsonrpc != "2.0" {
-        return Json(JsonRpcResponse::error(
-            request.id,
-            INVALID_REQUEST,
-            "Invalid JSON-RPC version",
-        ))
-        .into_response();
+/// The public, read-only MCP server.
+struct PublicServer;
+
+impl ServerHandler for PublicServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(SERVER_NAME, SERVER_VERSION))
     }
 
-    let response = match request.method.as_str() {
-        "initialize" => handle_initialize(request.id).await,
-        "initialized" => handle_initialized(request.id).await,
-        "tools/list" => handle_tools_list(request.id).await,
-        "tools/call" => handle_tools_call(request.id, request.params).await,
-        _ => JsonRpcResponse::error(request.id, METHOD_NOT_FOUND, "Method not found"),
-    };
-
-    Json(response).into_response()
-}
-
-async fn handle_initialize(id: Option<Value>) -> JsonRpcResponse {
-    JsonRpcResponse::success(
-        id,
-        json!({
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {
-                "tools": {}
-            },
-            "serverInfo": {
-                "name": SERVER_NAME,
-                "version": SERVER_VERSION
-            }
-        }),
-    )
-}
-
-async fn handle_initialized(id: Option<Value>) -> JsonRpcResponse {
-    JsonRpcResponse::success(id, json!({}))
-}
-
-async fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
-    JsonRpcResponse::success(
-        id,
-        json!({
-            "tools": get_tools()
-        }),
-    )
-}
-
-async fn handle_tools_call(id: Option<Value>, params: Option<Value>) -> JsonRpcResponse {
-    let Some(params) = params else {
-        return JsonRpcResponse::error(id, INVALID_PARAMS, "Missing params");
-    };
-
-    let name = params.get("name").and_then(|v| v.as_str());
-    let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-
-    let Some(name) = name else {
-        return JsonRpcResponse::error(id, INVALID_PARAMS, "Missing tool name");
-    };
-
-    let result = match name {
-        "search_projects" => tool_search_projects(arguments).await,
-        "get_project" => tool_get_project(arguments).await,
-        "search_events" => tool_search_events(arguments).await,
-        "get_event" => tool_get_event(arguments).await,
-        "list_topics" => tool_list_topics().await,
-        "list_activities" => tool_list_activities().await,
-        _ => Err(anyhow::anyhow!("Unknown tool: {}", name)),
-    };
-
-    tool_result(id, result)
-}
-
-/// Wrap a tool's textual result into a JSON-RPC `tools/call` response,
-/// or an internal error response if the tool failed. Shared with the
-/// authenticated [`content`] endpoint.
-pub(crate) fn tool_result(id: Option<Value>, result: Result<String, Error>) -> JsonRpcResponse {
-    match result {
-        Ok(content) => JsonRpcResponse::success(
-            id,
-            json!({
-                "content": [
-                    {
-                        "type": "text",
-                        "text": content
-                    }
-                ]
-            }),
-        ),
-        Err(e) => JsonRpcResponse::error(id, INTERNAL_ERROR, e.to_string()),
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(server::tools_from_json(
+            tool_definitions(),
+        )))
     }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let arguments = server::arguments(request.arguments);
+
+        let result = match request.name.as_ref() {
+            "search_projects" => tool_search_projects(arguments).await,
+            "get_project" => tool_get_project(arguments).await,
+            "search_events" => tool_search_events(arguments).await,
+            "get_event" => tool_get_event(arguments).await,
+            "list_topics" => tool_list_topics().await,
+            "list_activities" => tool_list_activities().await,
+            name => Err(anyhow::anyhow!("Unknown tool: {name}")),
+        };
+
+        Ok(server::text_result(result).into())
+    }
+}
+
+/// The public MCP endpoint, mounted at `/-mcp`.
+pub fn public_endpoint() -> impl Endpoint {
+    server::endpoint(|| PublicServer)
 }
 
 // Tool implementations

@@ -47,7 +47,7 @@ pub async fn list(req: &Request) -> Result<Vec<Suggestion>, Error> {
 /// staff's notes, unless it's a copy orrery keeps; it, as it is now.
 pub async fn update(req: &Request) -> Result<SuggestionUpdated, Error> {
     let request: SuggestionUpdate = decode_structured_message(req.message.clone())?;
-    updated(db(), &request, CopyKeeper::NOW).await
+    updated(db(), &request, CopyKeeper::now()).await
 }
 
 /// `text`, trimmed and no longer than `longest` characters.

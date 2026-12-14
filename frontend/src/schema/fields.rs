@@ -1004,7 +1004,7 @@ pub const PROJECT: Schema = Schema {
                 },
                 Field {
                     key: "associated_projects",
-                    label: Some("Connected projects"),
+                    label: Some("Related projects"),
                     holds: "A list of SciStarter project ids",
                     required: Required::No,
                     about: "",
@@ -1753,10 +1753,10 @@ pub const EVENT: Schema = Schema {
             fields: &[
                 Field {
                     key: "projects",
-                    label: Some("Projects people take part through"),
+                    label: Some("Related projects"),
                     holds: "A list of SciStarter project ids",
                     required: Required::No,
-                    about: "The SciStarter projects people use at the event, such as the one they send their observations to. The event's page links to them.",
+                    about: "SciStarter projects related to the event, where attendees can take part in citizen science. The event's page links to them.",
                     api: Api::Same,
                     kind: Kind::Related {
                         many: true,

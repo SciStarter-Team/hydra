@@ -2,6 +2,7 @@
 //! read text rather than HTML: what the two pages share, as orrery's
 //! `detail::markdown` has it.
 
+use super::link::{Link, To};
 use crate::search::link::FinderLink;
 
 /// What a page's address ends in to ask for it as Markdown. No slug has a
@@ -62,6 +63,17 @@ pub fn site_link(text: &str, href: &str) -> String {
         inline(text),
         destination(&format!("{}{href}", site()))
     )
+}
+
+/// One of a row's links, as Markdown: its text alone when it goes nowhere.
+pub fn link(link: &Link) -> String {
+    match &link.to {
+        None => inline(&link.text),
+        Some(To::Site(href)) => site_link(&link.text, href),
+        Some(To::Elsewhere(href) | To::Visit(href) | To::Download(href)) => {
+            format!("[{}]({})", inline(&link.text), destination(href))
+        }
+    }
 }
 
 /// Choices, each linked to the finder, in a sentence's list.

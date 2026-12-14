@@ -24,7 +24,7 @@ use super::{
 use crate::{
     api::fields::{Fixed, Notes},
     audience::{AgeBands, form::AudienceChoices},
-    choice::{ChoiceLists, NOTHING_KEPT},
+    choice::ChoiceLists,
     component::floating_field::{FormError, FormErrors},
     contact::FlatContacts,
     event::location::{SavedAddress, pinned_point},
@@ -37,6 +37,7 @@ use crate::{
         record::{self, apply, is_contact},
         reference::ProjectReference,
     },
+    rewrite::Described,
     schema::fields::{DONE_AT_AN_ADDRESS, PROJECT},
 };
 
@@ -428,11 +429,11 @@ pub async fn build(
 
     // Who it's for, asked as a whole ([`crate::audience::form`]): each part
     // that changes is a change of its own field.
-    let kept_groups = original
+    let kept = original
         .saved()
-        .map(|saved| &saved.project.audience_groups)
-        .unwrap_or(NOTHING_KEPT);
-    let now = values.audience.saves(&audience, kept_groups);
+        .map(|saved| saved.project.saved_audience())
+        .unwrap_or_default();
+    let now = values.audience.saves(Described::Project, &audience, &kept);
     let was = project.saved_audience();
     for (key, differs) in [
         ("specific_audience", now.specific != was.specific),

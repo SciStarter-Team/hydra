@@ -786,7 +786,7 @@ async fn drafted(
         .collect();
 
     Ok(EditorPanel {
-        read_only: CopyKeeper::NOW.orrery_owns(form.orrery_id),
+        read_only: CopyKeeper::now().orrery_owns(form.orrery_id),
         form,
         role,
         is_new,

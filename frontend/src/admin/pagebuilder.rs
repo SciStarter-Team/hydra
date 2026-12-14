@@ -1,108 +1,14 @@
-// Page Builder administration - components, pages, slots, and engine room
+// Page Builder administration - components, pages, and slots
 
 use poem::{
     Route, get, handler, post,
     web::{Path, Query},
 };
 use sailfish::TemplateOnce;
-use std::sync::Arc;
 
-use crate::component::{AdminLayout, Component, admin_layout::AdminLayoutPrepared};
+use crate::component::Component;
 use crate::local_time::{TimeFormat, local_time};
 use crate::middleware::authorization::Authenticated;
-use common::message::user::BasicInfo;
-
-// ============================================================================
-// Engine Room
-// ============================================================================
-
-#[derive(Debug, Clone)]
-pub struct EngineOperation {
-    pub id: String,
-    pub title: String,
-    pub description: String,
-    pub endpoint: String,
-    pub button_text: String,
-    pub icon: String,
-    pub color: String,
-}
-
-#[derive(sailfish::TemplateOnce)]
-#[template(path = "admin/engine_room.stpl.html")]
-pub struct EngineRoomPrepared {
-    operations: Vec<EngineOperation>,
-}
-
-#[derive(Debug, Clone)]
-pub struct EngineRoomPage;
-
-impl Component for EngineRoomPage {
-    type Param = Option<Arc<BasicInfo>>;
-    type Prepared = AdminLayoutPrepared<EngineRoomPrepared>;
-
-    async fn prepare(self, param: Self::Param) -> Result<Self::Prepared, anyhow::Error> {
-        let operations = vec![
-            EngineOperation {
-                id: "sync-page-managers".to_string(),
-                title: "Page Manager Sync".to_string(),
-                description: "Synchronize page manager flags for all users based on current project and event editors.".to_string(),
-                endpoint: "/-admin/engine-room/sync-page-managers".to_string(),
-                button_text: "Run Bulk Sync".to_string(),
-                icon: r#"<svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
-                </svg>"#.to_string(),
-                color: "blue".to_string(),
-            },
-        ];
-
-        let engine_room_content = EngineRoomPrepared { operations };
-
-        AdminLayout::new("Engine Room", engine_room_content)
-            .with_breadcrumb("Engine Room", None)
-            .with_sidebar_active("engine-room")
-            .prepare(param)
-            .await
-    }
-}
-
-#[handler]
-#[tracing::instrument]
-async fn engine_room(
-    Authenticated(user_info): Authenticated,
-) -> Result<poem::Response, anyhow::Error> {
-    EngineRoomPage.into_response(user_info).await
-}
-
-#[handler]
-#[tracing::instrument]
-async fn engine_room_sync_page_managers(
-    Authenticated(_user_info): Authenticated,
-) -> Result<poem::Response, anyhow::Error> {
-    match crate::page_manager::full_page_editor_sync().await {
-        Ok(count) => {
-            let success_html = format!(
-                r#"<div class="p-3 text-sm text-green-700 bg-green-100 rounded-lg border border-green-200">
-                    <strong>Success:</strong> Updated {} user page manager statuses
-                </div>"#,
-                count
-            );
-            Ok(poem::Response::builder()
-                .content_type("text/html; charset=utf-8")
-                .body(success_html))
-        }
-        Err(e) => {
-            let error_html = format!(
-                r#"<div class="p-3 text-sm text-red-700 bg-red-100 rounded-lg border border-red-200">
-                    <strong>Error:</strong> Failed to sync page managers: {}
-                </div>"#,
-                e
-            );
-            Ok(poem::Response::builder()
-                .content_type("text/html; charset=utf-8")
-                .body(error_html))
-        }
-    }
-}
 
 // ============================================================================
 // Page Builder Components CRUD
@@ -1306,24 +1212,19 @@ async fn pb_slot_update_params(
 // Routes
 // ============================================================================
 
-/// Routes for /-admin/engine-room/*
-pub fn engine_room_routes() -> Route {
+/// Routes for /-admin/engine-room/components/*
+pub fn component_routes() -> Route {
     Route::new()
-        .at("/", get(engine_room))
-        .at("/sync-page-managers", post(engine_room_sync_page_managers))
-        .at("/components", get(pb_components_list))
-        .at("/components/search", get(pb_components_search))
-        .at("/components/export", post(pb_components_export))
+        .at("/", get(pb_components_list))
+        .at("/search", get(pb_components_search))
+        .at("/export", post(pb_components_export))
         .at(
-            "/components/import",
+            "/import",
             get(pb_components_import_form).post(pb_components_import),
         )
+        .at("/new", get(pb_components_new).post(pb_components_create))
         .at(
-            "/components/new",
-            get(pb_components_new).post(pb_components_create),
-        )
-        .at(
-            "/components/:id",
+            "/:id",
             get(pb_components_edit)
                 .post(pb_components_update)
                 .delete(pb_components_delete),

@@ -39,7 +39,7 @@ use self::{
     values::{EventForm, FormValues},
 };
 use crate::{
-    add::{AddQuery, TagInput, published_on_arrival, session_exchange},
+    add::{AddQuery, TagInput, published_on_arrival, same_name::SameNameHolder, session_exchange},
     audience::form::{AudienceAnswers, AudienceChoices},
     choice::{ChoiceCheckboxes, ChoiceList, ChoiceValue},
     component::{
@@ -110,6 +110,8 @@ pub struct FormShell {
     /// event": its topics, formats, and programs or campaigns.
     discover: Vec<ChoiceCheckboxes>,
     tags: TagInput,
+    /// What's already listed under the event's name, under its field.
+    same_name: SameNameHolder,
     /// The lists who the event is for is chosen from, and who it was saved
     /// for.
     audience: AudienceChoices,
@@ -120,6 +122,10 @@ pub struct FormShell {
     just_saved: bool,
     /// Whether the form is a draft brought back, unsubmitted ([`add_draft`]).
     restored: bool,
+    /// Whose draft a new event's form keeps, kept in the browser until it's
+    /// submitted (js/detail-form.js): the account adding it. An edit keeps
+    /// none.
+    draft_owner: Option<Ulid>,
     /// The answer to "Admission" the event was saved with.
     kept_admission: Option<Admission>,
     /// The offer to rewrite the description.
@@ -233,6 +239,12 @@ impl FormShell {
             ),
             None => (None, ADD_PATH.to_string()),
         };
+        let same_name = SameNameHolder::of(
+            Described::Event,
+            &values.name,
+            editing.as_ref().map(|editing| editing.event_id),
+        )
+        .await?;
 
         Ok(FormShell {
             editing,
@@ -242,12 +254,17 @@ impl FormShell {
             publishes,
             discover,
             tags,
+            same_name,
             audience,
             saved_audience,
             location,
             image,
             just_saved: false,
             restored: false,
+            draft_owner: match original {
+                Original::New => user.map(|user| user.user_id),
+                Original::Saved(_) => None,
+            },
             kept_admission: original.kept_admission(),
             rewrite: RewriteOffer::new(Described::Event, "event-description"),
             action,

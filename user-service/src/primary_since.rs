@@ -6,8 +6,8 @@
 //! figure that should count only what hydra recorded counts from here, and
 //! is not shown at all before there is such an instant.
 //!
-//! Nobody sets it. The first time a primary build of this service starts, it
-//! writes down the time, and never again; a build that is not the primary
+//! Nobody sets it. The first time this service starts as the primary, it
+//! writes down the time, and never again; a process that is not the primary
 //! never does.
 
 use anyhow::Error;
@@ -20,7 +20,7 @@ const KEY: &str = "primary-since";
 /// Write down that hydra is the primary server as of now, unless it already
 /// was.
 pub async fn note(pool: &SqlitePool) -> Result<(), Error> {
-    if !common::primary::PRIMARY {
+    if !common::primary::is_primary() {
         return Ok(());
     }
 

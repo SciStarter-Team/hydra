@@ -186,8 +186,12 @@ async fn a_new_project_reads_back_as_it_was_given() {
     check!(again.audience.reach == values.audience.reach);
     check!(again.audience.ages == bands().from(13));
     check!(
-        again.audience.saves(&audience(), &BTreeSet::new())
-            == values.audience.saves(&audience(), &BTreeSet::new())
+        again
+            .audience
+            .saves(Described::Project, &audience(), &Default::default())
+            == values
+                .audience
+                .saves(Described::Project, &audience(), &Default::default())
     );
     check!(built.project.specific_audience);
     check!(built.project.audience == bands().from(13).into_iter().collect());
@@ -512,6 +516,9 @@ fn a_manager_without_an_account_is_refused_only_when_typed() {
 }
 
 /// The form showing `values` for `original`, without loading the lists.
+/// The account a new form's draft is kept for in these tests.
+const DRAFT_OWNER: &str = "01M9KVC3XT4G236WKWB3689EVM";
+
 fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShell {
     let mut lists = BTreeMap::new();
     for list in List::ALL {
@@ -543,6 +550,7 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
         editing,
         image: super::cover_image(&values, &errors),
         tags: super::tag_input(&values),
+        same_name: crate::add::same_name::SameNameHolder::none(Described::Project),
         region: RegionEditor::new(
             "regions",
             "project-regions",
@@ -559,6 +567,10 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
         saved_audience: original.saved().map(|saved| saved.values.audience.clone()),
         just_saved: false,
         restored: false,
+        draft_owner: match original {
+            Original::New => Some(DRAFT_OWNER.parse().unwrap()),
+            Original::Saved(_) => None,
+        },
         rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
         action,
     }
@@ -572,8 +584,15 @@ fn a_new_projects_form_is_the_add_form() {
 
     check!(html.contains("Add Your Project"));
     check!(html.contains(r#"data-check="/add/project/check""#));
+    // What's listed under the name is told under the name field, which it
+    // describes.
+    let at = |text: &str| html.find(text).unwrap();
+    check!(html.contains(r#"aria-describedby="project-name-same"#));
+    check!(at(r#"id="project-name""#) < at(r#"<div id="project-name-same" class="name-same""#));
     check!(html.contains("data-detail-form data-project-form"));
     check!(!html.contains("data-editing"));
+    // Its draft is kept for the account adding it (js/detail-form.js).
+    check!(html.contains(&format!(r#"data-draft-owner="{DRAFT_OWNER}""#)));
     check!(html.contains("Submit project for review"));
     check!(html.contains("Cataloging Guidelines"));
     check!(html.contains("<span>Project details</span></h2>"));
@@ -649,6 +668,7 @@ fn each_section_heading_leads_with_its_icon() {
         "<span>Taking part</span>",
         "<span>What participants need</span>",
         "<span>Help people discover your project</span>",
+        r#"class="add-subsection-title">Social media</h3>"#,
         "<span>Related projects</span>",
         "<span>Contact information</span>",
         "<span>Promoting your project</span>",
@@ -767,6 +787,8 @@ fn an_edits_form_goes_back_to_the_project_and_names_its_owner() {
     check!(!html.contains("add-form-title"));
     check!(html.contains(r#"data-check="/projects/fern-watch/edit/check""#));
     check!(html.contains(" data-editing"));
+    // An edit keeps no draft.
+    check!(!html.contains("data-draft-owner"));
     check!(html.contains(r#"href="/projects/fern-watch" data-discard>Back to the project</a>"#));
     check!(html.contains("The project's owner, owner@example.org, may always edit it."));
     check!(!html.contains(r#"name="exchange""#));
@@ -871,6 +893,13 @@ fn a_project_at_one_place_gives_its_address_or_city() {
         told(&values).as_deref()
             == Some("Choose a place from the list, or use what you typed as the venue name.")
     );
+
+    // A place picked, whose street and city were then taken out, wants
+    // them back.
+    values.place_query.clear();
+    values.latitude = "40.96".to_string();
+    values.longitude = "-72.8".to_string();
+    check!(told(&values).as_deref() == Some("Add the venue\u{2019}s city or street address."));
 
     values.texts.insert(Text::City, "Springfield".to_string());
     check!(told(&values) == None);

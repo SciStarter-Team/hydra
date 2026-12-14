@@ -600,9 +600,26 @@ pub struct SsaHistoryResponse {
 
 impl SsaHistoryResponse {
     /// The report's history: the rosters in load order, and the accounts,
-    /// each dated by the day (UTC) of each timestamp.
-    pub fn history(&self) -> Result<crate::ssa_progress::report::History, anyhow::Error> {
-        use crate::ssa_progress::report::{History, Milestone, Reached, Roster};
+    /// each dated by the day (UTC) of each timestamp, with what each
+    /// contributed to affiliate projects, by its id (`contributions`, which
+    /// the log service counts and the frontend names), and the registrations
+    /// and attendance of the DNSL `webinars` (`user.ssa.webinars`), dated as
+    /// orrery's adapter
+    /// dates them: a registration or a join by its day in UTC, an
+    /// occurrence or a session by the day stored with it, in its webinar's
+    /// time zone.
+    pub fn history(
+        &self,
+        contributions: &std::collections::HashMap<
+            Ulid,
+            Vec<crate::ssa_progress::report::Contribution>,
+        >,
+        webinars: &[SsaWebinar],
+    ) -> Result<crate::ssa_progress::report::History, anyhow::Error> {
+        use crate::ssa_progress::{
+            dnsl::{Attendee, Dnsl, Occurrence, Registrant, Session, Webinar},
+            report::{Account, History, Milestone, Reached, Roster},
+        };
 
         let rosters = self
             .rosters
@@ -632,11 +649,73 @@ impl SsaHistoryResponse {
                         (Milestone::Ambassador, maybe_day(&account.ambassador)?),
                     ],
                 );
-                Ok((account.address.clone(), reached))
+                Ok((
+                    account.address.clone(),
+                    Account {
+                        key: account.user_id.to_string(),
+                        addresses: account.addresses.clone(),
+                        reached,
+                        contributions: contributions
+                            .get(&account.user_id)
+                            .cloned()
+                            .unwrap_or_default(),
+                    },
+                ))
             })
             .collect::<Result<Vec<_>, anyhow::Error>>()?;
 
-        Ok(History::new(rosters, accounts))
+        let webinars = webinars
+            .iter()
+            .map(|webinar| {
+                Ok(Webinar {
+                    topic: webinar.topic.clone(),
+                    occurrences: webinar
+                        .occurrences
+                        .iter()
+                        .map(|occurrence| {
+                            Ok(Occurrence {
+                                id: occurrence.id.clone(),
+                                day: day(&occurrence.day)?,
+                            })
+                        })
+                        .collect::<Result<_, anyhow::Error>>()?,
+                    registrants: webinar
+                        .registrants
+                        .iter()
+                        .map(|registrant| {
+                            Ok(Registrant {
+                                id: registrant.id.clone(),
+                                email: registrant.email.clone(),
+                                registered: day(&registrant.registered)?,
+                                occurrences: registrant.occurrences.clone(),
+                            })
+                        })
+                        .collect::<Result<_, anyhow::Error>>()?,
+                    sessions: webinar
+                        .sessions
+                        .iter()
+                        .map(|session| {
+                            Ok(Session {
+                                day: day(&session.day)?,
+                                attendees: session
+                                    .attendees
+                                    .iter()
+                                    .map(|attendee| {
+                                        Ok(Attendee {
+                                            registrant: attendee.registrant.clone(),
+                                            email: attendee.email.clone(),
+                                            joined: day(&attendee.joined)?,
+                                        })
+                                    })
+                                    .collect::<Result<_, anyhow::Error>>()?,
+                            })
+                        })
+                        .collect::<Result<_, anyhow::Error>>()?,
+                })
+            })
+            .collect::<Result<Vec<_>, anyhow::Error>>()?;
+
+        Ok(History::new(rosters, accounts).with_dnsl(Dnsl::new(webinars)))
     }
 
     /// The rosters as the upload page lists them, in load order.
@@ -688,14 +767,233 @@ pub struct SsaRoster {
 /// counts the day.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SsaAccount {
+    /// The account. Defaulted for a reply from a user service that predates
+    /// it, under which every account would share the nil id.
+    #[serde(default)]
+    pub user_id: Ulid,
+
     /// The roster address the account matched, in lower case.
     pub address: String,
+    /// Every address the account holds, which DNSL registrations are
+    /// matched against as well as the roster address. Defaulted for a reply
+    /// from a user service that predates it.
+    #[serde(default)]
+    pub addresses: Vec<String>,
     /// When the account was made.
     pub joined: String,
     pub foundations_training: Option<String>,
     pub foundations_badge: Option<String>,
     pub champion_certificate: Option<String>,
     pub ambassador: Option<String>,
+}
+
+/// A page of the Do NASA Science LIVE webinars the user service's copy of
+/// the Zoom account holds (`user.ssa.webinars`), from the part at `start`.
+///
+/// The webinars are history that only grows, and one recurring webinar
+/// gathers registrants without end, so no one message could hold them for
+/// long: they are sent as a sequence of [`SsaWebinarPart`]s, a page of at
+/// most [`SSA_WEBINAR_PAGE`] at a time, and put back together by
+/// [`SsaWebinar::assemble`].
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+pub struct SsaWebinarsRequest {
+    pub start: usize,
+}
+
+/// The most parts a page of webinars holds. The largest part, a registrant
+/// for a few dozen occurrences, is under a kilobyte.
+pub const SSA_WEBINAR_PAGE: usize = 500;
+
+/// One page of the webinars' parts.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaWebinarsPage {
+    /// Which state of the copy the page was read from. The copy changes as
+    /// orrery's imports arrive, so pages of different versions don't belong
+    /// together, and a reader that sees the version change starts again.
+    pub version: i64,
+    /// When the Zoom account was last imported, a timestamp in UTC; `None`
+    /// if it never has been.
+    pub zoom_imported: Option<String>,
+    pub parts: Vec<SsaWebinarPart>,
+    /// Where the next page starts, if there is one.
+    pub next: Option<usize>,
+}
+
+impl SsaWebinarsPage {
+    /// The page of `parts` (all of them, in order) from `start`.
+    pub fn of(
+        version: i64,
+        zoom_imported: Option<String>,
+        mut parts: Vec<SsaWebinarPart>,
+        start: usize,
+    ) -> SsaWebinarsPage {
+        let end = start.saturating_add(SSA_WEBINAR_PAGE).min(parts.len());
+        let next = (end < parts.len()).then_some(end);
+        let parts = if start < end {
+            parts.truncate(end);
+            parts.split_off(start)
+        } else {
+            Vec::new()
+        };
+        SsaWebinarsPage {
+            version,
+            zoom_imported,
+            parts,
+            next,
+        }
+    }
+}
+
+/// A piece of the webinars, in the order [`SsaWebinar::parts`] gives them:
+/// each webinar, then its occurrences and registrants, then each session
+/// followed by its attendees. A piece belongs to the webinar, or the
+/// session, last before it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SsaWebinarPart {
+    Webinar { topic: String },
+    Occurrence(SsaOccurrence),
+    Registrant(SsaRegistrant),
+    Session { day: String },
+    Attendee(SsaAttendee),
+}
+
+/// What an import from Zoom read (`user.ssa.zoom_import`, asked with
+/// nothing), in a sentence or two for staff.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaZoomImported {
+    pub summary: String,
+}
+
+/// A webinar on SciStarter's Zoom account, as the user service's copy holds
+/// it, for the SSA report's DNSL figures
+/// (`common::ssa_progress::dnsl::Webinar`).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaWebinar {
+    pub topic: String,
+    pub occurrences: Vec<SsaOccurrence>,
+    pub registrants: Vec<SsaRegistrant>,
+    pub sessions: Vec<SsaSession>,
+}
+
+impl SsaWebinar {
+    /// `webinars` as the sequence of parts they're sent as.
+    pub fn parts(webinars: &[SsaWebinar]) -> Vec<SsaWebinarPart> {
+        let mut parts = Vec::new();
+        for webinar in webinars {
+            parts.push(SsaWebinarPart::Webinar {
+                topic: webinar.topic.clone(),
+            });
+            parts.extend(
+                webinar
+                    .occurrences
+                    .iter()
+                    .cloned()
+                    .map(SsaWebinarPart::Occurrence),
+            );
+            parts.extend(
+                webinar
+                    .registrants
+                    .iter()
+                    .cloned()
+                    .map(SsaWebinarPart::Registrant),
+            );
+            for session in &webinar.sessions {
+                parts.push(SsaWebinarPart::Session {
+                    day: session.day.clone(),
+                });
+                parts.extend(
+                    session
+                        .attendees
+                        .iter()
+                        .cloned()
+                        .map(SsaWebinarPart::Attendee),
+                );
+            }
+        }
+        parts
+    }
+
+    /// The webinars `parts` make up, every page's in order; refused when a
+    /// piece comes before what it belongs to.
+    pub fn assemble(
+        parts: impl IntoIterator<Item = SsaWebinarPart>,
+    ) -> Result<Vec<SsaWebinar>, anyhow::Error> {
+        let mut webinars: Vec<SsaWebinar> = Vec::new();
+        for part in parts {
+            if let SsaWebinarPart::Webinar { topic } = part {
+                webinars.push(SsaWebinar {
+                    topic,
+                    ..SsaWebinar::default()
+                });
+                continue;
+            }
+            let webinar = webinars
+                .last_mut()
+                .ok_or_else(|| anyhow::anyhow!("a webinar's part came before any webinar"))?;
+            match part {
+                SsaWebinarPart::Webinar { .. } => unreachable!("handled above"),
+                SsaWebinarPart::Occurrence(occurrence) => webinar.occurrences.push(occurrence),
+                SsaWebinarPart::Registrant(registrant) => webinar.registrants.push(registrant),
+                SsaWebinarPart::Session { day } => webinar.sessions.push(SsaSession {
+                    day,
+                    attendees: Vec::new(),
+                }),
+                SsaWebinarPart::Attendee(attendee) => webinar
+                    .sessions
+                    .last_mut()
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "webinar {:?}'s attendee came before any session",
+                            webinar.topic
+                        )
+                    })?
+                    .attendees
+                    .push(attendee),
+            }
+        }
+        Ok(webinars)
+    }
+}
+
+/// One scheduled time of a webinar.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaOccurrence {
+    /// Zoom's id for it, which registrations name; blank for a webinar that
+    /// happens once.
+    pub id: String,
+    /// `YYYY-MM-DD`, in the webinar's time zone.
+    pub day: String,
+}
+
+/// Someone registered for a webinar.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaRegistrant {
+    /// Zoom's id for the registration, which attendance names.
+    pub id: String,
+    pub email: String,
+    /// When they registered, a timestamp in UTC.
+    pub registered: String,
+    /// The [`SsaOccurrence::id`]s they registered for; none means all.
+    pub occurrences: Vec<String>,
+}
+
+/// A time a webinar was held.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaSession {
+    /// `YYYY-MM-DD`, in the webinar's time zone.
+    pub day: String,
+    pub attendees: Vec<SsaAttendee>,
+}
+
+/// One join of a session.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsaAttendee {
+    /// The [`SsaRegistrant::id`] Zoom ties them to; blank when none.
+    pub registrant: String,
+    /// The address they joined with, which may be blank.
+    pub email: String,
+    /// When they joined, a timestamp in UTC.
+    pub joined: String,
 }
 
 /// A roster for hydra to keep, confirmed by the staff member who loaded it
@@ -1534,11 +1832,12 @@ pub struct LibrarySignupUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use assert2::check;
 
     #[test]
     fn an_ssa_history_dates_each_milestone_by_its_day_in_utc() {
         use crate::report_kit::day::Day;
-        use crate::ssa_progress::report::Milestone;
+        use crate::ssa_progress::report::{Contribution, Milestone, Project};
 
         let response = SsaHistoryResponse {
             rosters: vec![SsaRoster {
@@ -1549,6 +1848,7 @@ mod tests {
             }],
             accounts: vec![
                 SsaAccount {
+                    user_id: Ulid::from_parts(1, 1),
                     address: "a@example.invalid".to_string(),
                     joined: "2025-11-02T23:59:59.5Z".to_string(),
                     champion_certificate: Some("2026-03-04T10:00:00Z".to_string()),
@@ -1557,28 +1857,223 @@ mod tests {
                 // A second account under the same address, and the
                 // timestamp form orrery's copied columns take.
                 SsaAccount {
+                    user_id: Ulid::from_parts(1, 2),
                     address: "a@example.invalid".to_string(),
                     joined: "2025-10-01T00:00:00Z".to_string(),
                     ambassador: Some("2024-10-14 15:05:44.542087+00".to_string()),
                     ..SsaAccount::default()
                 },
             ],
+            ..SsaHistoryResponse::default()
         };
 
         let day = |year, month, day| Day::new(year, month, day).unwrap();
-        let progress = response.history().unwrap().as_of(day(2026, 3, 4));
+        let contributed = std::collections::HashMap::from([(
+            Ulid::from_parts(1, 2),
+            vec![Contribution {
+                project: Project {
+                    path: "/projects/clouds".to_string(),
+                    name: "Clouds".to_string(),
+                },
+                day: day(2026, 3, 4),
+                count: 3,
+            }],
+        )]);
+        let progress = response
+            .history(&contributed, &[])
+            .unwrap()
+            .as_of(day(2026, 3, 4));
 
         assert2::check!(progress.count(Milestone::Account) == 1);
         assert2::check!(progress.count(Milestone::ChampionCertificate) == 1);
         assert2::check!(progress.count(Milestone::Ambassador) == 1);
         assert2::check!(progress.count(Milestone::FoundationsBadge) == 0);
 
-        let earlier = response.history().unwrap().as_of(day(2026, 3, 3));
+        assert2::check!(progress.participation.total == 3);
+
+        let earlier = response
+            .history(&contributed, &[])
+            .unwrap()
+            .as_of(day(2026, 3, 3));
         assert2::check!(earlier.count(Milestone::ChampionCertificate) == 0);
+        assert2::check!(earlier.participation.total == 0);
 
         let loaded = response.loaded().unwrap();
         assert2::check!(loaded[0].as_of == day(2025, 12, 1));
         assert2::check!(loaded[0].size == 1);
+    }
+
+    /// An SSA who registered for and attended a DNSL under another of
+    /// their account's addresses is counted, by the days orrery's adapter
+    /// counts them by.
+    #[test]
+    fn an_ssa_history_counts_dnsl_registrations_under_any_account_address() {
+        use crate::report_kit::day::Day;
+
+        let response = SsaHistoryResponse {
+            rosters: vec![SsaRoster {
+                as_of: "2025-12-01".to_string(),
+                uploaded: "2025-12-01T17:30:14Z".to_string(),
+                addresses: vec!["ssa@example.invalid".to_string()],
+                ..SsaRoster::default()
+            }],
+            accounts: vec![SsaAccount {
+                user_id: Ulid::from_parts(1, 1),
+                address: "ssa@example.invalid".to_string(),
+                addresses: vec![
+                    "ssa@example.invalid".to_string(),
+                    "Home@Example.invalid".to_string(),
+                ],
+                joined: "2025-11-02T12:00:00Z".to_string(),
+                ..SsaAccount::default()
+            }],
+            ..SsaHistoryResponse::default()
+        };
+        let webinars = [SsaWebinar {
+            topic: "Do NASA Science LIVE: Comets".to_string(),
+            occurrences: vec![SsaOccurrence {
+                id: "1763600400000".to_string(),
+                day: "2026-11-19".to_string(),
+            }],
+            registrants: vec![SsaRegistrant {
+                id: "r1".to_string(),
+                email: "home@example.invalid".to_string(),
+                registered: "2026-11-01T23:30:00Z".to_string(),
+                occurrences: vec!["1763600400000".to_string()],
+            }],
+            sessions: vec![SsaSession {
+                day: "2026-11-19".to_string(),
+                attendees: vec![SsaAttendee {
+                    registrant: "r1".to_string(),
+                    email: String::new(),
+                    joined: "2026-11-20T01:05:00Z".to_string(),
+                }],
+            }],
+        }];
+
+        let day = |year, month, day| Day::new(year, month, day).unwrap();
+        let history = response.history(&Default::default(), &webinars).unwrap();
+
+        let before = history.as_of(day(2026, 10, 31));
+        assert2::check!(before.dnsl.registered() == 0);
+
+        let registered = history.as_of(day(2026, 11, 1));
+        assert2::check!(registered.dnsl.registered() == 1);
+        assert2::check!(registered.dnsl.attended() == 0);
+
+        let attended = history.as_of(day(2026, 11, 20));
+        assert2::check!(attended.dnsl.attended() == 1);
+        assert2::check!(attended.dnsl.people[0].address == "ssa@example.invalid");
+    }
+
+    /// Two webinars, one with a session and its attendees.
+    fn webinars() -> Vec<SsaWebinar> {
+        let attendee = |registrant: &str| SsaAttendee {
+            registrant: registrant.to_string(),
+            email: String::new(),
+            joined: "2026-11-20T01:00:00Z".to_string(),
+        };
+        vec![
+            SsaWebinar {
+                topic: "Do NASA Science LIVE".to_string(),
+                occurrences: vec![SsaOccurrence {
+                    id: String::new(),
+                    day: "2026-11-19".to_string(),
+                }],
+                registrants: (0..3)
+                    .map(|n| SsaRegistrant {
+                        id: format!("r{n}"),
+                        email: format!("{n}@example.invalid"),
+                        registered: "2026-11-01T00:00:00Z".to_string(),
+                        occurrences: Vec::new(),
+                    })
+                    .collect(),
+                sessions: vec![
+                    SsaSession {
+                        day: "2026-11-18".to_string(),
+                        attendees: Vec::new(),
+                    },
+                    SsaSession {
+                        day: "2026-11-19".to_string(),
+                        attendees: vec![attendee("r0"), attendee("r2")],
+                    },
+                ],
+            },
+            SsaWebinar {
+                topic: "Do NASA Science LIVE: Save the Date".to_string(),
+                ..SsaWebinar::default()
+            },
+        ]
+    }
+
+    #[test]
+    fn webinars_sent_in_pages_of_parts_come_back_whole() {
+        let webinars = webinars();
+        let parts = SsaWebinar::parts(&webinars);
+        check!(parts.len() == 1 + 1 + 3 + 1 + 1 + 2 + 1);
+
+        // Page by page, as a reader asks, however the pages fall.
+        let mut read = Vec::new();
+        let mut start = Some(0);
+        while let Some(at) = start {
+            let page = SsaWebinarsPage::of(4, None, parts.clone(), at);
+            check!(page.parts.len() <= SSA_WEBINAR_PAGE);
+            read.extend(page.parts);
+            start = page.next;
+        }
+        check!(SsaWebinar::assemble(read).unwrap() == webinars);
+
+        // Split anywhere, even between a session and its attendees.
+        for split in 0..=parts.len() {
+            let (first, second) = parts.split_at(split);
+            let rejoined = first.iter().chain(second).cloned();
+            check!(SsaWebinar::assemble(rejoined).unwrap() == webinars);
+        }
+    }
+
+    #[test]
+    fn a_page_holds_at_most_its_share_and_says_where_the_next_starts() {
+        let parts: Vec<SsaWebinarPart> = std::iter::once(SsaWebinarPart::Webinar {
+            topic: "Do NASA Science LIVE".to_string(),
+        })
+        .chain((0..SSA_WEBINAR_PAGE + 10).map(|n| {
+            SsaWebinarPart::Registrant(SsaRegistrant {
+                id: n.to_string(),
+                ..SsaRegistrant::default()
+            })
+        }))
+        .collect();
+
+        let first = SsaWebinarsPage::of(1, None, parts.clone(), 0);
+        check!(first.parts.len() == SSA_WEBINAR_PAGE);
+        check!(first.next == Some(SSA_WEBINAR_PAGE));
+
+        let last = SsaWebinarsPage::of(1, None, parts.clone(), SSA_WEBINAR_PAGE);
+        check!(last.parts.len() == 11);
+        check!(last.next == None);
+
+        let past = SsaWebinarsPage::of(1, None, parts, 10_000);
+        check!(past.parts.is_empty());
+        check!(past.next == None);
+    }
+
+    #[test]
+    fn parts_out_of_order_are_refused() {
+        check!(
+            SsaWebinar::assemble([SsaWebinarPart::Session {
+                day: "2026-11-19".to_string()
+            }])
+            .is_err()
+        );
+        check!(
+            SsaWebinar::assemble([
+                SsaWebinarPart::Webinar {
+                    topic: "Do NASA Science LIVE".to_string()
+                },
+                SsaWebinarPart::Attendee(SsaAttendee::default()),
+            ])
+            .is_err()
+        );
     }
 
     #[test]
@@ -1592,7 +2087,7 @@ mod tests {
             ..SsaHistoryResponse::default()
         };
 
-        assert2::check!(response.history().is_err());
+        assert2::check!(response.history(&Default::default(), &[]).is_err());
     }
 
     /// Somebody who has reached nothing at all.

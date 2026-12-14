@@ -187,7 +187,7 @@ pub async fn handle_create_oneoff_email(req: &Request) -> Result<CreateOneoffEma
 pub async fn handle_update_oneoff_email(req: &Request) -> Result<UpdateOneoffEmailResponse, Error> {
     let request: UpdateOneoffEmailRequest = flexbuffers::from_slice(&req.message.payload)?;
 
-    update(db(), request, CopyKeeper::NOW).await?;
+    update(db(), request, CopyKeeper::now()).await?;
 
     Ok(UpdateOneoffEmailResponse { success: true })
 }
@@ -260,7 +260,7 @@ async fn update(
 pub async fn handle_delete_oneoff_email(req: &Request) -> Result<DeleteOneoffEmailResponse, Error> {
     let request: DeleteOneoffEmailRequest = flexbuffers::from_slice(&req.message.payload)?;
 
-    delete(db(), request.oneoff_email_id, CopyKeeper::NOW).await?;
+    delete(db(), request.oneoff_email_id, CopyKeeper::now()).await?;
 
     Ok(DeleteOneoffEmailResponse { success: true })
 }

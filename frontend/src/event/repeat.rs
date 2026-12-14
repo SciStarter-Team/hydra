@@ -90,11 +90,18 @@ impl Repetition {
     /// The dates `base` comes to: itself alone, or repeated at the frequency
     /// through the "repeat until" date, on its own clocks, so a weekly 10:00
     /// stays 10:00 across a daylight-saving change.
+    /// It repeats until a day after it starts.
     pub fn occurrences(&self, base: &ZonedInstance) -> Checked<Vec<EventInstance>> {
         let Some(step) = self.frequency.step() else {
             return Ok(vec![base.stored()]);
         };
         let until = self.until()?;
+        if until <= base.begin.date() {
+            return Err(Refusal::new(
+                UNTIL,
+                "Choose a \u{201c}repeat until\u{201d} date after the start date.",
+            ));
+        }
 
         let mut out = Vec::new();
         let mut begin = base.begin.clone();

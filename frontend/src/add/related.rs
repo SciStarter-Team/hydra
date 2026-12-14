@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Error;
-use common::{message::user::BasicInfo, shared::db};
+use common::{message::user::BasicInfo, shared::db, timestring::TimeString};
 use poem::{
     IntoResponse, Response, handler,
     http::StatusCode,
@@ -98,6 +98,40 @@ impl Finds {
         match self {
             Finds::Projects => "project",
             Finds::Events => "event",
+        }
+    }
+
+    /// What a picker's search box says before anything is typed in it.
+    pub fn placeholder(self) -> &'static str {
+        match self {
+            Finds::Projects => "Search SciStarter projects",
+            Finds::Events => "Search SciStarter events",
+        }
+    }
+
+    /// The words of the button that takes a picked one back out.
+    pub fn remove(self) -> &'static str {
+        match self {
+            Finds::Projects => "Remove project",
+            Finds::Events => "Remove event",
+        }
+    }
+
+    /// The words of the button that brings back the search, once a field
+    /// that holds several has one.
+    pub fn add_another(self) -> &'static str {
+        match self {
+            Finds::Projects => "+ Add another project",
+            Finds::Events => "+ Add another event",
+        }
+    }
+
+    /// What a picker says, where its options would be, when a search finds
+    /// nothing.
+    pub fn nothing_found(self) -> &'static str {
+        match self {
+            Finds::Projects => "No matching projects found. Try another search.",
+            Finds::Events => "No matching events found. Try another search.",
         }
     }
 
@@ -208,6 +242,11 @@ impl RelatedList {
         format!("{}-status", self.name())
     }
 
+    /// The id of where the picker says its search found nothing.
+    pub fn nothing_id(self) -> String {
+        format!("{}-nothing", self.name())
+    }
+
     /// The id of its help.
     pub fn help_id(self) -> String {
         format!("{}-help", self.name())
@@ -281,12 +320,27 @@ pub struct Found {
 
 /// What was found, as the picker's options, each by its name and, for an
 /// event, when it is and whether it's still waiting to be published, which
-/// tells same-named ones apart; and, out of band, how many, said aloud.
+/// tells same-named ones apart; and, out of band, how many, said aloud, and
+/// whether it was nothing ([`RelatedNothing`]). `found` is `None` when
+/// nothing was searched for, which clears both.
 #[derive(TemplateOnce)]
 #[template(path = "site/related_results.stpl.html")]
 pub struct RelatedResults {
     pub picker: RelatedList,
-    pub found: Vec<Found>,
+    pub finds: Finds,
+    pub found: Option<Vec<Found>>,
+}
+
+/// Where a picker's options would be, a line saying its search found
+/// nothing, as orrery's picker says it: hidden unless `shown`; out of band
+/// (`oob`) in the search's reply.
+#[derive(TemplateOnce)]
+#[template(path = "site/related_nothing.stpl.html")]
+pub struct RelatedNothing {
+    pub picker: RelatedList,
+    pub finds: Finds,
+    pub shown: bool,
+    pub oob: bool,
 }
 
 /// The projects whose names contain `q`, apart from `leave_out`, in
@@ -331,9 +385,16 @@ async fn search_projects(q: &str, leave_out: &[Ulid]) -> Result<Vec<Found>, Erro
 }
 
 /// The published events whose names contain `q`, and those waiting to be
-/// published that `user` made or manages, apart from `leave_out`: in
-/// [`NameMatch`] order, then by name, those of a name latest first.
-async fn search_events(q: &str, user: &BasicInfo, leave_out: &[Ulid]) -> Result<Vec<Found>, Error> {
+/// published that `user` made or manages, apart from `leave_out` and those
+/// over at `now` (whose last date has ended; one never dated isn't), as
+/// orrery's picker offers larger events: in [`NameMatch`] order, then by
+/// name, those of a name latest first.
+async fn search_events(
+    q: &str,
+    user: &BasicInfo,
+    leave_out: &[Ulid],
+    now: TimeString,
+) -> Result<Vec<Found>, Error> {
     let user_id = user.user_id.to_string();
     let leave_out =
         serde_json::to_string(&leave_out.iter().map(Ulid::to_string).collect::<Vec<_>>())?;
@@ -352,7 +413,10 @@ async fn search_events(q: &str, user: &BasicInfo, leave_out: &[Ulid]) -> Result<
     query.push_bind(user_id);
     query.push(")) AND e.event_id NOT IN (SELECT value FROM json_each(");
     query.push_bind(leave_out);
-    query.push(")) ORDER BY ");
+    // Not one that's over: its last date has ended. One never dated isn't.
+    query.push(")) AND COALESCE((SELECT MAX(i.\"end\") FROM event_instances i WHERE i.event_id = e.event_id) >= ");
+    query.push_bind(now.to_string());
+    query.push(", 1) ORDER BY ");
     matched.push_order(&mut query, "e.name");
     query.push(", e.name, first DESC NULLS LAST, e.event_id LIMIT ");
     query.push_bind(SEARCH_LIMIT);
@@ -391,24 +455,29 @@ pub async fn related_search(
         return Err(poem::Error::from_status(StatusCode::BAD_REQUEST));
     };
     let q = query.q.trim();
-    if q.is_empty() {
-        return Ok(Html(String::new()).into_response());
-    }
-    let found = match finds {
-        Finds::Projects => search_projects(q, &query.leave_out).await?,
-        Finds::Events => {
-            if let Some(event_id) = query.not {
-                query
-                    .leave_out
-                    .extend(crate::event::part_of::below(event_id).await?);
+    let found = if q.is_empty() {
+        None
+    } else {
+        Some(match finds {
+            Finds::Projects => search_projects(q, &query.leave_out).await?,
+            Finds::Events => {
+                if let Some(event_id) = query.not {
+                    query
+                        .leave_out
+                        .extend(crate::event::part_of::below(event_id).await?);
+                }
+                search_events(q, &user, &query.leave_out, TimeString::now()).await?
             }
-            search_events(q, &user, &query.leave_out).await?
-        }
+        })
     };
     Ok(Html(
-        RelatedResults { picker, found }
-            .render_once()
-            .map_err(Error::from)?,
+        RelatedResults {
+            picker,
+            finds,
+            found,
+        }
+        .render_once()
+        .map_err(Error::from)?,
     )
     .into_response())
 }
@@ -442,6 +511,7 @@ pub struct RelatedItem<'a> {
     pub prefix: String,
     pub id: &'a str,
     pub name: &'a str,
+    pub finds: Finds,
 }
 
 #[cfg(test)]

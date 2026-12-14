@@ -23,6 +23,7 @@
                 crate::entity::EntityKind::DressedHtml => { %>bg-slate-100 text-slate-800<% },
                 crate::entity::EntityKind::Wysiwyg => { %>bg-indigo-100 text-indigo-800<% },
                 crate::entity::EntityKind::PageBuilder => { %>bg-pink-100 text-pink-800<% },
+                crate::entity::EntityKind::EditorPage => { %>bg-teal-100 text-teal-800<% },
                 crate::entity::EntityKind::Form => { %>bg-yellow-100 text-yellow-800<% },
                 crate::entity::EntityKind::Placeholder => { %>bg-gray-100 text-gray-600<% },
             } %>">
@@ -59,7 +60,7 @@
                         <% } %>
                     </a>
                 <% },
-                crate::entity::EntityKind::Wysiwyg => { %>
+                crate::entity::EntityKind::Wysiwyg if cfg!(feature = "page-builder") => { %>
                     <a href="/-admin/pagecontent/Wysiwyg/<%= self.entity.target %>" class="hover:text-indigo-600 transition-colors no-underline">
                         <% if let Some(ref info) = self.entity.target_info { %>
                             <div class="break-words lg:truncate" title="<%= info %>"><%= info %></div>

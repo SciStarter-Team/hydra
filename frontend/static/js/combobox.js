@@ -53,6 +53,9 @@
 
   function close(box) {
     box.querySelector("[data-combobox-options]").textContent = "";
+    // And what it said of a search that found nothing.
+    var nothing = box.querySelector("[data-combobox-nothing]");
+    if (nothing) nothing.hidden = true;
     opened(box);
   }
 

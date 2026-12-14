@@ -1,15 +1,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="/-static/fonts/fonts.css" />
-<link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
 <%# https://tailwindcss.com/docs/styling-with-utility-classes %>
-<link rel=stylesheet href="/-static/css/style.css"/>
+<link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
 <%+ crate::component::HtmxRuntime { enable_sse: self.enable_sse } %>
 <% if self.enable_webawesome { %>
   <%# https://webawesome.com/docs/components/ %>
-  <link rel="stylesheet" href="/-static/webawesome/styles/utilities.css" />
-  <%# Leaving out WebAwesome's native.css on purpose, it's optional and would conflict with Tailwind %>
-  <link rel="stylesheet" href="/-static/webawesome/styles/themes/default.css" />
+  <%# Leaving out WebAwesome's native.css on purpose, it's optional and would conflict with Tailwind.
+      Imported into the `webawesome` layer, which style.css puts below the site's own. %>
+  <style>
+    @import url("/-static/webawesome/styles/utilities.css") layer(webawesome);
+    @import url("/-static/webawesome/styles/themes/default.css") layer(webawesome);
+  </style>
   <script type="module" src="/-static/js/webawesome.js"></script>
   <%# Where scripts are off nothing ever becomes defined, so nothing is hidden. %>
   <style>@media (scripting: enabled){body:not([data-loading-phase-over]):has(:not(:defined)),:not(:defined){opacity:0;}}</style>

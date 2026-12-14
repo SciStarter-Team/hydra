@@ -33,6 +33,7 @@ use crate::{
         detail::NO_IMAGE,
         location::{StoredLocation, Where},
     },
+    rewrite::Described,
     thumbnail::thumbnail_url,
 };
 
@@ -451,12 +452,14 @@ async fn event_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
                 latitude: row.latitude,
                 longitude: row.longitude,
                 coverage: row.regions.flatten(),
+                stands_for: Vec::new(),
             });
 
             let event_sessions = sessions.remove(&row.event_id).unwrap_or_default();
             let who = audiences
                 .remove(&row.event_id)
                 .unwrap_or_default()
+                .shown(Described::Event)
                 .line(&bands);
             (
                 row.event_id,

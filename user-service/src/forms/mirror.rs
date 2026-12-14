@@ -132,7 +132,7 @@ fn seed(orrery_id: i64) -> Result<Option<Seed>, Error> {
 
 /// Copy orrery's forms and their submissions, until hydra keeps its own.
 pub async fn synchronize() {
-    if !common::primary::CopyKeeper::NOW.orrery_keeps_copies() {
+    if !common::primary::CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 

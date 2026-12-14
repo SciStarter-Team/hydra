@@ -161,6 +161,8 @@ pub fn check(
             location_name: text(Text::LocationName),
             address: text(Text::Address),
             city: text(Text::City),
+            latitude: &values.latitude,
+            longitude: &values.longitude,
             place_query: &values.place_query,
         })
     {

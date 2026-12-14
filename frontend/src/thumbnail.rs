@@ -79,11 +79,12 @@ pub fn shown(image: &str) -> String {
 /// site that isn't SciStarter's.
 fn elsewhere(image: &str) -> Option<String> {
     let link = picture_link::web_link(image)?;
-    let host = link.host_str()?;
-    let ours = host == "scistarter.org"
-        || host.ends_with(".scistarter.org")
-        || MEDIA_HOSTS.contains(&host);
-    (!ours).then(|| SIGNER.path(&link))
+    (!is_our_host(link.host_str()?)).then(|| SIGNER.path(&link))
+}
+
+/// Whether `host` is one of SciStarter's own, or one serving its files.
+pub fn is_our_host(host: &str) -> bool {
+    host == "scistarter.org" || host.ends_with(".scistarter.org") || MEDIA_HOSTS.contains(&host)
 }
 
 /// The service path for one of our uploads, if it is a public image.

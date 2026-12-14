@@ -1,0 +1,5 @@
+<%# Where a picker's options would be, a line saying its search found
+    nothing (`RelatedNothing`, src/add/related.rs): hidden unless it did;
+    out of band in the search's reply, and hidden again when the options
+    are closed (js/combobox.js). %>
+<p id="<%= self.picker.nothing_id() %>" class="place-search-results related-nothing"<% if self.oob { %> hx-swap-oob="true"<% } %> data-combobox-nothing<% if !self.shown { %> hidden<% } %>><%= self.finds.nothing_found() %></p>

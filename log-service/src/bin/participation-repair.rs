@@ -51,6 +51,25 @@
 //! An interrupted `apply` can be run again: the rows it already removed are
 //! no longer there to be counted, and what remains is classified the same
 //! way. Once it has seeded the ledger it refuses to run again.
+//!
+//! Once it has, `rewind` has the importer read the feed again from after a
+//! revision, for a change to how the importer treats events it has read
+//! already. Every event written since comes again at its latest write, and
+//! the ledger settles what each now asks for; the rest are re-read to no
+//! effect. The service stores its cursor at the end of every pass, so it is
+//! stopped meanwhile:
+//!
+//! ```text
+//! # stop the log service
+//! cd log-service && direnv exec . cargo run --release --bin participation-repair -- rewind REVISION
+//! # start the log service
+//! ```
+//!
+//! December 2026's change -- orrery's Zooniverse classifications from
+//! before the bridge matched accounts by id are matched with its rows (see
+//! `participation_matching`) rather than taken as covered whole -- needed
+//! every Zooniverse event dated from March 2026 on read again: `rewind
+//! 3251447`, the revision just before the earliest of them.
 
 use anyhow::{Context, Result, bail};
 use datafusion::arrow::array::{Array, ArrayRef, RecordBatch, StringArray};
@@ -101,7 +120,11 @@ async fn main() -> Result<()> {
         ["apply", snapshot, "--dry-run"] | ["apply", "--dry-run", snapshot] => {
             apply(Path::new(snapshot), true).await
         }
-        _ => bail!("usage: participation-repair fetch SNAPSHOT | apply SNAPSHOT [--dry-run]"),
+        ["rewind", revision] => rewind(revision.parse().context("REVISION is a number")?).await,
+        _ => bail!(
+            "usage: participation-repair fetch SNAPSHOT | apply SNAPSHOT [--dry-run] \
+             | rewind REVISION"
+        ),
     }
 }
 
@@ -377,7 +400,9 @@ struct Survey {
     credited_since: HashMap<String, Timestamp>,
 }
 
-async fn apply(snapshot: &Path, dry_run: bool) -> Result<()> {
+/// Where the participation log is, and the log and its cache opened as the
+/// service opens them.
+async fn open_log() -> Result<(PathBuf, Database)> {
     common::shared::init("log_cache").await;
     sqlx::migrate!("./migrations")
         .run(common::shared::db())
@@ -390,6 +415,38 @@ async fn apply(snapshot: &Path, dry_run: bool) -> Result<()> {
 
     let base = PathBuf::from(database_path);
     let database = Database::new(&base).await?;
+    Ok((base, database))
+}
+
+/// Have the importer read the feed again from after `revision`.
+async fn rewind(revision: i64) -> Result<()> {
+    let (_, database) = open_log().await?;
+
+    let Some(cursor) = FeedCursor::load(&database).await? else {
+        bail!("the participation importer has no cursor yet; `apply` sets the first");
+    };
+
+    if revision >= cursor.settled {
+        bail!(
+            "the importer has settled only through revision {}, so it reads from there \
+             already",
+            cursor.settled
+        );
+    }
+
+    FeedCursor::starting_after(revision)
+        .store(&database)
+        .await?;
+    println!(
+        "The importer will read again from after revision {revision}, back from {}.",
+        cursor.settled
+    );
+
+    Ok(())
+}
+
+async fn apply(snapshot: &Path, dry_run: bool) -> Result<()> {
+    let (base, database) = open_log().await?;
 
     // The cursor is set last, so it is what says the repair has finished.
     if FeedCursor::load(&database).await?.is_some() {

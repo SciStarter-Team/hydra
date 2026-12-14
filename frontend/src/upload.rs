@@ -72,10 +72,42 @@ pub async fn store_untracked(
     uploaded_by: Option<Ulid>,
     wanted: Wanted,
 ) -> Result<String, anyhow::Error> {
-    let original_filename = field.file_name().map(str::to_string);
-    let content_type = field.content_type().map(str::to_string);
+    let upload = Upload::read(field).await?;
+    store_untracked_upload(upload, uploaded_by, wanted).await
+}
 
-    let data = read_upload(field).await?;
+/// A file as a multipart field carried it, read in full.
+pub struct Upload {
+    pub original_filename: Option<String>,
+    pub content_type: Option<String>,
+    pub data: Vec<u8>,
+}
+
+impl Upload {
+    /// The file `field` carries, refused ([`Refused`]) if it is too large.
+    pub async fn read(field: poem::web::Field) -> Result<Upload, anyhow::Error> {
+        let original_filename = field.file_name().map(str::to_string);
+        let content_type = field.content_type().map(str::to_string);
+        let data = read_upload(field).await?;
+        Ok(Upload {
+            original_filename,
+            content_type,
+            data,
+        })
+    }
+}
+
+/// Keep `upload` as an untracked upload, as [`store_untracked`] does.
+pub async fn store_untracked_upload(
+    upload: Upload,
+    uploaded_by: Option<Ulid>,
+    wanted: Wanted,
+) -> Result<String, anyhow::Error> {
+    let Upload {
+        original_filename,
+        content_type,
+        data,
+    } = upload;
 
     let metadata = FileMetadata {
         file_id: Ulid::new(),

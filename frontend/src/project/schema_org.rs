@@ -76,15 +76,19 @@ pub fn project(project: &ProjectDetail, reviews: &[ReviewForDisplay]) -> Value {
         set("keywords", json!(project.tags.join(", ")));
     }
 
+    // A larger project, as what it is; a larger event, by reference
+    // ([`Parent::reference`](crate::component::detail_page::parent::Parent::reference)).
     if let Some(parent) = &project.part_of {
-        set(
-            "memberOf",
+        let member_of = if parent.is_event {
+            parent.reference()
+        } else {
             json!({
-                "@type": if parent.is_event { "Event" } else { "ResearchProject" },
+                "@type": "ResearchProject",
                 "name": parent.name,
                 "url": format!("{}{}", site(), parent.path),
-            }),
-        );
+            })
+        };
+        set("memberOf", member_of);
     }
 
     if !reviews.is_empty() {
@@ -166,13 +170,18 @@ mod tests {
             name: "Ocean Week".into(),
             path: "/events/ocean-week".into(),
             is_event: true,
+            sessions: Vec::new(),
         });
 
         let value = project(&described, &[]);
 
         check!(
             value["memberOf"]
-                == json!({"@type": "Event", "name": "Ocean Week", "url": format!("{}/events/ocean-week", site())})
+                == json!({
+                    "@id": format!("{}/events/ocean-week", site()),
+                    "name": "Ocean Week",
+                    "url": format!("{}/events/ocean-week", site()),
+                })
         );
         check!(value.get("review") == None);
     }

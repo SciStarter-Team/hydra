@@ -3,19 +3,25 @@
 use anyhow::Error;
 use poem::{IntoResponse, Response, handler};
 use serde_json::json;
+use strum::IntoEnumIterator;
 
-/// OpenID Connect Discovery endpoint
-/// Returns metadata about the OAuth2/OIDC provider
-/// Spec: https://openid.net/specs/openid-connect-discovery-1_0.html
-#[handler]
-pub async fn openid_configuration() -> Result<Response, Error> {
-    let base_url = format!("https://{}", env!("DOMAIN"));
+use super::resource::issuer;
+use super::scope::Scope;
+use super::types::ClientAuth;
 
-    let config = json!({
+/// What the provider is and offers, as both of its discovery documents
+/// state it: OpenID Connect's and OAuth's (RFC 8414), which AI assistants
+/// read. The two are one document, so that they cannot disagree.
+fn provider_metadata() -> serde_json::Value {
+    let base_url = issuer();
+    let scopes: Vec<&str> = Scope::iter().map(|scope| scope.name()).collect();
+
+    json!({
         // Required fields
         "issuer": base_url,
         "authorization_endpoint": format!("{}/oauth2/authorize", base_url),
         "token_endpoint": format!("{}/oauth2/token", base_url),
+        "registration_endpoint": format!("{}/oauth2/register", base_url),
         "jwks_uri": format!("{}/.well-known/jwks.json", base_url),
         "response_types_supported": ["code"],
         "subject_types_supported": ["public"],
@@ -23,7 +29,7 @@ pub async fn openid_configuration() -> Result<Response, Error> {
 
         // Optional but recommended fields
         "userinfo_endpoint": format!("{}/oauth2/userinfo", base_url),
-        "scopes_supported": ["openid", "profile", "email", "participation"],
+        "scopes_supported": scopes,
         "claims_supported": [
             "sub",
             "name",
@@ -34,14 +40,38 @@ pub async fn openid_configuration() -> Result<Response, Error> {
             "picture"
         ],
         "grant_types_supported": ["authorization_code", "refresh_token"],
-        "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
+        "token_endpoint_auth_methods_supported": [
+            ClientAuth::SecretPost.as_ref(),
+            ClientAuth::SecretBasic.as_ref(),
+            ClientAuth::Public.as_ref(),
+        ],
         "code_challenge_methods_supported": ["S256", "plain"],
+        "client_id_metadata_document_supported": true,
+        "authorization_response_iss_parameter_supported": true,
 
         // SciStarter-specific
         "service_documentation": "https://scistarter.org/api-docs",
-    });
+    })
+}
 
-    Ok(poem::web::Json(config).into_response())
+/// OpenID Connect Discovery endpoint
+/// Spec: https://openid.net/specs/openid-connect-discovery-1_0.html
+#[handler]
+pub fn openid_configuration() -> Response {
+    discovery_document()
+}
+
+/// OAuth 2.0 Authorization Server Metadata endpoint, which MCP clients look
+/// for. Spec: RFC 8414
+#[handler]
+pub fn authorization_server_metadata() -> Response {
+    discovery_document()
+}
+
+fn discovery_document() -> Response {
+    poem::web::Json(provider_metadata())
+        .with_header("Access-Control-Allow-Origin", "*")
+        .into_response()
 }
 
 /// JSON Web Key Set (JWKS) endpoint

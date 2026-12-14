@@ -16,9 +16,8 @@ use crate::{
     add::words::webpage_label,
     audience::DETAILS_LABEL,
     choice::ChoiceList,
-    component::detail_page::{
-        events,
-        markdown::{SUFFIX, autolink, destination, finder_links, inline, site, site_link},
+    component::detail_page::markdown::{
+        SUFFIX, autolink, destination, finder_links, inline, link, site,
     },
     rewrite::Described,
     search::link::FinderLink,
@@ -50,10 +49,6 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
 
     writeln!(page, "# {}", inline(&event.name))?;
     writeln!(page)?;
-    if let Some(parent) = &event.part_of {
-        writeln!(page, "Part of {}", site_link(&parent.name, &parent.path))?;
-        writeln!(page)?;
-    }
     if !event.publish_status.is_published() {
         writeln!(page, "**{}**", event.publish_status.label())?;
         writeln!(page)?;
@@ -170,6 +165,12 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
 
     // As the page has them: in the order the form asks them.
     let mut rows: Vec<String> = Vec::new();
+    for (label, links) in event.related(now).rows() {
+        rows.push(format!(
+            "**{label}:** {}",
+            links.iter().map(link).collect::<Vec<_>>().join(", ")
+        ));
+    }
     let choices = |list: ChoiceList, links: &[FinderLink], rows: &mut Vec<String>| {
         if !links.is_empty() {
             rows.push(format!("**{}:** {}", list.heading(), finder_links(links)));
@@ -179,23 +180,6 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
     choices(ChoiceList::Topic, &event.topics, &mut rows);
     choices(ChoiceList::EventFormat, &event.formats, &mut rows);
     choices(ChoiceList::EventProgram, &event.programs, &mut rows);
-    if !event.projects.is_empty() {
-        rows.push(format!(
-            "**Take part through:** {}",
-            event
-                .projects
-                .iter()
-                .map(|project| site_link(&project.name, &project.path))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
-    if !event.parts.is_empty() {
-        rows.push(format!(
-            "**Events in it:** {}",
-            events::markdown_links(&event.parts, now)
-        ));
-    }
     if !event.tags.is_empty() {
         rows.push(format!("**Tags:** {}", inline(&event.tags.join(", "))));
     }
@@ -281,15 +265,17 @@ pub(crate) mod tests {
             also_online: false,
         };
         event.location_note = "Be prepared to walk two miles on sand.".into();
-        event.who = Who {
-            audience: Audience {
+        // Saved for adults, which an event's page doesn't say.
+        event.who = Who::shown(
+            Described::Event,
+            Audience {
                 specific: false,
                 groups: Vec::new(),
                 ages: bands().from(18),
                 details: "Hikers must be able to walk two miles.".into(),
             },
-            bands: bands(),
-        };
+            bands(),
+        );
         event.admission.admission = Some(Admission::Free);
         event.registration.registration = Some(Registration::Required);
         event.registration.ticket_url = "https://example.org/tickets".into();
@@ -307,6 +293,7 @@ pub(crate) mod tests {
             name: "Ocean Week".into(),
             path: "/events/ocean-week".into(),
             is_event: true,
+            sessions: Vec::new(),
         }
     }
 
@@ -329,7 +316,7 @@ Presented by NYS Parks Long Island Environmental Education
 - **When:** Wednesday, November 25, 2026, 11:30 AM – 12:30 PM EST (2026-11-25T11:30:00-05:00 to 2026-11-25T12:30:00-05:00)
 - **Where:** Wildwood State Park, 1368 Sound Avenue, Calverton, New York 11933, United States
 - **Location notes:** Be prepared to walk two miles on sand.
-- **Who:** Ages 18 and older
+- **Who:** Open to everyone
 - **Audience details:** Hikers must be able to walk two miles.
 - **Admission:** Free
 - **Registration:** Registration required
@@ -383,28 +370,16 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
         check!(!markdown.contains("Add to calendar"));
     }
 
+    /// Its related projects and events are rows linking their pages at their
+    /// whole addresses: the larger event first, then those part of it that
+    /// aren't over. Nothing is said of the larger event under its title.
     #[test]
-    fn the_larger_event_is_named_under_its_title_at_its_whole_address() {
+    fn its_related_projects_and_events_are_links_to_their_pages() {
         let mut event = beach_hike();
         event.part_of = Some(ocean_week());
-        let site = site();
-
-        let markdown = page(&event, at("2026-11-24T12:00:00Z"));
-
-        check!(markdown.starts_with(&format!(
-            "# Beach Hike: Citizen Science\n\nPart of [Ocean Week](<{site}/events/ocean-week>)\n\n"
-        )));
-        check!(!markdown.contains("**Part of:**"));
-    }
-
-    #[test]
-    fn its_projects_and_own_events_are_links_to_their_pages() {
-        let mut event = beach_hike();
         event.projects = vec![crate::event::detail::LinkedProject {
             name: "Land Cover".into(),
             path: "/projects/land-cover".into(),
-            picture: None,
-            goal: String::new(),
         }];
         event.parts = vec![
             crate::component::detail_page::events::tests::listed("Lately", Some(20)),
@@ -414,12 +389,15 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
 
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
 
+        check!(!markdown.contains("Part of"));
         check!(markdown.contains(&format!(
-            "- **Take part through:** [Land Cover](<{site}/projects/land-cover>)\n"
+            "- **Related citizen science project:** [Land Cover](<{site}/projects/land-cover>)\n"
         )));
         check!(markdown.contains(&format!(
-            "- **Events in it:** [Soon](<{site}/events/soon>), [Lately](<{site}/events/lately>)\n"
+            "- **Related events:** [Ocean Week](<{site}/events/ocean-week>), \
+             [Soon](<{site}/events/soon>)\n"
         )));
+        check!(!markdown.contains("Lately"));
     }
 
     #[test]
@@ -435,8 +413,6 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
         event.projects = vec![crate::event::detail::LinkedProject {
             name: "Land Cover".into(),
             path: "/projects/land-cover".into(),
-            picture: None,
-            goal: String::new(),
         }];
         event.parts = vec![crate::component::detail_page::events::tests::listed(
             "Soon",
@@ -446,11 +422,11 @@ Event page: [{site}/events/beach-hike-citizen-science](<{site}/events/beach-hike
         let markdown = page(&event, at("2026-11-24T12:00:00Z"));
         let at = |row: &str| markdown.find(row).unwrap();
 
+        check!(at("**Related citizen science project:**") < at("**Related event:**"));
+        check!(at("**Related event:**") < at("**Kind of venue:**"));
         check!(at("**Kind of venue:**") < at("**Topics:**"));
         check!(at("**Topics:**") < at("**Event format:**"));
         check!(at("**Event format:**") < at("**Featured events & programs:**"));
-        check!(at("**Featured events & programs:**") < at("**Take part through:**"));
-        check!(at("**Take part through:**") < at("**Events in it:**"));
-        check!(at("**Events in it:**") < at("**Tags:**"));
+        check!(at("**Featured events & programs:**") < at("**Tags:**"));
     }
 }

@@ -32,6 +32,7 @@
 //! twice means doing the same.
 
 mod inat_history_repairs;
+mod matching;
 
 pub use inat_history_repairs::inat_history_repair_synchronize;
 
@@ -53,9 +54,12 @@ use log_service::database::{
 use log_service::ledger::{self, Feed};
 use log_service::participation_feed::{self, FeedCursor, FeedItem};
 use log_service::participation_ledger;
+use log_service::participation_matching::{Claim, Group};
+use std::str::FromStr;
 use std::sync::Arc;
 
-use crate::bridges::{BridgeCoverage, Contribution};
+use crate::bridges::{BridgeCoverage, Contribution, Coverage};
+use matching::Matcher;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BookmarkData {
@@ -177,7 +181,8 @@ async fn participation_pass(
 
     // Fetched per pass, since accounts link and projects join between them.
     let coverage = BridgeCoverage::fetch().await?;
-    take_back_newly_covered(&coverage).await?;
+    let mut matcher = Matcher::load(database).await?;
+    take_back_newly_covered(database, &coverage, &mut matcher).await?;
     let started = Timestamp::now();
     let mut read_through = cursor.settled;
     let mut rows = 0;
@@ -190,7 +195,7 @@ async fn participation_pass(
         let page = participation_feed::fetch_page(client, read_through).await?;
 
         for item in &page {
-            import_participation(database, &coverage, item).await?;
+            import_participation(database, &coverage, &mut matcher, item).await?;
             read_through = item.revision;
         }
 
@@ -210,41 +215,72 @@ async fn participation_pass(
 }
 
 /// Take back what the log holds for events a bridge has come to cover since
-/// they were last delivered.
+/// they were last delivered, or match them with its rows where its coverage
+/// is by matching.
 ///
 /// A delivery is checked against coverage as it stands when it is read. But
 /// an account can link a platform after its events were read, or its link
 /// can reach here after them, and a project can join a bridge; orrery writes
 /// nothing to the events then, so no delivery would bring them back.
-async fn take_back_newly_covered(coverage: &BridgeCoverage) -> Result<()> {
-    let newly_covered: Vec<i32> = participation_ledger::uncovered()
-        .try_filter_map(|(source_id, row)| {
-            let covered = coverage.covers(Contribution::of_row(&row));
-            std::future::ready(Ok(covered.then_some(source_id)))
-        })
-        .try_collect()
-        .await?;
+async fn take_back_newly_covered(
+    database: &Database,
+    coverage: &BridgeCoverage,
+    matcher: &mut Matcher<'_>,
+) -> Result<()> {
+    // Each with the origin of the bridge rows it is to be matched with, or
+    // `None` where it is covered whole.
+    let newly_covered: Vec<(i32, ParticipationRow, Option<i16>)> =
+        participation_ledger::uncovered()
+            .try_filter_map(|(source_id, row)| {
+                let was_matched = matcher.was_matched(source_id);
+                let found = match coverage.coverage(Contribution::of_row(&row), was_matched) {
+                    Coverage::Not => None,
+                    Coverage::Matched { .. } if was_matched => None,
+                    Coverage::Matched { own_origin } => Some((source_id, row, Some(own_origin))),
+                    Coverage::Whole => Some((source_id, row, None)),
+                };
+                std::future::ready(Ok(found))
+            })
+            .try_collect()
+            .await?;
 
-    for source_id in newly_covered {
+    for (source_id, row, matched_with) in newly_covered {
         let entry = participation_ledger::load(source_id).await?;
-        let reconciliation = participation_ledger::cover(&entry);
 
-        if !reconciliation.is_change(&entry) {
-            continue;
+        match matched_with {
+            Some(own_origin) => {
+                // Not matched before, so it was logged whole: it holds every
+                // repetition.
+                let Some(group) = group_of(row.user_id.as_deref(), &row.entity_id, own_origin)
+                else {
+                    continue;
+                };
+                let claim = Claim {
+                    source_id,
+                    when: Timestamp::from_str(&row.when)?,
+                    repetitions: entry.logged,
+                };
+
+                matcher.place(&group, claim).await?;
+                settle(database, matcher, &group, None).await?;
+            }
+            None => {
+                let left = matcher.leave(source_id).await?;
+                let reconciliation = participation_ledger::cover(&entry);
+                apply(
+                    database,
+                    source_id,
+                    &entry,
+                    &reconciliation,
+                    participation_ledger::Cause::Coverage,
+                )
+                .await?;
+
+                if let Some(left) = &left {
+                    settle(database, matcher, left, None).await?;
+                }
+            }
         }
-
-        participation_ledger::record(
-            source_id,
-            &reconciliation,
-            participation_ledger::Cause::Coverage,
-        )
-        .await
-        .with_context(|| format!("recording participation event {source_id}"))?
-        .commit()
-        .await
-        .with_context(|| format!("recording participation event {source_id}"))?;
-
-        report(source_id, &reconciliation);
     }
 
     Ok(())
@@ -254,23 +290,134 @@ async fn take_back_newly_covered(coverage: &BridgeCoverage) -> Result<()> {
 async fn import_participation(
     database: &Database,
     coverage: &BridgeCoverage,
+    matcher: &mut Matcher<'_>,
     item: &FeedItem,
 ) -> Result<()> {
-    let entry = participation_ledger::load(item.id).await?;
-    let covered = item
-        .event
-        .as_ref()
-        .is_some_and(|event| coverage.covers(Contribution::of_event(event)));
+    let was_matched = matcher.was_matched(item.id);
+    let now = item.event.as_ref().map_or(Coverage::Not, |event| {
+        coverage.coverage(Contribution::of_event(event), was_matched)
+    });
 
+    // Where the event is matched now, if it is, and the group it left.
+    let (ledger_coverage, group, left) = match (now, &item.event) {
+        (Coverage::Matched { own_origin }, Some(event)) => {
+            let group = group_of(
+                event.profile_user_ulid.as_deref(),
+                &event.entity_ulid,
+                own_origin,
+            )
+            .context("a matched event names an account")?;
+            let claim = Claim {
+                source_id: item.id,
+                when: Timestamp::from_str(&event.when)?,
+                repetitions: event.repetitions.max(0) as u32,
+            };
+
+            let left = matcher.place(&group, claim).await?;
+            let (_, allocation) = matcher.allocation(&group).await?;
+            let matched = allocation.get(&item.id).copied().unwrap_or(0);
+
+            (
+                participation_ledger::Coverage::Matched(matched),
+                Some(group),
+                left,
+            )
+        }
+        (now, _) => {
+            let left = matcher.leave(item.id).await?;
+            let ledger_coverage = match now {
+                Coverage::Whole => participation_ledger::Coverage::Whole,
+                _ => participation_ledger::Coverage::Not,
+            };
+
+            (ledger_coverage, None, left)
+        }
+    };
+
+    let entry = participation_ledger::load(item.id).await?;
     let reconciliation = participation_ledger::reconcile(
         &entry,
         item.id,
         item.event.as_ref(),
-        covered,
+        ledger_coverage,
         Timestamp::now(),
     );
 
-    if !reconciliation.is_change(&entry) {
+    apply(
+        database,
+        item.id,
+        &entry,
+        &reconciliation,
+        participation_ledger::Cause::Delivery(item.revision),
+    )
+    .await?;
+
+    // The events matched beside it share the bridge's rows with it, so a
+    // change to it can change how many of theirs the rows account for.
+    if let Some(group) = &group {
+        settle(database, matcher, group, Some(item.id)).await?;
+    }
+
+    if let Some(left) = &left {
+        settle(database, matcher, left, None).await?;
+    }
+
+    Ok(())
+}
+
+/// The group of bridge rows an event of `user_id`'s for `entity_id` is
+/// matched with; an event of nobody's is matched with none.
+fn group_of(user_id: Option<&str>, entity_id: &str, origin: i16) -> Option<Group> {
+    Some(Group {
+        user_id: user_id?.to_string(),
+        entity_id: entity_id.to_string(),
+        origin,
+    })
+}
+
+/// Bring the log into line with how many of each event's repetitions
+/// `group`'s bridge rows account for, but for event `except`, whose own
+/// delivery does.
+async fn settle(
+    database: &Database,
+    matcher: &mut Matcher<'_>,
+    group: &Group,
+    except: Option<i32>,
+) -> Result<()> {
+    let (claims, allocation) = matcher.allocation(group).await?;
+
+    for claim in claims {
+        if Some(claim.source_id) == except {
+            continue;
+        }
+
+        let entry = participation_ledger::load(claim.source_id).await?;
+        let matched = allocation.get(&claim.source_id).copied().unwrap_or(0);
+        let reconciliation = participation_ledger::rematch(&entry, claim.repetitions, matched);
+
+        apply(
+            database,
+            claim.source_id,
+            &entry,
+            &reconciliation,
+            participation_ledger::Cause::Coverage,
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+/// Make the change `reconciliation` asks of the log for orrery's event
+/// `source_id`, which held `entry`, and record it in the ledger.
+async fn apply(
+    database: &Database,
+    source_id: i32,
+    entry: &participation_ledger::Entry,
+    reconciliation: &participation_ledger::Reconciliation,
+    cause: participation_ledger::Cause,
+) -> Result<()> {
+    if !reconciliation.is_change(entry) {
         return Ok(());
     }
 
@@ -280,32 +427,28 @@ async fn import_participation(
         note_participant(row).await?;
     }
 
-    let recording = participation_ledger::record(
-        item.id,
-        &reconciliation,
-        participation_ledger::Cause::Delivery(item.revision),
-    )
-    .await
-    .with_context(|| format!("recording participation event {}", item.id))?;
+    let recording = participation_ledger::record(source_id, reconciliation, cause)
+        .await
+        .with_context(|| format!("recording participation event {source_id}"))?;
 
     if let Some((row, copies)) = &reconciliation.append {
         database
             .participation
             .insert_all(vec![row.clone(); *copies as usize])
             .await
-            .with_context(|| format!("logging participation event {}", item.id))?;
+            .with_context(|| format!("logging participation event {source_id}"))?;
     }
 
     recording
         .commit()
         .await
-        .with_context(|| format!("recording participation event {}", item.id))?;
+        .with_context(|| format!("recording participation event {source_id}"))?;
 
     if let Some((row, _)) = &reconciliation.append {
         announce_participation(row).await;
     }
 
-    report(item.id, &reconciliation);
+    report(source_id, reconciliation);
 
     Ok(())
 }

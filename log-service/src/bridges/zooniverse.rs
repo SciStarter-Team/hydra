@@ -17,7 +17,7 @@ use ulid::Ulid;
 
 use log_service::database::{Database, tables::ParticipationRow};
 
-use super::{Link, Platform};
+use super::{Link, MatchedUntil, Platform};
 use crate::contributor_joins::ContributorJoins;
 
 pub mod access;
@@ -33,6 +33,9 @@ const ZOONIVERSE_ORIGIN: i16 = 5;
 /// and before April 2026, when its importer named no origin, "Unspecified".
 /// (Between the two it used 10, and has since renumbered those to 5.)
 const ORRERY_ORIGINS: &[i16] = &[5, 0];
+
+/// The task orrery files a Zooniverse classification under.
+const ORRERY_TASK: &str = "Classification / Transcription";
 const PAGE_SIZE: u32 = 200;
 const REQUEST_DELAY: Duration = Duration::from_millis(500);
 const LINK_PAGE_SIZE: i64 = 500;
@@ -277,6 +280,11 @@ async fn affiliated_projects() -> Result<Vec<Ulid>> {
 /// A classification is credited to every account that claims the Zooniverse
 /// account it was made by, so the accounts are those whose login has been
 /// identified, each with its connection as the sweep reads it.
+///
+/// Until it matched accounts by the id on each, the bridge matched through
+/// orrery's mapping, sent whole now and then, and a classification read
+/// before its classifier reached the mapping was credited to nobody. So
+/// orrery's copy of what it covered until then is matched with its rows.
 pub async fn coverage() -> Result<Platform> {
     let projects = sqlx::query!(
         r#"SELECT p.entity_id AS "entity_id!", MIN(g.credited_since) AS credited_since
@@ -305,11 +313,17 @@ pub async fn coverage() -> Result<Platform> {
     .collect();
 
     let links = load_links().await?.links;
+    let matched_by_id_since = Matching::load().await?.by_id_since;
 
     Ok(Platform {
         orrery_origins: ORRERY_ORIGINS,
         projects,
         links,
+        matched: Some(MatchedUntil {
+            until: matched_by_id_since,
+            task: ORRERY_TASK,
+            own_origin: ZOONIVERSE_ORIGIN,
+        }),
     })
 }
 
@@ -416,7 +430,7 @@ const PROJECT_SYNC_PAGE_SIZE: usize = 500;
 /// while orrery keeps them; see [`admin::mirror_orrery`]. Once hydra does,
 /// its admin is where projects are kept, and there is nothing to copy.
 pub async fn zooniverse_sync_projects(cancellation_token: CancellationToken) {
-    if !common::primary::CopyKeeper::NOW.orrery_keeps_copies() {
+    if !common::primary::CopyKeeper::now().orrery_keeps_copies() {
         return;
     }
 
@@ -629,7 +643,7 @@ async fn sync_project(
             return;
         }
 
-        if common::primary::PRIMARY {
+        if common::primary::is_primary() {
             if let Err(e) = identify_accounts(client).await {
                 eprintln!(
                     "Zooniverse account lookup failed, so project {zooniverse_id} sits this run out: {e}"

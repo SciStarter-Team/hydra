@@ -167,7 +167,8 @@ fn is_content_page(kind: EntityKind) -> bool {
         | EntityKind::DressedHtml
         | EntityKind::WordPress
         | EntityKind::Wysiwyg
-        | EntityKind::PageBuilder => true,
+        | EntityKind::PageBuilder
+        | EntityKind::EditorPage => true,
         // Each has a section of its own.
         EntityKind::Project | EntityKind::Event => false,
         // A redirect is the way to a page rather than a page, a placeholder
@@ -184,10 +185,15 @@ async fn pages() -> Result<Paths, Error> {
         .map(|path| (path.to_string(), None))
         .collect();
 
+    // An editors' page is listed unless what it shows asks not to be.
     let entities = sqlx::query!(
-        r#"SELECT "slug", "kind" as "kind: EntityKind", "target"
-           FROM "entities"
-           WHERE "publish" = 1"#
+        r#"SELECT e."slug", e."kind" as "kind: EntityKind", e."target"
+           FROM "entities" e
+           WHERE e."publish" = 1
+             AND (e."kind" <> 'EditorPage' OR EXISTS (
+               SELECT 1 FROM "editor_pages" p
+               JOIN "editor_page_revisions" r ON r."revision_id" = p."live"
+               WHERE p."page_id" = e."target" AND r."indexable" = 1))"#
     )
     .fetch_all(db())
     .await?;

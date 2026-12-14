@@ -134,6 +134,7 @@ mod database {
 
     pub async fn init(db_name: impl AsRef<str>) {
         println!("Storage directory: {}", STORAGE_PATH);
+        println!("{}", crate::primary::announcement());
 
         let path = std::path::Path::join(
             STORAGE_PATH.as_ref(),

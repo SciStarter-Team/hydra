@@ -1,0 +1,23 @@
+<div id="content-editors" class="px-6 pb-4">
+    <% if let Some(problem) = &self.problem { %>
+    <p class="text-sm text-red-600 mb-2" role="alert"><%= problem %></p>
+    <% } %>
+    <% if self.editors.is_empty() { %>
+    <p class="text-sm text-gray-500">There are no editors.</p>
+    <% } else { %>
+    <ul class="divide-y divide-gray-200 border-y border-gray-200">
+        <% for editor in &self.editors { %>
+        <li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+                <div class="font-medium text-gray-900"><%= &editor.name %></div>
+                <div class="text-sm text-gray-500"><%= &editor.email %> &middot; since <%= &editor.granted %>, named by <%= &editor.granted_by %></div>
+            </div>
+            <button type="button" class="self-start sm:self-auto min-h-[44px] px-4 rounded-md border border-gray-300 text-sm text-gray-700 hover:bg-gray-50"
+                    hx-delete="/-admin/content-editors/<%= editor.user_id |disp %>"
+                    hx-target="#content-editors" hx-swap="outerHTML"
+                    hx-confirm="Stop <%= &editor.name %> editing pages, and disconnect their assistants?">Remove</button>
+        </li>
+        <% } %>
+    </ul>
+    <% } %>
+</div>

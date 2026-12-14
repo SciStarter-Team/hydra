@@ -21,7 +21,7 @@ pub enum ContextMode {
 /// Where the page being rendered was requested from.
 ///
 /// Page-builder pages became request-dependent once they could hold a
-/// [`crate::builder::widget::Widget`]: a widget that filters needs to know what
+/// [`crate::widget::Widget`]: a widget that filters needs to know what
 /// the reader asked for. Keeping that state in the URL is what lets its filter
 /// form be an ordinary GET that works with no JavaScript, with HTMX only
 /// upgrading the round trip — and the widget needs `path` to point that form

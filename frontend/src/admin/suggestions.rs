@@ -153,7 +153,7 @@ impl SuggestionRow {
 
     /// Whether it's a copy orrery keeps, which staff mark handled there.
     fn kept_by_orrery(&self) -> bool {
-        CopyKeeper::NOW.orrery_owns(self.suggestion.origin.orrery_id().map(i64::from))
+        CopyKeeper::now().orrery_owns(self.suggestion.origin.orrery_id().map(i64::from))
     }
 }
 
@@ -335,7 +335,7 @@ mod tests {
             "orrery keeps no account with it"
         );
         check!(!html.contains(">Edit</a>"));
-        if CopyKeeper::NOW.orrery_keeps_copies() {
+        if CopyKeeper::now().orrery_keeps_copies() {
             check!(!html.contains("<form"));
             check!(html.contains("<div>Handled</div>"));
             check!(html.contains("Answered by email."));

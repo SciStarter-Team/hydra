@@ -21,6 +21,7 @@ use crate::{
     choice::order::Order,
     contact::FlatContacts,
     project::{ProjectStatus, all::ProjectAll, record, reference::ReferenceType},
+    rewrite::Described,
     schema::fields::{
         PROJECT, PROJECT_DIFFICULTIES, PROJECT_LOCATION_TYPES, PROJECT_PROMOTION_TIMES,
         PROJECT_STATUSES,
@@ -738,7 +739,7 @@ impl FormValues {
                 .iter()
                 .map(|list| (*list, list.of_saved(project)))
                 .collect(),
-            audience: AudienceAnswers::saved(&project.saved_audience(), bands),
+            audience: AudienceAnswers::saved(Described::Project, &project.saved_audience(), bands),
             // A project saved with no contacts at all was never asked.
             contact_is_manager: (!project.contacts.is_empty())
                 .then_some(contacts.contact_is_manager),

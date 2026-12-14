@@ -30,6 +30,12 @@ use log_service::participation_feed::ParticipationEventData;
 /// that era is covered too. Which accounts were connected at the time is not
 /// recorded; an account connected now, with no connection time, is taken to
 /// have been.
+///
+/// A bridge can't always be taken to have credited everything it covers.
+/// Before a time it declares ([`MatchedUntil`]), its coverage of orrery's
+/// copy is by matching: each event is matched with the bridge's own rows,
+/// and the repetitions they don't account for are imported (see
+/// `participation_matching`).
 pub struct BridgeCoverage {
     platforms: [Platform; 2],
 }
@@ -44,11 +50,41 @@ impl BridgeCoverage {
         })
     }
 
-    pub fn covers(&self, contribution: Contribution) -> bool {
-        self.platforms
+    /// How a bridge here accounts for `contribution`, which was
+    /// `matched_before` if it has been matched with a bridge's rows. Once
+    /// matched, an event stays matched while it is still what the bridge
+    /// matches, whatever becomes of the account's link: the rows it was
+    /// matched with stay in the log.
+    pub fn coverage(&self, contribution: Contribution, matched_before: bool) -> Coverage {
+        if let Some(own_origin) = self
+            .platforms
+            .iter()
+            .find_map(|platform| platform.matched(contribution, matched_before))
+        {
+            return Coverage::Matched { own_origin };
+        }
+
+        if self
+            .platforms
             .iter()
             .any(|platform| platform.covers(contribution))
+        {
+            Coverage::Whole
+        } else {
+            Coverage::Not
+        }
     }
+}
+
+/// How a bridge here accounts for one of orrery's events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Coverage {
+    /// Not at all: it is imported whole.
+    Not,
+    /// Whole: the bridge is its importer of record.
+    Whole,
+    /// By matching it with the rows the bridge logged under `own_origin`.
+    Matched { own_origin: i16 },
 }
 
 /// What coverage is decided by: who contributed to what, when, and how orrery
@@ -59,6 +95,7 @@ pub struct Contribution<'a> {
     pub entity_id: &'a str,
     pub user_id: Option<&'a str>,
     pub when: &'a str,
+    pub task_name: Option<&'a str>,
 }
 
 impl<'a> Contribution<'a> {
@@ -68,6 +105,7 @@ impl<'a> Contribution<'a> {
             entity_id: &event.entity_ulid,
             user_id: event.profile_user_ulid.as_deref(),
             when: &event.when,
+            task_name: event.task_name.as_deref(),
         }
     }
 
@@ -77,6 +115,7 @@ impl<'a> Contribution<'a> {
             entity_id: &row.entity_id,
             user_id: row.user_id.as_deref(),
             when: &row.when,
+            task_name: row.task_name.as_deref(),
         }
     }
 }
@@ -92,9 +131,40 @@ pub struct Platform {
     pub projects: HashMap<String, Option<Timestamp>>,
     /// The accounts the bridge credits, by user id.
     pub links: HashMap<String, Link>,
+    /// Until when its coverage of orrery's copy is by matching, if it ever
+    /// was.
+    pub matched: Option<MatchedUntil>,
+}
+
+/// The time before which a bridge may have missed contributions it covers,
+/// so that orrery's copy of them is matched with the bridge's rows rather
+/// than taken as covered whole.
+#[derive(Debug, Clone, Copy)]
+pub struct MatchedUntil {
+    pub until: Timestamp,
+    /// The task orrery files the contributions under; nothing else orrery
+    /// files is matched with them.
+    pub task: &'static str,
+    /// The origin the bridge logs its own rows under.
+    pub own_origin: i16,
 }
 
 impl Platform {
+    /// The origin of the bridge's own rows `contribution` is matched with,
+    /// if it is matched: a contribution of the kind the bridge credits,
+    /// before the bridge could be relied on, that the bridge covers or that
+    /// was `matched_before`.
+    fn matched(&self, contribution: Contribution, matched_before: bool) -> Option<i16> {
+        let matched = self.matched.as_ref()?;
+
+        let matchable = contribution.user_id.is_some()
+            && self.orrery_origins.contains(&contribution.origin)
+            && contribution.task_name == Some(matched.task)
+            && Timestamp::from_str(contribution.when).is_ok_and(|when| when < matched.until);
+
+        (matchable && (matched_before || self.covers(contribution))).then_some(matched.own_origin)
+    }
+
     fn covers(&self, contribution: Contribution) -> bool {
         let Some(user_id) = contribution.user_id else {
             return false;
@@ -202,7 +272,80 @@ mod tests {
                     },
                 ),
             ]),
+            matched: None,
         }
+    }
+
+    const CLASSIFICATION: &str = "Classification / Transcription";
+
+    /// The bridge, with its coverage by matching until 2026-10-30.
+    fn matching() -> BridgeCoverage {
+        let mut zooniverse = platform();
+        zooniverse.matched = Some(MatchedUntil {
+            until: "2026-10-30T12:30:09Z".parse().unwrap(),
+            task: CLASSIFICATION,
+            own_origin: 5,
+        });
+
+        let mut other = platform();
+        other.projects.clear();
+
+        BridgeCoverage {
+            platforms: [other, zooniverse],
+        }
+    }
+
+    fn classification(user: &str, when: &str) -> ParticipationEventData {
+        ParticipationEventData {
+            task_name: Some(CLASSIFICATION.to_string()),
+            ..event(5, EARLY, Some(user), when)
+        }
+    }
+
+    #[test]
+    fn a_classification_covered_before_the_bridge_could_be_relied_on_is_matched() {
+        let event = classification(LEGACY, "2026-04-02T18:23:51Z");
+
+        check!(
+            matching().coverage(Contribution::of_event(&event), false)
+                == Coverage::Matched { own_origin: 5 }
+        );
+    }
+
+    #[test]
+    fn once_the_bridge_can_be_relied_on_what_it_covers_is_covered_whole() {
+        let event = classification(LEGACY, "2026-11-02T00:00:00Z");
+
+        check!(matching().coverage(Contribution::of_event(&event), false) == Coverage::Whole);
+        // Even an event matched before: it was dated earlier.
+        check!(matching().coverage(Contribution::of_event(&event), true) == Coverage::Whole);
+    }
+
+    #[test]
+    fn only_what_orrery_files_as_a_classification_is_matched() {
+        let joined = ParticipationEventData {
+            task_name: Some("Joined the project".to_string()),
+            ..event(5, EARLY, Some(LEGACY), "2026-04-02T18:23:51Z")
+        };
+
+        check!(matching().coverage(Contribution::of_event(&joined), false) == Coverage::Whole);
+    }
+
+    #[test]
+    fn what_the_bridge_does_not_cover_is_not_matched_unless_it_was() {
+        // Before the project's era, the bridge credited nothing to the
+        // account, so there is nothing to match with.
+        let early = classification(LEGACY, "2026-03-01T00:00:00Z");
+        check!(matching().coverage(Contribution::of_event(&early), false) == Coverage::Not);
+
+        // Matched once, it stays matched: the rows it was matched with
+        // are still in the log, whatever became of the link.
+        let stranger = classification(STRANGER, "2026-04-02T18:23:51Z");
+        check!(matching().coverage(Contribution::of_event(&stranger), false) == Coverage::Not);
+        check!(
+            matching().coverage(Contribution::of_event(&stranger), true)
+                == Coverage::Matched { own_origin: 5 }
+        );
     }
 
     fn event(origin: i16, entity: &str, user: Option<&str>, when: &str) -> ParticipationEventData {

@@ -1,9 +1,10 @@
 // OAuth2 Token Endpoint
 
+use crate::oauth2::client_document;
 use crate::oauth2::types::{AccessToken, AuthorizationCode, Client, RefreshToken};
 use crate::peering::LoadStorePeered;
 use anyhow::Error;
-use poem::{IntoResponse, Response, handler, web::Form};
+use poem::{IntoResponse, Response, handler, http::HeaderMap, web::Form};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -11,10 +12,14 @@ pub struct TokenRequest {
     grant_type: String,
     code: Option<String>,
     redirect_uri: Option<String>,
-    client_id: String,
+    /// Absent when the client authenticates with HTTP Basic.
+    client_id: Option<String>,
     client_secret: Option<String>,
     code_verifier: Option<String>,
     refresh_token: Option<String>,
+    /// The resource the token is wanted for (RFC 8707); if given, it must be
+    /// the one the grant is bound to.
+    resource: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -39,15 +44,101 @@ pub struct TokenErrorResponse {
 /// POST /oauth2/token
 /// Exchanges authorization code for access token
 #[handler]
-pub async fn token_endpoint(Form(req): Form<TokenRequest>) -> Result<Response, Error> {
-    match req.grant_type.as_str() {
-        "authorization_code" => handle_authorization_code_grant(req).await,
-        "refresh_token" => handle_refresh_token_grant(req).await,
-        _ => Ok(error_response("unsupported_grant_type", None)),
+pub async fn token_endpoint(
+    headers: &HeaderMap,
+    Form(req): Form<TokenRequest>,
+) -> Result<Response, Error> {
+    let client = match authenticate_client(headers, &req).await {
+        Ok(client) => client,
+        Err(refusal) => return Ok(refusal),
+    };
+
+    let response = match req.grant_type.as_str() {
+        "authorization_code" => handle_authorization_code_grant(client, req).await?,
+        "refresh_token" => handle_refresh_token_grant(client, req).await?,
+        _ => error_response("unsupported_grant_type", None),
+    };
+
+    // Tokens must never be cached (RFC 6749 §5.1).
+    Ok(response
+        .with_header("Cache-Control", "no-store")
+        .into_response())
+}
+
+/// The client a token request comes from, once it has proved who it is: a
+/// confidential client by its secret, in the body or as HTTP Basic
+/// credentials, and a public client not at all here, since its proof is the
+/// PKCE verifier checked against its code.
+async fn authenticate_client(headers: &HeaderMap, req: &TokenRequest) -> Result<Client, Response> {
+    let (client_id, secret) = match basic_credentials(headers) {
+        Some((id, secret)) => (id, Some(secret)),
+        None => (
+            req.client_id
+                .clone()
+                .ok_or_else(|| error_response("invalid_request", Some("Missing client_id")))?,
+            req.client_secret.clone(),
+        ),
+    };
+
+    let client = client_document::resolve(&client_id)
+        .await
+        .map_err(|_| error_response("invalid_client", Some("Unknown client_id")))?;
+
+    if client.is_public() {
+        return Ok(client);
+    }
+
+    match secret {
+        Some(secret) if client.verify_secret(&secret) => Ok(client),
+        Some(_) => Err(error_response(
+            "invalid_client",
+            Some("Invalid client_secret"),
+        )),
+        None => Err(error_response(
+            "invalid_client",
+            Some("Missing client_secret"),
+        )),
     }
 }
 
-async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, Error> {
+/// The client id and secret of an `Authorization: Basic` header, each
+/// form-urlencoded as RFC 6749 §2.3.1 has them.
+fn basic_credentials(headers: &HeaderMap) -> Option<(String, String)> {
+    use base64::engine::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    let encoded = headers
+        .get("authorization")?
+        .to_str()
+        .ok()?
+        .strip_prefix("Basic ")?;
+    let decoded = String::from_utf8(STANDARD.decode(encoded.trim()).ok()?).ok()?;
+    let (id, secret) = decoded.split_once(':')?;
+
+    let decode = |part: &str| {
+        urlencoding::decode(&part.replace('+', " "))
+            .ok()
+            .map(|part| part.into_owned())
+    };
+
+    Some((decode(id)?, decode(secret)?))
+}
+
+/// Whether a token request's `resource`, if it names one, is the one the
+/// grant is bound to.
+fn resource_matches(requested: Option<&str>, bound: Option<&str>) -> bool {
+    match requested {
+        None => true,
+        Some(requested) => {
+            bound.map(|bound| bound.trim_end_matches('/')) == Some(requested.trim_end_matches('/'))
+        }
+    }
+}
+
+async fn handle_authorization_code_grant(
+    client: Client,
+    req: TokenRequest,
+) -> Result<Response, Error> {
     // Validate required parameters
     let code = match req.code {
         Some(c) => c,
@@ -69,27 +160,6 @@ async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, 
         }
     };
 
-    // Load client
-    let client = match Client::load(req.client_id.clone()).await {
-        Ok(client) => client,
-        Err(_) => return Ok(error_response("invalid_client", Some("Unknown client_id"))),
-    };
-
-    // Verify client_secret
-    if let Some(secret) = req.client_secret {
-        if !client.verify_secret(&secret) {
-            return Ok(error_response(
-                "invalid_client",
-                Some("Invalid client_secret"),
-            ));
-        }
-    } else {
-        return Ok(error_response(
-            "invalid_request",
-            Some("Missing client_secret"),
-        ));
-    }
-
     // Load authorization code
     let auth_code = match AuthorizationCode::load(code.clone()).await {
         Ok(ac) => ac,
@@ -102,7 +172,7 @@ async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, 
     };
 
     // Validate authorization code
-    if auth_code.client_id != req.client_id {
+    if auth_code.client_id != client.client_id {
         return Ok(error_response(
             "invalid_grant",
             Some("Code was issued to different client"),
@@ -113,6 +183,13 @@ async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, 
         return Ok(error_response(
             "invalid_grant",
             Some("redirect_uri mismatch"),
+        ));
+    }
+
+    if !resource_matches(req.resource.as_deref(), auth_code.resource.as_deref()) {
+        return Ok(error_response(
+            "invalid_target",
+            Some("The code was not granted for that resource"),
         ));
     }
 
@@ -132,28 +209,39 @@ async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, 
         ));
     }
 
-    // Verify PKCE if code_challenge was used
-    if let Some(challenge) = &auth_code.code_challenge {
-        let verifier = match req.code_verifier {
-            Some(v) => v,
-            None => {
+    // Verify PKCE if code_challenge was used. A public client's code always
+    // has one (the authorize endpoint refuses it otherwise); it is the only
+    // proof that the code is its own.
+    match &auth_code.code_challenge {
+        Some(challenge) => {
+            let verifier = match req.code_verifier {
+                Some(v) => v,
+                None => {
+                    return Ok(error_response(
+                        "invalid_request",
+                        Some("code_verifier required"),
+                    ));
+                }
+            };
+
+            let method = auth_code
+                .code_challenge_method
+                .as_deref()
+                .unwrap_or("plain");
+            if !verify_pkce(challenge, &verifier, method) {
                 return Ok(error_response(
-                    "invalid_request",
-                    Some("code_verifier required"),
+                    "invalid_grant",
+                    Some("PKCE verification failed"),
                 ));
             }
-        };
-
-        let method = auth_code
-            .code_challenge_method
-            .as_deref()
-            .unwrap_or("plain");
-        if !verify_pkce(challenge, &verifier, method) {
+        }
+        None if client.is_public() => {
             return Ok(error_response(
                 "invalid_grant",
-                Some("PKCE verification failed"),
+                Some("A public client's code must be bound to a PKCE challenge"),
             ));
         }
+        None => {}
     }
 
     // Generate access token
@@ -161,15 +249,11 @@ async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, 
         auth_code.client_id.clone(),
         auth_code.user_id.clone(),
         auth_code.scope.clone(),
+        auth_code.resource.clone(),
     );
 
     // Generate refresh token
-    let refresh_token = RefreshToken::new(
-        access_token.token.clone(),
-        auth_code.client_id.clone(),
-        auth_code.user_id.clone(),
-        auth_code.scope.clone(),
-    );
+    let refresh_token = RefreshToken::new(&access_token);
 
     // Store tokens via LoadStorePeered
     access_token.store().await?;
@@ -179,8 +263,12 @@ async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, 
     AuthorizationCode::delete(code.clone()).await?;
 
     // Generate ID token if openid scope is requested
-    let id_token = if auth_code.scope.contains("openid") {
-        Some(generate_id_token(&auth_code.user_id, &req.client_id)?)
+    let id_token = if auth_code
+        .scope
+        .split_whitespace()
+        .any(|scope| scope == "openid")
+    {
+        Some(generate_id_token(&auth_code.user_id, &client.client_id)?)
     } else {
         None
     };
@@ -201,7 +289,7 @@ async fn handle_authorization_code_grant(req: TokenRequest) -> Result<Response, 
     Ok(poem::web::Json(response).into_response())
 }
 
-async fn handle_refresh_token_grant(req: TokenRequest) -> Result<Response, Error> {
+async fn handle_refresh_token_grant(client: Client, req: TokenRequest) -> Result<Response, Error> {
     // Validate required parameters
     let refresh_token_str = match req.refresh_token {
         Some(t) => t,
@@ -212,27 +300,6 @@ async fn handle_refresh_token_grant(req: TokenRequest) -> Result<Response, Error
             ));
         }
     };
-
-    // Load client
-    let client = match Client::load(req.client_id.clone()).await {
-        Ok(client) => client,
-        Err(_) => return Ok(error_response("invalid_client", Some("Unknown client_id"))),
-    };
-
-    // Verify client_secret
-    if let Some(secret) = req.client_secret {
-        if !client.verify_secret(&secret) {
-            return Ok(error_response(
-                "invalid_client",
-                Some("Invalid client_secret"),
-            ));
-        }
-    } else {
-        return Ok(error_response(
-            "invalid_request",
-            Some("Missing client_secret"),
-        ));
-    }
 
     // Load refresh token
     let old_refresh = match RefreshToken::load(refresh_token_str.clone()).await {
@@ -246,10 +313,17 @@ async fn handle_refresh_token_grant(req: TokenRequest) -> Result<Response, Error
     };
 
     // Validate refresh token
-    if old_refresh.client_id != req.client_id {
+    if old_refresh.client_id != client.client_id {
         return Ok(error_response(
             "invalid_grant",
             Some("Token was issued to different client"),
+        ));
+    }
+
+    if !resource_matches(req.resource.as_deref(), old_refresh.resource.as_deref()) {
+        return Ok(error_response(
+            "invalid_target",
+            Some("The grant is not for that resource"),
         ));
     }
 
@@ -272,14 +346,13 @@ async fn handle_refresh_token_grant(req: TokenRequest) -> Result<Response, Error
     // Delete old access token
     AccessToken::delete(old_refresh.access_token.clone()).await?;
 
-    // Store scope before moving old_refresh
-    let scope = old_refresh.scope.clone();
-
-    // Generate new access token with original scope from refresh token
+    // Generate new access token with original scope and resource from the
+    // refresh token
     let access_token = AccessToken::new(
         old_refresh.client_id.clone(),
         old_refresh.user_id.clone(),
-        scope.clone(),
+        old_refresh.scope.clone(),
+        old_refresh.resource.clone(),
     );
 
     // Store new access token
@@ -290,12 +363,7 @@ async fn handle_refresh_token_grant(req: TokenRequest) -> Result<Response, Error
     // the value has been deleted.
     RefreshToken::delete(refresh_token_str.clone()).await?;
 
-    let mut new_refresh = RefreshToken::new(
-        access_token.token.clone(),
-        old_refresh.client_id.clone(),
-        old_refresh.user_id.clone(),
-        scope.clone(),
-    );
+    let mut new_refresh = RefreshToken::new(&access_token);
     // Preserve the original absolute expiry so repeated rotation cannot extend
     // the refresh token's lifetime indefinitely.
     new_refresh.expires_at = old_refresh.expires_at.clone();
@@ -311,7 +379,7 @@ async fn handle_refresh_token_grant(req: TokenRequest) -> Result<Response, Error
         expires_in,
         refresh_token: Some(new_refresh.token),
         id_token: None,
-        scope,
+        scope: old_refresh.scope,
     };
 
     Ok(poem::web::Json(response).into_response())
@@ -355,7 +423,7 @@ fn generate_id_token(user_id: &str, client_id: &str) -> Result<String, Error> {
     let exp = now.checked_add(jiff::ToSpan::hours(1))?;
 
     let claims = IdTokenClaims {
-        iss: format!("https://{}", env!("DOMAIN")),
+        iss: super::resource::issuer(),
         sub: user_id.to_string(),
         aud: client_id.to_string(),
         exp: exp.as_second(),
@@ -405,4 +473,49 @@ fn error_response(error: &str, description: Option<&str>) -> Response {
     }
 
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use assert2::check;
+    use poem::http::HeaderValue;
+
+    use super::*;
+
+    #[test]
+    fn basic_credentials_are_decoded_as_rfc_6749_has_them() {
+        use base64::engine::Engine;
+        use base64::engine::general_purpose::STANDARD;
+
+        let mut headers = HeaderMap::new();
+        let encoded = STANDARD.encode("my%20client:s%3Acret");
+        headers.insert(
+            "authorization",
+            HeaderValue::from_str(&format!("Basic {encoded}")).unwrap(),
+        );
+
+        check!(
+            basic_credentials(&headers) == Some(("my client".to_string(), "s:cret".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_named_resource_must_be_the_bound_one() {
+        check!(resource_matches(
+            None,
+            Some("https://x.example/-editor-mcp")
+        ));
+        check!(resource_matches(
+            Some("https://x.example/-editor-mcp/"),
+            Some("https://x.example/-editor-mcp")
+        ));
+        check!(!resource_matches(
+            Some("https://x.example/-editor-mcp"),
+            None
+        ));
+        check!(!resource_matches(
+            Some("https://y.example/mcp"),
+            Some("https://x.example/-editor-mcp")
+        ));
+    }
 }

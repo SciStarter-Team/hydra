@@ -228,7 +228,7 @@ pub struct SendingMetrics {
     pub skipped_opted_out: u32,
     pub skipped_invalid: u32,
     pub send_failed: u32,
-    /// Withheld because this build is not the primary server; see
+    /// Withheld because this process is not the primary server; see
     /// `common::primary`.
     #[serde(default)]
     pub skipped_not_primary: u32,
@@ -456,7 +456,7 @@ impl OneoffEmail {
     /// the sync overwrites, and which is not to be edited or deleted here.
     /// Its data sets and whether it is archived are hydra's alone.
     pub fn kept_by_orrery(&self) -> bool {
-        crate::primary::CopyKeeper::NOW.orrery_owns(self.orrery_id)
+        crate::primary::CopyKeeper::now().orrery_owns(self.orrery_id)
     }
 }
 

@@ -28,9 +28,10 @@
 // save has just shown; a refused submission saved nothing, so its changes
 // stay unsaved. A field required only by some answers is required, to
 // assistive software, exactly while the stylesheet shows its asterisk. A new
-// one's draft is kept in the tab
-// until it's submitted, so that it survives leaving the page and signing in
-// again, and brought back from the server (`add_draft`). A field with a limit
+// one's draft is kept in the browser, its account's alone, until it's
+// submitted, so that it survives leaving the page, closing the browser and
+// signing in again, and brought back from the server (`add_draft`); leaving
+// a form whose draft is kept asks nothing. A field with a limit
 // counts down its last characters, and says what a paste too long for it
 // lost.
 (function () {
@@ -458,28 +459,73 @@
   var savedStates = new Map();
 
   // The draft of what's been entered in a new project or event, kept in the
-  // tab (`sessionStorage`) until it's submitted: by key, or nothing. Storage
-  // can be refused, as in a private window; then there's no draft.
-  function storedDraft(key) {
-    try { return sessionStorage.getItem(key); } catch (err) { return null; }
+  // browser (`localStorage`) until it's submitted, as orrery's forms keep
+  // theirs (detail/form.js there): `{owner, saved, draft}` by key. Each is
+  // its account's (`data-draft-owner`): on a shared computer another account
+  // never sees it, and every other account's drafts are gone as soon as a
+  // form is opened. One untouched for a week is gone too. Storage can be
+  // refused, as in a private window; then there's no draft.
+  var DRAFT_PREFIX = "scistarter-draft:";
+  var DRAFT_LIFE = 7 * 24 * 60 * 60 * 1000;
+
+  // The draft kept under `key` for `owner`, or null. Before drafts outlived
+  // the tab they were kept there; one still in the tab is taken up.
+  function storedDraft(key, owner) {
+    sweepDrafts(owner);
+    try {
+      var kept = JSON.parse(localStorage.getItem(key) || "null");
+      if (kept) return kept.draft;
+      var inTab = sessionStorage.getItem(key);
+      if (inTab !== null && keepDraft(key, owner, inTab)) sessionStorage.removeItem(key);
+      return inTab;
+    } catch (err) {
+      return null;
+    }
   }
 
-  function keepDraft(key, draft) {
+  // Keeps `draft` under `key` for `owner` (null: none, forgotten). Whether
+  // it's kept.
+  function keepDraft(key, owner, draft) {
     try {
-      if (draft === null) sessionStorage.removeItem(key);
-      else sessionStorage.setItem(key, draft);
+      if (draft === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify({ owner: owner, saved: Date.now(), draft: draft }));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // Every draft that isn't `owner`'s, or that has gone a week untouched,
+  // forgotten.
+  function sweepDrafts(owner) {
+    try {
+      var stale = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i);
+        if (!key || key.indexOf(DRAFT_PREFIX) !== 0) continue;
+        var kept = null;
+        try { kept = JSON.parse(localStorage.getItem(key)); } catch (err) {}
+        if (!kept || kept.owner !== owner || !(Date.now() - kept.saved < DRAFT_LIFE)) stale.push(key);
+      }
+      stale.forEach(function (key) { localStorage.removeItem(key); });
     } catch (err) {}
   }
 
-  // Where a new one's draft is kept; an edit keeps none.
+  // Whose a new one's draft is: the account adding it. An edit keeps none.
+  function draftOwner(form) {
+    return form.hasAttribute("data-editing") ? null : form.getAttribute("data-draft-owner");
+  }
+
+  // Where a new one's draft is kept; with no account to keep it for, none
+  // is.
   function draftKey(form) {
-    return form.hasAttribute("data-editing") ? null : "scistarter-draft:" + form.getAttribute("action");
+    return draftOwner(form) ? DRAFT_PREFIX + form.getAttribute("action") : null;
   }
 
   // The draft left behind: the person chose to, or it's submitted.
   function forgetDraft(form) {
     var key = draftKey(form);
-    if (key) keepDraft(key, null);
+    if (key) keepDraft(key, draftOwner(form), null);
   }
 
   // Whether `address` is the page at `path`, whatever its query.
@@ -502,7 +548,7 @@
     var saved = shellOf(form).querySelector("[data-saved-notice]");
     if (saved) saved.hidden = unsaved;
     var key = draftKey(form);
-    if (key && !form.restoring) keepDraft(key, unsaved ? contents(form) : null);
+    if (key && !form.restoring) form.draftKept = keepDraft(key, draftOwner(form), unsaved ? contents(form) : null);
   }
 
   function changed(form) {
@@ -565,7 +611,7 @@
     var key = draftKey(form);
     var draft = null;
     if (key) {
-      draft = initial ? storedDraft(key) : null;
+      draft = initial ? storedDraft(key, draftOwner(form)) : null;
       form.restoring = !!draft && draft !== form.clean;
     }
     updateDirty(form);
@@ -574,10 +620,11 @@
   }
 
   // Leaving a changed form asks first, unless it's by the way back
-  // (`data-discard`), which leaves the changes, or by submitting it.
+  // (`data-discard`), which leaves the changes, or by submitting it, or its
+  // draft is kept as it stands, which loses nothing by leaving.
   window.addEventListener("beforeunload", function (e) {
     var unsaved = Array.prototype.some.call(document.querySelectorAll(FORM), function (form) {
-      return !form.hasAttribute("data-submitting") && dirty(form);
+      return !form.hasAttribute("data-submitting") && !form.draftKept && dirty(form);
     });
     if (!unsaved) return;
     e.preventDefault();

@@ -1411,4 +1411,36 @@ mod tests {
         check!(html.contains("You have joined this project!"));
         check!(!html.contains(TookPart::Joined.label()));
     }
+
+    /// The larger project is a related project, among the rows before the
+    /// topics, and nothing is said of it over the project's name; the events
+    /// with it are related events there too, those not over.
+    #[test]
+    fn the_larger_project_and_the_events_are_related_rows() {
+        use crate::component::detail_page::{events::tests::listed, parent::Parent};
+
+        let mut project = inspector();
+        project.part_of = Some(Parent {
+            name: "Umbrella".into(),
+            path: "/projects/umbrella".into(),
+            is_event: false,
+            sessions: Vec::new(),
+        });
+        project.events = vec![listed("Dune Walk", Some(26)), listed("Long Ago", Some(2))];
+        let html = content(project, visitor(Standing::NotJoined))
+            .render_once()
+            .unwrap();
+        let at = |text: &str| html.find(text).unwrap();
+
+        check!(!html.contains("Part of"));
+        check!(!html.contains("Events with "));
+        check!(at("<dt>Related citizen science project</dt>") < at("<dt>Related event</dt>"));
+        check!(
+            html.contains(
+                r#"<dd><ul><li><a href="/projects/umbrella">Umbrella</a></li></ul></dd>"#
+            )
+        );
+        check!(html.contains(r#"<li><a href="/events/dune-walk">Dune Walk</a></li>"#));
+        check!(!html.contains("/events/long-ago"));
+    }
 }

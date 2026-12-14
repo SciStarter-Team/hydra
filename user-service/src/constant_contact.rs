@@ -70,7 +70,7 @@ const TOKEN_KEY: &str = "constant-contact-token";
 const TOKEN_EXPIRY_KEY: &str = "constant-contact-token-expires";
 
 // Whether this service, rather than orrery, is the one pushing to Constant
-// Contact: whether this build is the primary (see `common::primary`).
+// Contact: whether this process is the primary (see `common::primary`).
 //
 // Their request allowance is per API key, so the two share it. Two sweeps
 // against one budget would contend and double-spend, so exactly one of them
@@ -91,7 +91,7 @@ const TOKEN_EXPIRY_KEY: &str = "constant-contact-token-expires";
 //   Safe and self-limiting rather than a month of re-sending: the digest
 //   comparison suppresses every unchanged account before any request is made,
 //   so only genuinely stale records cost anything.
-use common::primary::PRIMARY;
+use common::primary::is_primary;
 
 /// Constant Contact allows five hundred tags per account. Stopping short of
 /// that leaves room for tags staff make by hand, and means a runaway prefix
@@ -1434,7 +1434,7 @@ pub async fn reconcile() -> Result<(), Error> {
 /// Cheap enough not to need pacing against the sweep: a few hundred requests
 /// against a ten thousand daily allowance.
 pub async fn reconcile_periodically() {
-    if !PRIMARY {
+    if !is_primary() {
         return;
     }
 
@@ -1561,10 +1561,10 @@ pub async fn sweep(limit: i64) -> Result<(), Error> {
 /// daily requests, leaving room for whatever else uses the same key --
 /// including orrery, for as long as both are running.
 pub async fn sweep_periodically() {
-    if !PRIMARY {
+    if !is_primary() {
         println!(
-            "Constant Contact: orrery is still the primary, so not sweeping. \
-             See PRIMARY in constant_contact.rs for the cutover."
+            "Constant Contact: this is not the primary, so not sweeping. \
+             See the note on the primary in constant_contact.rs for the cutover."
         );
         return;
     }

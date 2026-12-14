@@ -359,19 +359,19 @@ fn a_merged_type_asks_for_the_type_it_became() {
 }
 
 #[test]
-fn topics_and_ages_are_searched_by_slug_name_or_orrery_id() {
+fn topics_are_searched_by_slug_name_or_orrery_id_and_ages_not_at_all() {
     for topic in ["birds", "Birds", "3"] {
         check!(search(&format!("topic={topic}")).topics == ["birds"]);
     }
 
-    let given = search("topic=3&audience=adults");
-    check!(search_address(&given, 1) == "/events?topic=birds&audience=adults");
+    // An old address's ages are let go: an event's aren't searched by.
+    let given = search("topic=3&audience=adults&audience=ages-13-17");
+    check!(search_address(&given, 1) == "/events?topic=birds");
 
-    // A chip takes away its own; one that names nothing has none.
     let chips = chips(&given, &lists());
     check!(chips.len() == 1);
     check!(chips[0].label == "Birds");
-    check!(chips[0].address == "/events?audience=adults");
+    check!(chips[0].address == "/events");
 }
 
 #[test]
@@ -441,8 +441,8 @@ fn a_chip_says_the_choice_and_takes_it_away() {
     check!(labels == ["April 2027", "Bioblitz"]);
     check!(chips[0].address == "/events?format=bioblitz");
 
-    // The place, the days, the types, the topics, the ages, who may come,
-    // then the tag.
+    // The place, the days, the types, the topics, who may come, then the
+    // tag; ages asked for have no chip, since they aren't searched by.
     let all = search(
         "tag=owls&who=everyone&audience=ages-13-17&topic=birds&format=bioblitz&when=this-weekend&where=any",
     );
@@ -457,7 +457,6 @@ fn a_chip_says_the_choice_and_takes_it_away() {
                 "This weekend",
                 "Bioblitz",
                 "Birds",
-                "Teens (13-17)",
                 "Open to everyone",
                 "Tag: owls"
             ]
@@ -658,7 +657,7 @@ async fn a_type_asked_for_is_one_the_event_picked() {
 }
 
 #[tokio::test]
-async fn any_topic_asked_for_will_do_but_the_ages_must_match_too() {
+async fn any_topic_asked_for_will_do_and_ages_asked_for_are_let_go() {
     let pool = database(None).await;
     for (slug, list, value) in [
         ("birds", ChoiceList::Topic, "birds"),
@@ -682,11 +681,7 @@ async fn any_topic_asked_for_will_do_but_the_ages_must_match_too() {
     either.sort();
     check!(either == ["birds", "ocean"]);
     check!(listed(&pool, &search("topic=ocean&audience=adults")).await == ["ocean"]);
-    check!(
-        listed(&pool, &search("topic=birds&audience=adults"))
-            .await
-            .is_empty()
-    );
+    check!(listed(&pool, &search("topic=birds&audience=adults")).await == ["birds"]);
 }
 
 /// Five events: near Raleigh or far from it, joinable online or not, and one
@@ -1020,15 +1015,12 @@ async fn the_page_says_where_the_events_are_and_how_to_look_elsewhere() {
     );
     check!(topical.find(r#"name="format""#) < topical.find(r#"name="topic""#));
     check!(topical.find(r#"name="topic""#) < topical.find(r#"name="who""#));
-    // Ages aren't offered, but an address that asks for one is still searched
-    // by it, which the form keeps and a chip can take away.
+    // Ages aren't offered or searched by, and an address that asks for one
+    // has it let go: the form doesn't keep it.
     let aged = html("where=any&who=group&audience=ages-13-17").await;
     check!(!aged.contains("<legend>Ages</legend>"));
-    check!(!aged.contains(r#"type="checkbox" name="audience""#));
-    check!(
-        aged.contains(r#"<input type="hidden" name="audience" value="ages-13-17" data-clearable>"#)
-    );
-    check!(aged.contains(r#"href="/events?where=any&amp;who=group""#));
+    check!(!aged.contains(r#"name="audience""#));
+    check!(!aged.contains("Teens (13-17)"));
 
     // Where offers In person anywhere, and starts from Near me.
     check!(everyone.contains(r#"<option value="any" selected>All locations</option>"#));

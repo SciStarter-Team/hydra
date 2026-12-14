@@ -1,0 +1,27 @@
+<% let image = &self.row.image; let id = image.image_id.to_string(); %>
+<li id="image-<%= &id %>" class="py-4 flex flex-col sm:flex-row gap-4">
+  <img src="<%= &self.row.preview %>" alt="" class="w-full sm:w-32 h-40 sm:h-32 object-cover rounded-sm bg-neutral-xlight shrink-0">
+  <form class="flex-1 min-w-0" hx-put="/-editor/images/<%= &id %>" hx-target="closest li" hx-swap="outerHTML">
+    <label for="image-name-<%= &id %>" class="block font-semibold">Name</label>
+    <input id="image-name-<%= &id %>" type="text" name="name" value="<%= &image.name %>" maxlength="<%= self.max_text %>">
+    <label for="image-alt-<%= &id %>" class="block font-semibold mt-2">What it shows</label>
+    <textarea id="image-alt-<%= &id %>" name="alt" rows="2" maxlength="<%= self.max_text %>"><%= &image.alt %></textarea>
+    <p class="text-sm mt-2 mb-0">
+      <code id="image-path-<%= &id %>" class="break-all"><%= &image.path %></code>
+      <% if let Some(size) = image.size() { %>&middot; <%= size %><% } %>
+    </p>
+    <% if let Some(problem) = &self.problem { %>
+    <p class="text-sm text-accent1-dark mt-2 mb-0" role="alert"><%= problem %></p>
+    <% } else if self.saved { %>
+    <p class="text-sm mt-2 mb-0" role="status">Saved.</p>
+    <% } else if image.alt.is_empty() { %>
+    <p class="text-sm mt-2 mb-0">Say what it shows before your assistant uses it.</p>
+    <% } %>
+    <div class="flex flex-wrap gap-2 mt-3">
+      <button type="submit" class="btn btn-primary min-h-[44px]">Save</button>
+      <button type="button" class="btn btn-secondary min-h-[44px]" data-copies="image-path-<%= &id %>" data-copied="Copied">Copy address <span aria-live="polite"></span></button>
+      <button type="button" class="btn btn-secondary min-h-[44px]"
+              hx-delete="/-editor/images/<%= &id %>" hx-target="closest li" hx-swap="outerHTML">Remove from library</button>
+    </div>
+  </form>
+</li>

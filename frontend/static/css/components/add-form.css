@@ -18,13 +18,14 @@
     max-width: 40rem;
     margin-inline: auto;
 }
-/* Left-aligned, as the event and project pages' titles and the finders' are. */
+/* Left-aligned, as the event and project pages' titles and the finders' are.
+   An H1 in Barlow Bold, as every H1 is (elements/typography.css), set at
+   the smallest size Barlow is used at. */
 .add-form-title {
     @apply mb-6;
     color: #23284e;
     font-size: var(--text-xl);
-    font-weight: 800;
-    letter-spacing: 1px;
+    font-weight: 700;
     line-height: 1.1;
 }
 /* Editing, the way back to the finder and on to the page, on one line at
@@ -149,8 +150,8 @@ form.htmx-request .form-busy {
    mistake. A field's title takes up the top of the distance above it. */
 form {
     --form-close: calc(var(--spacing) * 1.5);
-    --form-near: calc(var(--spacing) * 4.5);
-    --form-apart: calc(var(--spacing) * 9);
+    --form-near: calc(var(--spacing) * 7);
+    --form-apart: calc(var(--spacing) * 11);
     --form-sections: calc(var(--spacing) * 14);
 
     /* How far a title in a border stands above it: half the title's line
@@ -366,13 +367,15 @@ form [data-location-common]:not(:has(> :not([hidden]))) {
 form .location-venue {
     margin-top: calc(var(--form-apart) - var(--form-near));
 }
-/* A date's problems are about it; so are its buttons, evenly spaced from it
-   and from the way to add another. */
+/* A date's problems are about it. */
 form .date-row > .field-problems {
     margin-top: calc(var(--form-close) - var(--form-near));
 }
-form .date-row > .when-chips {
-    margin: calc(var(--form-close) * 2 - var(--form-near)) 0 var(--form-close);
+/* What's about the field above it, worded as links and buttons under it
+   (a date's end, repetition and removal; a place's address fields and its
+   note, while it's closed), is as near it as each is to the next. */
+form :is(.date-row > .when-chips, .instance-row > .remove-instance, .add-stack > :is(.place-details, .quiet-disclosure:not([open]))) {
+    margin-top: calc(var(--form-close) * 2 - var(--form-near));
 }
 /* Fields in panels of other forms keep their help apart themselves. */
 form.add-form .field-help {
@@ -615,10 +618,11 @@ form [data-zone-scope] {
 
 /* A date's start (its date, and its time with the zone as the time's right
    part), and its end below in the same columns: side by side where they
-   fit, the date above the time where they don't. */
+   fit, the date above the time where they don't. The time's column is
+   never narrower than its whole value. */
 form .when-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(min-content, 1fr);
     gap: var(--form-near);
 }
 @container (max-width: 36rem) {
@@ -633,11 +637,16 @@ form .when-row {
    as wide as its short name and label need; the time takes the rest. */
 form .time-zone {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(min-content, 1fr) auto;
     min-width: 0;
 }
 form .time-zone > .pill-field {
     grid-row: 1;
+}
+/* A time's whole value ("10:00 PM") fits beside the picker button Firefox
+   draws in the field, which, unlike Chrome's, can't be hidden. */
+form .pill-field input[type="time"] {
+    min-width: 7.5rem;
 }
 form .time-zone > .pill-field:is(:focus-within, :has([aria-invalid="true"])) {
     z-index: 1;
@@ -738,15 +747,25 @@ form .link-btn {
     background: none;
     border: 0;
     padding: 0;
-    min-height: 44px;
+    min-height: 1.5rem;
     cursor: pointer;
     width: fit-content;
 }
-/* Each button worded as a link a finger's height on a phone, as the
-   buttons that submit and cancel are (below); with a mouse, 24px. */
+/* A button worded as a link, and a disclosure worded as one, keep their
+   words' own height, so they sit as near what they're about on a phone as
+   with a mouse; on a phone, a finger's target reaches past them, above and
+   below, to 44px, without moving anything. */
+form :is(.link-btn, .quiet-disclosure > summary, .place-details > summary) {
+    position: relative;
+}
+form :is(.link-btn, .quiet-disclosure > summary, .place-details > summary)::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2)) 0;
+}
 @media (min-width: 768px) {
-    form .link-btn {
-        min-height: 1.5rem;
+    form :is(.link-btn, .quiet-disclosure > summary, .place-details > summary)::before {
+        content: none;
     }
 }
 
@@ -813,9 +832,10 @@ form section.add-section {
    marks the same facts with where it has one (`LineIcon`), drawn in the
    heading's own colour. The heading's first line is on the box's border; any
    more are in the box, clear of the icon, with what's under them moved down
-   to suit. */
+   to suit. In Inter rather than an H2's Barlow, which is only for headings
+   at full size (the design guide's Text page). */
 form section.add-section > .add-section-title {
-    @apply self-start px-2 bg-white text-neutral-dark font-bold;
+    @apply self-start px-2 bg-white text-neutral-dark font-sans font-bold;
     margin: calc(-0.875rem - var(--form-apart)) 0 calc(var(--form-apart) - var(--form-near) - 0.875rem) calc(var(--spacing) * -2);
     display: flex;
     align-items: flex-start;
@@ -1234,6 +1254,14 @@ form .option-card-description {
     margin-left: 0;
     padding-left: 0;
 }
+/* Where a picker's options would be, word that its search found none
+   (site/related_nothing.stpl.html). */
+.place-search-results.related-nothing {
+    @apply m-0 px-4 py-2 text-neutral-mid;
+}
+.place-search-results.related-nothing[hidden] {
+    display: none;
+}
 /* The location picker's list sits in the dropdown (`data-place-dropdown`)
    between a note, while it waits or when the search failed, and the
    geocoder's credit. */
@@ -1352,6 +1380,11 @@ form .audience-ages > .choice-group {
     @apply text-lg font-semibold;
     margin: calc(var(--form-apart) - var(--form-near)) 0 0;
 }
+/* Words about a subsection as a whole are as close to its heading as help
+   is to its field. */
+:is(#project-form, #event-form-shell) .add-subsection-title:has(+ .add-stack > .field-help:first-child) {
+    margin-bottom: calc(var(--form-close) - var(--form-near));
+}
 
 /* Lists of rows (publications, investigators, resources): each row a box
    of its fields, with the way to remove it under them. */
@@ -1391,14 +1424,59 @@ form .audience-ages > .choice-group {
     cursor: pointer;
 }
 
-/* The projects or events a field links to: those picked, as pills, over
-   the search (site/related_picker.stpl.html), as close to its title, which
-   is half above its box, as the tags picked are to theirs. */
+/* The projects or events a field links to: those picked, a row each with
+   its Remove, over the search (site/related_picker.stpl.html), as close to
+   its title, which is half above its box, as the tags picked are to theirs.
+   Once a field that holds several has one, the search is put away behind
+   "+ Add another" (`data-collapsed`), and the field's label, as its box
+   shows it, stands over the rows instead. */
 :is(#project-form, #event-form-shell) .related-picked {
-    @apply flex flex-wrap gap-2 p-0;
+    @apply flex flex-col gap-2 p-0;
     margin: 0 0 var(--form-title-over);
     list-style: none;
 }
 :is(#project-form, #event-form-shell) .related-item {
-    @apply inline-flex items-center gap-1 py-1 pr-2 pl-3 rounded bg-primary-light text-neutral-dark;
+    @apply flex items-center justify-between gap-3 py-1 px-3 bg-primary-light text-neutral-dark;
+    min-height: 44px;
+    border-radius: 4px;
+}
+:is(#project-form, #event-form-shell) .related-item .related-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+:is(#project-form, #event-form-shell) .related-item .link-btn {
+    flex: none;
+    min-height: 44px;
+}
+:is(#project-form, #event-form-shell) :is(.related-picked-title, .related-more) {
+    display: none;
+}
+:is(#project-form, #event-form-shell) .related-picker[data-collapsed] .related-picked-title {
+    @apply block m-0 text-sm font-semibold;
+    color: var(--color-field-label);
+}
+:is(#project-form, #event-form-shell) .related-picker[data-collapsed] .related-picked {
+    margin-bottom: 0;
+}
+:is(#project-form, #event-form-shell) .related-picker[data-collapsed] .related-more {
+    display: inline-flex;
+    min-height: 44px;
+}
+:is(#project-form, #event-form-shell) .related-picker[data-collapsed] .place-search {
+    display: none;
+}
+
+/* What's already listed under the name typed (site/same_name.stpl.html):
+   a note in the form's light tint, not a problem, which is in its alert
+   red. Nothing at all while there's nothing to say. */
+:is(#project-form, #event-form-shell) .name-same:empty {
+    display: none;
+}
+:is(#project-form, #event-form-shell) .name-note {
+    @apply m-0 px-4 py-3 text-sm bg-primary-light text-neutral-dark;
+    border-radius: 4px;
+}
+:is(#project-form, #event-form-shell) .name-note a {
+    color: var(--color-primary-action-dark);
+    text-decoration: underline;
 }

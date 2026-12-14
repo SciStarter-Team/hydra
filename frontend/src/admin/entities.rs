@@ -149,6 +149,7 @@ impl EntityKind {
             EntityKind::DressedHtml => "Dressed HTML",
             EntityKind::Wysiwyg => "Simple Editor",
             EntityKind::PageBuilder => "Component Page",
+            EntityKind::EditorPage => "Editors' Page",
             EntityKind::Form => "Form",
             EntityKind::Project => "Project",
             EntityKind::Event => "Event",
@@ -165,6 +166,7 @@ impl EntityKind {
             EntityKind::RawHtml,
             EntityKind::Wysiwyg,
             EntityKind::PageBuilder,
+            EntityKind::EditorPage,
             EntityKind::Form,
             EntityKind::Placeholder,
         ]
@@ -519,6 +521,29 @@ async fn entities_delete(
         .body(html))
 }
 
+/// Publish the editors' page at `slug`, as it now stands, or unpublish it.
+async fn publish_editor_page(
+    slug: &str,
+    publish: bool,
+    user_id: ulid::Ulid,
+) -> Result<(), crate::editor::edit::Refusal> {
+    use crate::editor::{edit, page::EditorPage};
+
+    let author = edit::Author {
+        user_id: Some(user_id),
+        via: "Slug management".to_string(),
+    };
+    if publish {
+        let (_, page) = EditorPage::at(slug)
+            .await?
+            .ok_or_else(|| edit::Refusal::NoPage(slug.to_string()))?;
+        edit::publish(slug, page.head.revision_id, &author).await?;
+    } else {
+        edit::unpublish(slug, &author).await?;
+    }
+    Ok(())
+}
+
 #[handler]
 async fn entities_publish_toggle(
     Path(slug): Path<String>,
@@ -533,6 +558,25 @@ async fn entities_publish_toggle(
         .await
         .map_err(|_| poem::Error::from_status(poem::http::StatusCode::NOT_FOUND))?;
 
+    // An editors' page is published by making its latest version the one
+    // visitors see, which logs the change itself.
+    if *entity.kind() == EntityKind::EditorPage {
+        let user_info = user_info
+            .as_ref()
+            .ok_or_else(|| poem::Error::from_status(poem::http::StatusCode::UNAUTHORIZED))?;
+        publish_editor_page(&slug, publish, user_info.user_id)
+            .await
+            .map_err(|refusal| {
+                poem::Error::from_string(
+                    refusal.to_string(),
+                    poem::http::StatusCode::INTERNAL_SERVER_ERROR,
+                )
+            })?;
+        entity = Entity::load(slug.clone())
+            .await
+            .map_err(|_| poem::Error::from_status(poem::http::StatusCode::NOT_FOUND))?;
+    }
+
     let updated_entity = entity.with_publish(publish);
 
     updated_entity
@@ -540,7 +584,9 @@ async fn entities_publish_toggle(
         .await
         .map_err(|_| poem::Error::from_status(poem::http::StatusCode::INTERNAL_SERVER_ERROR))?;
 
-    if let Some(user_info) = &user_info {
+    if let Some(user_info) = &user_info
+        && *updated_entity.kind() != EntityKind::EditorPage
+    {
         let _ = common::service::log_activity(
             None,
             if publish {
@@ -837,6 +883,7 @@ fn parse_database_target(
         | EntityKind::DressedHtml
         | EntityKind::Wysiwyg
         | EntityKind::PageBuilder
+        | EntityKind::EditorPage
         | EntityKind::Form
         | EntityKind::Project
         | EntityKind::Event => match target_str.parse() {
@@ -881,6 +928,12 @@ async fn create_entity_with_info(entity: &Entity) -> Result<EntityWithInfo, anyh
             crate::hosted_form::load(common::message::form::FormLookup::Id(*form_id))
                 .await?
                 .map_or_else(|| "Form not found".to_string(), |form| form.name),
+        ),
+        (EntityKind::EditorPage, EntityTarget::Ulid(page_id)) => Some(
+            match crate::editor::page::EditorPage::load(*page_id).await {
+                Ok(page) => page.head.title,
+                Err(_) => "Page not found".to_string(),
+            },
         ),
         (
             EntityKind::RawHtml

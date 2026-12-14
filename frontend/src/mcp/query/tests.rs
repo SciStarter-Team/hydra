@@ -164,7 +164,7 @@ fn truncation_is_reported_with_its_remedy() {
 /// endpoint, which has no authentication at all.
 #[test]
 fn the_tools_are_not_offered_publicly() {
-    let public = crate::mcp::get_tools().to_string();
+    let public = serde_json::Value::from(crate::mcp::tool_definitions()).to_string();
 
     for tool in tool_definitions() {
         let name = tool["name"].as_str().expect("a tool name");

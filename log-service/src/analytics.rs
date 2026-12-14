@@ -19,7 +19,7 @@ use datafusion::prelude::*;
 use std::str::FromStr;
 
 use crate::database::storage::Database;
-use crate::database::tables::ClickthroughRow;
+use crate::database::tables::{ClickthroughRow, ParticipationRow};
 use std::sync::Arc;
 
 /// Validate a date/timestamp string that will be interpolated into a DataFusion
@@ -315,7 +315,9 @@ pub async fn get_participation_summary(
 }
 
 /// Participation counts for each (person, project) pair in the two lists
-/// (`log.participation_by_users`).
+/// (`log.participation_by_users`), and for each day too when asked
+/// `by_day`; without the records that report joining when asked
+/// `contributions_only`.
 ///
 /// Each participation record is one repetition, so the count is `COUNT(*)` —
 /// the same unit the affiliate activity report uses.
@@ -347,12 +349,30 @@ pub async fn get_participation_by_users(
             .join(",")
     };
 
+    // The day, in UTC, of each record's `when`, which may be written with an
+    // offset ("2026-07-31T20:01:45-04:00" is August 1st). A moment outside
+    // what a timestamp can hold (a few records say year 2) is dated as
+    // written, since there is no telling what was meant.
+    let day = if request.by_day {
+        "COALESCE(CASE WHEN `when` >= '1678' AND `when` < '2262' \
+                  THEN to_char(to_timestamp(`when`), '%Y-%m-%d') END, \
+                  substr(`when`, 1, 10))"
+    } else {
+        "CAST(NULL AS VARCHAR)"
+    };
+    let joins = if request.contributions_only {
+        let names = in_list(&ParticipationRow::JOIN_TASK_NAMES.map(String::from));
+        format!("AND (task_name IS NULL OR task_name NOT IN ({names}))")
+    } else {
+        String::new()
+    };
+
     let ctx = database.context();
     let sql = format!(
-        "SELECT user_id, entity_id, COUNT(*) AS count \
+        "SELECT user_id, entity_id, {day} AS day, COUNT(*) AS count \
          FROM participation_realtime \
-         WHERE user_id IN ({users}) AND entity_id IN ({projects}) \
-         GROUP BY user_id, entity_id",
+         WHERE user_id IN ({users}) AND entity_id IN ({projects}) {joins} \
+         GROUP BY 1, 2, 3",
         users = in_list(&user_ids),
         projects = in_list(&project_ids),
     );
@@ -376,7 +396,8 @@ pub async fn get_participation_by_users(
     for batch in batches {
         let user_col = batch.column(0);
         let project_col = batch.column(1);
-        let count_col = batch.column(2).as_any().downcast_ref::<Int64Array>();
+        let day_col = batch.column(2);
+        let count_col = batch.column(3).as_any().downcast_ref::<Int64Array>();
 
         for i in 0..batch.num_rows() {
             let (Some(user_id), Some(project_id)) = (str_at(user_col, i), str_at(project_col, i))
@@ -391,6 +412,7 @@ pub async fn get_participation_by_users(
                 entries.push(ParticipationByUsersEntry {
                     user_id,
                     project_id,
+                    day: str_at(day_col, i),
                     count,
                 });
             }

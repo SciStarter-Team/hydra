@@ -40,6 +40,7 @@ pub mod address;
 pub mod event;
 pub mod events;
 pub mod link;
+pub mod linked;
 pub mod markdown;
 pub mod name;
 pub mod parent;

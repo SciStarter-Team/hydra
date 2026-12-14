@@ -70,8 +70,8 @@ pub fn dollars(amount: f64) -> String {
 }
 
 impl ProjectDetail {
-    /// The rows a visitor is shown, who is `staff` or not.
-    pub fn rows(&self, staff: bool) -> Vec<Row> {
+    /// The rows a visitor is shown at `now`, who is `staff` or not.
+    pub fn rows(&self, staff: bool, now: jiff::Timestamp) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
         let mut row = |label: &'static str, value: Shown| rows.push(Row { label, value });
 
@@ -181,6 +181,12 @@ impl ProjectDetail {
             row("Special skills", Shown::Text(self.special_skills.clone()));
         }
 
+        // What else on SciStarter belongs with it, above how people find
+        // more like it.
+        for (label, links) in self.related(now).rows() {
+            row(label, Shown::List(links.to_vec()));
+        }
+
         // Helping people discover it.
         if !self.topics.is_empty() {
             row("Topics", Shown::Chips(Link::in_finder(&self.topics)));
@@ -193,19 +199,6 @@ impl ProjectDetail {
         }
         if !self.tags.is_empty() {
             row("Tags", Shown::Chips(Link::tags(&self.tags)));
-        }
-
-        // Related projects. The larger one it's part of is over its name.
-        if !self.connected.is_empty() {
-            row(
-                "Connected projects",
-                Shown::Links(
-                    self.connected
-                        .iter()
-                        .map(|project| Link::site(&project.name, &project.path))
-                        .collect(),
-                ),
-            );
         }
 
         // What's been said of it, and what came of it.
@@ -318,7 +311,7 @@ mod tests {
             url: None,
         }];
 
-        let rows = project.rows(false);
+        let rows = project.rows(false, "2026-11-24T12:00:00Z".parse().unwrap());
         check!(
             labels(&rows)
                 == vec![
@@ -331,9 +324,9 @@ mod tests {
                     "Additional resources",
                     "Total cost to the participant",
                     "Materials and instruments",
+                    "Related citizen science project",
                     "Topics",
                     "Tags",
-                    "Connected projects",
                     "Media mentions and publications",
                     "Last updated",
                 ]
@@ -360,8 +353,8 @@ mod tests {
         check!(value("Total cost to the participant") == Some(Shown::Text("$12.50".into())));
         check!(value("Last updated") == Some(Shown::Text("September 30, 2026".into())));
         check!(
-            value("Connected projects")
-                == Some(Shown::Links(vec![Link::site(
+            value("Related citizen science project")
+                == Some(Shown::List(vec![Link::site(
                     "Stream Sense",
                     "/projects/stream-sense"
                 )]))
@@ -388,7 +381,7 @@ mod tests {
             }),
         });
 
-        let rows = project.rows(true);
+        let rows = project.rows(true, "2026-11-24T12:00:00Z".parse().unwrap());
         let records: Vec<&Row> = rows
             .iter()
             .filter(|row| row.label.starts_with("Last updated"))
@@ -409,7 +402,7 @@ mod tests {
                 ]
         );
 
-        let rows = project.rows(false);
+        let rows = project.rows(false, "2026-11-24T12:00:00Z".parse().unwrap());
         check!(
             rows.iter()
                 .filter(|row| row.label.starts_with("Last updated"))

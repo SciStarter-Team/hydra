@@ -85,7 +85,7 @@ pub async fn credit<S: AsRef<str>>(user_id: &str, tags: &[S]) -> Result<(), Erro
 }
 
 pub async fn list(_req: &Request) -> Result<Vec<SignupTagGrant>, Error> {
-    list_grants(db(), CopyKeeper::NOW).await
+    list_grants(db(), CopyKeeper::now()).await
 }
 
 async fn list_grants(pool: &SqlitePool, keeper: CopyKeeper) -> Result<Vec<SignupTagGrant>, Error> {
@@ -194,7 +194,7 @@ async fn add_grant(
 
 pub async fn delete(req: &Request) -> Result<(), Error> {
     let delete: SignupTagGrantDelete = decode_structured_message(req.message.clone())?;
-    delete_grant(db(), delete.id, CopyKeeper::NOW).await
+    delete_grant(db(), delete.id, CopyKeeper::now()).await
 }
 
 /// Delete a grant, unless it is a copy orrery keeps: the next sync would only

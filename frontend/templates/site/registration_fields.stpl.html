@@ -3,7 +3,7 @@
 <% let registers = Registration::asks_link(self.registration); %>
 <div class="add-stack" data-registration>
   <fieldset class="choice-group">
-    <legend>Registration required?</legend>
+    <legend>Is registration required?</legend>
     <div class="radio-options">
       <% for answer in Registration::ALL { %>
       <label class="radio-option">
@@ -20,7 +20,7 @@
       (`data-required-when`, add-form.css), and the link is required, to
       assistive software, while it shows (js/detail-form.js). %>
   <div class="field-group" data-registers<% if !registers { %> hidden<% } %>>
-    <%+ FloatingField::new(FieldKind::Url, "ticket_url", "Registration or ticket URL", self.ticket_url).hint("https://…").required_when("ticket-url").described_by("ticket-url-help").errors(self.errors) %>
+    <%+ FloatingField::new(FieldKind::Url, "ticket_url", "Registration link", self.ticket_url).hint("https://…").required_when("ticket-url").described_by("ticket-url-help").errors(self.errors) %>
     <p id="ticket-url-help" class="field-help">Direct link where participants can register, RSVP or obtain tickets.</p>
   </div>
 </div>

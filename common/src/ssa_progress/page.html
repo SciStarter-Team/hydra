@@ -45,6 +45,40 @@
          overflow: auto;
          white-space: pre;
      }
+     /* Project names and addresses wrap rather than widen the table. */
+     table.participation tbody th { white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
+     table.participation tbody th a { color: var(--navy); }
+     details.by-ssa { margin-top: 16px; }
+     details.by-ssa > summary { padding: 12px 0; margin-bottom: 0; color: var(--ink-2); }
+     @media (min-width: 768px) {
+         details.by-ssa > summary { padding: 0; margin-bottom: 12px; }
+     }
+     form.zoom-import { margin: 0 0 16px; }
+     form.zoom-import .download { min-height: 44px; font-size: 16px; }
+     form.zoom-import .download { display: inline-flex; align-items: center; gap: 8px; }
+     form.zoom-import .download:disabled { cursor: progress; opacity: 0.75; }
+     /* While an import runs: a turning ring in the button, and the time it
+        has taken beside the status, so a long wait still shows life. */
+     form.zoom-import .spinner {
+         display: none;
+         width: 14px;
+         height: 14px;
+         border: 2px solid currentColor;
+         border-right-color: transparent;
+         border-radius: 50%;
+         animation: zoom-import-turn 0.8s linear infinite;
+     }
+     form.zoom-import[aria-busy="true"] .spinner { display: inline-block; }
+     @keyframes zoom-import-turn { to { transform: rotate(360deg); } }
+     @media (prefers-reduced-motion: reduce) {
+         form.zoom-import .spinner { animation: none; }
+     }
+     form.zoom-import .import-status { margin-top: 8px; }
+     form.zoom-import .import-status:has([data-import-status]:empty) { display: none; }
+     form.zoom-import .elapsed { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+     @media (min-width: 768px) {
+         form.zoom-import .download { min-height: 0; font-size: inherit; }
+     }
      dl.definitions { margin: 0; padding: 16px 18px; font-size: 14px; }
      dl.definitions dt { font-weight: 600; }
      dl.definitions dd { margin: 2px 0 12px; color: var(--ink-2); }
@@ -62,7 +96,7 @@
       <header class="masthead">
         <div class="eyebrow">SciStarter &middot; Solar System Ambassadors</div>
         <h1>Solar System Ambassadors on SciStarter</h1>
-        <p class="standfirst">How far the people on NASA&rsquo;s Solar System Ambassadors roster have got through SciStarter&rsquo;s trainings, on any day you choose. Each person is counted once, under the address on the roster, however many SciStarter accounts they have. The figures are read from SciStarter&rsquo;s database each time this page loads.</p>
+        <p class="standfirst">View training progress among NASA&rsquo;s Solar System Ambassadors across SciStarter&rsquo;s training modules as of any selected date.</p>
         <form class="toolbar" method="get" action="{{url}}">
           <label>As of <input type="date" name="as_of" value="{{as_of}}" max="{{today}}" required></label>
           <label>Chart from <input type="month" name="from" value="{{from}}" required></label>
@@ -93,6 +127,17 @@
 
 {{chart}}
 
+      <section id="dnsl">
+        <h2>{{dnsl_heading}} as of {{as_of_label}} <span class="note">{{dnsl_note}}</span></h2>
+        {{zoom_import}}
+        {{dnsl}}
+      </section>
+
+      <section>
+        <h2>{{participation_heading}} as of {{as_of_label}} <span class="note">{{participation_note}}</span></h2>
+        {{participation}}
+      </section>
+
       <section>
         <h2>What each line counts</h2>
         <dl class="card definitions">
@@ -122,6 +167,71 @@
            console.error("ssa-progress: the addresses could not be copied", err);
          }
        );
+     });
+    </script>
+    <script>
+     // Imports from Zoom without leaving the page, which can take a minute
+     // or two. Meanwhile the form is busy: the button turns and says so,
+     // and the time taken counts up beside the status, which is announced
+     // once rather than with every tick. The answer is a page whose
+     // [data-outcome] says whether it worked; on success the report is read
+     // again, on failure the reason is shown by the button.
+     document.addEventListener("submit", function (event) {
+       const form = event.target.closest("[data-zoom-import]");
+       if (!form) return;
+       event.preventDefault();
+
+       const button = form.querySelector("button");
+       const label = form.querySelector("[data-import-label]");
+       const status = form.querySelector("[data-import-status]");
+       const elapsed = form.querySelector("[data-import-elapsed]");
+       const idle = label.textContent;
+       const started = Date.now();
+
+       function tick() {
+         const seconds = Math.floor((Date.now() - started) / 1000);
+         elapsed.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+       }
+
+       tick();
+       const ticking = setInterval(tick, 1000);
+
+       function finish(message) {
+         clearInterval(ticking);
+         form.removeAttribute("aria-busy");
+         button.disabled = false;
+         label.textContent = idle;
+         elapsed.textContent = "";
+         status.textContent = message;
+       }
+
+       form.setAttribute("aria-busy", "true");
+       button.disabled = true;
+       label.textContent = "Importing\u2026";
+       status.textContent = "Importing from Zoom. This can take a minute or two.";
+
+       fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+         .then(function (response) { return response.text(); })
+         .then(function (text) {
+           const answer = new DOMParser().parseFromString(text, "text/html");
+           const outcome = answer.querySelector("[data-outcome]");
+
+           if (outcome && outcome.dataset.outcome === "imported") {
+             clearInterval(ticking);
+             label.textContent = "Imported";
+             status.textContent = outcome.textContent + " Reading the report again.";
+             location.reload();
+             return;
+           }
+
+           finish(outcome
+             ? outcome.textContent
+             : "The import didn't finish. Please try again.");
+         })
+         .catch(function (err) {
+           console.error("ssa-progress: the import from Zoom failed", err);
+           finish("The import didn't reach the site. Please check your connection and try again.");
+         });
      });
     </script>
     <script>

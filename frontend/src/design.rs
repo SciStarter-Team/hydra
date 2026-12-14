@@ -28,23 +28,23 @@ use crate::component::{line_icon::LineIcon, social_mark::SocialMark};
 
 /// One icon, drawn as a page draws it.
 #[derive(Debug, Serialize)]
-struct DrawnIcon {
-    name: &'static str,
+pub(crate) struct DrawnIcon {
+    pub name: &'static str,
     /// Whether it's a solid shape rather than lines.
-    solid: bool,
-    svg: String,
+    pub solid: bool,
+    pub svg: String,
 }
 
 /// Every icon, in the order its set lists them.
 #[derive(Debug, Serialize)]
-struct Icons {
+pub(crate) struct Icons {
     /// The detail look's icons ([`LineIcon`]).
-    line: Vec<DrawnIcon>,
+    pub line: Vec<DrawnIcon>,
     /// The social networks' marks ([`SocialMark`]).
-    social: Vec<DrawnIcon>,
+    pub social: Vec<DrawnIcon>,
 }
 
-fn icons_drawn() -> Icons {
+pub(crate) fn icons_drawn() -> Icons {
     Icons {
         line: LineIcon::iter()
             .map(|icon| DrawnIcon {

@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="<%= crate::i18n::content_lang().code() %>">
+  <head>
+    <%+ self.head %>
+    <title><%= &self.title %> - SciStarter</title>
+    <meta name="robots" content="noindex">
+  </head>
+  <%+ self.layout %>
+</html>

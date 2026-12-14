@@ -1,0 +1,13 @@
+<%#
+  The projects and events related to a page's subject (`RelatedRows`,
+  src/component/detail_page/linked.rs): rows among the page's other details,
+  each its label and its links by name, a line each. Nothing when there are
+  none.
+%>
+<% use crate::component::detail_page::link::To; %>
+<% for (label, links) in self.related.rows() { %>
+<div>
+  <dt><%= label %></dt>
+  <dd><ul><% for link in links { %><li><% include!("./project_row_link.stpl.html"); %></li><% } %></ul></dd>
+</div>
+<% } %>

@@ -19,13 +19,16 @@ pub fn handles() -> Handles {
     Handles::of(X, INSTAGRAM, FACEBOOK, LINKEDIN)
 }
 
+/// The `@id` SciStarter is known by, on this site and orrery's.
+pub const ID: &str = "https://scistarter.org/#organization";
+
 /// SciStarter, as orrery's `brand::organization` describes it: the same
 /// `@id`, so that both sites describe one organization.
-fn organization() -> Value {
+pub fn organization() -> Value {
     json!({
         "@context": "https://schema.org",
         "@type": "Organization",
-        "@id": "https://scistarter.org/#organization",
+        "@id": ID,
         "name": "SciStarter",
         "slogan": "Science we can do together.",
         "url": "https://scistarter.org/",

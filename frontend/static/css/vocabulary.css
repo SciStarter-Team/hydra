@@ -1,0 +1,18 @@
+/*
+  The variants and utilities of the site's own, beyond Tailwind's: what a
+  class may say besides what Tailwind and the theme give it.
+
+  Imported by style.css for the site, and by the build of each page an
+  editor's assistant writes (crate::editor::style), so that a page may use
+  them as the site's templates do. Nothing here may emit rules of its own
+  outside a @utility: a page's build would repeat them.
+*/
+
+@custom-variant project-completed (&:is(:where(.ss-project-card.completed) *, .ss-project-card.completed));
+
+@custom-variant dark (&:is(.dark *));
+
+@utility ghost {
+    opacity: 0.5;
+    pointer-events: none;
+}

@@ -358,7 +358,7 @@ pub async fn owned_by(req: &Request) -> Result<Vec<FormSummary>, Error> {
 pub async fn save(req: &Request) -> Result<FormSaved, Error> {
     let definition: FormDefinition = decode_structured_message(req.message.clone())?;
 
-    save_definition(db(), definition, CopyKeeper::NOW).await
+    save_definition(db(), definition, CopyKeeper::now()).await
 }
 
 /// Keep `definition`, unless it is a copy `keeper` says orrery keeps: one
@@ -411,7 +411,7 @@ pub(crate) async fn save_definition(
 pub async fn delete(req: &Request) -> Result<FormDeleted, Error> {
     let form_id: Ulid = decode_structured_message(req.message.clone())?;
 
-    delete_form(db(), form_id, CopyKeeper::NOW).await
+    delete_form(db(), form_id, CopyKeeper::now()).await
 }
 
 /// Delete the form `form_id`, and every submission of it, unless it is a

@@ -265,7 +265,8 @@ pub async fn refresh_project(project_id: &str) -> Result<(), Error> {
 }
 
 /// Recompute which regions one event falls in, as [`refresh_project`] does
-/// for a project.
+/// for a project, and what its area stands for
+/// ([`crate::admin_area::refresh_event_in`]).
 ///
 /// The writers of an event's footprint mirror a project's, and all of them
 /// call this: `EventAll::save_to_database`, `EventLocation::save`, and the
@@ -279,6 +280,17 @@ async fn refresh(kind: Footprint, id: &str) -> Result<(), Error> {
     let mut tx = Immediate::begin_with_retry(db(), None, None).await?;
 
     refresh_in(&mut tx, kind, id).await?;
+
+    // What an event's area stands for is worked out from the same footprint,
+    // so whatever writes one has it worked out again too. It doesn't depend
+    // on the regions, so a rebuild of their matches leaves it be. Without
+    // it, the event's page gives search engines its area's name alone; the
+    // regions are worth keeping all the same.
+    if kind == Footprint::Event
+        && let Err(e) = crate::admin_area::refresh_event_in(&mut tx, id).await
+    {
+        tracing::error!("Admin area refresh failed for event {id}: {e}");
+    }
 
     tx.commit().await?;
 

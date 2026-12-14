@@ -2,7 +2,7 @@
 //! preview of what it would change, and reading back what they confirm.
 //!
 //! Each site's adapter reads the form's fields, keeps the rosters, and
-//! decides who may load one ([`super::report::may_upload`]).
+//! decides who may load one ([`super::report::may_manage`]).
 //!
 //! **Shared file.** Byte-identical in orrery and hydra; see `report.rs`.
 

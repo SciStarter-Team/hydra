@@ -28,7 +28,7 @@ impl ContributorJoins {
     /// Not fatal: the contribution is recorded either way, and the next one
     /// the person makes asks again.
     pub async fn join(&mut self, row: &ParticipationRow) {
-        if !common::primary::PRIMARY || row.joins_project() {
+        if !common::primary::is_primary() || row.joins_project() {
             return;
         }
 

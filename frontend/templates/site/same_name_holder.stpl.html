@@ -1,0 +1,7 @@
+<%# Where a form shows what's already listed under its name
+    (`SameNameHolder`, src/add/same_name.rs), under the name field, which it
+    describes: asked again as the name is typed, and morphed in, so the
+    live region speaks only when the note changes. Empty, and so hidden
+    (add-form.css), while there's nothing to say. %>
+<% use crate::add::same_name::PATH; let kind = self.same.kind.noun(); %>
+<div id="<%= kind %>-name-same" class="name-same" aria-live="polite" hx-get="<%= PATH %>?kind=<%= kind %><% if let Some(id) = self.except { %>&amp;except=<%= id|disp %><% } %>" hx-include="#<%= kind %>-name" hx-trigger="input changed delay:500ms from:#<%= kind %>-name" hx-swap="innerMorph"><%+ self.same %></div>

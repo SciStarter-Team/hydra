@@ -19,6 +19,8 @@
 //! - **Entity records** (`list_entities` / `get_entity` /
 //!   `create_entity` / `update_entity`) — the slug-to-target routing
 //!   layer ([`Entity`]).
+//! - **Editors' pages** (see [`super::editor_pages`]) — bringing page-builder
+//!   pages into the content editors' pages.
 //! - **Automatic email** (see [`super::email`]) — the stored emails the
 //!   site sends without being asked, and the triggers that send them.
 //! - **Go links** (see [`super::golinks`]) — the `/go/<slug>` short
@@ -31,82 +33,53 @@
 use std::str::FromStr;
 
 use anyhow::{Error, anyhow, bail};
-use common::{message::log::PageChange, service::log_activity, shared::db, timestring::TimeString};
-use poem::{
-    IntoResponse, Response, handler,
-    http::{HeaderMap, StatusCode},
-    web::Json,
+use common::{message::log::PageChange, service::log_activity, shared::db};
+use poem::{Endpoint, EndpointExt, IntoResponse, Request, Response, http::StatusCode};
+use rmcp::{
+    ErrorData, RoleServer, ServerHandler,
+    model::{
+        CallToolRequestParams, CallToolResponse, Implementation, ListToolsResult,
+        PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    },
+    service::RequestContext,
 };
 use serde_json::{Value, json};
 use ulid::Ulid;
 
-use super::{
-    INVALID_PARAMS, INVALID_REQUEST, JsonRpcRequest, JsonRpcResponse, METHOD_NOT_FOUND,
-    PROTOCOL_VERSION, SERVER_VERSION, tool_result,
-};
-use crate::builder::context::{Context, ContextMode};
-use crate::builder::render::{CompiledTemplate, render};
+use super::{SERVER_VERSION, server};
+
+#[cfg(feature = "page-builder")]
+mod builder;
 use crate::entity::{Entity, EntityKind, EntityTarget};
 use crate::mcp_token::McpToken;
 use crate::page_change::entity_change;
-use crate::pagebuilder::source::{
-    clear_slot, compose_component_into_slot, extract_slots, move_slot_content, replace_component,
-    resize_container,
-};
-use crate::pagebuilder::{PageBuilderComponent, PageBuilderPage};
 use crate::pagecontent::{PageContent, PageContentKind};
 use crate::peering::LoadStorePeered;
 
 const SERVER_NAME: &str = "SciStarter Content MCP";
 
-/// Handle JSON-RPC requests for the content-management endpoint. Every
+/// The content-management endpoint, mounted at `/-content-mcp`. Every
 /// request must carry a valid `Authorization: Bearer <token>` header.
-#[handler]
-pub async fn content_mcp_handler(
-    headers: &HeaderMap,
-    Json(request): Json<JsonRpcRequest>,
-) -> Response {
-    if let Err(response) = authenticate(headers).await {
-        return response;
-    }
-
-    if request.jsonrpc != "2.0" {
-        return Json(JsonRpcResponse::error(
-            request.id,
-            INVALID_REQUEST,
-            "Invalid JSON-RPC version",
-        ))
-        .into_response();
-    }
-
-    let response = match request.method.as_str() {
-        "initialize" => handle_initialize(request.id),
-        "initialized" | "notifications/initialized" => {
-            JsonRpcResponse::success(request.id, json!({}))
-        }
-        "tools/list" => JsonRpcResponse::success(request.id, json!({ "tools": get_tools() })),
-        "tools/call" => handle_tools_call(request.id, request.params).await,
-        _ => JsonRpcResponse::error(request.id, METHOD_NOT_FOUND, "Method not found"),
-    };
-
-    Json(response).into_response()
+pub fn endpoint() -> impl Endpoint {
+    server::endpoint(|| ContentServer).around(authenticate)
 }
 
-/// Verify the request carries a valid MCP bearer token. Returns a 401
-/// response if the token is missing or unrecognized.
-async fn authenticate(headers: &HeaderMap) -> Result<(), Response> {
-    let presented = headers
+/// Refuse a request that does not carry a valid MCP bearer token, before
+/// the protocol is spoken at all.
+async fn authenticate<E: Endpoint>(next: E, request: Request) -> poem::Result<Response> {
+    let presented = request
+        .headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|auth| auth.strip_prefix("Bearer "));
 
     if let Some(token) = presented {
         if McpToken::validate(token).await.is_ok() {
-            return Ok(());
+            return Ok(next.call(request).await?.into_response());
         }
     }
 
-    Err(Response::builder()
+    Ok(Response::builder()
         .status(StatusCode::UNAUTHORIZED)
         .header("WWW-Authenticate", "Bearer")
         .content_type("application/json")
@@ -118,106 +91,145 @@ async fn authenticate(headers: &HeaderMap) -> Result<(), Response> {
         ))
 }
 
-fn handle_initialize(id: Option<Value>) -> JsonRpcResponse {
-    JsonRpcResponse::success(
-        id,
-        json!({
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": { "tools": {} },
-            "serverInfo": {
-                "name": SERVER_NAME,
-                "version": SERVER_VERSION
-            }
-        }),
-    )
+/// The staff content-management MCP server.
+struct ContentServer;
+
+impl ServerHandler for ContentServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(SERVER_NAME, SERVER_VERSION))
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let Value::Array(tools) = get_tools() else {
+            unreachable!("the tool list is an array")
+        };
+
+        Ok(ListToolsResult::with_all_items(server::tools_from_json(
+            tools,
+        )))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let arguments = server::arguments(request.arguments);
+
+        Ok(server::text_result(call(&request.name, arguments).await).into())
+    }
 }
 
-async fn handle_tools_call(id: Option<Value>, params: Option<Value>) -> JsonRpcResponse {
-    let Some(params) = params else {
-        return JsonRpcResponse::error(id, INVALID_PARAMS, "Missing params");
-    };
-
-    let name = params.get("name").and_then(|v| v.as_str());
-    let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-
-    let Some(name) = name else {
-        return JsonRpcResponse::error(id, INVALID_PARAMS, "Missing tool name");
-    };
-
-    let result = match name {
+/// Run the tool called `name`.
+async fn call(name: &str, arguments: Value) -> Result<String, Error> {
+    match name {
         "list_content" => tool_list_content(arguments).await,
         "get_content" => tool_get_content(arguments).await,
         "create_content" => tool_create_content(arguments).await,
         "update_content" => tool_update_content(arguments).await,
         "patch_content" => tool_patch_content(arguments).await,
-        "insert_component" => tool_insert_component(arguments).await,
-        "replace_component" => tool_replace_component(arguments).await,
-        "resize_container" => tool_resize_container(arguments).await,
-        "move_content" => tool_move_content(arguments).await,
-        "clear_slot" => tool_clear_slot(arguments).await,
-        "render_preview" => tool_render_preview(arguments).await,
         "list_entities" => tool_list_entities(arguments).await,
         "get_entity" => tool_get_entity(arguments).await,
         "create_entity" => tool_create_entity(arguments).await,
         "update_entity" => tool_update_entity(arguments).await,
-        other => match super::email::dispatch(other, arguments.clone()).await {
-            Some(result) => result,
-            None => match super::golinks::dispatch(other, arguments.clone()).await {
+        other => {
+            #[cfg(feature = "page-builder")]
+            if let Some(result) = builder::dispatch(other, arguments.clone()).await {
+                return result;
+            }
+            if let Some(result) = super::editor_pages::dispatch(other, arguments.clone()).await {
+                return result;
+            }
+            if let Some(result) = super::email::dispatch(other, arguments.clone()).await {
+                return result;
+            }
+            if let Some(result) = super::golinks::dispatch(other, arguments.clone()).await {
+                return result;
+            }
+            match super::query::dispatch(other, arguments).await {
                 Some(result) => result,
-                None => match super::query::dispatch(other, arguments).await {
-                    Some(result) => result,
-                    None => Err(anyhow!("Unknown tool: {other}")),
-                },
-            },
-        },
-    };
-
-    tool_result(id, result)
+                None => Err(anyhow!("Unknown tool: {other}")),
+            }
+        }
+    }
 }
 
 // ==================== Content type dispatch ====================
 
-/// The four kinds of editable page content this endpoint exposes.
+/// The kinds of editable page content this endpoint exposes.
 #[derive(Clone, Copy)]
 enum ContentType {
-    RawHtmlPage,
-    DressedHtmlPage,
-    SimplePage,
-    ComponentPage,
-    Component,
+    /// A page kept as a [`PageContent`].
+    Page(PagePart),
+    /// Page-builder source: a component page or a component.
+    #[cfg(feature = "page-builder")]
+    Builder(builder::Source),
+}
+
+/// The pages kept as [`PageContent`].
+#[derive(Clone, Copy)]
+enum PagePart {
+    RawHtml,
+    DressedHtml,
+    /// A Simple page, written in the Quill editor.
+    #[cfg(feature = "page-builder")]
+    Simple,
+}
+
+impl PagePart {
+    fn kind(self) -> PageContentKind {
+        match self {
+            PagePart::RawHtml => PageContentKind::RawHtml,
+            PagePart::DressedHtml => PageContentKind::DressedHtml,
+            #[cfg(feature = "page-builder")]
+            PagePart::Simple => PageContentKind::Wysiwyg,
+        }
+    }
 }
 
 impl ContentType {
+    /// The names `content_type` may take.
+    const NAMES: &[&str] = &[
+        "raw_html_page",
+        "dressed_html_page",
+        #[cfg(feature = "page-builder")]
+        "simple_page",
+        #[cfg(feature = "page-builder")]
+        "component_page",
+        #[cfg(feature = "page-builder")]
+        "component",
+    ];
+
     fn parse(args: &Value) -> Result<Self, Error> {
         match required_str(args, "content_type")? {
-            "raw_html_page" => Ok(Self::RawHtmlPage),
-            "dressed_html_page" => Ok(Self::DressedHtmlPage),
-            "simple_page" => Ok(Self::SimplePage),
-            "component_page" => Ok(Self::ComponentPage),
-            "component" => Ok(Self::Component),
+            "raw_html_page" => Ok(Self::Page(PagePart::RawHtml)),
+            "dressed_html_page" => Ok(Self::Page(PagePart::DressedHtml)),
+            #[cfg(feature = "page-builder")]
+            "simple_page" => Ok(Self::Page(PagePart::Simple)),
+            #[cfg(feature = "page-builder")]
+            "component_page" => Ok(Self::Builder(builder::Source::Page)),
+            #[cfg(feature = "page-builder")]
+            "component" => Ok(Self::Builder(builder::Source::Component)),
             other => Err(anyhow!(
-                "Unknown content_type '{other}'. Expected one of: raw_html_page, dressed_html_page, simple_page, component_page, component"
+                "Unknown content_type '{other}'. Expected one of: {}",
+                Self::NAMES.join(", ")
             )),
         }
     }
 
     fn label(self) -> &'static str {
         match self {
-            Self::RawHtmlPage => "raw_html_page",
-            Self::DressedHtmlPage => "dressed_html_page",
-            Self::SimplePage => "simple_page",
-            Self::ComponentPage => "component_page",
-            Self::Component => "component",
-        }
-    }
-
-    /// For the two `PageContent`-backed types, the underlying kind.
-    fn pagecontent_kind(self) -> Option<PageContentKind> {
-        match self {
-            Self::RawHtmlPage => Some(PageContentKind::RawHtml),
-            Self::DressedHtmlPage => Some(PageContentKind::DressedHtml),
-            Self::SimplePage => Some(PageContentKind::Wysiwyg),
-            Self::ComponentPage | Self::Component => None,
+            Self::Page(PagePart::RawHtml) => "raw_html_page",
+            Self::Page(PagePart::DressedHtml) => "dressed_html_page",
+            #[cfg(feature = "page-builder")]
+            Self::Page(PagePart::Simple) => "simple_page",
+            #[cfg(feature = "page-builder")]
+            Self::Builder(source) => source.label(),
         }
     }
 
@@ -225,10 +237,14 @@ impl ContentType {
     /// the benefit of the calling agent.
     fn body_format(self) -> &'static str {
         match self {
-            Self::RawHtmlPage => "raw HTML",
-            Self::DressedHtmlPage => "raw HTML (rendered inside the site's standard dressing)",
-            Self::SimplePage => "Quill Delta JSON",
-            Self::ComponentPage | Self::Component => "page-builder template source",
+            Self::Page(PagePart::RawHtml) => "raw HTML",
+            Self::Page(PagePart::DressedHtml) => {
+                "raw HTML (rendered inside the site's standard dressing)"
+            }
+            #[cfg(feature = "page-builder")]
+            Self::Page(PagePart::Simple) => "Quill Delta JSON",
+            #[cfg(feature = "page-builder")]
+            Self::Builder(_) => "page-builder template source",
         }
     }
 }
@@ -239,8 +255,8 @@ async fn tool_list_content(args: Value) -> Result<String, Error> {
     let content_type = ContentType::parse(&args)?;
 
     let items: Vec<Value> = match content_type {
-        ContentType::RawHtmlPage | ContentType::DressedHtmlPage | ContentType::SimplePage => {
-            let kind = content_type.pagecontent_kind().unwrap();
+        ContentType::Page(part) => {
+            let kind = part.kind();
             let kind_str = kind.as_ref();
             let rows = sqlx::query!(
                 r#"SELECT "pagecontent_id", "name" FROM "pagecontent"
@@ -254,31 +270,8 @@ async fn tool_list_content(args: Value) -> Result<String, Error> {
                 .map(|row| json!({ "id": row.pagecontent_id, "name": row.name }))
                 .collect()
         }
-        ContentType::ComponentPage => PageBuilderPage::list()
-            .await?
-            .into_iter()
-            .map(|page| {
-                json!({
-                    "id": page.page_id.to_string(),
-                    "name": page.name,
-                    "description": page.description,
-                    "updated": page.updated.to_string(),
-                })
-            })
-            .collect(),
-        ContentType::Component => PageBuilderComponent::list(None)
-            .await?
-            .into_iter()
-            .map(|component| {
-                json!({
-                    "id": component.component_id.to_string(),
-                    "name": component.name,
-                    "description": component.description,
-                    "category": component.category,
-                    "updated": component.updated.to_string(),
-                })
-            })
-            .collect(),
+        #[cfg(feature = "page-builder")]
+        ContentType::Builder(source) => builder::list(source).await?,
     };
 
     Ok(serde_json::to_string_pretty(&items)?)
@@ -289,8 +282,8 @@ async fn tool_get_content(args: Value) -> Result<String, Error> {
     let id = parse_ulid(&args, "id")?;
 
     let result = match content_type {
-        ContentType::RawHtmlPage | ContentType::DressedHtmlPage | ContentType::SimplePage => {
-            let kind = content_type.pagecontent_kind().unwrap();
+        ContentType::Page(part) => {
+            let kind = part.kind();
             let content = PageContent::load((kind, id)).await?;
             json!({
                 "id": id.to_string(),
@@ -300,35 +293,8 @@ async fn tool_get_content(args: Value) -> Result<String, Error> {
                 "body_format": content_type.body_format(),
             })
         }
-        ContentType::ComponentPage => {
-            let page = PageBuilderPage::load(id).await?;
-            json!({
-                "id": page.page_id.to_string(),
-                "content_type": content_type.label(),
-                "name": page.name,
-                "description": page.description,
-                "body": page.source,
-                "body_format": content_type.body_format(),
-                "slots": slots_json(&page.source),
-                "created": page.created.to_string(),
-                "updated": page.updated.to_string(),
-            })
-        }
-        ContentType::Component => {
-            let component = PageBuilderComponent::load(id).await?;
-            json!({
-                "id": component.component_id.to_string(),
-                "content_type": content_type.label(),
-                "name": component.name,
-                "description": component.description,
-                "category": component.category,
-                "body": component.source,
-                "body_format": content_type.body_format(),
-                "slots": slots_json(&component.source),
-                "created": component.created.to_string(),
-                "updated": component.updated.to_string(),
-            })
-        }
+        #[cfg(feature = "page-builder")]
+        ContentType::Builder(source) => builder::get(source, id).await?,
     };
 
     Ok(serde_json::to_string_pretty(&result)?)
@@ -340,41 +306,19 @@ async fn tool_create_content(args: Value) -> Result<String, Error> {
     let body = required_str(&args, "body")?.to_string();
 
     let id = match content_type {
-        ContentType::RawHtmlPage | ContentType::DressedHtmlPage | ContentType::SimplePage => {
+        ContentType::Page(part) => {
+            let kind = part.kind();
             reject_field(&args, "description", content_type)?;
             reject_field(&args, "category", content_type)?;
 
-            let kind = content_type.pagecontent_kind().unwrap();
             let id = Ulid::new();
             PageContent::new_with_id(id, kind, name, body.as_bytes())
                 .store()
                 .await?;
             id
         }
-        ContentType::ComponentPage => {
-            reject_field(&args, "category", content_type)?;
-            validate_template_source(&body)?;
-
-            let mut page = PageBuilderPage::new(name, body);
-            if let Some(description) = optional_str(&args, "description") {
-                page = page.with_description(description);
-            }
-            page.store().await?;
-            page.page_id
-        }
-        ContentType::Component => {
-            validate_source_for(content_type, &body)?;
-
-            let mut component = PageBuilderComponent::new(name, body);
-            if let Some(description) = optional_str(&args, "description") {
-                component = component.with_description(description);
-            }
-            if let Some(category) = optional_str(&args, "category") {
-                component = component.with_category(category);
-            }
-            component.store().await?;
-            component.component_id
-        }
+        #[cfg(feature = "page-builder")]
+        ContentType::Builder(source) => builder::create(source, name, body, &args).await?,
     };
 
     Ok(serde_json::to_string_pretty(&json!({
@@ -389,11 +333,11 @@ async fn tool_update_content(args: Value) -> Result<String, Error> {
     let id = parse_ulid(&args, "id")?;
 
     match content_type {
-        ContentType::RawHtmlPage | ContentType::DressedHtmlPage | ContentType::SimplePage => {
+        ContentType::Page(part) => {
+            let kind = part.kind();
             reject_field(&args, "description", content_type)?;
             reject_field(&args, "category", content_type)?;
 
-            let kind = content_type.pagecontent_kind().unwrap();
             let mut content = PageContent::load((kind, id)).await?;
             if let Some(name) = optional_str(&args, "name") {
                 content.set_name(name);
@@ -404,41 +348,8 @@ async fn tool_update_content(args: Value) -> Result<String, Error> {
             }
             content.store().await?;
         }
-        ContentType::ComponentPage => {
-            reject_field(&args, "category", content_type)?;
-
-            let mut page = PageBuilderPage::load(id).await?;
-            if let Some(name) = optional_str(&args, "name") {
-                page.name = name.to_string();
-            }
-            if let Some(description) = optional_str(&args, "description") {
-                page.description = description.to_string();
-            }
-            if let Some(body) = optional_str(&args, "body") {
-                validate_template_source(body)?;
-                page.set_source(body);
-            }
-            page.updated = TimeString::now();
-            page.store().await?;
-        }
-        ContentType::Component => {
-            let mut component = PageBuilderComponent::load(id).await?;
-            if let Some(name) = optional_str(&args, "name") {
-                component.name = name.to_string();
-            }
-            if let Some(description) = optional_str(&args, "description") {
-                component.description = description.to_string();
-            }
-            if let Some(category) = optional_str(&args, "category") {
-                component.category = category.to_string();
-            }
-            if let Some(body) = optional_str(&args, "body") {
-                validate_source_for(content_type, body)?;
-                component.set_source(body);
-            }
-            component.updated = TimeString::now();
-            component.store().await?;
-        }
+        #[cfg(feature = "page-builder")]
+        ContentType::Builder(source) => builder::update(source, id, &args).await?,
     }
 
     Ok(serde_json::to_string_pretty(&json!({
@@ -460,8 +371,8 @@ async fn tool_patch_content(args: Value) -> Result<String, Error> {
 
     // Load, patch, validate, and persist the body/source in one pass per type.
     let (patched, replacements, start) = match content_type {
-        ContentType::RawHtmlPage | ContentType::DressedHtmlPage | ContentType::SimplePage => {
-            let kind = content_type.pagecontent_kind().unwrap();
+        ContentType::Page(part) => {
+            let kind = part.kind();
             let mut content = PageContent::load((kind, id)).await?;
             let result = patch_text(content.as_utf8()?, old_string, new_string, replace_all)?;
             content.clear();
@@ -469,21 +380,9 @@ async fn tool_patch_content(args: Value) -> Result<String, Error> {
             content.store().await?;
             result
         }
-        ContentType::ComponentPage => {
-            let mut page = PageBuilderPage::load(id).await?;
-            let result = patch_text(&page.source, old_string, new_string, replace_all)?;
-            validate_template_source(&result.0)?;
-            page.set_source(&result.0);
-            page.store().await?;
-            result
-        }
-        ContentType::Component => {
-            let mut component = PageBuilderComponent::load(id).await?;
-            let result = patch_text(&component.source, old_string, new_string, replace_all)?;
-            validate_source_for(content_type, &result.0)?;
-            component.set_source(&result.0);
-            component.store().await?;
-            result
+        #[cfg(feature = "page-builder")]
+        ContentType::Builder(source) => {
+            builder::patch(source, id, old_string, new_string, replace_all).await?
         }
     };
 
@@ -550,275 +449,6 @@ fn change_preview(patched: &str, start: usize, new_len: usize) -> String {
     let prefix = if from > 0 { "…" } else { "" };
     let suffix = if to < patched.len() { "…" } else { "" };
     format!("{}{}{}", prefix, &patched[from..to], suffix)
-}
-
-// ==================== Page composition tools ====================
-
-/// The two content types backed by page-builder source, which is what
-/// the composition and preview tools operate on.
-fn require_pagebuilder_type(content_type: ContentType) -> Result<(), Error> {
-    match content_type {
-        ContentType::ComponentPage | ContentType::Component => Ok(()),
-        _ => bail!(
-            "This tool applies only to component_page and component, not {}",
-            content_type.label()
-        ),
-    }
-}
-
-/// Render a component into a (single-occupancy) slot, replacing whatever
-/// occupied it. The shared `place` helper for `insert_component`.
-async fn place_in_slot(
-    content_type: ContentType,
-    id: Ulid,
-    slot_path: &str,
-    component: &PageBuilderComponent,
-    params: &[(String, String)],
-) -> Result<(), Error> {
-    match content_type {
-        ContentType::ComponentPage => {
-            let mut page = PageBuilderPage::load(id).await?;
-            let new_source =
-                compose_component_into_slot(&page.source, slot_path, component, params, db())
-                    .await?;
-            validate_source_for(content_type, &new_source)?;
-            page.set_source(&new_source);
-            page.store().await?;
-        }
-        ContentType::Component => {
-            let mut target = PageBuilderComponent::load(id).await?;
-            let new_source =
-                compose_component_into_slot(&target.source, slot_path, component, params, db())
-                    .await?;
-            validate_source_for(content_type, &new_source)?;
-            target.set_source(&new_source);
-            target.store().await?;
-        }
-        _ => unreachable!("guarded by require_pagebuilder_type"),
-    }
-    Ok(())
-}
-
-async fn tool_insert_component(args: Value) -> Result<String, Error> {
-    let content_type = ContentType::parse(&args)?;
-    require_pagebuilder_type(content_type)?;
-
-    let id = parse_ulid(&args, "id")?;
-    let slot_path = required_str(&args, "slot_path")?.to_string();
-    let component_id = parse_ulid(&args, "component_id")?;
-    let params = object_to_pairs(&args, "params")?;
-
-    let component = PageBuilderComponent::load(component_id).await?;
-    place_in_slot(content_type, id, &slot_path, &component, &params).await?;
-
-    Ok(serde_json::to_string_pretty(&json!({
-        "status": "placed",
-        "content_type": content_type.label(),
-        "id": id.to_string(),
-        "component_id": component_id.to_string(),
-        "slot_path": slot_path,
-    }))?)
-}
-
-async fn tool_replace_component(args: Value) -> Result<String, Error> {
-    let content_type = ContentType::parse(&args)?;
-    require_pagebuilder_type(content_type)?;
-    let id = parse_ulid(&args, "id")?;
-    let slot_path = required_str(&args, "slot_path")?.to_string();
-    let component_id = parse_ulid(&args, "component_id")?;
-    let params = object_to_pairs(&args, "params")?;
-    let slot_map = object_to_pairs(&args, "slot_map")?;
-
-    let component = PageBuilderComponent::load(component_id).await?;
-
-    match content_type {
-        ContentType::ComponentPage => {
-            let mut page = PageBuilderPage::load(id).await?;
-            let new_source = replace_component(
-                &page.source,
-                &slot_path,
-                &component,
-                &params,
-                &slot_map,
-                db(),
-            )
-            .await?;
-            validate_source_for(content_type, &new_source)?;
-            page.set_source(&new_source);
-            page.store().await?;
-        }
-        ContentType::Component => {
-            let mut target = PageBuilderComponent::load(id).await?;
-            let new_source = replace_component(
-                &target.source,
-                &slot_path,
-                &component,
-                &params,
-                &slot_map,
-                db(),
-            )
-            .await?;
-            validate_source_for(content_type, &new_source)?;
-            target.set_source(&new_source);
-            target.store().await?;
-        }
-        _ => unreachable!("guarded by require_pagebuilder_type"),
-    }
-
-    Ok(serde_json::to_string_pretty(&json!({
-        "status": "replaced",
-        "content_type": content_type.label(),
-        "id": id.to_string(),
-        "slot_path": slot_path,
-        "component_id": component_id.to_string(),
-    }))?)
-}
-
-/// Load a page/component, apply a synchronous source transformation,
-/// compile-validate, and store. Shared by the slot-editing tools.
-async fn apply_source_edit<F>(content_type: ContentType, id: Ulid, edit: F) -> Result<(), Error>
-where
-    F: FnOnce(&str) -> Result<String, Error>,
-{
-    match content_type {
-        ContentType::ComponentPage => {
-            let mut page = PageBuilderPage::load(id).await?;
-            let new_source = edit(&page.source)?;
-            validate_source_for(content_type, &new_source)?;
-            page.set_source(&new_source);
-            page.store().await?;
-        }
-        ContentType::Component => {
-            let mut component = PageBuilderComponent::load(id).await?;
-            let new_source = edit(&component.source)?;
-            validate_source_for(content_type, &new_source)?;
-            component.set_source(&new_source);
-            component.store().await?;
-        }
-        _ => unreachable!("guarded by require_pagebuilder_type"),
-    }
-    Ok(())
-}
-
-async fn tool_move_content(args: Value) -> Result<String, Error> {
-    let content_type = ContentType::parse(&args)?;
-    require_pagebuilder_type(content_type)?;
-    let id = parse_ulid(&args, "id")?;
-    let from = required_str(&args, "from")?.to_string();
-    let to = required_str(&args, "to")?.to_string();
-
-    apply_source_edit(content_type, id, |source| {
-        move_slot_content(source, &from, &to)
-    })
-    .await?;
-
-    Ok(serde_json::to_string_pretty(&json!({
-        "status": "moved",
-        "content_type": content_type.label(),
-        "id": id.to_string(),
-        "from": from,
-        "to": to,
-    }))?)
-}
-
-async fn tool_clear_slot(args: Value) -> Result<String, Error> {
-    let content_type = ContentType::parse(&args)?;
-    require_pagebuilder_type(content_type)?;
-    let id = parse_ulid(&args, "id")?;
-    let slot_path = required_str(&args, "slot_path")?.to_string();
-
-    apply_source_edit(content_type, id, |source| clear_slot(source, &slot_path)).await?;
-
-    Ok(serde_json::to_string_pretty(&json!({
-        "status": "cleared",
-        "content_type": content_type.label(),
-        "id": id.to_string(),
-        "slot_path": slot_path,
-    }))?)
-}
-
-async fn tool_resize_container(args: Value) -> Result<String, Error> {
-    let content_type = ContentType::parse(&args)?;
-    require_pagebuilder_type(content_type)?;
-    let id = parse_ulid(&args, "id")?;
-    let slot_path = required_str(&args, "slot_path")?.to_string();
-    let count = match args.get("count") {
-        Some(Value::Number(n)) => n
-            .as_u64()
-            .ok_or_else(|| anyhow!("count must be a non-negative integer"))?
-            as usize,
-        Some(Value::String(s)) => s
-            .parse::<usize>()
-            .map_err(|_| anyhow!("count must be a non-negative integer"))?,
-        _ => bail!("Missing required parameter: count (a non-negative integer)"),
-    };
-
-    match content_type {
-        ContentType::ComponentPage => {
-            let mut page = PageBuilderPage::load(id).await?;
-            let new_source = resize_container(&page.source, &slot_path, count, db()).await?;
-            validate_source_for(content_type, &new_source)?;
-            page.set_source(&new_source);
-            page.store().await?;
-        }
-        ContentType::Component => {
-            let mut component = PageBuilderComponent::load(id).await?;
-            let new_source = resize_container(&component.source, &slot_path, count, db()).await?;
-            validate_source_for(content_type, &new_source)?;
-            component.set_source(&new_source);
-            component.store().await?;
-        }
-        _ => unreachable!("guarded by require_pagebuilder_type"),
-    }
-
-    Ok(serde_json::to_string_pretty(&json!({
-        "status": "resized",
-        "content_type": content_type.label(),
-        "id": id.to_string(),
-        "slot_path": slot_path,
-        "count": count,
-    }))?)
-}
-
-async fn tool_render_preview(args: Value) -> Result<String, Error> {
-    let content_type = ContentType::parse(&args)?;
-    require_pagebuilder_type(content_type)?;
-    let id = parse_ulid(&args, "id")?;
-
-    // For a component, bind its declared parameter defaults so the
-    // preview shows representative content rather than empty values.
-    let (source, bind_defaults) = match content_type {
-        ContentType::ComponentPage => (PageBuilderPage::load(id).await?.source, false),
-        ContentType::Component => (PageBuilderComponent::load(id).await?.source, true),
-        _ => unreachable!("guarded by require_pagebuilder_type"),
-    };
-
-    let ctx = Context::new(db(), &None, ContextMode::Presenting)?;
-    if bind_defaults {
-        if let Ok(compiled) = CompiledTemplate::compile(&source) {
-            for param in compiled.extract_params() {
-                if let Some(default) = param.default {
-                    ctx.bind_string(&param.name, &default.to_string())?;
-                }
-            }
-        }
-    }
-
-    let html = render(&ctx, &source).await?;
-    Ok(truncate_on_char_boundary(html, 60_000))
-}
-
-/// Truncate a string to at most `max` bytes, ending on a UTF-8 char
-/// boundary, appending a note when truncation occurs.
-fn truncate_on_char_boundary(s: String, max: usize) -> String {
-    if s.len() <= max {
-        return s;
-    }
-    let mut end = max;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}\n\n…[truncated, {} bytes total]", &s[..end], s.len())
 }
 
 // ==================== Entity tools ====================
@@ -1002,81 +632,11 @@ fn reject_field(args: &Value, key: &str, content_type: ContentType) -> Result<()
     Ok(())
 }
 
-/// Extract a JSON object argument as an ordered list of string pairs.
-/// Scalar JSON values (string/number/bool) are accepted and stringified;
-/// an absent or null key yields an empty list.
-fn object_to_pairs(args: &Value, key: &str) -> Result<Vec<(String, String)>, Error> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Object(map)) => map
-            .iter()
-            .map(|(k, v)| {
-                let value = match v {
-                    Value::String(s) => s.clone(),
-                    Value::Number(n) => n.to_string(),
-                    Value::Bool(b) => b.to_string(),
-                    Value::Null => String::new(),
-                    _ => {
-                        bail!("Value for '{k}' in '{key}' must be a string, number, or boolean")
-                    }
-                };
-                Ok((k.clone(), value))
-            })
-            .collect(),
-        Some(_) => bail!("'{key}' must be an object"),
-    }
-}
-
-/// Summarize a page-builder source's slots for the `get_content`
-/// response, so callers can discover insertion points.
-fn slots_json(source: &str) -> Value {
-    match extract_slots(source) {
-        Ok(slots) => Value::Array(
-            slots
-                .iter()
-                .map(|slot| {
-                    json!({
-                        "path": slot.path,
-                        "component_id": slot.component_id.map(|c| c.to_string()),
-                        "filled": !slot.is_empty,
-                    })
-                })
-                .collect(),
-        ),
-        Err(_) => Value::Array(Vec::new()),
-    }
-}
-
 fn parse_ulid(args: &Value, key: &str) -> Result<Ulid, Error> {
     let value = required_str(args, key)?;
     value
         .parse::<Ulid>()
         .map_err(|_| anyhow!("Invalid {key} (expected a ULID): {value}"))
-}
-
-/// Validate that page-builder template source compiles, mirroring the check
-/// the admin editor performs before saving a component or page.
-fn validate_template_source(source: &str) -> Result<(), Error> {
-    crate::builder::render::CompiledTemplate::compile(source)
-        .map_err(|e| anyhow!("Invalid template source: {e}"))?;
-    Ok(())
-}
-
-/// Validate source about to be written back to content of `content_type`.
-///
-/// A page only has to compile. A component is held to
-/// [`PageBuilderComponent::check_source`] as well -- and is held to it
-/// whether the source was typed or composed, because a component's source is
-/// rendered every time the component is placed, so a `{$ tr $}` sitting in it
-/// freezes the phrase however it got there. Composing a component that says
-/// `{$^ tr "..." $}` into another *component* bakes exactly that, and the
-/// result really is broken rather than merely looking it: nesting a level
-/// deeper wants one more `^`, the way `{$^ slot $}` does.
-fn validate_source_for(content_type: ContentType, source: &str) -> Result<(), Error> {
-    match content_type {
-        ContentType::Component => PageBuilderComponent::check_source(source),
-        _ => validate_template_source(source),
-    }
 }
 
 fn parse_entity_kind(kind: &str) -> Result<EntityKind, Error> {
@@ -1161,90 +721,6 @@ pub(crate) fn get_tools() -> Value {
             }
         },
         {
-            "name": "insert_component",
-            "description": "Place a component into a single slot of a component_page or component, replacing whatever occupied it (slots hold one component each). 'params' sets the component's scalar parameters. To put prose/content in a region, place a Rich Text (or similar) component into that slot. For a list of N items, place a count-container (e.g. Multiple Slots with count=N), then place one component into each generated slot. Use get_content to see the available slots.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "content_type": { "type": "string", "enum": ["component_page", "component"], "description": "The kind of target that contains the slot" },
-                    "id": { "type": "string", "description": "ULID of the target component_page or component" },
-                    "slot_path": { "type": "string", "description": "Path of the slot to place into, as reported by get_content's 'slots'" },
-                    "component_id": { "type": "string", "description": "ULID of the component to place" },
-                    "params": { "type": "object", "description": "Scalar parameter values for the component, e.g. {\"title\": \"...\", \"image_url\": \"...\"}", "additionalProperties": { "type": "string" } }
-                },
-                "required": ["content_type", "id", "slot_path", "component_id"]
-            }
-        },
-        {
-            "name": "replace_component",
-            "description": "Swap the component occupying a slot for a different one, carrying the component placed in each of its slots across per 'slot_map' (old slot name → new slot name) — e.g. {\"sidebar\": \"col_1\", \"main\": \"col_2\"} for Two Column → Three Column. If omitted, a single occupied slot is auto-mapped when unambiguous; otherwise you're asked for the map so nothing is dropped. 'params' configure the new component. With nothing to keep, this is a plain replace.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "content_type": { "type": "string", "enum": ["component_page", "component"], "description": "The kind of target that contains the slot" },
-                    "id": { "type": "string", "description": "ULID of the target component_page or component" },
-                    "slot_path": { "type": "string", "description": "Path of the slot whose component is being replaced (from get_content's 'slots')" },
-                    "component_id": { "type": "string", "description": "ULID of the new component to swap in" },
-                    "params": { "type": "object", "description": "Scalar parameter values for the new component", "additionalProperties": { "type": "string" } },
-                    "slot_map": { "type": "object", "description": "Map of old slot name → new slot name, e.g. {\"sidebar\": \"col_1\", \"main\": \"col_2\"}", "additionalProperties": { "type": "string" } }
-                },
-                "required": ["content_type", "id", "slot_path", "component_id"]
-            }
-        },
-        {
-            "name": "resize_container",
-            "description": "Change the 'count' of a count-parameterized container (e.g. Multiple Slots) at a slot, regenerating its slots while preserving the components already placed in them. Growing adds empty slots; shrinking errors if it would drop an occupied slot (clear those first).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "content_type": { "type": "string", "enum": ["component_page", "component"], "description": "The kind of target that contains the container" },
-                    "id": { "type": "string", "description": "ULID of the target component_page or component" },
-                    "slot_path": { "type": "string", "description": "Path of the container slot to resize (from get_content's 'slots')" },
-                    "count": { "type": "integer", "description": "New number of slots the container should generate" }
-                },
-                "required": ["content_type", "id", "slot_path", "count"]
-            }
-        },
-        {
-            "name": "move_content",
-            "description": "Move the component placed in one slot into another slot (reorder or reparent), leaving the source slot empty and overwriting the target. Both slots must exist.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "content_type": { "type": "string", "enum": ["component_page", "component"], "description": "The kind of target that contains the slots" },
-                    "id": { "type": "string", "description": "ULID of the target component_page or component" },
-                    "from": { "type": "string", "description": "Slot path to move the component from (from get_content's 'slots')" },
-                    "to": { "type": "string", "description": "Slot path to move it into (its existing content is overwritten)" }
-                },
-                "required": ["content_type", "id", "from", "to"]
-            }
-        },
-        {
-            "name": "clear_slot",
-            "description": "Empty a slot — remove the component placed in it, leaving the slot itself in place. Use this to delete a placed component without removing its slot (the slot stays available, e.g. as a count-container's generated slot).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "content_type": { "type": "string", "enum": ["component_page", "component"], "description": "The kind of target that contains the slot" },
-                    "id": { "type": "string", "description": "ULID of the target component_page or component" },
-                    "slot_path": { "type": "string", "description": "Path of the slot to empty (from get_content's 'slots')" }
-                },
-                "required": ["content_type", "id", "slot_path"]
-            }
-        },
-        {
-            "name": "render_preview",
-            "description": "Render a component_page or component to HTML in presenting mode so you can preview the output before publishing. For a component, its declared parameter defaults are applied. Returns the inner content HTML, without the surrounding site layout.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "content_type": { "type": "string", "enum": ["component_page", "component"], "description": "What to render" },
-                    "id": { "type": "string", "description": "ULID of the component_page or component" }
-                },
-                "required": ["content_type", "id"]
-            }
-        },
-        {
             "name": "list_entities",
             "description": "List entity (slug routing) records, optionally filtered by kind. Returns slug, kind, target, and published status.",
             "inputSchema": {
@@ -1299,6 +775,9 @@ pub(crate) fn get_tools() -> Value {
     let list = tools
         .as_array_mut()
         .expect("the tool list is an array literal");
+    #[cfg(feature = "page-builder")]
+    list.extend(builder::tool_definitions());
+    list.extend(super::editor_pages::tool_definitions());
     list.extend(super::email::tool_definitions());
     list.extend(super::golinks::tool_definitions());
     list.extend(super::query::tool_definitions());
@@ -1309,8 +788,12 @@ pub(crate) fn get_tools() -> Value {
 fn content_type_schema() -> Value {
     json!({
         "type": "string",
-        "enum": ["raw_html_page", "dressed_html_page", "simple_page", "component_page", "component"],
-        "description": "The kind of content: raw_html_page (bare HTML), dressed_html_page (HTML rendered inside the site's standard dressing), simple_page (Quill Delta JSON), component_page, or component"
+        "enum": ContentType::NAMES,
+        "description": if cfg!(feature = "page-builder") {
+            "The kind of content: raw_html_page (bare HTML), dressed_html_page (HTML rendered inside the site's standard dressing), simple_page (Quill Delta JSON), component_page, or component"
+        } else {
+            "The kind of content: raw_html_page (bare HTML) or dressed_html_page (HTML rendered inside the site's standard dressing)"
+        }
     })
 }
 

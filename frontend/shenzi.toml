@@ -24,6 +24,11 @@ handler = "Ignore"
 include = "css/safelist.txt"
 handler = "Ignore"
 
+# Imported by style.css, and built into editors' pages by the frontend itself.
+[[rules]]
+include = "css/vocabulary.css"
+handler = "Ignore"
+
 [[rules]]
 include = "css/style.css"
 handler = {Command = ["tailwindcss", "--minify", "--input", "$infile", "--output", "$outfile"]}

@@ -65,8 +65,9 @@
       var common = root.querySelector("[data-location-common]");
       if (common) common.hidden = mode === "" && !common.hasAttribute("data-shown-unanswered");
       var note = root.querySelector(".location-note");
-      // An online event has no location note; the server drops one anyway.
-      if (note && note.hasAttribute("data-no-online-note")) note.hidden = mode === "online";
+      // An event's location note is offered once it's held in person; an
+      // online event has none, and the server drops one anyway.
+      if (note && note.hasAttribute("data-in-person-note")) note.hidden = mode === "" || mode === "online";
       applyUrlText(mode);
       root.dispatchEvent(new CustomEvent("ss:location-mode", { bubbles: true, detail: { mode: mode } }));
     }

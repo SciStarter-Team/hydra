@@ -23,7 +23,7 @@
 //!
 //! This is a port of orrery's `load_ALA_from_web`. orrery imports until hydra
 //! is the primary, and the project sync carries its import state here, so the
-//! task only runs in a primary build. Every frontend instance schedules it,
+//! task only runs on the primary. Every frontend instance schedules it,
 //! and one of them is elected to run each import.
 
 use std::collections::HashSet;
@@ -37,7 +37,7 @@ use common::{
         log::PageChange,
         user::{UserByEmailRequest, UserByEmailResponse},
     },
-    primary::PRIMARY,
+    primary::is_primary,
     service::request,
     shared::db,
     timestring::TimeString,
@@ -81,10 +81,10 @@ const INTERVAL: Duration = Duration::from_secs(60 * 60 * 24 * 3);
 /// The account imported projects belong to until someone claims them.
 const OWNER_EMAIL: &str = "info@scistarter.org";
 
-/// Import the catalog every three days, for as long as this build is the
+/// Import the catalog every three days, for as long as this process is the
 /// primary.
 pub async fn import_periodically() {
-    if !PRIMARY {
+    if !is_primary() {
         tracing::info!(
             "ALA import: orrery is still the primary, so not importing. \
              See crate::project::ala for the cutover."

@@ -1,25 +1,18 @@
-//! The events a page lists as belonging with what it's about ([`EventList`]):
-//! those part of an event, on its page ("Events in …"), and those people
-//! take part in a project at, on the project's ("Events with …"), as
-//! orrery's `detail::events` lists them.
+//! The events a page relates to what it's about ([`super::linked::Related`]):
+//! those part of an event, on its page, and those people take part in a
+//! project at, on the project's, as orrery's `detail::events` finds them;
+//! and when an event is over.
 
 use std::collections::HashMap;
 
 use anyhow::Error;
 use common::{shared::db, timestring::TimeString};
-use jiff::{Timestamp, tz::TimeZone};
-use sailfish::TemplateOnce;
+use jiff::Timestamp;
 use ulid::Ulid;
 
-use crate::{
-    component::detail_page::markdown::site_link,
-    event::{
-        EventInstance,
-        detail::{Place, StoredPlace},
-        session::{Session, session_from},
-        zone::EventVenue,
-    },
-    local_time::Clocks,
+use crate::event::{
+    EventInstance,
+    session::{Session, session_from},
 };
 
 /// How the events listed name what the page is about.
@@ -40,8 +33,8 @@ impl Naming {
     }
 }
 
-/// An event as a page lists it: a row that's one link, saying when it is,
-/// its name, and where it's held.
+/// An event a page links: its name, its page, and its sessions, which say
+/// whether it's over.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListedEvent {
     pub name: String,
@@ -49,48 +42,32 @@ pub struct ListedEvent {
     /// The address of its page.
     pub path: String,
 
-    /// The zone of its venue, whose clocks its times are told on; None
-    /// tells them on the reader's.
-    pub zone: Option<TimeZone>,
-
-    pub place: Place,
-
     /// Its sessions, earliest first.
     pub sessions: Vec<Session>,
 }
 
 impl ListedEvent {
-    /// The session the list is about at `now`: the one under way or next,
+    /// The session listings take it by at `now`: the one under way or next,
     /// else the last it held.
     pub fn session(&self, now: Timestamp) -> Option<&Session> {
         session_from(&self.sessions, now)
     }
-
-    /// When that session is, briefly, in its own zone, as HTML.
-    pub fn when(&self, now: Timestamp) -> Option<String> {
-        self.session(now)
-            .map(|session| session.brief(Clocks::of(self.zone.as_ref())))
-    }
-
-    /// Whether it's to come or under way at `now`, or never gave its dates.
-    fn ahead(&self, now: Timestamp) -> bool {
-        self.session(now).is_none_or(|session| session.end >= now)
-    }
 }
 
-/// The published events that name `target` as `naming` says, as a page
-/// lists them, in no order ([`by_time`] orders them).
+/// Whether an event with `sessions` (earliest first) is still to come or
+/// under way at `now`: the session listings take it by hasn't ended, or it
+/// never gave its dates.
+pub fn is_on(sessions: &[Session], now: Timestamp) -> bool {
+    session_from(sessions, now).is_none_or(|session| session.end >= now)
+}
+
+/// The published events naming `target` as `naming` says, in no order
+/// ([`coming`] orders them).
 pub async fn naming(target: Ulid, naming: Naming) -> Result<Vec<ListedEvent>, Error> {
     let target = target.to_string();
     let naming = naming.key();
     let rows = sqlx::query!(
-        r#"SELECT ev.event_id AS "event_id!", ev.name, e.slug AS "slug!",
-                  ev.location_type, ev.entirely_online AS "entirely_online: bool",
-                  ev.also_online AS "also_online: bool",
-                  ev.location_name, ev.location_description,
-                  ev.address, ev.city, ev.state, ev.zip, ev.country,
-                  ST_Y(ev.point) AS "latitude: f64",
-                  ST_X(ev.point) AS "longitude: f64"
+        r#"SELECT ev.event_id AS "event_id!", ev.name, e.slug AS "slug!"
            FROM events ev
            JOIN entities e ON e.kind = 'Event' AND e.target = ev.event_id
            WHERE e.publish = 1
@@ -129,28 +106,6 @@ pub async fn naming(target: Ulid, naming: Naming) -> Result<Vec<ListedEvent>, Er
     Ok(rows
         .into_iter()
         .map(|row| ListedEvent {
-            zone: EventVenue {
-                latitude: row.latitude,
-                longitude: row.longitude,
-                location_type: &row.location_type,
-                entirely_online: row.entirely_online,
-            }
-            .zone(),
-            place: Place::stored(StoredPlace {
-                location_type: &row.location_type,
-                entirely_online: row.entirely_online,
-                also_online: row.also_online,
-                name: &row.location_name,
-                location_description: &row.location_description,
-                street: &row.address,
-                city: &row.city,
-                state: &row.state,
-                zip: &row.zip,
-                country: &row.country,
-                latitude: row.latitude,
-                longitude: row.longitude,
-                coverage: None,
-            }),
             sessions: sessions.remove(&row.event_id).unwrap_or_default(),
             name: row.name,
             path: crate::event::detail::path(&row.slug),
@@ -159,54 +114,18 @@ pub async fn naming(target: Ulid, naming: Naming) -> Result<Vec<ListedEvent>, Er
 }
 
 /// Those of `events` still to come or under way at `now`, soonest first,
-/// those that never gave their dates last; and those that are over, latest
-/// first.
-pub fn by_time(events: &[ListedEvent], now: Timestamp) -> (Vec<&ListedEvent>, Vec<&ListedEvent>) {
-    let (mut ahead, mut over): (Vec<&ListedEvent>, Vec<&ListedEvent>) =
-        events.iter().partition(|event| event.ahead(now));
-    ahead.sort_by_key(|event| {
+/// those that never gave their dates last; those that are over are left
+/// out, as orrery's `coming` leaves them.
+pub fn coming(events: &[ListedEvent], now: Timestamp) -> Vec<&ListedEvent> {
+    let mut coming: Vec<&ListedEvent> = events
+        .iter()
+        .filter(|event| is_on(&event.sessions, now))
+        .collect();
+    coming.sort_by_key(|event| {
         let begin = event.session(now).map(|session| session.begin);
         (begin.is_none(), begin)
     });
-    over.sort_by_key(|event| std::cmp::Reverse(event.session(now).map(|session| session.begin)));
-    (ahead, over)
-}
-
-/// `events` as a page lists them, still to come and over, under the heading
-/// `title` (whose id is `id`); nothing at all when there are none.
-#[derive(TemplateOnce)]
-#[template(path = "pages/detail_event_list.stpl.html")]
-pub struct EventList<'a> {
-    pub id: &'a str,
-    pub title: String,
-    pub ahead: Vec<&'a ListedEvent>,
-    pub over: Vec<&'a ListedEvent>,
-    pub now: Timestamp,
-}
-
-impl<'a> EventList<'a> {
-    pub fn new(id: &'a str, title: String, events: &'a [ListedEvent], now: Timestamp) -> Self {
-        let (ahead, over) = by_time(events, now);
-        EventList {
-            id,
-            title,
-            ahead,
-            over,
-            now,
-        }
-    }
-}
-
-/// `events` as links in a page's Markdown, in the order its page lists
-/// them: those to come, then those over.
-pub fn markdown_links(events: &[ListedEvent], now: Timestamp) -> String {
-    let (ahead, over) = by_time(events, now);
-    ahead
-        .iter()
-        .chain(over.iter())
-        .map(|event| site_link(&event.name, &event.path))
-        .collect::<Vec<_>>()
-        .join(", ")
+    coming
 }
 
 #[cfg(test)]
@@ -219,13 +138,11 @@ pub mod tests {
         text.parse().unwrap()
     }
 
-    /// An event held online on `day` in November 2026, or never dated.
+    /// An event on `day` in November 2026, or never dated.
     pub fn listed(name: &str, day: Option<u32>) -> ListedEvent {
         ListedEvent {
             name: name.into(),
             path: format!("/events/{}", name.to_lowercase().replace(' ', "-")),
-            zone: None,
-            place: Place::Virtual,
             sessions: day
                 .map(|day| Session {
                     begin: at(&format!("2026-11-{day:02}T16:00:00Z")),
@@ -237,7 +154,7 @@ pub mod tests {
     }
 
     #[test]
-    fn those_to_come_go_soonest_first_and_those_over_latest_first() {
+    fn those_to_come_go_soonest_first_undated_last_and_those_over_not_at_all() {
         let events = vec![
             listed("Undated", None),
             listed("Later", Some(30)),
@@ -245,66 +162,19 @@ pub mod tests {
             listed("Soon", Some(26)),
             listed("Lately", Some(20)),
         ];
-        let (ahead, over) = by_time(&events, at("2026-11-24T12:00:00Z"));
-        let names = |events: Vec<&ListedEvent>| {
-            events
-                .iter()
-                .map(|event| event.name.clone())
-                .collect::<Vec<_>>()
-        };
-        check!(names(ahead) == ["Soon", "Later", "Undated"]);
-        check!(names(over) == ["Lately", "Long Ago"]);
+        let names: Vec<&str> = coming(&events, at("2026-11-24T12:00:00Z"))
+            .iter()
+            .map(|event| event.name.as_str())
+            .collect();
+        check!(names == ["Soon", "Later", "Undated"]);
     }
 
     #[test]
-    fn the_list_puts_those_over_out_of_the_way_and_is_nothing_when_empty() {
-        let events = vec![listed("Soon", Some(26)), listed("Lately", Some(20))];
-        let now = at("2026-11-24T12:00:00Z");
-        let html = EventList::new("events-title", "Events in Hike".into(), &events, now)
-            .render_once()
-            .unwrap();
-        check!(
-            html.contains(r#"<section class="detail__section" aria-labelledby="events-title">"#)
-        );
-        check!(html.contains(r#"<h2 id="events-title">Events in Hike</h2>"#));
-        let soon = html
-            .find(r#"<a class="detail__link-row detail__event" href="/events/soon">"#)
-            .unwrap();
-        let past = html.find("Show the past event").unwrap();
-        let lately = html
-            .find(r#"<a class="detail__link-row detail__event" href="/events/lately">"#)
-            .unwrap();
-        check!(soon < past);
-        check!(past < lately);
-        check!(html.contains(r#"<span class="detail__event-where">Virtual</span>"#));
-        check!(html.contains(r#"<span class="detail__link-row-name">Soon</span>"#));
-        check!(
-            html.contains(
-                r#"<span class="detail__event-when"><time datetime="2026-11-26T16:00:00Z""#
-            )
-        );
-
-        let over = vec![listed("Lately", Some(20)), listed("Long Ago", Some(2))];
-        let html = EventList::new("events-title", "Events".into(), &over, now)
-            .render_once()
-            .unwrap();
-        check!(html.contains("None are coming up."));
-        check!(html.contains("Show 2 past events"));
-        check!(html.contains("Hide past events"));
-
-        let none = EventList::new("events-title", "Events".into(), &[], now)
-            .render_once()
-            .unwrap();
-        check!(none.trim().is_empty());
-    }
-
-    #[test]
-    fn the_markdown_links_them_in_the_pages_order() {
-        let events = vec![listed("Lately", Some(20)), listed("Soon", Some(26))];
-        let site = crate::component::detail_page::markdown::site();
-        check!(
-            markdown_links(&events, at("2026-11-24T12:00:00Z"))
-                == format!("[Soon](<{site}/events/soon>), [Lately](<{site}/events/lately>)")
-        );
+    fn an_event_is_on_until_its_last_session_ends() {
+        let event = listed("Soon", Some(26));
+        check!(is_on(&event.sessions, at("2026-11-26T16:59:59Z")));
+        check!(is_on(&event.sessions, at("2026-11-26T17:00:00Z")));
+        check!(!is_on(&event.sessions, at("2026-11-26T17:00:01Z")));
+        check!(is_on(&[], at("2099-01-01T00:00:00Z")));
     }
 }

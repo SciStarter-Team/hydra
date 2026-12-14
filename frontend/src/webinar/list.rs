@@ -1,22 +1,18 @@
-//! The filtered webinar list: a page-builder widget.
+//! The filtered webinar list: a [`Widget`].
 //!
-//! Staff place a component whose source declares a `groups` param and carries
-//! `{$^ widget webinar_list groups="*groups" $}`. Each page picks its own filter
+//! A page places it with its `groups` parameter. Each page picks its own filter
 //! vocabulary — the library page speaks of "Professional Development" and "For
 //! the Public", /nasa-live groups the same tags differently — while a webinar is
 //! tagged only once.
-
-use std::sync::Arc;
 
 use anyhow::Error;
 use futures::future::BoxFuture;
 use sailfish::TemplateOnce;
 use serde::Deserialize;
 
-use crate::builder::context::{Context, RequestUrl};
-use crate::builder::widget::{Widget, WidgetParams};
 use crate::register_widget;
 use crate::webinar::{Webinar, WebinarLink};
+use crate::widget::{Widget, WidgetParam, WidgetParams, WidgetRequest};
 
 /// The id of the region HTMX swaps.
 ///
@@ -74,9 +70,8 @@ impl FilterGroup {
 ///   | Age: Youth, Teens, Adults
 /// ```
 ///
-/// Deliberately quote-free and newline-tolerant: the spec is interpolated into
-/// a `{$ widget $}` directive when the component is placed, and a quote in the
-/// value would end the attribute early.
+/// Deliberately quote-free and newline-tolerant, so that it can be written
+/// as an attribute value without escaping.
 pub fn parse_groups(spec: &str) -> Vec<FilterGroup> {
     spec.split('|')
         .filter_map(|group| {
@@ -243,15 +238,44 @@ impl Widget for WebinarList {
         "Filtered Webinar List"
     }
 
+    fn description(&self) -> &'static str {
+        "The published webinars, upcoming first and then the archive, with dropdowns \
+         visitors filter them by. At most one per page."
+    }
+
+    fn params(&self) -> &'static [WidgetParam] {
+        &[WidgetParam {
+            name: "groups",
+            required: true,
+            description: "The filter dropdowns: one group per |, its label before the colon and \
+                          its values (webinar tags) comma separated after it, as in \
+                          \"Audience: Professional Development, For the Public | Topic: Animals, \
+                          Space\".",
+        }]
+    }
+
+    fn check(&self, params: WidgetParams<'_>) -> Result<(), String> {
+        if params.names().any(|name| name != "groups") {
+            return Err("the webinar_list widget takes only a groups parameter".into());
+        }
+        if parse_groups(params.get_or_empty("groups")).is_empty() {
+            return Err(
+                "the webinar_list widget's groups parameter names no group: write \
+                        \"Label: value, value | Label: value\""
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
     fn render<'a>(
         &'a self,
-        ctx: &'a Arc<Context>,
+        request: &'a WidgetRequest,
         params: WidgetParams<'a>,
     ) -> BoxFuture<'a, Result<String, Error>> {
         Box::pin(async move {
-            let url: RequestUrl = ctx.get()?.unwrap_or_default();
             let groups = parse_groups(params.get_or_empty("groups"));
-            let selected = FilterSelections::from_query(&url.query).active();
+            let selected = FilterSelections::from_query(&request.query).active();
 
             let webinars = matching(Webinar::list_published().await?, &selected);
 
@@ -262,7 +286,7 @@ impl Widget for WebinarList {
 
             let template = WebinarListTemplate {
                 list_id: LIST_ID,
-                action: url.path,
+                action: request.path.clone(),
                 groups,
                 filtered: !selected.is_empty(),
                 selected,
@@ -384,9 +408,10 @@ mod tests {
     ///
     /// This exercises the real `components/webinar-list.json`, so a typo in its
     /// escape syntax fails here rather than on the page.
+    #[cfg(feature = "page-builder")]
     #[tokio::test]
     async fn placing_the_shipped_component_bakes_a_live_directive() {
-        use crate::builder::context::ContextMode;
+        use crate::builder::context::{Context, ContextMode};
         use crate::builder::render::CompiledTemplate;
         use crate::pagebuilder::PageBuilderComponent;
         use sqlx::SqlitePool;
@@ -421,7 +446,7 @@ mod tests {
         // And what it baked is a directive the page can actually run.
         let recompiled = CompiledTemplate::compile(placed.trim());
         check!(recompiled.is_ok());
-        check!(crate::builder::widget::lookup("webinar_list").is_some());
+        check!(crate::widget::lookup("webinar_list").is_some());
     }
 
     #[test]

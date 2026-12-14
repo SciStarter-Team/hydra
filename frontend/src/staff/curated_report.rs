@@ -114,6 +114,8 @@ pub async fn report(Path(slug): Path<String>) -> Result<Response, anyhow::Error>
         ParticipationByUsersRequest {
             user_ids,
             project_ids,
+            by_day: false,
+            contributions_only: false,
         },
     )
     .await?;

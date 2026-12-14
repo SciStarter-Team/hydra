@@ -34,9 +34,9 @@ use crate::{
     share::{EventState, ShareControl, ShareKind, shared_url},
 };
 
-/// How many of an event's dates its page lists outright; the rest are a
-/// click away.
-const DATES_SHOWN: usize = 3;
+/// How many of an event's dates its page lists outright; the rest wait
+/// behind "Show N more dates", as orrery's page has them.
+const DATES_SHOWN: usize = 2;
 
 /// The page of the event `target_id`, at `slug`, before it's loaded.
 pub struct EventPage {
@@ -74,7 +74,7 @@ impl EventPage {
             image: event.image.clone(),
             canonical: event.page_url(),
             markdown: Some(crate::event::markdown::path(&event.slug)),
-            structured_data: Some(json_ld(&crate::event::schema_org::events(event))),
+            structured_data: crate::event::schema_org::described(event).map(|data| json_ld(&data)),
             indexable: true,
         };
 
@@ -398,20 +398,49 @@ mod tests {
             session.end += jiff::SignedDuration::from_hours(24 * days);
             session
         };
+        event.sessions = (0..2).map(on).collect();
+        let html = content(event.clone()).render_once().unwrap();
+        check!(html.matches(r#"<li class="event__session">"#).count() == 2);
+        check!(!html.contains("event__later"));
+
         event.sessions = (0..3).map(on).collect();
         let html = content(event.clone()).render_once().unwrap();
-        check!(html.matches(r#"<li class="event__session">"#).count() == 3);
-        check!(!html.contains("event__later"));
+        check!(html.contains("Show 1 more date</span>"));
 
         event.sessions = (0..5).map(on).collect();
         let html = content(event).render_once().unwrap();
         let (shown, later) = html
             .split_once(r#"<details class="event__later">"#)
             .unwrap();
-        check!(shown.matches(r#"<li class="event__session">"#).count() == 3);
-        check!(later.matches(r#"<li class="event__session">"#).count() == 2);
-        check!(later.contains("Show all 5 dates"));
+        check!(shown.matches(r#"<li class="event__session">"#).count() == 2);
+        check!(later.matches(r#"<li class="event__session">"#).count() == 3);
+        check!(later.contains("Show 3 more dates</span>"));
         check!(later.contains("Show fewer dates"));
+    }
+
+    /// Each date's hours are marked for the page's script, which says them
+    /// once, on the line it's given under the dates, when every date shares
+    /// them; an event of one date has no such line.
+    #[test]
+    fn the_hours_dates_share_have_a_line_to_be_said_on() {
+        let mut event = hike();
+        let html = content(event.clone()).render_once().unwrap();
+        check!(!html.contains("data-shared-hours"));
+
+        let first = event.sessions[0].clone();
+        let mut next = first.clone();
+        next.begin += jiff::SignedDuration::from_hours(24);
+        next.end += jiff::SignedDuration::from_hours(24);
+        event.sessions = vec![first, next];
+        let html = content(event).render_once().unwrap();
+        check!(
+            html.matches(r#"<div class="detail__fact" data-session-hours>"#)
+                .count()
+                == 2
+        );
+        let shared = html.find(r#"<div class="detail__fact" hidden data-shared-hours>"#);
+        check!(shared.is_some());
+        check!(html.rfind("data-session-hours") < shared);
     }
 
     #[test]
@@ -515,6 +544,8 @@ mod tests {
         event.place = Place::Area {
             label: "Long Island".into(),
             coverage: Some(r#"{"type":"MultiPolygon","coordinates":[]}"#.into()),
+            address: Address::default(),
+            stands_for: Vec::new(),
         };
 
         let html = content(event.clone()).render_once().unwrap();
@@ -527,6 +558,8 @@ mod tests {
         event.place = Place::Area {
             label: "Long Island".into(),
             coverage: None,
+            address: Address::default(),
+            stands_for: Vec::new(),
         };
         let html = content(event).render_once().unwrap();
         check!(!html.contains("coverage-map"));
@@ -559,53 +592,63 @@ mod tests {
         check!(at("Featured events &amp; programs") < at("Tags"));
     }
 
-    /// The larger event is named over the event's name, and the projects
-    /// people take part through and the events part of it are lists of
-    /// links ahead of the details.
+    /// After what it's about, the related projects, then the related
+    /// events: the larger event, then those part of it that aren't over.
+    /// Then the kinds of venue and topics. Nothing over its name, as
+    /// orrery's page has it.
     #[test]
-    fn what_it_belongs_with_links_to_their_pages() {
+    fn its_related_projects_and_events_come_first_among_its_rows() {
+        use crate::component::detail_page::parent::Parent;
+
         let mut event = hike();
-        event.part_of = Some(crate::component::detail_page::parent::Parent {
+        event.part_of = Some(Parent {
             name: "Ocean Week".into(),
             path: "/events/ocean-week".into(),
             is_event: true,
+            sessions: vec![crate::event::session::Session {
+                begin: "2026-12-21T17:00:00Z".parse().unwrap(),
+                end: "2027-05-31T17:00:00Z".parse().unwrap(),
+            }],
         });
         event.projects = vec![
             crate::event::detail::LinkedProject {
                 name: "Land Cover".into(),
                 path: "/projects/land-cover".into(),
-                picture: Some("https://thumbnail.example/land-cover.jpg".into()),
-                goal: "Map the land.".into(),
             },
             crate::event::detail::LinkedProject {
                 name: "Cloud Watch".into(),
                 path: "/projects/cloud-watch".into(),
-                picture: None,
-                goal: String::new(),
             },
         ];
-        event.parts = vec![crate::component::detail_page::events::tests::listed(
-            "Dune Walk",
-            Some(26),
-        )];
+        event.parts = vec![
+            crate::component::detail_page::events::tests::listed("Dune Walk", Some(26)),
+            crate::component::detail_page::events::tests::listed("Long Ago", Some(2)),
+        ];
 
         let html = content(event).render_once().unwrap();
         let at = |text: &str| html.find(text).unwrap();
 
+        check!(!html.contains("Part of"));
+        check!(!html.contains("Take part through"));
+        check!(!html.contains("Events in "));
+        check!(
+            at(r#"<dl class="detail__rows">"#) < at("<dt>Related citizen science projects</dt>")
+        );
+        check!(at("<dt>Related citizen science projects</dt>") < at("<dt>Related events</dt>"));
         check!(html.contains(
-            r#"<p class="detail__part-of">Part of <a href="/events/ocean-week">Ocean Week</a></p>"#
+            r#"<dd><ul><li><a href="/projects/land-cover">Land Cover</a></li><li><a href="/projects/cloud-watch">Cloud Watch</a></li></ul></dd>"#
         ));
-        check!(at("detail__part-of") < at("detail__title"));
-        check!(!html.contains("<dt>Part of</dt>"));
-        check!(at("<h2>Take part through</h2>") < at("Events in "));
-        check!(at("Events in ") < at(r#"<dl class="detail__rows">"#));
-        check!(at(r#"href="/projects/land-cover""#) < at(r#"href="/projects/cloud-watch""#));
         check!(html.contains(
-            r#"<img class="event__project-picture" src="https://thumbnail.example/land-cover.jpg""#
+            r#"<dd><ul><li><a href="/events/ocean-week">Ocean Week</a></li><li><a href="/events/dune-walk">Dune Walk</a></li></ul></dd>"#
         ));
-        check!(html.contains("event__project-picture--none"));
-        check!(html.contains(r#"<span class="event__project-goal">Map the land.</span>"#));
-        check!(html.contains(r#"href="/events/dune-walk""#));
+        check!(!html.contains("/events/long-ago"));
+    }
+
+    #[test]
+    fn an_event_with_nothing_related_shows_none_of_it() {
+        let html = content(hike()).render_once().unwrap();
+        check!(!html.contains("Related project"));
+        check!(!html.contains("Related event"));
     }
 
     #[test]

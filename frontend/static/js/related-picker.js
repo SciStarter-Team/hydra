@@ -4,8 +4,10 @@
 // choice joins those picked or, in a field holding one at most
 // (`data-single`), takes the place of what it held. A pick is a copy of the
 // picker's own blank one (`data-related-template`), its fields named in the
-// order of those picked, which is the order they're saved in. What the form
-// makes of the change is detail-form.js's (`DetailForm.changed`).
+// order of those picked, which is the order they're saved in. Once a field
+// that holds several has one, its search is put away behind "+ Add another"
+// (`data-collapsed`, `data-related-more`), which brings it back. What the
+// form makes of the change is detail-form.js's (`DetailForm.changed`).
 (function () {
   "use strict";
 
@@ -48,7 +50,8 @@
       item.querySelector(".related-name").textContent = name;
       item.querySelector("[data-related-id]").value = id;
       item.querySelector("[data-related-name]").value = name;
-      item.querySelector("[data-remove-related]").setAttribute("aria-label", "Remove " + name);
+      var remove = item.querySelector("[data-remove-related]");
+      remove.setAttribute("aria-label", remove.textContent + ": " + name);
       list.appendChild(item);
       renumber(picker);
       changed(picker);
@@ -56,7 +59,12 @@
     said(picker, "Added " + name);
     var query = picker.querySelector("[data-related-query]");
     query.value = "";
-    query.focus();
+    if (picker.hasAttribute("data-single")) {
+      query.focus();
+    } else {
+      picker.setAttribute("data-collapsed", "");
+      picker.querySelector("[data-related-more]").focus();
+    }
   }
 
   function unpick(button) {
@@ -67,12 +75,25 @@
     renumber(picker);
     changed(picker);
     said(picker, "Removed " + name);
+    // With none left, the search comes back.
+    if (picker.querySelector("[data-related-picked]").hidden) picker.removeAttribute("data-collapsed");
+    var more = picker.querySelector("[data-related-more]");
+    if (more && picker.hasAttribute("data-collapsed")) more.focus();
+    else picker.querySelector("[data-related-query]").focus();
+  }
+
+  function more(button) {
+    var picker = button.closest("[data-related]");
+    picker.removeAttribute("data-collapsed");
     picker.querySelector("[data-related-query]").focus();
   }
 
   document.addEventListener("click", function (e) {
-    var button = e.target.closest && e.target.closest("[data-related] [data-remove-related]");
+    if (!e.target.closest) return;
+    var button = e.target.closest("[data-related] [data-remove-related]");
     if (button) unpick(button);
+    var again = e.target.closest("[data-related] [data-related-more]");
+    if (again) more(again);
   });
 
   document.addEventListener("ss:pick", function (e) {

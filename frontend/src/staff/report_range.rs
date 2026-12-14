@@ -47,8 +47,12 @@ pub fn today() -> jiff::civil::Date {
 
 /// When a report was computed, as its page says: `2 Oct 2026, 19:05 UTC`.
 pub fn generated() -> String {
-    Timestamp::now()
-        .to_zoned(TimeZone::UTC)
+    moment(Timestamp::now())
+}
+
+/// A moment as the reports' pages give it: `2 Oct 2026, 19:05 UTC`.
+pub fn moment(at: Timestamp) -> String {
+    at.to_zoned(TimeZone::UTC)
         .strftime("%-d %b %Y, %H:%M UTC")
         .to_string()
 }
@@ -56,6 +60,12 @@ pub fn generated() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moment_is_given_in_utc() {
+        let at: Timestamp = "2026-12-11T13:05:59-05:00".parse().unwrap();
+        assert_eq!(moment(at), "11 Dec 2026, 18:05 UTC");
+    }
 
     #[test]
     fn months_parse_from_month_inputs() {

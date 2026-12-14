@@ -27,6 +27,28 @@
   function holdToToday(row) {
     var today = isoDate(new Date());
     row.querySelectorAll(DATES).forEach(function (input) { input.min = today; });
+    var dated = row.matches("[data-date-row]") ? [row] : row.querySelectorAll("[data-date-row]");
+    dated.forEach(function (dateRow) {
+      dateRow.dataset.heldToToday = "";
+      boundRepeat(dateRow);
+    });
+  }
+  // A date (its `[data-date-row]`) repeats until a day after it starts
+  // (`Repetition::occurrences`, src/event/repeat.rs): the picker offers
+  // none before. Without a start date to go by, it's held as the row's
+  // other dates are.
+  function boundRepeat(row) {
+    var until = row.querySelector('input[name$="[repeat_until]"]');
+    var begin = row.querySelector('input[name$="[begin_date]"]');
+    if (!until || !begin) return;
+    var value = begin.value.trim();
+    var day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value + "T00:00:00Z") : null;
+    if (day && !isNaN(day)) {
+      day.setUTCDate(day.getUTCDate() + 1);
+      until.min = day.toISOString().slice(0, 10);
+    } else {
+      until.min = "heldToToday" in row.dataset ? isoDate(new Date()) : "";
+    }
   }
   function holdNewRows(root) {
     root.querySelectorAll("[data-date-row]:not([data-stored-begin])").forEach(holdToToday);
@@ -105,6 +127,7 @@
       }
     }
 
+    form.querySelectorAll("[data-date-row]").forEach(boundRepeat);
     renumber(form);
 
     // The guidance says what a virtual event needs.
@@ -154,11 +177,16 @@
     });
   });
 
-  // A saved date typed over is a new date, held to today.
+  // A saved date typed over is a new date, held to today; a start date
+  // changed moves where its repetition may end.
   function edited(e) {
     if (!isEventForm(e.target.form) || !e.isTrusted) return;
     var row = e.target.closest("[data-date-row][data-stored-begin]");
     if (row) holdToToday(row);
+    if (e.target.matches('input[name$="[begin_date]"]')) {
+      var dated = e.target.closest("[data-date-row]");
+      if (dated) boundRepeat(dated);
+    }
   }
   document.addEventListener("input", edited);
   document.addEventListener("change", edited);

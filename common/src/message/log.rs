@@ -672,13 +672,31 @@ pub struct GoUrlTotalsResponse {
 pub struct ParticipationByUsersRequest {
     pub user_ids: Vec<String>,
     pub project_ids: Vec<String>,
+
+    /// Counted by the day too, in UTC, of each record's `when`, as the SSA
+    /// progress report dates contributions; each entry then has its `day`.
+    #[serde(default)]
+    pub by_day: bool,
+
+    /// Leaving out the records that report joining a project rather than
+    /// contributing to it (`ParticipationRow::JOIN_TASK_NAMES` in the log
+    /// service), as the SSA progress report and the first-contribution
+    /// email count contributions.
+    #[serde(default)]
+    pub contributions_only: bool,
 }
 
-/// One person's participation in one project.
+/// One person's participation in one project, on one day when asked
+/// `by_day`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParticipationByUsersEntry {
     pub user_id: String,
     pub project_id: String,
+
+    /// `YYYY-MM-DD`, in UTC, when asked `by_day`.
+    #[serde(default)]
+    pub day: Option<String>,
+
     /// Participation records, one per repetition — the same unit the affiliate
     /// activity report counts.
     pub count: i64,

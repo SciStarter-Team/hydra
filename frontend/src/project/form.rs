@@ -36,7 +36,7 @@ use self::{
     values::{FormValues, Investigator, List, Reference, Resource, Text, TextKind},
 };
 use crate::{
-    add::{AddQuery, TagInput, published_on_arrival, session_exchange},
+    add::{AddQuery, TagInput, published_on_arrival, same_name::SameNameHolder, session_exchange},
     api::fields::{Fixed, FixedAnswers, Listing},
     audience::form::{AudienceAnswers, AudienceChoices},
     choice::{CheckboxOption, ChoiceCheckboxes, ChoiceLists, ChoiceValue},
@@ -179,6 +179,8 @@ pub struct FormShell {
     /// Each list's checkboxes.
     lists: BTreeMap<List, ChoiceCheckboxes>,
     tags: TagInput,
+    /// What's already listed under the project's name, under its field.
+    same_name: SameNameHolder,
     image: ImageField,
     region: RegionEditor,
     /// The lists who the project is for is chosen from, and who it was
@@ -189,6 +191,10 @@ pub struct FormShell {
     just_saved: bool,
     /// Whether the form is a draft brought back, unsubmitted ([`add_draft`]).
     restored: bool,
+    /// Whose draft a new project's form keeps, kept in the browser until it's
+    /// submitted (js/detail-form.js): the account adding it. An edit keeps
+    /// none.
+    draft_owner: Option<Ulid>,
     /// The offer to rewrite the description.
     rewrite: RewriteOffer,
     /// Where the form posts.
@@ -282,6 +288,12 @@ impl FormShell {
             ),
             None => (None, ADD_PATH.to_string()),
         };
+        let same_name = SameNameHolder::of(
+            Described::Project,
+            &values.name,
+            editing.as_ref().map(|editing| editing.project_id),
+        )
+        .await?;
 
         Ok(FormShell {
             editing,
@@ -291,12 +303,17 @@ impl FormShell {
             publishes,
             lists,
             tags,
+            same_name,
             image,
             region,
             audience: AudienceChoices::load().await?,
             saved_audience: original.saved().map(|saved| saved.values.audience.clone()),
             just_saved: false,
             restored: false,
+            draft_owner: match original {
+                Original::New => user.map(|user| user.user_id),
+                Original::Saved(_) => None,
+            },
             rewrite: RewriteOffer::new(Described::Project, DESCRIPTION_ID),
             action,
         })

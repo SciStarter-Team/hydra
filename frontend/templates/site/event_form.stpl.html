@@ -4,6 +4,7 @@
 <% use crate::component::detail_page::PublishStatus; %>
 <% use crate::rewrite::Described; %>
 <% use crate::add::related::{Finds, RelatedList, RelatedPicker}; %>
+<% use crate::add::same_name::SameNameHolder; %>
 <% let errors = &self.errors; %>
 <% let online = self.values.location_mode == "online"; %>
 <% let check_path = self.check_path(); %>
@@ -46,7 +47,7 @@
       and the warning about leaving unsaved would all be the blank form's. %>
   <form method="post" action="<%= &self.action %>" class="add-form" novalidate autocomplete="off"
         hx-post="<%= &self.action %>" hx-target="#event-form-shell" hx-swap="outerHTML" hx-disable="find .add-form-submit"
-        data-detail-form data-event-form data-check="<%= &check_path %>"<% if self.editing.is_some() { %> data-editing<% } %>>
+        data-detail-form data-event-form data-check="<%= &check_path %>"<% if let Some(owner) = &self.draft_owner { %> data-draft-owner="<%= owner|disp %>"<% } %><% if self.editing.is_some() { %> data-editing<% } %>>
     <% if self.editing.is_none() { %>
     <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &self.values.exchange %>">
     <% } %>
@@ -79,7 +80,10 @@
     <%# The event's name comes first, on its own, and then when and where
         it is, before what it's about. %>
     <div class="add-area add-area-name">
-      <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint(crate::add::words::name_hint(Described::Event)).required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
+      <div class="field-group">
+        <%+ FloatingField::new(FieldKind::Text, "name", "Event name", self.values.name.as_str()).id("event-name").hint(crate::add::words::name_hint(Described::Event)).described_by(SameNameHolder::id(Described::Event)).required().limit(crate::component::detail_page::name::NAME_LIMIT).errors(errors) %>
+        <%+ self.same_name %>
+      </div>
     </div>
 
     <section class="add-section" aria-labelledby="add-section-when">
@@ -105,6 +109,22 @@
       </div>
 
       <%+ self.location %>
+    </section>
+
+    <%# How people find out more and sign up, with when and where it is:
+        for a virtual event, a link is the way in. The event's webpage, then
+        whether people register, and where. Both links are always asked,
+        since a ticket link may serve an event nobody registers for. %>
+    <section class="add-section" aria-labelledby="add-section-links">
+      <h2 id="add-section-links" class="add-section-title"><%+ LineIcon::Clipboard.with_class("add-section-icon") %><span>Event links &amp; registration</span></h2>
+
+      <div class="field-group">
+        <%+ FloatingField::new(FieldKind::Url, "url", crate::add::words::webpage_label(Described::Event), self.values.url.as_str()).hint("https://…").required_when("webpage").described_by("add-url-help").errors(errors) %>
+        <p id="add-url-help" class="field-help"><%= crate::add::words::webpage_help(Described::Event) %><span data-online-only <% if !online { %>hidden<% } %>> A virtual event needs this, or a registration link, so people can find out how to join.</span></p>
+      </div>
+
+      <%+ crate::component::event_answers::RegistrationFields { registration: self.values.registration, ticket_url: &self.values.ticket_url, errors } %>
+
     </section>
 
     <section class="add-section" aria-labelledby="add-section-about">
@@ -135,22 +155,6 @@
       <%+ crate::audience::form::AudienceQuestion::of(Described::Event, &self.values.audience, self.saved_audience.as_ref(), &self.audience, errors) %>
     </section>
 
-    <%# The event's webpage, and where people register or get tickets, then
-        whether they must register. Both links are always asked, since a
-        ticket link may serve an event nobody registers for. %>
-    <section class="add-section" aria-labelledby="add-section-links">
-      <h2 id="add-section-links" class="add-section-title"><%+ LineIcon::Clipboard.with_class("add-section-icon") %><span>Event links &amp; registration</span></h2>
-
-      <div class="field-group">
-        <%+ FloatingField::new(FieldKind::Url, "url", crate::add::words::webpage_label(Described::Event), self.values.url.as_str()).hint("https://…").required_when("webpage").described_by("add-url-help").errors(errors) %>
-        <p id="add-url-help" class="field-help"><%= crate::add::words::webpage_help(Described::Event) %><span data-online-only <% if !online { %>hidden<% } %>> A virtual event needs this, or a registration link, so people can find out how to join.</span></p>
-      </div>
-
-      <%+ crate::component::event_answers::RegistrationFields { registration: self.values.registration, ticket_url: &self.values.ticket_url, errors } %>
-
-      <%+ crate::social_accounts::SocialAccounts::of(crate::social_accounts::Of::Event, self.values.accounts(), errors) %>
-    </section>
-
     <%# Admission is independent of registration: a free event may require
         registration, and a paid one may not. The heading asks the
         question, as "Who can participate?" does. %>
@@ -162,7 +166,8 @@
 
     <%# Whether it's virtual, and the kind of venue, are asked with the
         location, and the ages with who can participate; the rest of what
-        it picks is here, with the tags that help people find it. %>
+        it picks is here, with the tags that help people find it, and then
+        the accounts sharing it mentions. %>
     <section class="add-section" aria-labelledby="add-section-discover">
       <h2 id="add-section-discover" class="add-section-title"><%+ LineIcon::Search.with_class("add-section-icon") %><span>Help people discover your event</span></h2>
 
@@ -171,6 +176,7 @@
       <% } %>
 
       <%+ self.tags %>
+      <%+ crate::social_accounts::SocialAccounts::of(crate::social_accounts::Of::Event, self.values.accounts(), errors) %>
     </section>
 
     <%# What else on SciStarter the event belongs with: the projects people
@@ -181,7 +187,7 @@
     <section class="add-section" aria-labelledby="add-section-related">
       <h2 id="add-section-related" class="add-section-title"><%+ LineIcon::Link.with_class("add-section-icon") %><span>Related projects and events</span></h2>
       <div class="add-stack">
-        <%+ RelatedPicker { list: RelatedList::Projects, finds: Finds::Projects, label: "Projects people take part through", help: "The SciStarter projects people use at your event, such as the one they send their observations to. Your event's page links to them.", picked: self.values.projects.iter().collect(), not: &not, errors } %>
+        <%+ RelatedPicker { list: RelatedList::Projects, finds: Finds::Projects, label: "Related projects", help: "Help attendees get involved in citizen science by linking projects related to your event.", picked: self.values.projects.iter().collect(), not: &not, errors } %>
         <%+ RelatedPicker { list: RelatedList::PartOf, finds: Finds::Events, label: "Part of a larger event", help: "If your event belongs to a campaign, series or festival on SciStarter, pick it. Your event's page links to it, and its page lists yours.", picked: self.values.part_of.iter().collect(), not: &not, errors } %>
       </div>
     </section>

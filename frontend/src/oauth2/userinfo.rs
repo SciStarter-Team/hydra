@@ -19,7 +19,7 @@ struct UserinfoErrorResponse {
 #[handler]
 pub async fn userinfo_endpoint(headers: &HeaderMap) -> Result<Response, Error> {
     // Extract bearer token from Authorization header
-    let token = match extract_bearer_token(headers) {
+    let token = match super::bearer::presented(headers) {
         Some(t) => t,
         None => {
             return Ok(error_response(
@@ -41,6 +41,15 @@ pub async fn userinfo_endpoint(headers: &HeaderMap) -> Result<Response, Error> {
             ));
         }
     };
+
+    // A token issued for a protected resource is good only there.
+    if access_token.resource.is_some() {
+        return Ok(error_response(
+            "invalid_token",
+            "This access token is for another resource",
+            poem::http::StatusCode::UNAUTHORIZED,
+        ));
+    }
 
     // Check if token has expired
     if access_token.is_expired() {
@@ -100,19 +109,6 @@ pub async fn userinfo_endpoint(headers: &HeaderMap) -> Result<Response, Error> {
     }
 
     Ok(poem::web::Json(response_json).into_response())
-}
-
-fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|auth| {
-            if auth.starts_with("Bearer ") {
-                Some(&auth[7..])
-            } else {
-                None
-            }
-        })
 }
 
 fn error_response(error: &str, description: &str, status: poem::http::StatusCode) -> Response {

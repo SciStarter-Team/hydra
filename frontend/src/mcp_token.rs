@@ -24,7 +24,7 @@ impl McpToken {
     /// Create a new token with a freshly generated secret.
     pub fn new(name: impl Into<String>) -> McpToken {
         McpToken {
-            token: generate_token(),
+            token: crate::oauth2::types::random_token(),
             name: name.into(),
             created: TimeString::now(),
         }
@@ -61,19 +61,6 @@ impl McpToken {
             })
             .collect()
     }
-}
-
-/// Generate a random 256-bit token, encoded as URL-safe base64. This
-/// mirrors the OAuth2 access token generation in
-/// [`crate::oauth2::types`].
-fn generate_token() -> String {
-    use base64::engine::Engine;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use rand::Rng;
-
-    let mut rng = rand::thread_rng();
-    let bytes: Vec<u8> = (0..32).map(|_| rng.r#gen::<u8>()).collect();
-    URL_SAFE_NO_PAD.encode(&bytes)
 }
 
 impl LoadStorePeered for McpToken {

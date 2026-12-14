@@ -149,7 +149,7 @@ async fn mirror(pool: &SqlitePool, rosters: &[OrreryRoster]) -> Result<(), Error
 pub async fn load_roster(req: &Request) -> Result<(), Error> {
     let roster: SsaRosterLoad = decode_structured_message(req.message.clone())?;
 
-    if CopyKeeper::NOW.orrery_keeps_copies() {
+    if CopyKeeper::now().orrery_keeps_copies() {
         return Err(anyhow!(
             "Rosters are loaded in orrery until hydra keeps the roster"
         ));
@@ -236,7 +236,10 @@ async fn read_rosters(pool: &SqlitePool) -> Result<Vec<SsaRoster>, Error> {
 
 /// One account matching a roster address, with the evidence it is dated by.
 struct AccountRow {
+    user_id: String,
     address: String,
+    /// Every address the account holds, a JSON array.
+    addresses: String,
     joined: String,
     hour1_completed_at: Option<String>,
     foundations_badge: Option<String>,
@@ -265,7 +268,12 @@ async fn read_accounts(pool: &SqlitePool) -> Result<Vec<SsaAccount>, Error> {
                FROM "held" h
                JOIN "roster" r ON lower(trim(h."email")) = r."address"
            )
-           SELECT m."address" AS "address!",
+           SELECT m."user_id" AS "user_id!",
+                  m."address" AS "address!",
+                  (SELECT json_group_array(a."email") FROM
+                     (SELECT h."email" FROM "held" h
+                       WHERE h."user_id" = m."user_id" ORDER BY h."email") a)
+                      AS "addresses!: String",
                   u."date_joined" AS "joined!",
                   (SELECT f."hour1_completed_at" FROM "foundations_progress" f
                     WHERE f."user_id" = m."user_id") AS "hour1_completed_at?: String",
@@ -285,20 +293,23 @@ async fn read_accounts(pool: &SqlitePool) -> Result<Vec<SsaAccount>, Error> {
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|row| SsaAccount {
-            foundations_training: row
-                .hour1_completed_at
-                .as_deref()
-                .map(|hour1| completion(hour1, row.foundations_badge.as_deref()).to_string()),
-            address: row.address,
-            joined: row.joined,
-            foundations_badge: row.foundations_badge,
-            champion_certificate: row.champion_certificate,
-            ambassador: row.ambassador,
+    rows.into_iter()
+        .map(|row| {
+            Ok(SsaAccount {
+                user_id: row.user_id.parse()?,
+                foundations_training: row
+                    .hour1_completed_at
+                    .as_deref()
+                    .map(|hour1| completion(hour1, row.foundations_badge.as_deref()).to_string()),
+                address: row.address,
+                addresses: serde_json::from_str(&row.addresses)?,
+                joined: row.joined,
+                foundations_badge: row.foundations_badge,
+                champion_certificate: row.champion_certificate,
+                ambassador: row.ambassador,
+            })
         })
-        .collect())
+        .collect()
 }
 
 async fn read_history(pool: &SqlitePool) -> Result<SsaHistoryResponse, Error> {
@@ -607,7 +618,9 @@ mod tests {
             response.accounts
                 == [
                     SsaAccount {
+                        user_id: ADA.parse().unwrap(),
                         address: "ada@example.invalid".to_string(),
+                        addresses: strings(&["Ada@Example.Invalid", "ada.primary@example.invalid"]),
                         joined: "2025-01-02T03:04:05Z".to_string(),
                         foundations_training: Some("2026-01-05T00:00:00Z".to_string()),
                         foundations_badge: Some("2026-01-05T00:00:00Z".to_string()),
@@ -615,7 +628,9 @@ mod tests {
                         ambassador: Some("2026-02-03 10:00:00.5+00".to_string()),
                     },
                     SsaAccount {
+                        user_id: BEA.parse().unwrap(),
                         address: "bea@example.invalid".to_string(),
+                        addresses: strings(&["Bea@example.invalid", "bea.other@example.invalid"]),
                         joined: "2025-03-04T05:06:07Z".to_string(),
                         foundations_training: None,
                         foundations_badge: Some("2026-02-01T00:00:00Z".to_string()),
@@ -623,7 +638,9 @@ mod tests {
                         ambassador: None,
                     },
                     SsaAccount {
+                        user_id: CY.parse().unwrap(),
                         address: "bea@example.invalid".to_string(),
+                        addresses: strings(&["bea@example.invalid", "cy@example.invalid"]),
                         joined: "2025-05-06T07:08:09Z".to_string(),
                         ..SsaAccount::default()
                     },
@@ -632,7 +649,7 @@ mod tests {
 
         // The report sees Bea on the first roster and not on the second.
         use common::ssa_progress::report::Milestone;
-        let history = response.history().unwrap();
+        let history = response.history(&Default::default(), &[]).unwrap();
         let day = |text| Day::parse(text).unwrap();
         check!(
             history

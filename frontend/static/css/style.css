@@ -4,8 +4,14 @@
   specific ours are. Nothing here may be left unlayered: unlayered author rules
   beat every layer, which would defeat the isolation. See
   `templates/site/wordpress.stpl.html` for the `wordpress` layer's use.
+
+  Web Awesome's stylesheets are imported into the `webawesome` layer
+  (templates/site/head.stpl.html), first in the order, so that the site's own
+  rules beat its theme's. Its layers (`wa-theme`, `wa-utilities`, ...) become
+  sub-layers there. Linked plainly, they would be declared after these and
+  beat all of them: the theme would set the body font and color.
 */
-@layer hydra, wordpress;
+@layer webawesome, hydra, page, conditions, wordpress;
 
 @import "tailwindcss" layer(hydra);
 
@@ -13,9 +19,11 @@
    cannot be nested, so this one stays outside the layer. */
 @import "./theme.css";
 
-/* `@custom-variant` registers a build-time variant and cannot be nested inside
-   a layer, so variants declared by layered stylesheets are hoisted here. */
-@custom-variant project-completed (&:is(:where(.ss-project-card.completed) *, .ss-project-card.completed));
+/* The site's own variants and utilities. They register build-time
+   definitions, which cannot be nested inside a layer, so they are imported
+   unlayered. A page an editor's assistant writes is built with them too
+   (crate::editor::style), which is why they are a file of their own. */
+@import "./vocabulary.css";
 
 /* Classes generated dynamically (e.g., by rich text editor) */
 @source "./safelist.txt";
@@ -102,10 +110,3 @@
 /* After main.css, so that its type sizes give way on the badge pages. */
 @import "./pages/badge.css" layer(hydra);
 
-
-@custom-variant dark (&:is(.dark *));
-
-@utility ghost {
-    opacity: 0.5;
-    pointer-events: none;
-}

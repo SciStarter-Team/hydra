@@ -27,22 +27,7 @@ pub async fn guarded_get(url: &str) -> Result<reqwest::Response, Error> {
     let mut current = Url::parse(url)?;
 
     for _ in 0..=MAX_REDIRECTS {
-        let host = current
-            .host_str()
-            .ok_or_else(|| anyhow!("URL has no host"))?
-            .to_string();
-        let addr = validated_addr(&current).await?;
-
-        // Disable reqwest's own redirect following so we can validate each hop,
-        // and pin the resolved host to the address we just checked so the
-        // connection cannot be redirected to a different IP by a racing DNS
-        // response.
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .resolve(&host, addr)
-            .build()?;
-
-        let response = client.get(current.clone()).send().await?;
+        let response = hop(&current).await?;
 
         if response.status().is_redirection() {
             let location = response
@@ -60,6 +45,39 @@ pub async fn guarded_get(url: &str) -> Result<reqwest::Response, Error> {
     }
 
     bail!("too many redirects")
+}
+
+/// Fetch `url` with the same protections as [`guarded_get`], but follow no
+/// redirect: one is refused, for a document that must be served from the URL
+/// it is named by.
+pub async fn guarded_get_unredirected(url: &str) -> Result<reqwest::Response, Error> {
+    let response = hop(&Url::parse(url)?).await?;
+
+    if response.status().is_redirection() {
+        bail!("{url} redirects elsewhere");
+    }
+
+    Ok(response)
+}
+
+/// One request to `url`, through an address checked to be public.
+async fn hop(url: &Url) -> Result<reqwest::Response, Error> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow!("URL has no host"))?
+        .to_string();
+    let addr = validated_addr(url).await?;
+
+    // Disable reqwest's own redirect following so we can validate each hop,
+    // and pin the resolved host to the address we just checked so the
+    // connection cannot be redirected to a different IP by a racing DNS
+    // response.
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve(&host, addr)
+        .build()?;
+
+    Ok(client.get(url.clone()).send().await?)
 }
 
 /// Resolve the URL's host and return a single validated, publicly-routable
