@@ -18,15 +18,10 @@
     max-width: 40rem;
     margin-inline: auto;
 }
-/* Left-aligned, as the event and project pages' titles and the finders' are.
-   An H1 in Barlow Bold, as every H1 is (elements/typography.css), set at
-   the smallest size Barlow is used at. */
+/* Left-aligned, as the event and project pages' titles and the finders'
+   are: the page's H1, set as every H1 is (elements/typography.css). */
 .add-form-title {
     @apply mb-6;
-    color: #23284e;
-    font-size: var(--text-xl);
-    font-weight: 700;
-    line-height: 1.1;
 }
 /* Editing, the way back to the finder and on to the page, on one line at
    either end, as the page has them. */
@@ -36,7 +31,7 @@
     justify-content: space-between;
     gap: 8px 24px;
     margin-bottom: 16px;
-    font-size: 16px;
+    font-size: var(--text-sm);
 }
 .add-form-crumbs a {
     @apply text-primary-action no-underline hover:underline active:underline;
@@ -215,7 +210,7 @@ form .tag-pill {
     border-radius: 0.25rem;
     color: var(--color-white);
     font-size: var(--text-sm);
-    line-height: var(--text-sm-line-height);
+    line-height: var(--text-sm--line-height);
     font-weight: 500;
 }
 form .tag-pill-remove {
@@ -391,12 +386,6 @@ form .add-form-submit {
     line-height: 1;
     transition: 0.35s ease;
 }
-/* A text field's hint, at the size orrery's pages give every text box's
-   (chrome.css there). */
-form.add-form input[type="text"]::placeholder {
-    font-size: 14px;
-}
-
 /* What's said beside the submit button is centred on it at every width;
    the button itself is centred under the column once there's room around
    it. */
@@ -448,7 +437,7 @@ form .pill-field .pill-label {
 /* A field's hint ("https://") shows whenever the field is empty: its label
    is in the border, so nothing else sits where the value goes. */
 form .pill-body > :is(input, textarea)::placeholder {
-    color: var(--color-neutral-mid);
+    color: var(--color-hint);
     opacity: 1;
 }
 /* The select covers the field's whole height, the padding around it
@@ -476,23 +465,27 @@ form .pill-field-multiline .pill-body {
     @apply justify-start pt-4;
 }
 
-/* A field's character count, at the right inside its box; red past the
-   limit. */
-/* How many characters a limited field has left, under its box, once it
-   nears its limit (js/detail-form.js): gray, amber in its last few, red
-   for a value saved over a limit set since. */
+/* A field's character count ("12/80"), at the right inside its box
+   (js/detail-form.js), as orrery's: gray, amber in its last few
+   characters, red at the limit, and bold red for a value saved over a
+   limit set since. In a box of several lines, it's level with the first. */
 form .pill-counter {
-    margin: 4px 0 0;
+    flex-shrink: 0;
     color: var(--color-neutral-mid);
     font-size: var(--text-sm);
-    line-height: var(--text-sm-line-height);
+    line-height: var(--text-sm--line-height);
     font-variant-numeric: tabular-nums;
 }
-form .pill-counter:is([data-stage="caution"], [data-stage="reached"]) {
+form .pill-field-multiline .pill-counter {
+    padding-top: calc(var(--spacing) * 4);
+}
+form .pill-counter[data-stage="caution"] {
     color: var(--color-caution);
 }
-form .pill-counter[data-stage="over"] {
+form .pill-counter:is([data-stage="reached"], [data-stage="over"]) {
     color: var(--color-alert);
+}
+form .pill-counter[data-stage="over"] {
     font-weight: 600;
 }
 /* What a paste too long for its field lost: plain to see, but no alarm.
@@ -507,8 +500,8 @@ form .pill-cut {
     border-radius: 4px;
     background: #fff6dc;
     color: var(--color-neutral-dark);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm-line-height);
+    font-size: var(--text-base);
+    line-height: 1.5;
 }
 
 /* Required fields: the asterisk is for the eye; `required` says it to
@@ -561,7 +554,7 @@ form .field-problems:empty {
     display: none;
 }
 form .field-problem {
-    @apply m-0 text-sm font-semibold text-alert;
+    @apply m-0 text-base font-semibold text-alert;
 }
 /* Each field of a pair its own height: a problem told under one doesn't
    stretch its neighbour. */
@@ -573,7 +566,7 @@ form :is(.field-pair, .when-row) {
    (`SubmitProblem`): a problem, at the size of the form's own text. */
 form .submit-problem {
     margin: 0;
-    font-size: 1rem;
+    font-size: var(--text-base);
     line-height: 1.5rem;
 }
 form .submit-problem:focus {
@@ -588,7 +581,7 @@ form .pill-field textarea {
     padding: 0;
     width: 100%;
     background: transparent;
-    font-size: 1rem;
+    font-size: var(--text-base);
     line-height: 1.5rem;
 }
 form .pill-field input:focus,
@@ -606,7 +599,7 @@ form .pill-field-multiline textarea {
 
 /* Help and notices under a field. */
 form .field-help {
-    @apply text-sm text-neutral-mid mt-2 mb-0;
+    @apply text-base text-neutral-mid mt-2 mb-0;
 }
 
 /* Dates and times size their fields by the room they have, not the
@@ -727,7 +720,7 @@ form .tz-pill .pill-label {
 }
 form .tz-pill .tz-short {
     @apply block whitespace-nowrap;
-    font-size: 1rem;
+    font-size: var(--text-base);
     line-height: 1.5rem;
 }
 form .tz-pill:not(.tz-enhanced) .tz-short {
@@ -832,15 +825,14 @@ form section.add-section {
    marks the same facts with where it has one (`LineIcon`), drawn in the
    heading's own colour. The heading's first line is on the box's border; any
    more are in the box, clear of the icon, with what's under them moved down
-   to suit. In Inter rather than an H2's Barlow, which is only for headings
-   at full size (the design guide's Text page). */
+   to suit. It's an H2, set as every H2 is, but for its line's height,
+   which the border's geometry is worked out from. */
 form section.add-section > .add-section-title {
-    @apply self-start px-2 bg-white text-neutral-dark font-sans font-bold;
+    @apply self-start px-2 bg-white;
     margin: calc(-0.875rem - var(--form-apart)) 0 calc(var(--form-apart) - var(--form-near) - 0.875rem) calc(var(--spacing) * -2);
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    font-size: 1.375rem;
     line-height: 1.75rem;
 }
 
@@ -855,7 +847,7 @@ form section.add-section > .add-section-title > .add-section-icon {
    map, the larger event's search). */
 form .field-label {
     @apply block font-semibold;
-    font-size: 1rem;
+    font-size: var(--text-base);
     line-height: 1.5rem;
 }
 /* The cover image's is in the image's border. */
@@ -939,7 +931,7 @@ form .radio-option:has(.radio-option-note) input {
     margin-top: 0.125rem;
 }
 form .radio-option-note {
-    @apply block text-sm;
+    @apply block text-base;
     color: var(--color-neutral-mid);
     line-height: 1.4;
 }
@@ -1055,11 +1047,8 @@ form .add-area-actions:has(.submit-problem[data-many]) .left-to-do {
 form .add-form-cancel {
     @apply self-center text-sm text-neutral-mid underline;
 }
-/* The buttons that submit and cancel a finger's height on a phone; with a
-   mouse, their own. */
-form .add-form-submit {
-    min-height: 44px;
-}
+/* The cancel link a finger's height on a phone; with a mouse, its own. (The
+   submit button is a .btn, 44px tall at every width.) */
 form .add-form-cancel {
     display: flex;
     align-items: center;
@@ -1067,9 +1056,6 @@ form .add-form-cancel {
     min-height: 44px;
 }
 @media (min-width: 768px) {
-    form .add-form-submit {
-        min-height: auto;
-    }
     form .add-form-cancel {
         display: block;
         min-height: auto;
@@ -1078,7 +1064,7 @@ form .add-form-cancel {
 
 /* The offer to rewrite a description, under its help. */
 form .rewrite-offer:not([hidden]) {
-    @apply flex flex-wrap items-center gap-x-4 gap-y-1 text-sm;
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 text-base;
 }
 form .rewrite-action {
     @apply inline-flex items-center gap-1.5 p-0 border-0 bg-transparent text-primary-action underline cursor-pointer;
@@ -1240,7 +1226,7 @@ form .option-card-title {
     @apply font-semibold;
 }
 form .option-card-description {
-    @apply text-sm text-neutral-mid;
+    @apply text-base text-neutral-mid;
 }
 /* A search's options (js/combobox.js), hidden while it has found none. */
 [data-combobox-options]:not(:has([role="option"])) {
@@ -1375,9 +1361,9 @@ form .audience-ages > .choice-group {
     display: none !important;
 }
 
-/* A section's parts, under their own headings, on either form. */
+/* A section's parts, under their own headings (H3s, set as every H3 is),
+   on either form. */
 :is(#project-form, #event-form-shell) .add-subsection-title {
-    @apply text-lg font-semibold;
     margin: calc(var(--form-apart) - var(--form-near)) 0 0;
 }
 /* Words about a subsection as a whole are as close to its heading as help
@@ -1473,7 +1459,7 @@ form .audience-ages > .choice-group {
     display: none;
 }
 :is(#project-form, #event-form-shell) .name-note {
-    @apply m-0 px-4 py-3 text-sm bg-primary-light text-neutral-dark;
+    @apply m-0 px-4 py-3 text-base bg-primary-light text-neutral-dark;
     border-radius: 4px;
 }
 :is(#project-form, #event-form-shell) .name-note a {

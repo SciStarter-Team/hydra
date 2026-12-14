@@ -1,7 +1,7 @@
 <div id="topic-<%= self.topic.topic_id|disp %>" class="ss-forum-topic-expanded bg-white border border-linework rounded-lg my-3">
   <div class="px-4 py-3 border-b border-linework flex items-center justify-between">
     <button type="button"
-            class="text-sm text-primary hover:text-primary-dark hover:underline flex items-center gap-1"
+            class="text-sm text-primary-action hover:text-primary-action-dark hover:underline flex items-center gap-1"
             hx-get="/-forum/topic/<%= self.topic.topic_id|disp %>/card"
             hx-target="#topic-card-<%= self.topic.topic_id|disp %>"
             hx-swap="innerHTML">
@@ -12,7 +12,7 @@
         <span class="text-xs text-primary-dark font-semibold uppercase tracking-wide">Pinned</span>
       <% } %>
       <% if self.topic.is_locked { %>
-        <span class="text-xs text-primary font-semibold uppercase tracking-wide">Locked</span>
+        <span class="text-xs text-primary-dark font-semibold uppercase tracking-wide">Locked</span>
       <% } %>
     </div>
   </div>
@@ -20,7 +20,7 @@
   <article class="px-4 py-4">
     <h3 class="text-xl font-bold text-primary-dark mb-2"><%= self.topic.title %></h3>
 
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-primary mb-3">
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-mid mb-3">
       <% if self.topic.author_is_public { %>
         <a href="/-forum/user/<%= self.topic.author_id|disp %>/profile" class="font-medium text-primary-dark hover:underline"><%= self.topic.author_handle %></a>
       <% } else { %>
@@ -45,14 +45,14 @@
     <% if !self.topic.tags.is_empty() { %>
       <div class="flex flex-wrap gap-1 mb-3">
         <% for tag in &self.topic.tags { %>
-          <span class="px-2 py-0.5 bg-gray-100 text-primary text-xs rounded-full">
+          <span class="px-2 py-0.5 bg-gray-100 text-neutral-dark text-xs rounded-full">
             #<%= if tag.len() > 15 { format!("{}…", &tag[..12]) } else { tag.clone() } %>
           </span>
         <% } %>
       </div>
     <% } %>
 
-    <div class="text-primary leading-relaxed space-y-2">
+    <div class="leading-relaxed space-y-2">
       <% for para in self.topic.paragraphs() { %>
         <p><%= para %></p>
       <% } %>
@@ -78,7 +78,7 @@
     </h4>
 
     <% if self.threaded_posts.is_empty() { %>
-      <p class="text-sm text-primary italic">No replies yet. Be the first to respond.</p>
+      <p class="text-sm text-neutral-mid italic">No replies yet. Be the first to respond.</p>
     <% } else { %>
       <div class="space-y-3">
         <% for thread in &self.threaded_posts { %>
@@ -98,16 +98,16 @@
           <button hx-get="/-forum/topic/<%= self.topic.topic_id|disp %>/page?page=<%= self.page - 1 %>&per_page=<%= self.per_page %>"
                   hx-target="#topic-<%= self.topic.topic_id|disp %>"
                   hx-swap="outerHTML"
-                  class="px-3 py-1 border border-linework rounded-md text-primary hover:bg-gray-50">
+                  class="px-3 py-1 border border-linework rounded-md text-primary-action hover:bg-gray-50">
             ← Newer
           </button>
         <% } %>
-        <span class="text-primary">Page <%= self.page + 1 %></span>
+        <span>Page <%= self.page + 1 %></span>
         <% if self.has_next_page { %>
           <button hx-get="/-forum/topic/<%= self.topic.topic_id|disp %>/page?page=<%= self.page + 1 %>&per_page=<%= self.per_page %>"
                   hx-target="#topic-<%= self.topic.topic_id|disp %>"
                   hx-swap="outerHTML"
-                  class="px-3 py-1 border border-linework rounded-md text-primary hover:bg-gray-50">
+                  class="px-3 py-1 border border-linework rounded-md text-primary-action hover:bg-gray-50">
             Older →
           </button>
         <% } %>
@@ -132,13 +132,13 @@
         </div>
       </form>
     <% } else if self.topic.is_locked { %>
-      <p class="mt-4 text-sm text-primary italic text-center">This topic is locked and no longer accepts new replies.</p>
+      <p class="mt-4 text-sm text-neutral-mid italic text-center">This topic is locked and no longer accepts new replies.</p>
     <% } else if self.user_info.is_none() { %>
-      <p class="mt-4 text-sm text-primary text-center">
+      <p class="mt-4 text-sm text-neutral-mid text-center">
         <a href="/login" class="text-primary-dark font-medium hover:underline">Log in</a> to reply.
       </p>
     <% } else if let Some(community_slug) = &self.community_slug { %>
-      <p class="mt-4 text-sm text-primary text-center">
+      <p class="mt-4 text-sm text-neutral-mid text-center">
         <a href="/communities/<%= community_slug %>" class="text-primary-dark font-medium hover:underline">Join this community</a> to reply.
       </p>
     <% } %>

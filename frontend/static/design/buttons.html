@@ -337,8 +337,9 @@
             <li><strong>Disabled</strong>: background <span data-measure="spec-state-disabled"
                 data-prop="backgroundColor"></span>, text color <span data-measure="spec-state-disabled"
                 data-prop="color"></span>, whatever the button’s kind, and nothing happens on hover. Prefer leaving
-              a control out to disabling it. Disable one only where the reason is plain to see beside it, such as a
-              form that isn’t filled in yet.</li>
+              a control out to disabling it. Disable one only where the reason is plain to see beside it. A form’s
+              submit button is never disabled: it turns gray and stays pressable (see <a
+                href="forms.html#submit">Forms</a>).</li>
             <li><strong>Selected</strong>, in a list of suggestions (the place search on the add forms): background
               <span data-measure="spec-state-option-selected" data-prop="backgroundColor"></span> and a bar of <span
                 data-measure="spec-state-option-selected" data-prop="insetEdge"></span> along its left edge. The bar
@@ -399,7 +400,8 @@
           <h2>Where buttons go</h2>
           <ul class="bullets">
             <li>Put a button just below the content it acts on, lined up with that content’s left edge. Don’t center
-              buttons under left-aligned text.</li>
+              buttons under left-aligned text. A form’s submit button is the one exception: it is centered under the
+              form (see <a href="forms.html#submit">Forms</a>).</li>
             <li>Two or more buttons in a row: the main action first (leftmost), lesser ones after it, with a gap of
               <span data-space="2"></span> between them.</li>
             <li>In a narrow column or panel, like the side panel on an event page, or on any phone, the main button may

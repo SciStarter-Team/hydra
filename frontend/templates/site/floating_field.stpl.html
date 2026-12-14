@@ -6,7 +6,7 @@
 <% let cut_id = self.cut_id(); %>
 <%# The hint shows whenever the field is empty; see
     components/add-form.css. A field that tells its own problems holds them
-    under its box, and a field with a limit its countdown. %>
+    under its box, and a field with a limit its count in it. %>
 <% let told = self.told.clone(); %>
 <% let slot = told.is_some() || self.limit.is_some(); %>
 <% if slot { %><div class="pill-slot"<% if told.is_some() { %> data-problem-holder<% } %>><% } %>
@@ -24,14 +24,17 @@
       <textarea name="<%= self.name %>" rows="<%= rows %>"<% if let Some(hint) = self.hint { %> placeholder="<%= hint %>"<% } %><% if let Some(id) = &id { %> id="<%= id %>"<% } %><% if self.required { %> required<% } %><% if self.invalid() { %> aria-invalid="true"<% } %><% if !described_by.is_empty() { %> aria-describedby="<%= described_by %>"<% } %><% if let Some(limit) = self.limit { %> maxlength="<%= limit %>" data-limit="<%= limit %>"<% } %>><%= self.value %></textarea>
     <% } } %>
   </label>
+  <% if let Some(counter_id) = &counter_id { %>
+  <%# How many characters the field holds of the most `maxlength` lets it
+      ("12/80"), at the right in its box; the form's script
+      (`countCharacters`, js/detail-form.js) keeps it. It's read with the
+      field's other guidance when the field is focused. %>
+  <span id="<%= counter_id %>" class="pill-counter"></span>
+  <% } %>
 </div>
 <% if let (Some(counter_id), Some(cut_id)) = (&counter_id, &cut_id) { %>
-<%# How many characters are left, once the field nears its limit, which
-    `maxlength` holds it to; the form's script (`count`, js/detail-form.js)
-    says it. It's read with the field's other guidance when the field is
-    focused; the second, unseen, is said aloud only as the count reaches
-    each stage. %>
-<p id="<%= counter_id %>" class="pill-counter" hidden></p>
+<%# Said aloud only as the count reaches each stage, not at every
+    keystroke. %>
 <span id="<%= counter_id %>-said" class="sr-only" aria-live="polite"></span>
 <%# What a paste too long for the field lost (`tell_cut`): empty, and so
     unseen, until then. It's said aloud by the one above, politely: not an

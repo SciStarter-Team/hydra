@@ -100,9 +100,9 @@
     border-radius: 999px;
     background: var(--flower-ink);
     color: var(--color-white);
-    font-family: var(--font-header-lg);
-    font-size: 1.0625rem;
-    font-weight: 700;
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    font-weight: 600;
     box-shadow: 0 10px 30px -8px rgb(20 20 40 / 0.45);
     cursor: pointer;
     transition: transform 0.15s ease;
@@ -197,18 +197,16 @@
 }
 
 /* The site styles bare headings and paragraphs; the panel header sets its own. */
+/* The panel's H2, white on its Indigo header. */
 .flower-title h2 {
     margin: 0;
     color: var(--color-white);
-    font-family: var(--font-header-lg);
-    font-size: 1.25rem;
-    font-weight: 700;
-    line-height: 1.2;
 }
 
+/* What Flower is, which the name alone doesn't say: small text. */
 .flower-title p {
     margin: 0;
-    font-size: 0.8125rem;
+    font-size: var(--text-sm);
     color: rgb(255 255 255 / 0.75);
 }
 
@@ -328,7 +326,6 @@
 
     .flower-fab {
         padding: 0.3125rem 0.875rem 0.3125rem 0.3125rem;
-        font-size: 1rem;
     }
 
     .flower-dock .flower-avatar {

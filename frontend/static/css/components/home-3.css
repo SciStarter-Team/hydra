@@ -9,9 +9,13 @@
     position: relative;
 }
 
+/* The photo's height at each width, which the arrows are centred on. */
+#hero {
+    --hero-photo: 200px;
+}
 .hero-slider__image img {
     width: 100%;
-    height: 200px;
+    height: var(--hero-photo);
     object-fit: cover;
 }
 
@@ -34,8 +38,65 @@
 	z-index: 4;
     padding-bottom: 0.3rem;
 }
+/* Every slide is as tall as the tallest, and on a phone its line's band
+   fills what the picture leaves, so the bands are all the height of the
+   longest line and nothing below the hero moves as the slides change. Slick's stylesheet is outside the cascade layers, so it wins
+   over these unless they're important. */
+.hero-slideshow .slick-track {
+    display: flex !important;
+}
+.hero-slideshow .slick-slide {
+    height: auto !important;
+}
+.hero-slideshow .slick-slide > div,
+.hero-slide {
+    display: flex !important;
+    flex-direction: column;
+    height: 100%;
+}
+/* The page's headline, static and in the display role
+   (elements/typography.css), and under it the page's main actions: both
+   on the first screen at every width. */
+.hero-head {
+    padding: 1.5rem 1rem 1rem;
+}
+.hero-head h1 {
+    margin: 0 0 1rem;
+}
+@media (min-width: 768px) {
+    .hero-head {
+        padding: 2rem 2rem 1.5rem;
+    }
+}
+
+/* The arrows that move the slides: tap-sized, inside the photo. Slick's
+   theme is outside the cascade layers, so what overrides it is important. */
+.hero-slideshow .slick-prev,
+.hero-slideshow .slick-next {
+    top: calc(var(--hero-photo) / 2) !important;
+    z-index: 2;
+    width: 44px !important;
+    height: 44px !important;
+    border-radius: 50% !important;
+    background: rgb(255 255 255 / 0.9) !important;
+}
+.hero-slideshow .slick-prev {
+    left: 0.5rem !important;
+}
+.hero-slideshow .slick-next {
+    right: 0.5rem !important;
+}
+.hero-slideshow :is(.slick-prev-icon, .slick-next-icon) {
+    color: var(--color-primary-dark) !important;
+    opacity: 1 !important;
+}
+
+/* Each slide's line under the headline, in the intro role. */
 .hero-slider__message {
-    text-transform: uppercase;
+	flex: 1 0 auto;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
 	text-align: center;
 	position: relative;
 	color: #fff;
@@ -43,8 +104,9 @@
 }
 .hero-slider__answer {
     width: 100%;
-    display: block; 
-    letter-spacing: 0.05rem; 
+    display: block;
+    margin: 0;
+    color: inherit;
 }
 .hero-slider__answer span {
     display: block;
@@ -94,8 +156,8 @@
 
 
 @media (min-width:768px) {
-    .hero-slider__image img {
-        height: 300px;
+    #hero {
+        --hero-photo: 300px;
     }
     .hero-slider__cs-is {
         position: absolute;
@@ -155,8 +217,8 @@
 }
 
 @media (min-width:1024px) {
-    .hero-slider__image img {
-        height: 500px;
+    #hero {
+        --hero-photo: 500px;
     }
     .hero-slider__cs-is {
         top: 19.6rem;
@@ -164,7 +226,8 @@
     .hero-slider__message {
         /* bottom: -2.14rem; */
         bottom: 1rem;
-        @apply bg-accent1;
+        /* Coral Action: white text at the intro's size needs its 4.8:1. */
+        @apply bg-accent1-action;
         border-radius: 6px;
     }
     .animated-element {
@@ -178,33 +241,33 @@
         }
 }
 
+/* Slick moves slides with transitions it sets inline; with reduced motion
+   asked for, every slideshow changes slides without them. */
+@media (prefers-reduced-motion: reduce) {
+    .slick-track,
+    .slick-slide,
+    .animated-element {
+        transition: none !important;
+    }
+    .animated-element {
+        transform: none !important;
+    }
+}
+
 
 
 
 
 
 /* PROJECT FINDER */
+/* The join card: why to sign up, under the slides on a phone and over the
+   photo wider. */
 #hero #home-message {
     position: relative;
-    @apply bg-primary-light lg:bg-primary-dark mx-4 lg:mx-0 p-4 border-linework;
+    @apply bg-primary-light lg:bg-primary-dark mx-4 lg:mx-0 mb-4 lg:mb-0 p-4 border-linework;
     border-radius: 6px;
 }
 
-#hero #home-message h2 {
-    font-size: 1.125rem;
-    line-height: 1.33333;
-    @apply text-primary-light;
-    text-transform: uppercase;
-    position: absolute;
-    top: -0.6rem;
-    left: 1rem;
-    margin-bottom: 0;
-    letter-spacing: 0.05rem;
-}
-#hero #home-message h2 span {
-    display: inline-block;
-    vertical-align: middle;
-}
 #hero-bookmark {
     width: 38px;
     height: 78px;
@@ -219,7 +282,9 @@
     #hero #home-message {
         position: absolute;
         top: 8.6rem;
-        right: 1rem;
+        /* Clear of the next-slide arrow: its 0.5rem inset, its 44px, and
+           a gap. */
+        right: calc(0.5rem + 44px + 1rem);
         width: 33.33%;
         max-width: 380px;
         z-index: 9;
@@ -227,12 +292,6 @@
     }
 }
 
-@media (min-width:1150px) {
-    #hero #home-message {
-        right: 3rem;
-    }
-
-}
 
 .slick-slide {
     /* margin: 0 20px 0 0;        */

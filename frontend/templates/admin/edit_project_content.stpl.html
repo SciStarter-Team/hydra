@@ -28,7 +28,7 @@
 
     <!-- Basic Information Section (merged with required fields) -->
     <div class="mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
-      <h4 class="text-blue-800 mb-4 text-lg font-semibold">Basic Information</h4>
+      <h4 class="text-blue-800 mb-4 font-semibold">Basic Information</h4>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 
@@ -181,7 +181,7 @@
 
     <!-- SciStarter Section -->
     <div class="mb-6 bg-green-50 border border-green-300 rounded-lg p-4">
-      <h4 class="text-green-700 mb-4 text-lg font-semibold">SciStarter</h4>
+      <h4 class="text-green-700 mb-4 font-semibold">SciStarter</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="project-status" class="block text-sm font-medium text-gray-700">Status</label>
@@ -433,7 +433,7 @@
 
     <!-- Web Section -->
     <div class="mb-6 bg-purple-50 border border-purple-200 rounded-lg p-4">
-      <h4 class="text-purple-700 mb-4 text-lg font-semibold">Web</h4>
+      <h4 class="text-purple-700 mb-4 font-semibold">Web</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="project-url" class="block text-sm font-medium text-gray-700">Project URL</label>
@@ -596,7 +596,7 @@
 
     <!-- Contact Section -->
     <div class="mb-6 bg-teal-50 border border-teal-200 rounded-lg p-4">
-      <h4 class="text-teal-700 mb-4 text-lg font-semibold">Contact</h4>
+      <h4 class="text-teal-700 mb-4 font-semibold">Contact</h4>
       <div hx-get="/-admin/projects/<%= self.project.id %>/contacts/items"
            hx-trigger="load">
         Loading contacts...
@@ -605,7 +605,7 @@
 
     <!-- Project Section -->
     <div class="mb-6 bg-sky-50 border border-sky-300 rounded-lg p-4">
-      <h4 class="text-sky-700 mb-4 text-lg font-semibold">Project</h4>
+      <h4 class="text-sky-700 mb-4 font-semibold">Project</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="origin" class="block text-sm font-medium text-gray-700">Origin</label>
@@ -674,7 +674,7 @@
 
     <!-- Relations Section -->
     <div class="mb-6 bg-yellow-50 border border-yellow-300 rounded-lg p-4">
-      <h4 class="text-yellow-700 mb-4 text-lg font-semibold">Relations</h4>
+      <h4 class="text-yellow-700 mb-4 font-semibold">Relations</h4>
       <div class="grid grid-cols-1 gap-4">
         <div>
           <form hx-put="/-admin/projects/<%= self.project.id %>/field/part_of" hx-target="this" hx-swap="none">
@@ -706,7 +706,7 @@
 
     <!-- Joining Section -->
     <div class="mb-6 bg-indigo-50 border border-indigo-200 rounded-lg p-4">
-      <h4 class="text-indigo-700 mb-4 text-lg font-semibold">Joining</h4>
+      <h4 class="text-indigo-700 mb-4 font-semibold">Joining</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="how-to-join" class="block text-sm font-medium text-gray-700">How to Join</label>
@@ -806,7 +806,7 @@
 
     <!-- Skills Section -->
     <div class="mb-6 bg-orange-50 border border-orange-200 rounded-lg p-4">
-      <h4 class="text-orange-700 mb-4 text-lg font-semibold">Skills</h4>
+      <h4 class="text-orange-700 mb-4 font-semibold">Skills</h4>
       <div class="grid grid-cols-1 gap-4">
         <div>
           <label for="special-skills" class="block text-sm font-medium text-gray-700">Special Skills</label>
@@ -830,7 +830,7 @@
 
     <!-- Participation & Instructions Section -->
     <div class="mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
-      <h4 class="text-blue-700 mb-4 text-lg font-semibold">Participation & Instructions</h4>
+      <h4 class="text-blue-700 mb-4 font-semibold">Participation & Instructions</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="participation-degree" class="block text-sm font-medium text-gray-700">Participation Degree</label>
@@ -1025,7 +1025,7 @@
     
     <!-- Categorization Section -->
     <div class="mb-6 bg-amber-50 border border-amber-200 rounded-lg p-4">
-      <h4 class="text-amber-700 mb-4 text-lg font-semibold">Categorization</h4>
+      <h4 class="text-amber-700 mb-4 font-semibold">Categorization</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="project-category" class="block text-sm font-medium text-gray-700">Category</label>
@@ -1228,7 +1228,7 @@
     
     <!-- Where Section -->
     <div class="mb-6 bg-sky-50 border border-sky-300 rounded-lg p-4">
-      <h4 class="text-sky-700 mb-4 text-lg font-semibold">Where</h4>
+      <h4 class="text-sky-700 mb-4 font-semibold">Where</h4>
       <div class="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
         <div class="flex items-center">
           <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/entirely_online" hx-target="this" hx-swap="none">
@@ -1609,7 +1609,7 @@
     
     <!-- When Section -->
     <div class="mb-6 bg-green-50 border border-green-300 rounded-lg p-4">
-      <h4 class="text-green-700 mb-4 text-lg font-semibold">When</h4>
+      <h4 class="text-green-700 mb-4 font-semibold">When</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="begin-date" class="block text-sm font-medium text-gray-700">Begin Date</label>
@@ -1807,7 +1807,7 @@
     
     <!-- Data Section -->
     <div class="mb-6 bg-lime-50 border border-lime-200 rounded-lg p-4">
-      <h4 class="text-lime-700 mb-4 text-lg font-semibold">Data</h4>
+      <h4 class="text-lime-700 mb-4 font-semibold">Data</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="flex items-center">
           <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/data_visualization" hx-target="this" hx-swap="none">
@@ -1955,7 +1955,7 @@
     
     <!-- Outcomes Section -->
     <div class="mb-6 bg-orange-50 border border-orange-200 rounded-lg p-4">
-      <h4 class="text-orange-700 mb-4 text-lg font-semibold">Outcomes</h4>
+      <h4 class="text-orange-700 mb-4 font-semibold">Outcomes</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="outcomes-label" class="block text-sm font-medium text-gray-700">Outcomes Label</label>
@@ -2094,7 +2094,7 @@
     
     <!-- Mobile & Apps Section -->
     <div class="mb-6 bg-pink-50 border border-pink-200 rounded-lg p-4">
-      <h4 class="text-pink-700 mb-4 text-lg font-semibold">Mobile & Apps</h4>
+      <h4 class="text-pink-700 mb-4 font-semibold">Mobile & Apps</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="mobile-app-url-android" class="block text-sm font-medium text-gray-700">Android App URL</label>
@@ -2177,7 +2177,7 @@
     
     <!-- Project Connections Section -->
     <div class="mb-6 bg-orange-50 border border-orange-200 rounded-lg p-4">
-      <h4 class="text-orange-700 mb-4 text-lg font-semibold">Project Connections</h4>
+      <h4 class="text-orange-700 mb-4 font-semibold">Project Connections</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="flex items-center">
           <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/is_affiliate" hx-target="this" hx-swap="none">
@@ -2299,7 +2299,7 @@
     
     <!-- Resources & Materials Section -->
     <div class="mb-6 bg-cyan-50 border border-cyan-200 rounded-lg p-4">
-      <h4 class="text-cyan-700 mb-4 text-lg font-semibold">Resources & Materials</h4>
+      <h4 class="text-cyan-700 mb-4 font-semibold">Resources & Materials</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         
         
@@ -2317,7 +2317,7 @@
     
     <!-- System/Internal Section -->
     <div class="mb-6 bg-slate-50 border border-slate-300 rounded-lg p-4">
-      <h4 class="text-slate-700 mb-4 text-lg font-semibold">System/Internal</h4>
+      <h4 class="text-slate-700 mb-4 font-semibold">System/Internal</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="flex items-center">
           <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/welcomed" hx-target="this" hx-swap="none">
@@ -2420,7 +2420,7 @@
 
     <!-- Metadata Section -->
     <div class="mb-6 bg-gray-50 border border-gray-200 rounded-lg p-4">
-      <h4 class="text-gray-700 mb-4 text-lg font-semibold">Metadata</h4>
+      <h4 class="text-gray-700 mb-4 font-semibold">Metadata</h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
         <div>
           <span class="font-medium text-gray-700">Project ID:</span>

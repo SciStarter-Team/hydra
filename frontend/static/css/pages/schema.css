@@ -10,39 +10,23 @@
     line-height: 1.6;
 }
 
-#schema-page h1,
-#schema-page h2,
-#schema-page h3,
-#schema-page h4 {
-    color: var(--color-primary-dark);
-    line-height: 1.25;
-    text-transform: none;
-    letter-spacing: normal;
-}
-
+/* Headings are the site's (elements/typography.css); only their spacing
+   is the page's. */
 #schema-page h1 {
-    font-size: 36px;
-    font-weight: 800;
     margin: 0 0 16px;
 }
 
 #schema-page h2 {
-    font-size: 30px;
-    font-weight: 800;
     margin: 0 0 16px;
     padding-top: 16px;
     border-top: 4px solid var(--color-linework);
 }
 
 #schema-page h3 {
-    font-size: 22px;
-    font-weight: 700;
     margin: 0 0 12px;
 }
 
 #schema-page h4 {
-    font-size: 18px;
-    font-weight: 700;
     margin: 0;
 }
 
@@ -88,7 +72,7 @@
     list-style: none;
     margin: 8px 0 0;
     padding: 0;
-    font-size: 15px;
+    font-size: var(--text-sm);
 }
 
 #schema-page .schema-nav li {
@@ -186,7 +170,7 @@
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 6px 16px;
-    font-size: 16px;
+    font-size: var(--text-sm);
 }
 
 #schema-page dl > div {
@@ -232,7 +216,7 @@
 #schema-page .schema-table {
     border-collapse: collapse;
     margin: 0 0 8px;
-    font-size: 15px;
+    font-size: var(--text-sm);
 }
 
 #schema-page .schema-table th,

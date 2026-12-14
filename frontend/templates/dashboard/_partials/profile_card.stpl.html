@@ -74,21 +74,21 @@
         <%# Each link a 44px target. %>
         <div class="flex flex-wrap gap-x-6 text-sm [&>a]:inline-flex [&>a]:items-center [&>a]:min-h-[44px]">
             <% for (network, account) in self.social() { %>
-                <a href="<%= account.href %>" class="text-primary hover:underline" rel="noopener nofollow"><%= network.label() %><% if let Some(handle) = &account.handle { %>: <%= handle %><% } %></a>
+                <a href="<%= account.href %>" class="text-primary-action hover:underline" rel="noopener nofollow"><%= network.label() %><% if let Some(handle) = &account.handle { %>: <%= handle %><% } %></a>
             <% } %>
             <% if let Some(inat_username) = &self.inat_username { %>
                 <% if !inat_username.is_empty() { %>
-                    <a href="https://www.inaturalist.org/people/<%= inat_username %>" class="text-primary hover:underline" rel="noopener nofollow">iNaturalist: <%= inat_username %></a>
+                    <a href="https://www.inaturalist.org/people/<%= inat_username %>" class="text-primary-action hover:underline" rel="noopener nofollow">iNaturalist: <%= inat_username %></a>
                 <% } %>
             <% } %>
             <% if let Some(zooniverse_username) = &self.zooniverse_username { %>
                 <% if !zooniverse_username.is_empty() { %>
-                    <a href="https://www.zooniverse.org/users/<%= zooniverse_username %>" class="text-primary hover:underline" rel="noopener nofollow">Zooniverse: <%= zooniverse_username %></a>
+                    <a href="https://www.zooniverse.org/users/<%= zooniverse_username %>" class="text-primary-action hover:underline" rel="noopener nofollow">Zooniverse: <%= zooniverse_username %></a>
                 <% } %>
             <% } %>
             <% if let Some(orcid) = &self.orcid { %>
                 <% if !orcid.is_empty() { %>
-                    <a href="https://orcid.org/<%= orcid %>" class="text-primary hover:underline" rel="noopener nofollow">ORCID: <%= orcid %></a>
+                    <a href="https://orcid.org/<%= orcid %>" class="text-primary-action hover:underline" rel="noopener nofollow">ORCID: <%= orcid %></a>
                 <% } %>
             <% } %>
         </div>

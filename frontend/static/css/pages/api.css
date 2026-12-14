@@ -55,7 +55,7 @@
 }
 
 .ss-api .accordion__panel h3 {
-    @apply text-lg mt-6;
+    @apply mt-6;
 }
 
 .ss-api .accordion__panel h4 {

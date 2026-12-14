@@ -284,7 +284,7 @@ header #nav--users a:hover{
     @apply mb-4;
   }
   .mega-menu ul > li > a {
-    @apply text-lg text-white;
+    @apply text-white;
     
   }
 }

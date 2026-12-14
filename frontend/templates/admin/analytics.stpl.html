@@ -147,7 +147,7 @@
 <!-- Geographic Distribution -->
 <div class="mb-8 bg-white rounded-lg shadow border border-gray-200">
     <div class="px-6 py-4 border-b border-gray-200">
-        <h3 class="text-lg font-medium text-gray-900">Geographic Distribution</h3>
+        <h3 class="font-medium text-gray-900">Geographic Distribution</h3>
         <p class="text-sm text-gray-500 mt-1">Verified users by country <% if let Some(days) = self.selected_days { %>(last <%= days %> days)<% } else { %>(custom range)<% } %></p>
     </div>
     <% if self.geographic_stats.is_empty() { %>
@@ -213,7 +213,7 @@
 <!-- User Signup Activity -->
 <div class="mb-8 bg-white rounded-lg shadow border border-gray-200">
     <div class="px-6 py-4 border-b border-gray-200">
-        <h3 class="text-lg font-medium text-gray-900">Daily Verified User Signups</h3>
+        <h3 class="font-medium text-gray-900">Daily Verified User Signups</h3>
         <p class="text-sm text-gray-500 mt-1">New verified users per day with cumulative total <% if let Some(days) = self.selected_days { %>(last <%= days %> days)<% } else { %>(custom range)<% } %></p>
     </div>
     <div id="recent-activity-table">
@@ -233,7 +233,7 @@
     <!-- Recent Activity Chart -->
     <div class="bg-white rounded-lg shadow border border-gray-200">
         <div class="px-6 py-4 border-b border-gray-200">
-            <h3 class="text-lg font-medium text-gray-900">Recent Verified Signups</h3>
+            <h3 class="font-medium text-gray-900">Recent Verified Signups</h3>
             <p class="text-sm text-gray-500 mt-1">Daily new verified users for the selected date range (up to 14 days shown)</p>
         </div>
         <div class="p-3 sm:p-6">
@@ -279,7 +279,7 @@
     <!-- Clickthrough Activity -->
     <div class="bg-white rounded-lg shadow border border-gray-200">
         <div class="px-6 py-4 border-b border-gray-200">
-            <h3 class="text-lg font-medium text-gray-900">Clickthrough Activity</h3>
+            <h3 class="font-medium text-gray-900">Clickthrough Activity</h3>
             <p class="text-sm text-gray-500 mt-1">Weekly clickthrough counts</p>
         </div>
         <div class="p-6">
@@ -307,7 +307,7 @@
     <!-- Participation Activity -->
     <div class="bg-white rounded-lg shadow border border-gray-200">
         <div class="px-6 py-4 border-b border-gray-200">
-            <h3 class="text-lg font-medium text-gray-900">Affiliate Participation</h3>
+            <h3 class="font-medium text-gray-900">Affiliate Participation</h3>
             <p class="text-sm text-gray-500 mt-1">Weekly participation event counts</p>
         </div>
         <div class="p-6">
@@ -336,7 +336,7 @@
 <!-- Export Options -->
 <div class="mt-8 bg-white rounded-lg shadow border border-gray-200">
     <div class="px-6 py-4 border-b border-gray-200">
-        <h3 class="text-lg font-medium text-gray-900">Export Data</h3>
+        <h3 class="font-medium text-gray-900">Export Data</h3>
     </div>
     <div class="p-6">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">

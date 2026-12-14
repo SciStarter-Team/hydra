@@ -19,11 +19,36 @@
         outline: var(--focus-ring);
         outline-offset: var(--focus-ring-offset);
     }
+
+    /* A compact button keeps its look, but on a phone a finger's target
+       reaches past it, above and below, to 44px (the design guide's Forms
+       page), as the add forms' quiet links do. In this layer, so that a
+       positioning utility on the button still wins over the relative. */
+    :is(.btn-small, .btn-xs, .btn-thin, .btn-text) {
+        position: relative;
+    }
+    :is(.btn-small, .btn-xs, .btn-thin, .btn-text)::before {
+        content: "";
+        position: absolute;
+        inset: min(0px, calc((100% - 44px) / 2)) 0;
+    }
+    @media (min-width: 768px) {
+        :is(.btn-small, .btn-xs, .btn-thin, .btn-text)::before {
+            content: none;
+        }
+    }
 }
 
+/* A button is at least 44px tall, the design guide's least for anything
+   tapped. Every one has a 1px border, transparent unless its kind colours
+   it, so that the padding can centre the label in that height whatever the
+   kind; a label's line taller than 26px makes the button taller. */
 .btn {
-    @apply py-2 px-4 rounded text-base font-normal;
+    @apply py-2 px-4 rounded text-base font-semibold;
     display: inline-block;
+    border: 1px solid transparent;
+    min-height: 44px;
+    padding-block: max(0.5rem, calc((44px - 1lh) / 2 - 1px));
     white-space: nowrap;
     text-decoration: none;
 }
@@ -103,8 +128,11 @@
 .btn-gray {
     background-color: #efefef;
 }
+/* The compact kinds, for crowded places: they keep their own size, and
+   take their 44px as a tap area (the base layer above). */
 .btn-small {
     @apply py-1 px-2 text-sm;
+    min-height: 0;
 }
 
 /* The sign-up half of a combined "log in or sign up" link, picked out in
@@ -112,7 +140,7 @@
    when any part of the link is hovered. The embedded header
    (templates/embed/header.stpl.html) has its own copy of this rule. */
 .signup-cta {
-    @apply inline-block rounded bg-accent1-action px-3 py-1 font-bold leading-tight text-white no-underline;
+    @apply inline-block rounded bg-accent1-action px-3 py-1 font-semibold leading-tight text-white no-underline;
 }
 
 a:active .signup-cta {
@@ -131,6 +159,7 @@ a:active .signup-cta {
 
 .btn-thin {
     @apply py-1;
+    min-height: 0;
 }
 
 .btn-icon.btn-blue svg {
@@ -168,8 +197,11 @@ a:active .signup-cta {
 
 .btn-xs {
     @apply text-sm px-2 py-1;
+    min-height: 0;
 }
 
 .btn-text {
     @apply underline text-primary-action hover:text-primary-action-dark !p-0;
+    min-height: 0;
+    border: 0;
 }

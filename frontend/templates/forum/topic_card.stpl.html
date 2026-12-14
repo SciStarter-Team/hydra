@@ -13,14 +13,14 @@
           <span class="text-xs text-primary-dark font-semibold uppercase tracking-wide">Pinned</span>
         <% } %>
         <% if self.topic.is_locked { %>
-          <span class="text-xs text-primary font-semibold uppercase tracking-wide">Locked</span>
+          <span class="text-xs text-primary-dark font-semibold uppercase tracking-wide">Locked</span>
         <% } %>
         <h3 class="text-base font-semibold text-primary-dark truncate"><%= self.topic.title %></h3>
       </div>
-      <p class="text-sm text-primary line-clamp-2 mt-0.5">
+      <p class="text-sm line-clamp-2 mt-0.5">
         <%= self.topic.content.chars().take(180).collect::<String>() %><% if self.topic.content.chars().count() > 180 { %>…<% } %>
       </p>
-      <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-primary">
+      <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-mid">
         <% if self.topic.author_is_public { %>
           <a href="/-forum/user/<%= self.topic.author_id|disp %>/profile" class="font-medium hover:underline text-primary-dark" hx-on:click="event.stopPropagation()"><%= self.topic.author_handle %></a>
         <% } else { %>

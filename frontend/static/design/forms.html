@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Forms: SciStarter Design Guide</title>
+  <link rel="stylesheet" href="/-static/fonts/fonts.css">
+  <link rel="stylesheet" type="text/css" href="/-static/css/style.css" />
+  <!--
+  How SciStarter's forms look and behave: the add and edit forms for events
+  and projects are the model (templates/site/event_form.stpl.html,
+  components/add-form.css, js/detail-form.js).
+
+  Every value this page states is read by guide-measure.js from the site
+  stylesheet and from the samples on the page, which use the forms' own
+  classes, so the guide cannot drift from the CSS. Don't write a value here as
+  literal text: give the element a data attribute the script fills instead.
+  What the form's script decides (when a problem is told, when the count
+  shows) is described in words, without its numbers.
+
+  The samples are inert: they show the look, and nothing in them can be
+  filled in or sent.
+-->
+  <link rel="stylesheet" href="guide.css">
+</head>
+
+<body>
+
+  <div class="ss-container mx-auto my-8">
+    <div class="dg-layout">
+
+      <nav class="dg-toc" aria-label="Contents">
+        <a class="dg-back" href="design-guide.html">← Design Guide</a>
+        <ol>
+          <li><a href="#field">The field</a></li>
+          <li><a href="#problems">Problems</a></li>
+          <li><a href="#limits">Character limits</a></li>
+          <li><a href="#sections">Sections and spacing</a></li>
+          <li><a href="#submit">The submit button</a></li>
+        </ol>
+      </nav>
+
+      <main class="dg-main">
+
+        <h1>Forms</h1>
+        <p class="intro">How a form’s fields, problems, sections and submit button look and behave.</p>
+
+        <p>The forms for adding and editing an event or a project are the model for every form on the site. A new form
+          should repeat what they do rather than reinvent it. The samples here are drawn by the site’s own stylesheet.</p>
+
+        <!-- ============================================================ -->
+        <section id="field">
+          <h2>The field</h2>
+          <div class="dg-layout-sample" aria-hidden="true">
+            <form class="add-form" inert>
+              <div class="add-stack" id="spec-stack">
+                <div class="field-group" id="spec-group">
+                  <div class="pill-field" id="spec-field">
+                    <label class="pill-body">
+                      <span class="pill-label" id="spec-field-label">Event name<span class="pill-required"> *</span></span>
+                      <input type="text" id="spec-field-input" value="Backyard Bird Count at the Library">
+                    </label>
+                  </div>
+                </div>
+                <div class="field-group">
+                  <div class="pill-field">
+                    <label class="pill-body">
+                      <span class="pill-label">Webpage</span>
+                      <input type="text" placeholder="https://">
+                    </label>
+                  </div>
+                  <p class="field-help" id="spec-help">Link to the official webpage with more information about this
+                    event.</p>
+                </div>
+              </div>
+            </form>
+          </div>
+          <ul class="bullets">
+            <li><strong>The label is inside the box,</strong> set into its top border: font size <span
+                data-measure="spec-field-label" data-prop="fontSize"></span>, weight <span
+                data-measure="spec-field-label" data-prop="fontWeight"></span>, in <span data-measure="spec-field-label"
+                data-prop="color"></span>. A required field’s label ends with an asterisk, and the form says once,
+              at its top, what the asterisk means.</li>
+            <li><strong>The box:</strong> border <span data-measure="spec-field" data-prop="border"></span>, which
+              is the least contrast a field’s edge may have (3:1), corner radius <span data-measure="spec-field"
+                data-prop="borderRadius"></span>, at least <span data-measure="spec-field" data-prop="minHeight"></span>
+              tall. When the field has focus, its border and a ring around it turn Link Teal <span
+                data-hex="primary-action"></span>.</li>
+            <li><strong>What’s typed</strong> is at font size <span data-measure="spec-field-input"
+                data-prop="fontSize"></span>, weight <span data-measure="spec-field-input"
+                data-prop="fontWeight"></span>. Never set it smaller than <span data-literal>16px</span>, or iPhones
+              zoom in on the field when it’s tapped.</li>
+            <li><strong>A form’s text is body text,</strong> at <span data-var-px="--text-base"></span>: what’s
+              typed, help, problems, notes, and a label above a field or a group of fields. Only the label set into a
+              box’s border is smaller, and the counter and tags (see <a href="type.html#type">Text styles</a>).</li>
+            <li><strong>A hint</strong> (“https://”) shows inside an empty field, as an example of what goes there:
+              at the size of what’s typed, <span data-measure="spec-field-input" data-prop="fontSize"></span>, in Hint
+              Gray <span data-hex="hint"></span>. That is lighter than secondary text and than what’s typed, so that a
+              hint never reads as a value already entered. It never stands in for the label or the help.</li>
+            <li><strong>Help</strong> goes under the box: font size <span data-measure="spec-help"
+                data-prop="fontSize"></span>, in <span data-measure="spec-help" data-prop="color"></span>. Write it
+              as plain instructions.</li>
+            <li><strong>Everything that can be tapped</strong> (a field, a choice, a button) is at least <span
+                data-literal>44px</span> tall on a phone.</li>
+          </ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="problems">
+          <h2>Problems</h2>
+          <div class="dg-layout-sample" aria-hidden="true">
+            <form class="add-form" inert>
+              <div class="field-group">
+                <div class="pill-slot">
+                  <div class="pill-field" id="spec-field-invalid">
+                    <label class="pill-body">
+                      <span class="pill-label">Webpage</span>
+                      <input type="text" value="example.org/bird-count" aria-invalid="true">
+                    </label>
+                  </div>
+                  <div class="field-problems">
+                    <p class="field-problem" id="spec-problem">Enter the webpage’s whole address, such as
+                      https://example.org/event.</p>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </div>
+          <ul class="bullets">
+            <li><strong>A problem is told under its field,</strong> in <span data-measure="spec-problem"
+                data-prop="color"></span>, weight <span data-measure="spec-problem" data-prop="fontWeight"></span>,
+              font size <span data-measure="spec-problem" data-prop="fontSize"></span>, and the field’s border turns
+              the same red: <span data-measure="spec-field-invalid" data-prop="border"></span>.</li>
+            <li><strong>Not while someone is typing.</strong> A field’s problem is told once the person leaves the
+              field, skips past it, or pauses in it. From then on it is told whenever the field has one.</li>
+            <li><strong>Say what to do,</strong> as plain instructions: “Enter the admission price.” No “Please”,
+              no “Invalid”, no blame.</li>
+            <li><strong>Never a browser bubble or an alert.</strong> The form tells its own problems, in the page.</li>
+          </ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="limits">
+          <h2>Character limits</h2>
+          <div class="dg-layout-sample" aria-hidden="true">
+            <form class="add-form" inert>
+              <div class="add-stack">
+                <div class="pill-field">
+                  <label class="pill-body">
+                    <span class="pill-label">Event name</span>
+                    <input type="text" value="Backyard Bird Count">
+                  </label>
+                  <span class="pill-counter" id="spec-counter" data-stage="counting">19/80</span>
+                </div>
+                <div class="pill-field">
+                  <label class="pill-body">
+                    <span class="pill-label">Event name</span>
+                    <input type="text" value="Backyard Bird Count at the Tempe Public Library, Spring Session">
+                  </label>
+                  <span class="pill-counter" id="spec-counter-caution" data-stage="caution">63/80</span>
+                </div>
+                <div class="pill-field">
+                  <label class="pill-body">
+                    <span class="pill-label">Event name</span>
+                    <input type="text"
+                      value="Backyard Bird Count at the Tempe Public Library: Spring Session for All Families">
+                  </label>
+                  <span class="pill-counter" id="spec-counter-reached" data-stage="reached">80/80</span>
+                </div>
+              </div>
+            </form>
+          </div>
+          <ul class="bullets">
+            <li><strong>A field with a limit stops at it:</strong> nothing more can be typed or pasted. A paste that
+              was too long says under the field what was left out.</li>
+            <li><strong>Its count is always in the box,</strong> at the right: how many characters it holds of the
+              most it may, as “19/80”. Font size <span data-measure="spec-counter" data-prop="fontSize"></span>, in
+              <span data-measure="spec-counter" data-prop="color"></span>; in <span data-measure="spec-counter-caution"
+                data-prop="color"></span> as it nears the limit, and in <span data-measure="spec-counter-reached"
+                data-prop="color"></span> at it. A value saved before the limit was set, and longer than it, shows its
+              count in bold red.</li>
+            <li>Screen readers hear the count with the field’s other guidance, and again only as it nears the limit
+              and reaches it, not at every keystroke.</li>
+          </ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="sections">
+          <h2>Sections and spacing</h2>
+          <div class="dg-layout-sample" aria-hidden="true">
+            <form class="add-form" inert id="spec-form">
+              <section class="add-section" id="spec-section">
+                <h2 class="add-section-title" id="spec-section-title"><span data-line-icon="Calendar"
+                    data-icon-class="add-section-icon"></span><span>When and where</span></h2>
+                <div class="field-group">
+                  <div class="pill-field">
+                    <label class="pill-body">
+                      <span class="pill-label">Date</span>
+                      <input type="text" value="April 18, 2026">
+                    </label>
+                  </div>
+                </div>
+                <div class="field-group">
+                  <div class="pill-field">
+                    <label class="pill-body">
+                      <span class="pill-label">Place</span>
+                      <input type="text" value="Tempe Public Library">
+                    </label>
+                  </div>
+                </div>
+              </section>
+              <section class="add-section">
+                <h2 class="add-section-title"><span data-line-icon="Document"
+                    data-icon-class="add-section-icon"></span><span>Event details</span></h2>
+                <div class="field-group">
+                  <div class="pill-field">
+                    <label class="pill-body">
+                      <span class="pill-label">Presenter</span>
+                      <input type="text" value="Tempe Audubon Society">
+                    </label>
+                  </div>
+                </div>
+              </section>
+            </form>
+          </div>
+          <ul class="bullets">
+            <li><strong>A long form is in sections:</strong> a box with border <span data-measure="spec-section"
+                data-prop="border"></span> and corner radius <span data-measure="spec-section"
+                data-prop="borderRadius"></span>, its title set into its top border after the icon the published
+              page uses for the same facts. The title is a Heading 2, as on any page (see <a
+                href="type.html#type">Text styles</a>): <span data-measure="spec-section-title"
+                data-prop="fontFamily"></span>, weight <span data-measure="spec-section-title"
+                data-prop="fontWeight"></span>, font size <span data-measure="spec-section-title"
+                data-prop="fontSize"></span>, in <span data-measure="spec-section-title" data-prop="color"></span>.</li>
+            <li><strong>A part of a section</strong> under its own heading has a Heading 3: <span
+                data-measure-like="form#project-form h3.add-subsection-title" data-prop="fontFamily"></span>, weight
+              <span data-measure-like="form#project-form h3.add-subsection-title" data-prop="fontWeight"></span>, font
+              size <span data-measure-like="form#project-form h3.add-subsection-title" data-prop="fontSize"></span>.
+              The form’s own title, above it all, is its page’s Heading 1.</li>
+            <li><strong>Four distances,</strong> and how far apart two things are says how closely they belong
+              together:
+              <ul class="bullets">
+                <li>A field and what’s about it (its help, its problem): <span data-measure="spec-group"
+                    data-prop="rowGap"></span>.</li>
+                <li>The fields of one subject: <span data-measure="spec-stack" data-prop="rowGap"></span>.</li>
+                <li>A section’s title and its first field, or a part of a section under its own heading: <span
+                    data-measure="spec-section" data-prop="paddingTop"></span>.</li>
+                <li>One section and the next: <span data-measure="spec-form" data-prop="rowGap"></span>.</li>
+              </ul>
+            </li>
+            <li>A wider gap always comes with a heading. Without one to say why, it reads as a mistake.</li>
+          </ul>
+        </section>
+
+        <!-- ============================================================ -->
+        <section id="submit">
+          <h2>The submit button</h2>
+          <div class="dg-layout-sample" aria-hidden="true">
+            <form class="add-form" inert>
+              <div class="add-area add-area-actions">
+                <div class="left-to-do">
+                  <p class="field-help">2 required fields left to fill in.</p>
+                </div>
+                <button type="button" class="btn btn-primary add-form-submit add-form-submit-held"
+                  id="spec-submit-held">Submit event for review</button>
+              </div>
+            </form>
+          </div>
+          <div class="dg-layout-sample" aria-hidden="true">
+            <form class="add-form" inert>
+              <div class="add-area add-area-actions">
+                <button type="button" class="btn btn-primary add-form-submit" id="spec-submit">Submit event for
+                  review</button>
+              </div>
+            </form>
+          </div>
+          <ul class="bullets">
+            <li><strong>One button, at the end of the form,</strong> in Link Teal <span data-measure="spec-submit"
+                data-prop="backgroundColor"></span> with corner radius <span data-measure="spec-submit"
+                data-prop="borderRadius"></span>. It fills the form’s width on a phone; on a screen at least <span
+                data-rule-selector="form .add-form-submit" data-rule-prop="max-width" data-rule-at="last-min"></span>
+              wide it is at most <span data-rule-selector="form .add-form-submit" data-rule-prop="max-width"
+                data-rule-at="last"></span> wide, centered under the form.</li>
+            <li><strong>It is never disabled.</strong> While anything is left to fill in or fix, it turns gray, <span
+                data-measure="spec-submit-held" data-prop="backgroundColor"></span>, and stays pressable. Pressed then,
+              it tells every problem and moves to the first.</li>
+            <li><strong>A line above it counts what’s left:</strong> “2 required fields left to fill in.” It
+              disappears once there is nothing left.</li>
+            <li>While the form is being sent, the button says so (“Submitting…”) and can’t be pressed twice.</li>
+          </ul>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <p class="dg-status" role="status" aria-live="polite" id="dg-status"></p>
+
+  <script src="guide.js"></script>
+  <script src="guide-measure.js"></script>
+  <script src="guide-build.js"></script>
+  <script>
+    window.designGuide.start();
+  </script>
+</body>
+
+</html>

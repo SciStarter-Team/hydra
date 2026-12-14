@@ -37,7 +37,7 @@
     <form method="post" action="/-admin/forms/<%= form_id|disp %>" novalidate>
     <fieldset class="space-y-6"<% if self.read_only { %> disabled<% } %>>
         <section class="bg-white rounded-lg shadow border border-gray-200 p-6 space-y-4">
-            <h3 class="text-lg font-medium text-gray-900">The form</h3>
+            <h3 class="font-medium text-gray-900">The form</h3>
 
             <label class="block">
                 <span class="block text-sm font-medium text-gray-700">Name</span>
@@ -81,7 +81,7 @@
         </section>
 
         <section class="bg-white rounded-lg shadow border border-gray-200 p-6 space-y-4">
-            <h3 class="text-lg font-medium text-gray-900">Its project and people</h3>
+            <h3 class="font-medium text-gray-900">Its project and people</h3>
 
             <label class="block">
                 <span class="block text-sm font-medium text-gray-700">Project (its address or id)</span>
@@ -105,7 +105,7 @@
         </section>
 
         <section class="bg-white rounded-lg shadow border border-gray-200 p-6 space-y-4">
-            <h3 class="text-lg font-medium text-gray-900">Once it is sent</h3>
+            <h3 class="font-medium text-gray-900">Once it is sent</h3>
 
             <label class="block">
                 <span class="block text-sm font-medium text-gray-700">Thanks (HTML; empty for &ldquo;Success! Your contribution has been recorded.&rdquo;)</span>
@@ -124,7 +124,7 @@
         </section>
 
         <section class="bg-white rounded-lg shadow border border-gray-200 p-6 space-y-4">
-            <h3 class="text-lg font-medium text-gray-900">Its map</h3>
+            <h3 class="font-medium text-gray-900">Its map</h3>
 
             <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="map"<% if self.form.map.is_some() { %> checked<% } %>> Show a public map of where submissions were made</label>
 
@@ -140,7 +140,7 @@
         </section>
 
         <section class="bg-white rounded-lg shadow border border-gray-200 p-6 space-y-4">
-            <h3 class="text-lg font-medium text-gray-900">Its fields</h3>
+            <h3 class="font-medium text-gray-900">Its fields</h3>
 
             <ol id="fb-fields" class="space-y-4">
                 <% for card in self.cards { %>

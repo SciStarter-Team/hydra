@@ -65,7 +65,19 @@ header {
 
 .panel { display: flex; align-items: center; gap: 1rem; }
 
-.account a { color: var(--color-primary-action); font-size: 0.9375rem; }
+.account a { position: relative; color: var(--color-primary-action); font-size: 0.9375rem; }
+
+/* A crowded header's links keep their size, but on a phone a finger's
+   target reaches past each, above and below, to 44px, as the site's compact
+   buttons' does (static/css/elements/btn.css). */
+.account a::before {
+  content: "";
+  position: absolute;
+  inset: min(0px, calc((100% - 44px) / 2)) 0;
+}
+@media (min-width: 951px) {
+  .account a::before { content: none; }
+}
 .account a:hover { color: var(--color-primary-action-dark); }
 
 .greeting { font-size: 0.9375rem; color: var(--color-primary-dark); }
@@ -78,6 +90,7 @@ a.btn {
   border-radius: 4px;
   padding: 0.25rem 0.75rem;
   font-size: 0.875rem;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -93,7 +106,7 @@ a.btn:hover { background-color: var(--color-primary-action-dark); color: #fff; }
   color: #fff;
   border-radius: 4px;
   padding: 0.25rem 0.75rem;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
 }

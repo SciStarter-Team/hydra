@@ -218,7 +218,7 @@
 
 #test-tube-over .tt-date {
     font-weight: bold;
-    @apply text-primary;
+    @apply text-primary-dark;
 }
 #test-tube-over .tt-count {
     @apply text-primary-dark;
@@ -275,13 +275,7 @@
 }
 
 .acts-icon-list h3 {
-    @apply text-base;
-    letter-spacing: normal;
     margin-bottom: 0;
-    line-height: 1.2;
-}
-.acts-icon-list p {
-    font-size: 1rem;
 }
 
 .csm-media-obj > div {
@@ -355,10 +349,6 @@
 .pariticipate-points > div:last-child > span::after {
     display: none;
 }
-.pariticipate-points p {
-    font-size: 1rem;
-    @apply text-primary-dark;
-}
 
 .pariticipate-points h4 {
      @apply text-primary-dark;
@@ -399,9 +389,10 @@
    margin-right: 10px;
 }
 
+/* A figure under a short lead-in and over a line about it: an H3, its
+   lead-in an eyebrow and its last line small text. */
 .acts-highlights h3 {
 	margin: 0.5rem 0;
-	@apply text-primary-dark font-header-lg;
 }
 
 .acts-highlights h3 span {
@@ -409,15 +400,11 @@
 }
 
 .acts-highlights h3 span:first-child{
-    font-size: 14px;
-    text-transform: uppercase;
-}
-.acts-highlights h3 span:nth-child(2){
-    font-size: 24px;
+    font-size: var(--text-sm);
     text-transform: uppercase;
 }
 .acts-highlights h3 span:nth-child(3){
-    font-size: 16px;
+    font-size: var(--text-sm);
     font-weight: normal;
 }
 @media (max-width:850px) {
@@ -532,8 +519,6 @@
   
   .csm-card-header h2 {
     margin: 0;
-    font-size: 1.25rem;
-    line-height: 1.2;
     height: 3rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -548,9 +533,9 @@
   
   .csm-card-header p {
     margin: 8px 0;
-    font-size: 0.8rem;
-    line-height: 1.4;
-    max-height: 2.7rem; 
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    max-height: 3rem;
     overflow: hidden;
     text-overflow: ellipsis;
     display: -webkit-box;
@@ -589,16 +574,16 @@
   }
   
   .csm-card-actions p {
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
     line-height: 1.5;
-    color: #666;
+    color: var(--color-neutral-mid);
   }
 
   p.per-hour {
     text-align: center;
     border-top: 1px solid #f2f2f2;
     border-bottom: 1px solid #f2f2f2;
-    font-size: 0.875rem!important;
+    font-size: var(--text-sm)!important;
     padding:4px 0;
     margin-bottom: 0.5rem!important;
   }
@@ -680,7 +665,7 @@
     padding: 10px 2rem;
     cursor: pointer;
     text-decoration: underline;
-    font-size: 1.2rem;
+    font-size: var(--text-base);
     @apply text-primary-action;
 }
 
@@ -709,7 +694,7 @@
 }
 
 .featured-event h3 {
-    @apply text-base mb-0 leading-tight;
+    @apply mb-0;
 }
 .featured-event__datetime {
     @apply flex flex-col items-center;
@@ -836,7 +821,7 @@
 }
 
 .csm-signature span {
-     @apply  text-accent1 uppercase text-2xs !inline-flex items-center pr-4 font-bold;
+     @apply  text-accent1-dark uppercase text-sm !inline-flex items-center pr-4 font-bold;
      /* position: relative;
      left:-12px; */
      /* border-radius: 8px; */

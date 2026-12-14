@@ -77,8 +77,10 @@
     @apply bg-primary-dark text-white;
 }
 
+/* White, as all text on Indigo: Aqua is for icons and accents, not
+   text. */
 .ss-mo-dark .ss-mo-content h3 {
-    @apply text-primary;
+    @apply text-white;
 }
 
 .ss-mo-dark .ss-mo-content h4 {

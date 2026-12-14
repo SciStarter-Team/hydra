@@ -116,7 +116,7 @@ impl FloatingField {
     }
 
     /// The control's id: its own, or, for a field with a limit, whose
-    /// countdown is named after it, one made from its name, as orrery's
+    /// character count is named after it, one made from its name, as orrery's
     /// `id_for` makes it (`resources[3][name]` is `resources-3-name`).
     fn control_id(&self) -> Option<String> {
         self.id
@@ -124,13 +124,16 @@ impl FloatingField {
             .or_else(|| self.limit.map(|_| id_for(&self.name)))
     }
 
-    /// The ids of the countdown under a limited field, and of the notice of
-    /// what a paste too long for it lost.
+    /// The ids of a limited field's character count, and of the notice of
+    /// what a paste too long for it lost. A field without a limit has
+    /// neither.
     fn counter_id(&self) -> Option<String> {
+        self.limit?;
         Some(format!("{}-counter", self.control_id()?))
     }
 
     fn cut_id(&self) -> Option<String> {
+        self.limit?;
         Some(format!("{}-cut", self.control_id()?))
     }
 
@@ -154,8 +157,8 @@ impl FloatingField {
     }
 
     /// The ids the control's `aria-describedby` lists: its problem's message
-    /// when it has one, then its guidance, then its countdown and what a
-    /// paste lost.
+    /// when it has one, then its guidance, then its character count and
+    /// what a paste lost.
     fn description_ids(&self) -> String {
         self.problem
             .clone()
@@ -644,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn a_limited_field_is_held_to_its_limit_and_counts_down_under_its_box() {
+    fn a_limited_field_is_held_to_its_limit_and_counts_in_its_box() {
         let field = |value: &str| {
             FloatingField::new(FieldKind::Text, "name", "Name", value)
                 .id("event-name")
@@ -657,8 +660,12 @@ mod tests {
         let html = field("Café");
         check!(html.contains(r#"maxlength="5" data-limit="5""#));
         check!(html.contains(r#"aria-describedby="name-help event-name-counter event-name-cut""#));
-        // The script says how many are left; the box says nothing itself.
-        check!(html.contains(r#"<p id="event-name-counter" class="pill-counter" hidden></p>"#));
+        // The script keeps the count, in the box after the control.
+        let counter = html
+            .find(r#"<span id="event-name-counter" class="pill-counter"></span>"#)
+            .unwrap();
+        check!(counter > html.find("</label>").unwrap());
+        check!(counter < html.find("event-name-counter-said").unwrap());
         check!(html.contains(
             r#"<span id="event-name-counter-said" class="sr-only" aria-live="polite"></span>"#
         ));
@@ -672,6 +679,18 @@ mod tests {
             .unwrap();
         check!(html.contains(r#"id="resources-3-name""#));
         check!(html.contains(r#"id="resources-3-name-counter""#));
+    }
+
+    #[test]
+    fn a_field_without_a_limit_has_no_count() {
+        let html = FloatingField::new(FieldKind::Text, "name", "Name", "")
+            .id("event-name")
+            .described_by("name-help")
+            .render_once()
+            .unwrap();
+        check!(!html.contains("pill-counter"));
+        check!(!html.contains("pill-cut"));
+        check!(html.contains(r#"aria-describedby="name-help""#));
     }
 
     #[test]

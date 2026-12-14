@@ -51,7 +51,7 @@
     @apply p-8 md:inline-flex md:flex-col md:justify-center;
 }
 .ss-org-account__content h2 {
-    @apply text-primary-dark mb-1 uppercase;
+    @apply mb-1;
 }
 
 .ss-org-account__btns {
@@ -72,7 +72,7 @@
 
 .ss-org-card h3 {
     line-height: 1.2!important;
-    @apply text-lg mt-4 mb-1;
+    @apply mt-4 mb-1;
 }
 .ss-org-card p {
     @apply text-sm;
@@ -91,7 +91,7 @@
 }
 
 .ss-org-programs-wrap h2 {
-    @apply text-primary-dark font-header-lg uppercase text-xl mx-auto w-full text-center;
+    @apply mx-auto w-full text-center;
 }
 
 .ss-org-programs-wrap h2::before {

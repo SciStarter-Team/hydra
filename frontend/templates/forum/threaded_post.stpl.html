@@ -4,7 +4,7 @@
       <%= self.post.post.author_handle.chars().next().map(|c| c.to_string()).unwrap_or_else(|| "?".to_string()) %>
     </div>
     <div class="grow min-w-0">
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-primary mb-1">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-mid mb-1">
         <% if self.post.post.author_is_public { %>
           <a href="/-forum/user/<%= self.post.post.author_id|disp %>/profile" class="font-medium text-primary-dark hover:underline"><%= self.post.post.author_handle %></a>
         <% } else { %>
@@ -18,7 +18,7 @@
         <% } %>
       </div>
 
-      <div class="text-primary leading-relaxed space-y-2">
+      <div class="leading-relaxed space-y-2">
         <% for para in self.post.post.paragraphs() { %>
           <p><%= para %></p>
         <% } %>
@@ -27,7 +27,7 @@
       <div class="mt-2 flex items-center gap-3 text-xs">
         <% if self.can_reply { %>
           <button type="button"
-                  class="text-primary hover:text-primary-dark hover:underline reply-btn"
+                  class="text-primary-action hover:text-primary-action-dark hover:underline reply-btn"
                   hx-on:click="let form = htmx.find('#reply-form-<%= self.post.post.post_id|disp %>'); form.style.display='block'; this.style.display='none'; htmx.find(form, 'textarea[name=content]').focus()">
             Reply
           </button>
@@ -47,7 +47,7 @@
                   Reply
                   <span class="htmx-indicator ml-1">…</span>
                 </button>
-                <button type="button" class="px-3 py-1 text-sm text-primary hover:underline"
+                <button type="button" class="px-3 py-1 text-sm text-primary-action hover:underline"
                         hx-on:click="let container = this.closest('.threaded-post'); let form = htmx.find(container, '#reply-form-<%= self.post.post.post_id|disp %>'); form.style.display='none'; htmx.find(container, '.reply-btn').style.display='inline'">
                   Cancel
                 </button>

@@ -81,22 +81,10 @@
 }
 
 /* The mobile handoff's 22-26px page title on a phone; larger wider. */
+/* The page's H1, set as every H1 is. */
 #finder-page .finder__title {
     margin: 0;
     overflow-wrap: anywhere;
-    font-family: inherit;
-    font-size: 26px;
-    font-weight: 600;
-    line-height: 1.25;
-    color: var(--detail-heading);
-    text-transform: none;
-    letter-spacing: normal;
-}
-
-@media (min-width: 768px) {
-    #finder-page .finder__title {
-        font-size: 32px;
-    }
 }
 
 #finder-page .finder__head-actions {
@@ -139,7 +127,7 @@
     padding: 20px;
     border-radius: 4px;
     background: var(--detail-tint);
-    font-size: 16px;
+    font-size: var(--text-sm);
     line-height: 1.45;
 }
 
@@ -153,7 +141,7 @@
     display: block;
     margin-bottom: 6px;
     padding: 0;
-    font-size: 16px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--detail-heading);
 }
@@ -172,7 +160,7 @@
     background: #fff;
     color: var(--detail-text);
     font: inherit;
-    font-size: 16px;
+    font-size: var(--text-sm);
 }
 
 #finder-page input:focus-visible,
@@ -238,7 +226,7 @@
 #finder-page .finder__help,
 #finder-page .finder__note,
 #finder-page .finder__message {
-    font-size: 15px;
+    font-size: var(--text-sm);
     color: var(--detail-muted);
 }
 
@@ -265,7 +253,7 @@
     background: none;
     color: var(--detail-action-dark);
     font: inherit;
-    font-size: 16px;
+    font-size: var(--text-sm);
     cursor: pointer;
 }
 
@@ -327,7 +315,7 @@
 }
 
 #finder-page .finder__dates label {
-    font-size: 15px;
+    font-size: var(--text-sm);
     color: var(--detail-text);
 }
 
@@ -337,7 +325,7 @@
 
 #finder-page .finder__unapplied {
     margin-top: 8px;
-    font-size: 15px;
+    font-size: var(--text-sm);
     color: var(--detail-heading);
 }
 
@@ -368,7 +356,7 @@
     background: #fff;
     color: var(--detail-action-dark);
     font: inherit;
-    font-size: 16px;
+    font-size: var(--text-sm);
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
@@ -511,7 +499,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Form:focus-within {
 #finder-page .aa-Input::placeholder,
 #finder-page .aa-DetachedSearchButtonPlaceholder,
 body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
-    color: #5F5F5F !important;
+    color: var(--color-hint) !important;
     opacity: 1 !important;
 }
 
@@ -538,7 +526,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
     align-items: center;
     min-height: 44px;
     padding: 0 8px;
-    font-size: 15px;
+    font-size: var(--text-sm);
     text-decoration: underline;
 }
 
@@ -561,7 +549,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
 /* Where the events shown are, and the lists of them. */
 #finder-page .finder__eyebrow {
     margin: 0 0 4px;
-    font-size: 15px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--detail-text);
 }
@@ -575,7 +563,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
 
 #finder-page .finder__change {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-sm);
 }
 
 #finder-page .finder__list + .finder__list,
@@ -588,13 +576,6 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
 #finder-page .finder__list-title {
     scroll-margin-top: 16px;
     margin: 0 0 16px;
-    font-family: inherit;
-    font-size: 24px;
-    font-weight: 600;
-    line-height: 1.25;
-    color: var(--detail-heading);
-    text-transform: none;
-    letter-spacing: normal;
 }
 
 #finder-page .finder__list-title:focus {
@@ -666,7 +647,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
 }
 
 #finder-page .finder__count {
-    font-size: 16px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--detail-heading);
 }
@@ -742,7 +723,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
 #finder-page .finder__tab {
     padding: 0 16px;
     border-bottom: 3px solid transparent;
-    font-size: 16px;
+    font-size: var(--text-sm);
     font-weight: 600;
 }
 
@@ -767,7 +748,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
     justify-content: flex-end;
     gap: 4px;
     margin-left: auto;
-    font-size: 16px;
+    font-size: var(--text-sm);
 }
 
 /* 44px targets on a phone; smaller wider. */
@@ -866,7 +847,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
     grid-template-rows: subgrid;
     min-width: 0;
     margin-bottom: 32px;
-    font-size: 16px;
+    font-size: var(--text-sm);
     line-height: 1.45;
 }
 
@@ -877,7 +858,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
     align-items: center;
     gap: 6px;
     margin: 0 0 8px;
-    font-size: 15px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--detail-heading);
 }
@@ -996,19 +977,6 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
     -webkit-line-clamp: 3;
     overflow: hidden;
     margin: 12px 0 16px;
-    font-family: inherit;
-    font-size: 18px;
-    font-weight: 600;
-    line-height: 1.3;
-    text-transform: none;
-    letter-spacing: normal;
-}
-
-/* The mobile handoff's 17-18px card title on a phone; larger wider. */
-@media (min-width: 768px) {
-    #finder-page .finder-card__title {
-        font-size: 20px;
-    }
 }
 
 #finder-page .finder-card__title a {
@@ -1066,7 +1034,7 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
     background: none;
     color: var(--detail-action-dark);
     font: inherit;
-    font-size: 15px;
+    font-size: var(--text-sm);
     text-align: left;
     cursor: pointer;
     text-decoration: underline;

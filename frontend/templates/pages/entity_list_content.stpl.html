@@ -6,15 +6,15 @@
             <% } %>
 
             <% if !self.sidebar.is_empty() { %>
-            <div class="text-lg"><%- self.sidebar %></div>
+            <div class="text-base"><%- self.sidebar %></div>
             <% } else { %>
-            <p class="text-lg">
+            <p class="text-base">
                 Welcome to Lists, a feature from SciStarter to help people
                 find, organize, share and support progress in select citizen
                 science projects! You've been invited to participate in the
                 projects featured on this page.
             </p>
-            <p class="text-lg mt-3">
+            <p class="text-base mt-3">
                 Your participation in these projects will be shared with the
                 creator of this list, so they can support your progress.
                 Your privacy is protected by default.
@@ -68,7 +68,7 @@
             <% } %>
 
             <% if !self.note_html.is_empty() { %>
-            <div class="text-lg mb-6"><%- self.note_html %></div>
+            <div class="text-base mb-6"><%- self.note_html %></div>
             <% } %>
 
             <% if self.entries.is_empty() { %>
@@ -89,7 +89,7 @@
                         <% } %>
                         <div class="min-w-0">
                             <span class="text-xs text-gray-500"><%= card.kind_label() %></span>
-                            <h2 class="text-lg font-semibold">
+                            <h2 class="font-semibold">
                                 <a href="<%= if entry.link.is_empty() { &card.link } else { &entry.link } %>"><%= card.name %></a>
                             </h2>
                             <% if !entry.note.is_empty() { %>

@@ -131,7 +131,7 @@ window.designGuide = (function () {
     ['primary-action-dark', 'Deep Teal'], ['primary-light', 'Sky Blue'], ['linework', 'Line Blue'],
     ['accent1', 'Coral'], ['accent1-action', 'Coral Action'], ['accent1-dark', 'Brick'],
     ['white', 'White'], ['neutral-xlight', 'Off-White'], ['neutral-light', 'Light Gray'],
-    ['neutral-mid', 'Mid Gray'], ['neutral-dark', 'Charcoal'], ['black', 'Black'],
+    ['neutral-mid', 'Mid Gray'], ['hint', 'Hint Gray'], ['neutral-dark', 'Charcoal'], ['black', 'Black'],
     ['accent2', 'Chartreuse', 'retired'], ['accent2-dark', 'Moss', 'retired'],
     ['orange', 'Old Orange', 'retired'], ['action-blue', 'Old Link Blue', 'retired']
   ];

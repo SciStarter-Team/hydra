@@ -13,7 +13,7 @@
             <p class="text-xs opacity-60 mt-1 mb-0">Created: <%- local_time(&row.card.created, TimeFormat::ShortDate) %></p>
         </div>
         <div class="flex-1">
-            <h3 class="font-semibold text-lg mb-1"><a href="<%= row.card.link %>" class="hover:text-primary"><%= row.card.name %></a></h3>
+            <h3 class="font-semibold mb-1"><a href="<%= row.card.link %>" class="hover:text-primary-action"><%= row.card.name %></a></h3>
             <% if !row.card.status.is_empty() { %>
             <p class="text-sm opacity-70 mb-2">Project Status: <%= row.card.status %></p>
             <% } %>

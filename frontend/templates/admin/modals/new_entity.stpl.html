@@ -5,7 +5,7 @@
         <div hx-on:click="event.stopPropagation()">
         <!-- Modal Header -->
         <div class="flex items-center justify-between pb-3">
-            <h3 class="text-lg font-bold text-gray-900"><%= self.title %></h3>
+            <h3 class="font-bold text-gray-900"><%= self.title %></h3>
             <button
                 class="text-gray-400 bg-transparent hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm p-1.5 ml-auto inline-flex items-center"
                 hx-on:click="this.closest('dialog').remove()"

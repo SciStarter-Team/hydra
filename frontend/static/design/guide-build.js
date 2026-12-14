@@ -960,7 +960,7 @@
   // WordPress size an editor would pick for each.
   var TEXT_STYLES = [
     ['Display (hero headline)', '--text-4xl'], ['Heading 1', '--text-3xl'], ['Heading 2', '--text-2xl'],
-    ['Heading 3', '--text-xl'], ['Heading 4', '--text-lg'], ['Body text', '--text-base'],
+    ['Heading 3', '--text-xl'], ['Heading 4', '--text-base'], ['Body text', '--text-base'],
     ['Small text', '--text-sm'], ['Fine print', '--text-xs']
   ];
 
@@ -1079,7 +1079,7 @@
       ((blocks['core/paragraph'] || {}).color || {}).text || ((styles.color || {}).text), 'color');
     // Sizes from the type scale, as the site sets them on a computer screen,
     // whatever screen this report is read on.
-    [['h1', '--text-3xl'], ['h2', '--text-2xl'], ['h3', '--text-xl'], ['h4', '--text-lg']].forEach(function (h) {
+    [['h1', '--text-3xl'], ['h2', '--text-2xl'], ['h3', '--text-xl'], ['h4', '--text-base']].forEach(function (h) {
       compare(h[0].toUpperCase() + ' size', guide.varPx(h[1]), (((elements[h[0]] || {}).typography) || {}).fontSize, 'px');
     });
     var heading = getComputedStyle(siteProbe('<h2>Heading</h2>'));

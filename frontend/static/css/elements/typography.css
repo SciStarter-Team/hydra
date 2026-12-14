@@ -8,87 +8,80 @@
   }
 
   
+  /* Headings are Indigo on every page, white and tinted alike. Aqua is
+     3.08:1 on white and 2.81:1 on the sky tint, too faint for text, and
+     close enough to Link Teal to read as a link: it is for icons and
+     accents only. */
   h1, h2, h3, h4 {
-    @apply text-primary;
+    @apply text-primary-dark;
   }
 
-.text-4xl { 
-  @apply font-header-lg font-bold mb-8;
+/* One type scale for every page, phone first (the design guide's Text
+   page). Display, for a hero's headline, and the H1 are smaller on phones,
+   where a long title would push the picture and the main action off the
+   first screen; H2 to H4 are the same size everywhere. H1 and H2 are
+   Barlow, H3 and H4 Inter, all Bold. A class of the scale styles its
+   element as the heading of that size; the display role has a name of its
+   own, since Tailwind's text-4xl utility would override its phone size. */
+.display-headline {
+  @apply font-header-lg font-bold mb-8 text-primary-dark;
+  font-size: var(--text-4xl-mobile);
   line-height: 1.2; 
-  /* max-width: 30ch;  */
 }
 
-.text-3xl { 
-  @apply font-header-lg font-bold  mb-4;
+.text-3xl, h1 { 
+  @apply font-header-lg font-bold mb-4;
+  font-size: var(--text-3xl-mobile);
   line-height: 1.2; 
-  /* max-width: 35ch;  */
 }
 
-h1 {
-  @apply text-3xl font-header-lg font-bold  mb-4;
-  line-height: 1.2; 
-  /* max-width: 35ch; */
+@media (min-width: 768px) {
+  .display-headline {
+    font-size: var(--text-4xl);
+  }
+
+  .text-3xl, h1 {
+    font-size: var(--text-3xl);
+  }
 }
 
 .text-2xl, h2 {
   @apply text-2xl font-header-lg font-bold mb-4;
   line-height: 1.2; 
-  /* max-width:45ch; */
 }
 
 .text-xl, h3 {
    @apply text-xl font-header font-bold mb-4;
   line-height: 1.2; 
-  /* max-width:45ch; */
 }
 
-.text-lg, h4 {
-  @apply text-lg font-header font-bold mb-4;
+/* At the body's size: set apart from the text by its weight alone. */
+h4 {
+  @apply text-base font-header font-bold mb-4;
   line-height: 1.2; 
-  /* max-width: 65ch; */
 }
 
-
-
-.text-base {
-  /* max-width: 80ch; */
+/* A field's hint, at the field's own size, in the hint gray. */
+::placeholder {
+  color: var(--color-hint);
+  opacity: 1;
 }
 
-p.intro {
-  @apply text-lg;
+/* The intro role, a little larger than the body: an introduction under a
+   page's title, a line under a headline, a pull quote. */
+p.intro, .pull-quote {
+  @apply text-xl;
   font-weight: normal!important;
   line-height: 1.4;
-  /* max-width: 67ch; */
 }
 
 p {
   @apply text-base mt-0 mb-4;
   line-height: 1.6;
-  /* max-width: 80ch */
 }
 
 small {
   @apply text-xs;
-}
-
-
-/*** Small screens **/
-@media (max-width: 767px){
-  .text-4xl {
-    @apply text-4xl-mobile;
-  }
-  .text-3xl, h1 {
-    @apply text-3xl-mobile;
-  }
-  .text-2xl, h2 {
-    @apply text-2xl-mobile;
-  }
-  .text-xl, h3 {
-    @apply text-xl-mobile;
-  }
-  .text-lg, h4, p.intro {
-    @apply text-lg-mobile;
-  }
 }
 
 .text-section {
@@ -161,7 +154,7 @@ ul.icon-list.icon-list-small li svg {
 }
 
 .pull-quote {
-  @apply border-l-4 border-primary-dark p-4 text-lg italic;
+  @apply border-l-4 border-primary-dark p-4 italic;
 }
 
 .header-underlined {

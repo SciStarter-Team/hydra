@@ -6,7 +6,7 @@
                     <!-- Modal Header -->
                     <div class="flex items-center justify-between mb-4">
                         <div>
-                            <h3 class="text-lg leading-6 font-medium text-gray-900">
+                            <h3 class="leading-6 font-medium text-gray-900">
                                 Go URL Stats: <code class="bg-gray-100 px-2 py-1 rounded">/go/<%= self.slug %></code>
                             </h3>
                             <p class="mt-1 text-sm text-gray-500">View statistics and usage analytics</p>
@@ -80,7 +80,7 @@
 
                         <!-- Chart Container -->
                         <div class="bg-white border border-gray-200 rounded-lg p-4">
-                            <h4 class="text-lg font-medium text-gray-900 mb-4">Views Over Time</h4>
+                            <h4 class="font-medium text-gray-900 mb-4">Views Over Time</h4>
                             <div class="flex items-end h-48 space-x-1">
                                 <% for chart_point in &self.chart_data { %>
                                 <div class="flex-1 flex flex-col items-center">
@@ -104,7 +104,7 @@
                         <!-- Recent Activity -->
                         <% if !self.recent_views.is_empty() { %>
                         <div class="bg-white border border-gray-200 rounded-lg p-4">
-                            <h4 class="text-lg font-medium text-gray-900 mb-4">Recent Activity</h4>
+                            <h4 class="font-medium text-gray-900 mb-4">Recent Activity</h4>
                             <div class="space-y-2 max-h-32 overflow-y-auto">
                                 <% for view in &self.recent_views { %>
                                 <div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0">

@@ -3,7 +3,7 @@
 
     <p class="text-sm text-gray-600 mb-6">
         This is your private profile view. Your public profile is at
-        <a href="/profile/<%= self.profile.user_id |disp %>" class="text-primary hover:underline">
+        <a href="/profile/<%= self.profile.user_id |disp %>" class="text-primary-action hover:underline">
             /profile/<%= self.profile.user_id |disp %>
         </a>.
     </p>
@@ -135,7 +135,7 @@
     <div class="ss-card !p-6 mt-6">
         <h2 class="font-semibold mb-2">Private information</h2>
         <p class="text-sm text-gray-600 mb-4">Only visible to you. Edit on the
-            <a href="/dashboard/settings?tab=general" class="text-primary hover:underline">Settings</a> page.</p>
+            <a href="/dashboard/settings?tab=general" class="text-primary-action hover:underline">Settings</a> page.</p>
 
         <dl class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-sm">
             <div>

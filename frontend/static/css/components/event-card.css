@@ -54,7 +54,7 @@
     @apply text-accent1;
 }
 .cc-ec-info-day, .cc-ec-info-year {
-    @apply text-primary;
+    @apply text-primary-dark;
 }
 .cc-ec-info-time {
     @apply font-bold text-base mb-2;

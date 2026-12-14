@@ -69,25 +69,24 @@
               <tbody>
                 <tr>
                   <td><a href="https://fonts.google.com/specimen/Inter">Inter</a></td>
-                  <td>Everything except large headings: paragraphs, H3 and H4, smaller headings such as a form’s
-                    section titles, buttons, labels, form fields, captions.</td>
+                  <td>Everything but the display headline, H1 and H2: paragraphs, H3 and H4, buttons, labels, form
+                    fields, captions.</td>
                   <td>
                     <ul class="bullets">
-                      <li>Regular (400) for text, for what is typed into a field, and for a label inside a field’s
-                        box.</li>
+                      <li>Regular (400) for text, and for what is typed into a field.</li>
                       <li>Medium (500) for tags and for the place names suggested as you type a location.</li>
-                      <li>Semibold (600) for a label above a group of fields, for buttons, and for a problem told under
-                        a field.</li>
-                      <li>Bold (700) for headings and emphasis.</li>
+                      <li>Semibold (600) for a field’s label, in its box or above a group of fields, for buttons, and
+                        for a problem told under a field.</li>
+                      <li>Bold (700) for H3, H4 and emphasis.</li>
                       <li>Italic for titles of works.</li>
                     </ul>
                   </td>
                 </tr>
                 <tr>
                   <td><a href="https://fonts.google.com/specimen/Barlow">Barlow</a></td>
-                  <td>H1 and H2 at <span data-var-px="--text-xl"></span> or larger, and large display headlines. Nothing
-                    else: a heading set smaller, such as a form’s section titles, is Inter Bold. Barlow is narrower
-                    than Inter, which suits big type but makes smaller text harder to read.</td>
+                  <td>The display headline, H1 and H2, on every page: a form’s section titles and an event’s or a
+                    project’s title included. Nothing else. Barlow is narrower than Inter, which suits big type but
+                    makes smaller text harder to read.</td>
                   <td>Bold (700).</td>
                 </tr>
               </tbody>
@@ -102,10 +101,10 @@
         <!-- ============================================================ -->
         <section id="type">
           <h2>Text styles</h2>
-          <p>These are all the text styles. Headings are the same on every page. The phone sizes are for screens
-            narrower than 768px, which covers phones and some small tablets (see <a href="layout.html#screen-sizes">screen
-              sizes</a>). If your editor lets you set separate sizes for mobile (Stackable and many page builders do),
-            use them.</p>
+          <p>One scale serves every page, events’, projects’ and forms’ included. Every heading is Indigo <span
+              data-hex="primary-dark"></span> and bold. Only the display headline and Heading 1 change size on phones,
+            which here means screens narrower than 768px (see <a href="layout.html#screen-sizes">screen sizes</a>). If
+            your editor lets you set separate sizes for mobile (Stackable and many page builders do), use them.</p>
           <p>Line heights are given as multiples of the font size, which is what most editors expect. If yours asks for
             pixels instead, multiply: body text at <span data-var-px="--text-base"></span> with a line height of <span
               data-measure="spec-body" data-prop="lineHeight"></span> is <span data-measure="spec-body"
@@ -113,9 +112,9 @@
           </p>
 
           <div class="dg-specimen" data-size="--text-4xl" data-size-mobile="--text-4xl-mobile"
-            data-label="Display (hero headline)" data-css-name=".display">
+            data-label="Display (hero headline)" data-css-name=".display-headline">
             <div class="dg-specimen-sample" aria-hidden="true">
-              <p class="text-4xl text-primary-dark">Discover citizen science</p>
+              <p class="display-headline">Discover citizen science</p>
             </div>
           </div>
           <div class="dg-specimen" data-size="--text-3xl" data-size-mobile="--text-3xl-mobile"
@@ -124,25 +123,22 @@
               <h1>Find a project near you</h1>
             </div>
           </div>
-          <div class="dg-specimen" data-size="--text-2xl" data-size-mobile="--text-2xl-mobile"
-            data-label="Heading 2 (section)">
+          <div class="dg-specimen" data-size="--text-2xl" data-label="Heading 2 (section)">
             <div class="dg-specimen-sample" aria-hidden="true">
               <h2>Projects for families</h2>
             </div>
           </div>
-          <div class="dg-specimen" data-size="--text-xl" data-size-mobile="--text-xl-mobile"
-            data-label="Heading 3 (subsection)">
+          <div class="dg-specimen" data-size="--text-xl" data-label="Heading 3 (subsection)">
             <div class="dg-specimen-sample" aria-hidden="true">
               <h3>What you’ll need</h3>
             </div>
           </div>
-          <div class="dg-specimen" data-size="--text-lg" data-size-mobile="--text-lg-mobile" data-label="Heading 4">
+          <div class="dg-specimen" data-size="--text-base" data-label="Heading 4 (the body size, in bold)">
             <div class="dg-specimen-sample" aria-hidden="true">
               <h4>Before you start</h4>
             </div>
           </div>
-          <div class="dg-specimen" data-size="--text-lg" data-size-mobile="--text-lg-mobile"
-            data-label="Intro paragraph">
+          <div class="dg-specimen" data-size="--text-xl" data-label="Intro paragraph (body, larger)">
             <div class="dg-specimen-sample" aria-hidden="true">
               <p class="intro">One or two sentences under the page title that tell readers what the page offers.</p>
             </div>
@@ -155,10 +151,10 @@
           </div>
           <div class="dg-specimen" data-size="--text-sm" data-label="Small text (secondary details)" data-css-name=".small-text">
             <div class="dg-specimen-sample" aria-hidden="true">
-              <p class="text-sm">Dates, locations and other supporting details.</p>
+              <p class="text-sm text-neutral-mid">Dates, locations and other supporting details.</p>
             </div>
           </div>
-          <div class="dg-specimen" data-size="--text-xs" data-label="Fine print (credits, legal)" data-css-name="small">
+          <div class="dg-specimen" data-size="--text-xs" data-label="Caption (credits, fine print)" data-css-name="small">
             <div class="dg-specimen-sample" aria-hidden="true">
               <p><small>Photo courtesy of the project team.</small></p>
             </div>
@@ -171,9 +167,9 @@
               as the page outline.</li>
             <li><strong>Choose a heading level for its place in the outline, not its size.</strong> To make text stand
               out, use bold, not a heading.</li>
-            <li><strong>Aqua headings only on white or Indigo.</strong> On any tinted background (Sky Blue, Off-White,
-              gray), use Indigo for headings. Aqua is too light there (see <a href="color.html#combinations">combinations</a>).
-            </li>
+            <li><strong>Headings are Indigo, never Aqua.</strong> Aqua is for icons and accents; as words it is too
+              light on white and on every tint (see <a href="color.html#combinations">combinations</a>). On an Indigo
+              background, headings are white.</li>
             <li><strong>Left-align paragraphs.</strong> Center only headings and short intros of one or two lines. Never
               justify text.</li>
             <li><strong>Don’t underline text that isn’t a link,</strong> and don’t color it teal. Readers will try to
@@ -183,10 +179,15 @@
             <li><strong>Body text is <span data-var-px="--text-base"></span>.</strong> Don’t set reading text smaller
               than <span data-var-px="--text-sm"></span>. Use <span data-var-px="--text-xs"></span> only for credits and
               fine print.</li>
-            <li><strong>Text in a form is <span data-measure-like="form div.pill-field textarea"
-                  data-prop="fontSize"></span>:</strong> its labels, its help and what is typed into it. The larger
-              body size is for reading at length, which a form doesn’t ask of anyone. Never set what is typed into a field smaller than <span
-                data-literal>16px</span>, or iPhones zoom in on the field when it is tapped.</li>
+            <li><strong>Text in a form is body text,</strong> at <span data-measure-like="form div.pill-field textarea"
+                data-prop="fontSize"></span>: what is typed into it, its help, its problems and notes, and a label above
+              a field or a group. Never set what is typed smaller than <span data-literal>16px</span>, or iPhones zoom
+              in on the field when it is tapped. A form’s title is its Heading 1, a section’s title a Heading 2, a part
+              of a section a Heading 3 (see <a href="forms.html">Forms</a>).</li>
+            <li><strong>Three things are smaller,</strong> at fixed sizes: the label set into a field’s border, at
+              <span data-measure-like="form div.pill-field span.pill-label" data-prop="fontSize"></span> <span
+                data-measure-like="form div.pill-field span.pill-label" data-prop="fontWeight"></span>; and a field’s
+              counter, tags and quiet links, at <span data-var-px="--text-sm"></span>.</li>
           </ul>
         </section>
 

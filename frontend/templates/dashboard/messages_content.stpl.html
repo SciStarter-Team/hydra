@@ -39,14 +39,14 @@
     <nav class="mt-4 flex items-center justify-center gap-3 text-sm" aria-label="Inbox pagination">
         <% if self.has_prev_page { %>
             <a href="/dashboard/messages<% if self.page > 1 { %>?page=<%= self.page - 1 %><% } %>"
-               class="px-3 py-1 border border-linework rounded-md text-primary hover:bg-gray-50">
+               class="px-3 py-1 border border-linework rounded-md text-primary-action hover:bg-gray-50">
                 ← Newer
             </a>
         <% } %>
-        <span class="text-primary">Page <%= self.page + 1 %></span>
+        <span>Page <%= self.page + 1 %></span>
         <% if self.has_next_page { %>
             <a href="/dashboard/messages?page=<%= self.page + 1 %>"
-               class="px-3 py-1 border border-linework rounded-md text-primary hover:bg-gray-50">
+               class="px-3 py-1 border border-linework rounded-md text-primary-action hover:bg-gray-50">
                 Older →
             </a>
         <% } %>

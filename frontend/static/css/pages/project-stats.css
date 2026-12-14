@@ -33,9 +33,6 @@
 
 #detail-page .stats-section h3 {
     margin: 12px 0 0;
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--detail-heading);
 }
 
 #detail-page .stats-section-head {
@@ -68,7 +65,7 @@
     padding: 4px 14px;
     border-radius: 3px;
     color: var(--detail-action-dark);
-    font-size: 15px;
+    font-size: var(--text-sm);
     text-decoration: none;
 }
 

@@ -32,7 +32,7 @@
 // submitted, so that it survives leaving the page, closing the browser and
 // signing in again, and brought back from the server (`add_draft`); leaving
 // a form whose draft is kept asks nothing. A field with a limit
-// counts down its last characters, and says what a paste too long for it
+// counts its characters against it, and says what a paste too long for it
 // lost.
 (function () {
   "use strict";
@@ -634,39 +634,37 @@
   // ---------------------------------------------------------------------
   // Limits
 
-  // A limited field counts down its last COUNT_FROM characters, the last
-  // CAUTION_AT of them in amber, as orrery's do.
+  // A limited field's count turns amber in its last COUNT_FROM characters,
+  // as orrery's does.
   var COUNT_FROM = 20;
-  var CAUTION_AT = 5;
 
   function characters(n) {
     return n + (n === 1 ? " character" : " characters");
   }
 
-  // How many characters a field with a limit has left (`maxlength`, which
-  // counts as `value.length` does), once it's within COUNT_FROM of it: gray,
-  // then amber within CAUTION_AT, until the limit stops the typing. A value
-  // saved longer than the limit before there was one is told how far over
-  // it is. Said aloud only as it reaches each stage, not at every keystroke.
-  function countDown(input) {
+  // How many characters a field with a limit holds of the most it may
+  // (`maxlength`, which counts as `value.length` does), as "12/80", in its
+  // box: gray, amber in its last COUNT_FROM, red at the limit, and bold red
+  // for a value saved longer than a limit set since. Said aloud only as it
+  // reaches each stage, not at every keystroke.
+  function countCharacters(input) {
     var counter = document.getElementById(input.id + "-counter");
     if (!counter) return;
-    var left = parseInt(input.dataset.limit, 10) - input.value.length;
-    var stage = left > COUNT_FROM ? "hidden"
-      : left > CAUTION_AT ? "counting"
+    var limit = parseInt(input.dataset.limit, 10);
+    var left = limit - input.value.length;
+    var stage = left > COUNT_FROM ? "counting"
       : left > 0 ? "caution"
       : left === 0 ? "reached"
       : "over";
-    var words = stage === "hidden" ? ""
-      : stage === "reached" ? "0 characters left \u00b7 Limit reached."
-      : stage === "over" ? characters(-left) + " over the limit"
-      : characters(left) + " left";
-    counter.hidden = stage === "hidden";
-    counter.textContent = words;
+    counter.textContent = input.value.length + "/" + limit;
     counter.dataset.stage = stage;
 
+    var words = stage === "counting" ? ""
+      : stage === "caution" ? characters(left) + " left"
+      : stage === "reached" ? "Limit reached: " + characters(limit) + "."
+      : characters(-left) + " over the limit";
     var said = document.getElementById(counter.id + "-said");
-    if (said && stage !== (said.dataset.stage || "hidden")) {
+    if (said && stage !== (said.dataset.stage || "counting")) {
       said.dataset.stage = stage;
       said.textContent = words;
     }
@@ -702,7 +700,7 @@
   function limited(e) {
     var field = e.target;
     if (!field.dataset || !field.dataset.limit || !(field.closest && field.closest(FORM))) return;
-    countDown(field);
+    countCharacters(field);
     if (e.type === "input") tellCut(field);
   }
   document.addEventListener("input", limited);
@@ -851,7 +849,7 @@
     var discard = form.querySelector("[data-discard]");
     form.backLabel = discard ? discard.textContent : "";
 
-    form.querySelectorAll("[data-limit]").forEach(countDown);
+    form.querySelectorAll("[data-limit]").forEach(countCharacters);
     sizeImage(shellOf(form));
     var offer = form.querySelector("[data-rewrite]");
     if (offer) offer.hidden = false;

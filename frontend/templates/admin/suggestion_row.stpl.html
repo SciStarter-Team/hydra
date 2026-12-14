@@ -57,7 +57,7 @@
       <label class="sr-only" for="suggestion-notes-<%= &id %>">Staff notes</label>
       <textarea name="staff_notes" id="suggestion-notes-<%= &id %>" rows="3" class="w-full border border-gray-300 rounded p-1" placeholder="Staff notes"><%= &self.suggestion.staff_notes %></textarea>
       <div class="flex items-center gap-2">
-        <button type="submit" class="btn !py-1 !px-2 text-xs">Save</button>
+        <button type="submit" class="btn btn-xs">Save</button>
         <% if self.saved { %><span role="status" class="text-green-700">Saved</span><% } %>
       </div>
     </form>

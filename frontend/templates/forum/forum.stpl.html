@@ -7,7 +7,7 @@
           <h2 class="text-2xl font-bold text-primary-dark"><%= forum.name %></h2>
           <% if let Some(description) = &forum.description { %>
             <% if !description.is_empty() { %>
-              <p class="text-primary mt-1"><%= description %></p>
+              <p class="mt-1"><%= description %></p>
             <% } %>
           <% } %>
         </div>
@@ -41,12 +41,12 @@
               <div class="forum-edit-form mt-4 pt-4 border-t border-linework" style="display: none;">
                 <form hx-post="/-forum/<%= self.slug %>/update" hx-target="#forum-<%= self.slug %>" hx-swap="outerHTML" class="space-y-3">
                   <div>
-                    <label class="block text-xs font-medium text-primary mb-1">Forum name</label>
+                    <label class="block text-xs font-medium mb-1">Forum name</label>
                     <input type="text" name="name" value="<%= forum.name %>" required
                            class="w-full px-3 py-2 border border-linework rounded-md text-sm">
                   </div>
                   <div>
-                    <label class="block text-xs font-medium text-primary mb-1">Description</label>
+                    <label class="block text-xs font-medium mb-1">Description</label>
                     <textarea name="description" rows="3"
                               class="bg-white w-full px-3 py-2 border border-linework rounded-md text-sm"><%= forum.description.as_ref().unwrap_or(&"".to_string()) %></textarea>
                   </div>
@@ -68,7 +68,7 @@
                 <div class="moderator-management mt-4 pt-4 border-t border-linework" style="display: none;">
                   <h5 class="text-sm font-semibold text-primary-dark mb-2">Moderators</h5>
                   <div hx-get="/-forum/<%= self.slug %>/moderators" hx-target="find .moderator-list" hx-trigger="load">
-                    <div class="moderator-list text-sm text-primary">Loading moderators...</div>
+                    <div class="moderator-list text-sm text-neutral-mid">Loading moderators...</div>
                   </div>
                   <form hx-post="/-forum/<%= self.slug %>/moderators/add" hx-target:inherited="previous .moderator-list" class="mt-3 space-y-2">
                     <input type="text"
@@ -85,7 +85,7 @@
                     <div class="user-search-results"></div>
                     <button type="submit" class="btn btn-primary px-3 py-1 text-sm">Add moderator</button>
                   </form>
-                  <button type="button" class="mt-3 text-xs text-primary underline"
+                  <button type="button" class="mt-3 text-xs text-primary-action underline"
                           hx-on:click="this.closest('.moderator-management').style.display = 'none'">
                     Close
                   </button>
@@ -95,7 +95,7 @@
               <div class="category-management mt-4 pt-4 border-t border-linework" style="display: none;">
                 <h5 class="text-sm font-semibold text-primary-dark mb-2">Categories</h5>
                 <div hx-get="/-forum/<%= self.slug %>/categories" hx-target="find .category-list" hx-trigger="load">
-                  <div class="category-list text-sm text-primary">Loading categories...</div>
+                  <div class="category-list text-sm text-neutral-mid">Loading categories...</div>
                 </div>
                 <form hx-post="/-forum/<%= self.slug %>/categories/add" hx-target="previous .category-list" class="mt-3 space-y-2">
                   <input type="hidden" name="slug" value="<%= self.slug %>">
@@ -106,7 +106,7 @@
                     Add category
                   </button>
                 </form>
-                <button type="button" class="mt-3 text-xs text-primary underline"
+                <button type="button" class="mt-3 text-xs text-primary-action underline"
                         hx-on:click="this.closest('.category-management').style.display = 'none'">
                   Close
                 </button>
@@ -120,7 +120,7 @@
     <% if self.can_create_topic { %>
       <div class="ss-forum-composer mb-6">
         <button type="button"
-                class="ss-forum-composer-prompt w-full text-left px-4 py-3 bg-white border border-linework rounded-lg text-primary hover:border-primary-dark transition-colors"
+                class="ss-forum-composer-prompt w-full text-left px-4 py-3 bg-white border border-linework rounded-lg text-neutral-mid hover:border-primary-dark transition-colors"
                 hx-on:click="let root = this.closest('.ss-forum-composer');
                              this.classList.add('hidden');
                              let form = root.querySelector('.ss-forum-composer-form');
@@ -154,7 +154,7 @@
             <%+ CategoryDropdown { categories: &self.categories, oob: false} %>
           <% } %>
 
-          <details class="text-sm text-primary">
+          <details class="text-sm">
             <summary class="cursor-pointer select-none">Add tags</summary>
             <input type="text" name="tags" placeholder="tag1, tag2, tag3"
                    class="mt-2 w-full px-3 py-2 border border-linework rounded-md text-sm">
@@ -166,7 +166,7 @@
               <span class="htmx-indicator ml-1">…</span>
             </button>
             <button type="button"
-                    class="px-4 py-2 text-sm text-primary hover:underline"
+                    class="px-4 py-2 text-sm text-primary-action hover:underline"
                     hx-on:click="let root = this.closest('.ss-forum-composer');
                                  root.querySelector('.ss-forum-composer-form').classList.add('hidden');
                                  root.querySelector('.ss-forum-composer-prompt').classList.remove('hidden');">
@@ -176,11 +176,11 @@
         </form>
       </div>
     <% } else if self.user_info.is_none() { %>
-      <div class="ss-forum-composer mb-6 px-4 py-3 bg-white border border-linework rounded-lg text-primary">
+      <div class="ss-forum-composer mb-6 px-4 py-3 bg-white border border-linework rounded-lg">
         <a href="/login" class="text-primary-dark font-medium hover:underline">Log in</a> to start a discussion.
       </div>
     <% } else if let Some(community_slug) = &self.community_slug { %>
-      <div class="ss-forum-composer mb-6 px-4 py-3 bg-white border border-linework rounded-lg text-primary flex items-center justify-between gap-3">
+      <div class="ss-forum-composer mb-6 px-4 py-3 bg-white border border-linework rounded-lg flex items-center justify-between gap-3">
         <span>Join this community to start a discussion.</span>
         <button class="btn btn-primary"
                 hx-post="/communities/<%= community_slug %>/join?context=card"
@@ -194,9 +194,9 @@
     <div class="ss-forum-topics">
       <% if self.topics.is_empty() { %>
         <div class="text-center py-12 border border-dashed border-linework rounded-lg">
-          <p class="text-primary text-lg">No discussions yet.</p>
+          <p class="text-base">No discussions yet.</p>
           <% if self.can_create_topic { %>
-            <p class="text-sm text-primary mt-1">Be the first to start one.</p>
+            <p class="text-sm text-neutral-mid mt-1">Be the first to start one.</p>
           <% } %>
         </div>
       <% } else { %>
@@ -215,16 +215,16 @@
             <button hx-get="/-forum/<%= self.slug %>/page?page=<%= self.page - 1 %>&per_page=<%= self.per_page %>"
                     hx-target="#forum-<%= self.slug %>"
                     hx-swap="outerHTML"
-                    class="px-3 py-1 border border-linework rounded-md text-primary hover:bg-gray-50">
+                    class="px-3 py-1 border border-linework rounded-md text-primary-action hover:bg-gray-50">
               ← Newer
             </button>
           <% } %>
-          <span class="text-primary">Page <%= self.page + 1 %></span>
+          <span>Page <%= self.page + 1 %></span>
           <% if self.has_next_page { %>
             <button hx-get="/-forum/<%= self.slug %>/page?page=<%= self.page + 1 %>&per_page=<%= self.per_page %>"
                     hx-target="#forum-<%= self.slug %>"
                     hx-swap="outerHTML"
-                    class="px-3 py-1 border border-linework rounded-md text-primary hover:bg-gray-50">
+                    class="px-3 py-1 border border-linework rounded-md text-primary-action hover:bg-gray-50">
               Older →
             </button>
           <% } %>
@@ -234,7 +234,7 @@
 
   <% } else { %>
     <div class="text-center py-12">
-      <p class="text-primary text-lg">Forum not found.</p>
+      <p class="text-base">Forum not found.</p>
     </div>
   <% } %>
 </div>

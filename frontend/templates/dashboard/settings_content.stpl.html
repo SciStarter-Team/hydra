@@ -18,7 +18,7 @@
         <% for tab in &self.available_tabs { %>
             <% match tab { SettingsTab::General => { %>
                 <a href="/dashboard/settings?tab=general"
-                   class="inline-flex items-center min-h-[44px] px-4 -mb-px<% if self.active_tab == SettingsTab::General { %> border-b-2 border-primary text-primary font-semibold<% } else { %> text-gray-600 hover:text-primary<% } %>"<% if self.active_tab == SettingsTab::General { %> aria-current="page"<% } %>>
+                   class="inline-flex items-center min-h-[44px] px-4 -mb-px<% if self.active_tab == SettingsTab::General { %> border-b-2 border-primary text-primary-dark font-semibold<% } else { %> text-gray-600 hover:text-primary<% } %>"<% if self.active_tab == SettingsTab::General { %> aria-current="page"<% } %>>
                     General
                 </a>
             <% } SettingsTab::Ambassador => { %>

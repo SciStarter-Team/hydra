@@ -40,7 +40,7 @@
 #detail-page .volunteers-unapplied {
     flex-basis: 100%;
     color: var(--detail-alert);
-    font-size: 15px;
+    font-size: var(--text-sm);
 }
 
 /* The filters applied, each a small button (detail/page.css) that takes it
@@ -80,7 +80,7 @@
 #detail-page .volunteers-list {
     width: 100%;
     border-collapse: collapse;
-    font-size: 15px;
+    font-size: var(--text-sm);
 }
 
 #detail-page .volunteers-list th,

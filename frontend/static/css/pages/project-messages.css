@@ -167,7 +167,7 @@
 
 #detail-page .message-previous-title {
     margin: 0 0 8px;
-    font-size: 15px;
+    font-size: var(--text-sm);
 }
 
 #detail-page .message-reply {
@@ -214,7 +214,7 @@
 #detail-page .message-from {
     margin: 0 0 8px;
     color: var(--detail-muted);
-    font-size: 15px;
+    font-size: var(--text-sm);
 }
 
 #detail-page .message-from strong {

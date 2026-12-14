@@ -42,6 +42,7 @@
       <nav class="dg-toc" aria-label="Contents">
         <a class="dg-back" href="design-guide.html">← Design Guide</a>
         <ol>
+          <li><a href="#event-project-pages">Event and project pages</a></li>
           <li><a href="#event-panel">Event information panel</a></li>
           <li><a href="#finder-card">Finder card</a></li>
           <li><a href="#share-dialog">Share dialog</a></li>
@@ -54,10 +55,37 @@
       <main class="dg-main">
 
         <h1>Page parts</h1>
-        <p class="intro">The event information panel, the finder card, the share dialog and the action bar.</p>
+        <p class="intro">Event and project pages, the event information panel, the finder card, the share dialog
+          and the action bar.</p>
 
           <p>Parts of SciStarter’s own pages that a new page should repeat rather than reinvent. Each is shown as the
             site draws it, from the site’s own stylesheet and icons.</p>
+
+        <!-- ============================================================ -->
+        <section id="event-project-pages">
+          <h2>Event and project pages</h2>
+          <p>Every event and every project has a page of the same shape. A new page about one event or project should
+            follow it. Its text is set as every page’s is (see <a href="type.html#type">Text styles</a>): the title is
+            the page’s Heading 1, the sections start at Heading 2.</p>
+          <ul class="bullets">
+            <li><strong>The order:</strong> the breadcrumbs, then the title, above everything else. Under it, two
+              columns: the picture and what the page has to say on the wider one, and beside it a tinted panel holding
+              the one main action. An event’s panel also holds when and where (the <a href="#event-panel">event
+                information panel</a>); a project’s, the related projects and events. On phones the columns stack,
+              and an event’s panel comes right after the picture.</li>
+            <li><strong>A secondary line,</strong> such as a note under a fact or who presents an event, is in <span
+                data-measure-like="div#detail-page p.detail__note" data-prop="color"></span>.</li>
+            <li><strong>Details</strong> are rows of a label and its words, the label at weight <span
+                data-measure-like="div#detail-page dl.detail__rows dt" data-prop="fontWeight"></span> in <span
+                data-measure-like="div#detail-page dl.detail__rows dt" data-prop="color"></span>. In the panel, each
+              fact has its line icon instead of a label.</li>
+            <li><strong>Related projects and events</strong> are rows of their names as plain links, one to a line,
+              not cards.</li>
+            <li><strong>Aqua <span data-hex="primary"></span> is for icons only.</strong> Against white it is about
+              3:1, enough for an icon beside words but not for words: nothing on these pages is written in Aqua, as
+              on any page. Links and the main button are Link Teal <span data-hex="primary-action"></span>.</li>
+          </ul>
+        </section>
 
         <!-- ============================================================ -->
         <section id="event-panel">

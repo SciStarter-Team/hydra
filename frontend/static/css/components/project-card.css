@@ -119,7 +119,7 @@
 }
 
 .project-finder h1 {
-    @apply text-lg font-semibold !leading-tight hover:underline mb-4;
+    @apply text-xl font-header font-bold !leading-tight hover:underline mb-4;
 }
 
 .project-finder img {
@@ -174,7 +174,7 @@
 }
 
 .event-finder .ef-info h2 {
-    @apply text-lg leading-tight pt-4;
+    @apply text-xl font-header leading-tight pt-4;
 }
 .event-finder .ef-info p {
     @apply text-sm;

@@ -28,12 +28,12 @@
   <td class="px-2 py-2 whitespace-nowrap">
     <% if self.row.sent.is_none() { %>
       <div class="flex gap-2">
-        <button class="btn btn-accent !py-1 !px-2 text-xs"
+        <button class="btn btn-accent btn-xs"
                 hx-post="/-admin/ambassadors/messages/review/<%= self.row.id |disp %>"
                 hx-vals='{"decision":"accept"}'
                 hx-target="closest tr" hx-swap="outerHTML">Accept &amp; send</button>
         <% if !self.row.accepted { %>
-          <button class="btn !py-1 !px-2 text-xs"
+          <button class="btn btn-xs"
                   hx-post="/-admin/ambassadors/messages/review/<%= self.row.id |disp %>"
                   hx-vals='{"decision":"reject"}'
                   hx-target="closest tr" hx-swap="outerHTML">Reject</button>

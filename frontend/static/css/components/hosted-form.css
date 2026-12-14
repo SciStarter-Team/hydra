@@ -4,9 +4,9 @@
 .hosted-form {
     max-width: 52rem;
 }
+/* The page's H1, set as every H1 is. */
 .hf-title {
-    font-size: var(--text-2xl);
-    @apply font-semibold mb-4;
+    @apply mb-4;
 }
 
 /* ---------------------------------------------------------------- the page */
@@ -72,12 +72,12 @@
     color: var(--color-alert);
 }
 .hf-help {
-    @apply text-sm;
+    @apply text-base;
     color: var(--color-neutral-dark);
 }
+/* A heading between the questions, an H2, set as every H2 is. */
 .hf-heading {
-    font-size: var(--text-xl);
-    @apply font-semibold mt-4;
+    @apply mt-4;
 }
 .hf-image {
     @apply max-w-full rounded-lg;
@@ -96,7 +96,7 @@
     border-color: var(--color-alert);
 }
 .hf-error {
-    @apply text-sm font-medium;
+    @apply text-base font-semibold;
     color: var(--color-alert);
 }
 
@@ -151,7 +151,7 @@
     border: 1px solid var(--color-field-border);
 }
 .hf-location-hint {
-    @apply text-sm flex flex-wrap items-center gap-2;
+    @apply text-base flex flex-wrap items-center gap-2;
     color: var(--color-neutral-dark);
 }
 .hf-location-here {

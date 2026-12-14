@@ -50,7 +50,11 @@
   --color-field-label: var(--color-primary-action-dark);
   --color-neutral-xlight: #F8F8F8;
   --color-neutral-light: #D9D9D9;
-  --color-neutral-mid: #757575;
+  /* Secondary lines: 6.5:1 on white, 5.9:1 on the sky tint. */
+  --color-neutral-mid: #5F5F5F;
+  /* A field's hint, shown while it's empty: lighter than secondary text so
+     that it never reads as a value already typed (4.6:1 on white). */
+  --color-hint: #757575;
   --color-neutral-dark: #404040;
   --color-alert: #B92D0E;
   /* A warning short of a problem (a field nearing its limit): 4.9:1
@@ -67,20 +71,22 @@
   --text-3xs: 0.55rem;   /* ~8.8px */
   --text-2xs: 0.65rem;  /* ~10.4px */
   --text-xs: 0.78125rem;  /* 12.5x */
-  --text-sm: 0.9375rem; /* 15px */
-  --text-base: 1.125rem; /* 18px */
-  --text-lg:  1.406rem; /* 22.5px */
-  --text-xl: 1.758rem; /* 28.13px */
-  --text-2xl:  2.197rem; /* 35.16px */
-  --text-3xl: 2.747rem; /* 43.95px */
-  --text-4xl: 3.433rem; /* 54.93px */
+  /* Small text, one size on every page: secondary lines, captions, tags,
+     controls, a field's counter. */
+  --text-sm: 1rem; /* 16px */
+  --text-sm--line-height: 1.5;
+  /* One type scale for every page (elements/typography.css): body text,
+     then the headings H4 to H1, then display, for a hero's headline. */
+  --text-base: 1.125rem; /* 18px: body */
+  /* No step between body and H3: H4 is the body's size, set apart by its
+     weight. Tailwind's own text-lg is removed with it. */
+  --text-lg: initial;
+  --text-xl: 1.25rem; /* 20px: H3 */
+  --text-2xl: 1.5rem; /* 24px: H2 */
+  --text-3xl: 2rem; /* 32px: H1 */
+  --text-4xl: 3.433rem; /* 54.93px: display */
 
-
-
-  /** custom text adjustments for small screens ~1.17x scale **/
-  --text-lg-mobile: 1.32rem; /* ~21px */
-  --text-xl-mobile: 1.5rem; /* 24px -- this keeps this accessible */
-  --text-2xl-mobile: 1.755rem; /* 28.08px */
-  --text-3xl-mobile:  2.05rem; /* 32.85px	*/
-  --text-4xl-mobile:  2.4rem; /* 38.44px	*/
+  /* On phones, narrower than 768px, the two that change there. */
+  --text-3xl-mobile: 1.625rem; /* 26px */
+  --text-4xl-mobile: 2.4rem; /* 38.4px */
 }

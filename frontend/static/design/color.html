@@ -76,7 +76,7 @@
               <div class="dg-swatch-text"><strong data-color-name="primary"></strong><span data-hex="primary"></span> <span
                   class="dg-token">primary</span><br>
                 <span class="dg-wp-line">In WordPress: <span data-wp-pick="primary"></span></span><br>
-                The SciStarter blue: logo, headings, decorative shapes and backgrounds. As text, only at heading sizes.
+                The SciStarter blue: logo, icons, accents, decorative shapes and backgrounds. Never for words.
               </div>
             </li>
             <li>
@@ -170,7 +170,15 @@
               <div class="dg-swatch-text"><strong data-color-name="neutral-mid"></strong><span data-hex="neutral-mid"></span> <span
                   class="dg-token">neutral-mid</span><br>
                 <span class="dg-wp-line">In WordPress: <span data-wp-pick="neutral-mid"></span></span><br>
-                The lightest gray that can be used for text (captions, secondary details), and only on white.</div>
+                Secondary text: captions, secondary details, a field’s help. Readable on white and on the tints.</div>
+            </li>
+            <li>
+              <div class="dg-chip bg-hint"></div>
+              <div class="dg-swatch-text"><strong data-color-name="hint"></strong><span data-hex="hint"></span> <span
+                  class="dg-token">hint</span><br>
+                <span class="dg-wp-line">In WordPress: <span data-wp-pick="hint"></span></span><br>
+                Only a field’s hint, shown while the field is empty. Lighter than secondary text, so that a hint never
+                reads as a value already typed. Never for text that stays.</div>
             </li>
             <li>
               <div class="dg-chip bg-neutral-dark"></div>
@@ -229,7 +237,7 @@
           <p>Rows are text colors, columns are background colors. Ratios are worked out from the live colors.</p>
           <div class="dg-scroll">
             <table class="dg-table dg-matrix" id="contrast-matrix"
-              data-fg="neutral-dark black primary-dark primary primary-action primary-action-dark accent1-dark neutral-mid white"
+              data-fg="neutral-dark black primary-dark primary primary-action primary-action-dark accent1-dark neutral-mid hint white"
               data-bg="white neutral-xlight primary-light neutral-light primary primary-action primary-dark accent1 accent1-action">
               <caption class="dg-status">Contrast between each text color and each background color</caption>
             </table>
@@ -272,7 +280,7 @@
             <div class="dg-panel-wrap">
               <p>Bold (Indigo)</p>
               <div id="spec-section-bold" class="dg-panel bg-primary-dark text-white rounded p-8">
-                <h3 id="spec-section-bold-heading" data-check="Heading">Join a project</h3>
+                <h3 id="spec-section-bold-heading" class="text-white" data-check="Heading">Join a project</h3>
                 <p id="spec-section-bold-text" data-check="Body text">Thousands of projects need volunteers. <a id="spec-section-bold-link" href="#combinations"
                     class="text-white underline" data-check="Link">Browse projects</a></p>
                 <a href="#combinations" class="btn btn-primary" data-check="Button" data-check-own-bg="1">Get
@@ -281,11 +289,11 @@
             </div>
           </div>
           <ul class="bullets">
-            <li>On <strong>White</strong>, use the defaults: Charcoal text, Aqua headings, Link Teal links.</li>
-            <li>On <strong>Sky Blue or Off-White</strong>, use Indigo headings and Deep Teal links. Aqua and Link Teal
-              are too pale on a tint.</li>
-            <li>On <strong>Indigo</strong>, use white text and underline links in white. Teal links disappear on Indigo.
-              Aqua headings and Link Teal buttons are fine.</li>
+            <li>On <strong>White</strong>, use the defaults: Charcoal text, Indigo headings, Link Teal links.</li>
+            <li>On <strong>Sky Blue or Off-White</strong>, use Indigo headings and Deep Teal links. Link Teal is too
+              pale on a tint.</li>
+            <li>On <strong>Indigo</strong>, use white for headings and text, and underline links in white. Teal links
+              disappear on Indigo. Link Teal buttons are fine.</li>
             <li><strong>Coral</strong> is for shapes, lines and icons, not for areas with text in them. For a coral
               button, use Coral Action with white text.</li>
           </ul>

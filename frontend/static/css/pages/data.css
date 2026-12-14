@@ -7,7 +7,7 @@
 
 .ss-data .data-panel h2,
 .ss-data .data-panel h3 {
-    @apply text-lg mt-0 mb-3;
+    @apply mt-0 mb-3;
 }
 
 .ss-data > h2 {

@@ -8,7 +8,7 @@
     width: 60px;
 }
 .ss-account-cta-small h3 {
-    @apply m-0 text-lg text-primary-dark;
+    @apply m-0;
     line-height: 1.2;
 }
 .ss-account-cta-small a {

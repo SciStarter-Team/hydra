@@ -22,8 +22,8 @@
         <% } %>
         <div class="text-center sm:text-left">
           <p class="text-xs uppercase tracking-wide font-semibold text-primary-action">Certified SciStarter Ambassador</p>
-          <h1 class="font-semibold text-4xl text-primary-dark"><%= self.name %></h1>
-          <p class="text-lg text-primary-dark"><%= self.place() %></p>
+          <h1><%= self.name %></h1>
+          <p class="intro"><%= self.place() %></p>
           <div class="flex flex-wrap justify-center sm:justify-start gap-4 mt-4">
             <% match self.viewer { Viewer::Owner => { %>
               <a class="btn btn-primary" href="/dashboard/settings?tab=ambassador">Edit your profile</a>
@@ -106,7 +106,7 @@
           hx-on:click="if (event.target === this) this.close()">
     <div class="p-6">
       <div class="flex justify-between items-center mb-2">
-        <h2 class="text-lg font-semibold text-primary-dark">Contact <%= self.name %></h2>
+        <h2 class="font-semibold text-primary-dark">Contact <%= self.name %></h2>
         <button type="button" hx-on:click="this.closest('dialog').close()" class="text-gray-400 hover:text-gray-600" aria-label="Close">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512" class="w-4 h-4 fill-current"><path d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"/></svg>
         </button>

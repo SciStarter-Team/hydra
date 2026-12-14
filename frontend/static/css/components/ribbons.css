@@ -24,6 +24,16 @@
       border-color: transparent transparent transparent #23284E;
   }
 
+  /* A contained ribbon stays inside its container, its tails in the
+     container's padding: its label is set as any heading of its level is,
+     so where the line is too long for the screen it wraps rather than
+     shrinking. */
+  .ribbon.ribbon-contain {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+
   .ribbon-lg-4xl::before {
     right: -0.99rem;
     border-width: 1rem 1rem 0 0;
@@ -96,20 +106,6 @@
      @apply border-t-transparent border-r-primary-dark border-b-transparent border-l-transparent;
   }
 
-  .ribbon-lg-4xl.ribbon-contain {
-    @apply text-sm;
-  }
-
-  @media (min-width:450px) {
-    .ribbon-lg-4xl.ribbon-contain {
-      @apply text-base;
-    }
-  }
-  @media (min-width:768px) {
-    .ribbon-lg-4xl.ribbon-contain {
-      @apply text-xl;
-    }
-  }
 
 
   @media (min-width:768px) {

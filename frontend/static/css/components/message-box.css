@@ -8,7 +8,7 @@
 }
 
 .ss-message-title {
-    @apply text-lg text-primary-dark mb-2;
+    @apply text-base font-bold text-primary-dark mb-2;
 }
 
 .ss-message > :last-child {
