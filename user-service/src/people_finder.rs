@@ -67,8 +67,8 @@ fn bounding_box(area: &PeopleFinderArea) -> (f64, f64, f64, f64) {
     (min_lon, min_lat.max(-90.0), max_lon, max_lat.min(90.0))
 }
 
-/// The people `audience` holds whom `reach` selects, in `user_id` order,
-/// starting after `after`, at most `limit` of them (`-1` for no limit).
+/// The people `audience` holds whom `reach` selects, less those who don't
+/// accept messages, in `user_id` order, starting after `after`, at most `limit` of them (`-1` for no limit).
 /// `operators` are the people who operate a published project or event.
 ///
 /// Counting and delivery both read the audience through here, so the number
@@ -118,6 +118,7 @@ async fn members(
                          WHERE "xmin" <= ? AND "xmax" >= ? AND "ymin" <= ? AND "ymax" >= ?
                       )
                   AND ST_Distance(u."point", MakePoint(?, ?, 4326), 1) < ?
+                  AND u."accept_messages"
                   AND (NOT ? OR EXISTS (SELECT 1 FROM json_each(?) l WHERE l."value" = u."user_id"))
                   AND (NOT ? OR EXISTS (SELECT 1 FROM "ambassador_progress" p
                                          WHERE p."user_id" = u."user_id"
@@ -240,6 +241,7 @@ mod tests {
                CREATE TABLE "users" (
                  "user_id" text NOT NULL,
                  "primary_email" text NOT NULL,
+                 "accept_messages" integer NOT NULL DEFAULT 1,
                  "ambassador" text
                );
                SELECT AddGeometryColumn('users', 'point', 4326, 'POINT', 'XY');
@@ -470,6 +472,32 @@ mod tests {
             PeopleFinderCounts {
                 participants: 1,
                 operators: 1
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn those_who_refuse_messages_are_neither_counted_nor_reached() {
+        let pool = fixture().await;
+
+        let willing = person(&pool, HERE).await;
+        let refusing = person(&pool, HERE).await;
+        exec(
+            &pool,
+            r#"UPDATE "users" SET "accept_messages" = 0 WHERE "user_id" = ?"#,
+            refusing,
+        )
+        .await;
+
+        assert_eq!(
+            reached(&pool, &[], &[refusing], PeopleFinderReach::Everyone).await,
+            ids(&[willing])
+        );
+        assert_eq!(
+            counts(&pool, &audience(&[]), &[refusing]).await.unwrap(),
+            PeopleFinderCounts {
+                participants: 1,
+                operators: 0
             }
         );
     }

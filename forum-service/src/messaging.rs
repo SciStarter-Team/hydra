@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use anyhow::Result;
 use async_nats::service::Request;
 use common::timestring::TimeString;
@@ -13,8 +15,11 @@ use common::{
     service::request as nats_request,
     service::send_email,
     shared::db,
+    transaction::Immediate,
 };
 use ulid::Ulid;
+
+use crate::notice;
 
 /// Minimal HTML escaping for interpolating message content into the staff
 /// review email.
@@ -145,6 +150,22 @@ pub(crate) async fn check_sender_may_send(from_id: Ulid) -> Result<()> {
     Ok(())
 }
 
+/// How many recipients one request asks user-service about.
+const RECIPIENTS_ASKED: usize = 5000;
+
+/// Which of `recipients` don't accept messages. Nothing is sent to them,
+/// whoever it is from and whatever it answers: the setting is the one way an
+/// account has of not being written to. Projects and events always accept.
+pub(crate) async fn refusing_messages(recipients: &[Ulid]) -> Result<HashSet<Ulid>> {
+    let mut refusing = HashSet::new();
+    for part in recipients.chunks(RECIPIENTS_ASKED) {
+        let found: Vec<Ulid> = nats_request("user.info.refusing_messages", part).await?;
+        refusing.extend(found);
+    }
+
+    Ok(refusing)
+}
+
 /// Make the personal forum (inbox) of the user `user_id_str`, unless it has
 /// one.
 pub(crate) async fn ensure_personal_forum<'e, E: sqlx::SqliteExecutor<'e>>(
@@ -173,14 +194,15 @@ pub(crate) async fn ensure_personal_forum<'e, E: sqlx::SqliteExecutor<'e>>(
 /// Create a fresh direct-message conversation: a topic plus its first post in
 /// the recipient's personal inbox, marked seen for the sender. Shared by
 /// `send_message` (single recipient), `send_bulk` (one call per recipient) and
-/// the People Finder (likewise).
+/// the People Finder (likewise), each of which sends only to those who accept
+/// messages ([`refusing_messages`]).
 ///
 /// Whether the post is delivered at once or held for staff review is decided
 /// as for any message ([`NewMessage::insert`]): `pre_approved` lets it
 /// through. `batch` ties this copy to the others in a bulk send (`None` for a
 /// single send). This helper never notifies reviewers — the caller does that
-/// once per message, or once per batch. Returns the new `(topic_id, post_id)`,
-/// and whether the post was delivered.
+/// once per message, or once per batch. Returns whether the post was
+/// delivered.
 pub(crate) async fn create_conversation(
     to_id: Ulid,
     from_id: Ulid,
@@ -189,7 +211,7 @@ pub(crate) async fn create_conversation(
     reply_ref: Option<&str>,
     pre_approved: bool,
     batch: Option<&str>,
-) -> Result<(Ulid, Ulid, bool)> {
+) -> Result<bool> {
     ensure_personal_forum(db(), &to_id.to_string()).await?;
 
     let topic_id = Ulid::new();
@@ -227,7 +249,7 @@ pub(crate) async fn create_conversation(
         pre_approved,
         batch,
     }
-    .insert(db)
+    .send(db)
     .await?;
 
     // Store reply_ref if provided (for orrery dedup)
@@ -250,15 +272,19 @@ pub(crate) async fn create_conversation(
     .execute(db)
     .await?;
 
-    Ok((topic_id, post_id, delivered))
+    Ok(delivered)
 }
 
-pub async fn send_message(req: &Request) -> Result<SendMessageResponse> {
+pub async fn send_message(req: &Request) -> Result<SendOutcome> {
     let msg: SendMessage = flexbuffers::from_slice(&req.message.payload)?;
 
     check_sender_may_send(msg.from_user_id).await?;
 
-    let (topic_id, post_id, delivered) = create_conversation(
+    if refusing_messages(&[msg.to_id]).await?.contains(&msg.to_id) {
+        return Ok(SendOutcome::RecipientRefuses);
+    }
+
+    let delivered = create_conversation(
         msg.to_id,
         msg.from_user_id,
         &msg.subject,
@@ -279,18 +305,25 @@ pub async fn send_message(req: &Request) -> Result<SendMessageResponse> {
         .await;
     }
 
-    Ok(SendMessageResponse {
-        topic_id,
-        post_id,
-        delivered,
-    })
+    Ok(outcome(delivered))
+}
+
+/// What came of a message that was sent, given whether it was `delivered` at
+/// once.
+fn outcome(delivered: bool) -> SendOutcome {
+    if delivered {
+        SendOutcome::Delivered
+    } else {
+        SendOutcome::Held
+    }
 }
 
 /// Send one message to many recipients as a single batch. Each recipient gets
 /// their own private conversation, all sharing one batch id so staff can
 /// approve or reject the whole batch together and reviewers are emailed once.
 /// Each copy is judged on its own: unless the batch is pre-approved, a copy
-/// is held for review unless its recipient has written to the sender. A
+/// is held for review unless its recipient has written to the sender. Those
+/// who don't accept messages are sent none, and named in the answer. A
 /// recipient that fails to be created is skipped rather than failing the
 /// whole batch.
 pub async fn send_bulk(req: &Request) -> Result<SendBulkResponse> {
@@ -298,14 +331,20 @@ pub async fn send_bulk(req: &Request) -> Result<SendBulkResponse> {
 
     check_sender_may_send(msg.from_id).await?;
 
+    let refusing = refusing_messages(&msg.to_ids).await?;
+    let (refused, to_ids): (Vec<Ulid>, Vec<Ulid>) = msg
+        .to_ids
+        .iter()
+        .partition(|to_id| refusing.contains(to_id));
+
     let batch = msg.batch.unwrap_or_else(Ulid::new);
     let batch_str = batch.to_string();
 
     let mut sent: i64 = 0;
     let mut held: i64 = 0;
-    for to_id in &msg.to_ids {
+    for to_id in to_ids {
         match create_conversation(
-            *to_id,
+            to_id,
             msg.from_id,
             &msg.subject,
             &msg.body,
@@ -315,7 +354,7 @@ pub async fn send_bulk(req: &Request) -> Result<SendBulkResponse> {
         )
         .await
         {
-            Ok((_, _, delivered)) => {
+            Ok(delivered) => {
                 sent += 1;
                 if !delivered {
                     held += 1;
@@ -331,10 +370,14 @@ pub async fn send_bulk(req: &Request) -> Result<SendBulkResponse> {
         notify_reviewers_batch(&msg.subject, &msg.body, &msg.from_id.to_string(), held).await;
     }
 
-    Ok(SendBulkResponse { batch, sent })
+    Ok(SendBulkResponse {
+        batch,
+        sent,
+        refused,
+    })
 }
 
-pub async fn reply_to_message(req: &Request) -> Result<ReplyToMessageResponse> {
+pub async fn reply_to_message(req: &Request) -> Result<SendOutcome> {
     let msg: ReplyToMessage = flexbuffers::from_slice(&req.message.payload)?;
 
     // A reply is a message too: being written to does not lift the bar on
@@ -387,6 +430,11 @@ pub async fn reply_to_message(req: &Request) -> Result<ReplyToMessageResponse> {
         forum_owner.to_string()
     };
 
+    let other_id: Ulid = other_user.parse()?;
+    if refusing_messages(&[other_id]).await?.contains(&other_id) {
+        return Ok(SendOutcome::RecipientRefuses);
+    }
+
     let delivered = NewMessage {
         post_id: &post_id_str,
         topic_id: &topic_id_str,
@@ -397,7 +445,7 @@ pub async fn reply_to_message(req: &Request) -> Result<ReplyToMessageResponse> {
         pre_approved: msg.pre_approved,
         batch: None,
     }
-    .insert(db)
+    .send(db)
     .await?;
 
     // Update topic's updated_at
@@ -433,7 +481,7 @@ pub async fn reply_to_message(req: &Request) -> Result<ReplyToMessageResponse> {
         notify_reviewers(&topic.title, &msg.body, &user_id_str, &other_user).await;
     }
 
-    Ok(ReplyToMessageResponse { post_id, delivered })
+    Ok(outcome(delivered))
 }
 
 /// A post by `sender` to `recipient` in the conversation `topic_id`: the one
@@ -453,6 +501,25 @@ struct NewMessage<'a> {
 }
 
 impl NewMessage<'_> {
+    /// Add the post as [`NewMessage::insert`] does, and have its recipient
+    /// emailed about it if it is delivered.
+    async fn send(&self, pool: &sqlx::SqlitePool) -> Result<bool> {
+        let mut tx = Immediate::begin_with_retry(pool, None, None).await?;
+
+        let delivered = self.insert(&mut tx).await?;
+        if delivered {
+            notice::owe(&mut tx, self.post_id).await?;
+        }
+
+        tx.commit().await?;
+
+        if delivered {
+            notice::wake();
+        }
+
+        Ok(delivered)
+    }
+
     /// Add the post, and say whether it is delivered at once rather than held
     /// for staff review.
     ///
@@ -854,10 +921,12 @@ pub async fn pending_list(_req: &Request) -> Result<Vec<ReviewMessageRow>> {
     Ok(out)
 }
 
-/// Apply a staff review decision: accept delivers the message (approved = 1);
-/// reject drops it (is_deleted = 1, hidden from everyone). Until cutover, a
-/// copy of one of orrery's messages is orrery's to review, and is refused.
-pub async fn review_message(req: &Request) -> Result<()> {
+/// Apply a staff review decision: accept delivers the message (approved = 1),
+/// and has its recipient emailed about it, unless it already was delivered
+/// or they no longer accept messages; reject drops it (is_deleted = 1, hidden
+/// from everyone). Until cutover, a copy of one of orrery's messages is
+/// orrery's to review, and is refused.
+pub async fn review_message(req: &Request) -> Result<ReviewOutcome> {
     let decision: ReviewMessageDecision = flexbuffers::from_slice(&req.message.payload)?;
     let post_id_str = decision.post_id.to_string();
 
@@ -876,51 +945,130 @@ pub async fn review_message(req: &Request) -> Result<()> {
     }
 
     if decision.accept {
-        sqlx::query!(
-            r#"UPDATE "posts" SET "approved" = 1 WHERE "post_id" = ?"#,
-            post_id_str,
-        )
-        .execute(db())
-        .await?;
-    } else {
-        sqlx::query!(
-            r#"UPDATE "posts" SET "is_deleted" = 1 WHERE "post_id" = ?"#,
-            post_id_str,
-        )
-        .execute(db())
-        .await?;
+        return accept(&post_id_str).await;
     }
 
-    Ok(())
+    sqlx::query!(
+        r#"UPDATE "posts" SET "is_deleted" = 1 WHERE "post_id" = ?"#,
+        post_id_str,
+    )
+    .execute(db())
+    .await?;
+
+    Ok(ReviewOutcome::default())
+}
+
+/// A message waiting for staff review, and who it is to.
+#[derive(Debug, Clone)]
+struct Waiting {
+    post_id: String,
+    recipient_id: String,
+}
+
+/// Deliver what is waiting of `reviewed`, a message or a whole bulk send, to
+/// those who still accept messages.
+async fn accept(reviewed: &str) -> Result<ReviewOutcome> {
+    let waiting = waiting(db(), reviewed).await?;
+    let recipients = waiting
+        .iter()
+        .map(|message| Ok(message.recipient_id.parse()?))
+        .collect::<Result<Vec<Ulid>>>()?;
+    let refusing = refusing_messages(&recipients).await?;
+
+    let (refused, accepted): (Vec<_>, Vec<_>) = waiting
+        .into_iter()
+        .zip(recipients)
+        .partition(|(_, recipient)| refusing.contains(recipient));
+    let post_ids = |messages: Vec<(Waiting, Ulid)>| -> Vec<String> {
+        messages.into_iter().map(|(m, _)| m.post_id).collect()
+    };
+
+    deliver_waiting(db(), &post_ids(accepted), &post_ids(refused)).await
+}
+
+/// What is waiting for review of `reviewed`, the id of a message or of a bulk
+/// send.
+async fn waiting(pool: &sqlx::SqlitePool, reviewed: &str) -> Result<Vec<Waiting>> {
+    Ok(sqlx::query_as!(
+        Waiting,
+        r#"SELECT p."post_id" AS "post_id!: String", m."recipient_id" AS "recipient_id!: String"
+           FROM "posts" p
+           JOIN "direct_messages" m ON m."post_id" = p."post_id"
+           WHERE (p."post_id" = ?1 OR p."batch" = ?1)
+             AND p."approved" = 0 AND p."is_deleted" = 0"#,
+        reviewed,
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Deliver the messages `accepted` and have their recipients emailed about
+/// them, and drop the messages `refused`. One settled meanwhile is left as it
+/// is.
+async fn deliver_waiting(
+    pool: &sqlx::SqlitePool,
+    accepted: &[String],
+    refused: &[String],
+) -> Result<ReviewOutcome> {
+    let accepted = serde_json::to_string(accepted)?;
+    let refused = serde_json::to_string(refused)?;
+    let mut tx = Immediate::begin_with_retry(pool, None, None).await?;
+
+    let delivered = sqlx::query_scalar!(
+        r#"UPDATE "posts" SET "approved" = 1
+           WHERE "post_id" IN (SELECT "value" FROM json_each(?))
+             AND "approved" = 0 AND "is_deleted" = 0
+           RETURNING "post_id" AS "post_id!: String""#,
+        accepted,
+    )
+    .fetch_all(&mut tx)
+    .await?;
+    for post_id in &delivered {
+        notice::owe(&mut tx, post_id).await?;
+    }
+
+    let refused = sqlx::query!(
+        r#"UPDATE "posts" SET "is_deleted" = 1
+           WHERE "post_id" IN (SELECT "value" FROM json_each(?))
+             AND "approved" = 0 AND "is_deleted" = 0"#,
+        refused,
+    )
+    .execute(&mut tx)
+    .await?
+    .rows_affected();
+
+    tx.commit().await?;
+    notice::wake();
+
+    Ok(ReviewOutcome {
+        delivered: delivered.len(),
+        refused: refused as usize,
+    })
 }
 
 /// Apply a staff review decision to a whole bulk-send batch: accept delivers
-/// every still-pending copy (approved = 1); reject drops them (is_deleted = 1).
+/// every still-pending copy (approved = 1), and has its recipient emailed
+/// about it, unless they no longer accept messages; reject drops them
+/// (is_deleted = 1).
 /// Only pending, non-deleted copies are touched, so a re-submit or a
 /// half-reviewed batch can't un-deliver or resurrect anything.
-pub async fn review_batch(req: &Request) -> Result<()> {
+pub async fn review_batch(req: &Request) -> Result<ReviewOutcome> {
     let decision: ReviewBatchDecision = flexbuffers::from_slice(&req.message.payload)?;
     let batch_str = decision.batch.to_string();
 
     if decision.accept {
-        sqlx::query!(
-            r#"UPDATE "posts" SET "approved" = 1
-               WHERE "batch" = ? AND "approved" = 0 AND "is_deleted" = 0"#,
-            batch_str,
-        )
-        .execute(db())
-        .await?;
-    } else {
-        sqlx::query!(
-            r#"UPDATE "posts" SET "is_deleted" = 1
-               WHERE "batch" = ? AND "approved" = 0 AND "is_deleted" = 0"#,
-            batch_str,
-        )
-        .execute(db())
-        .await?;
+        return accept(&batch_str).await;
     }
 
-    Ok(())
+    sqlx::query!(
+        r#"UPDATE "posts" SET "is_deleted" = 1
+           WHERE "batch" = ? AND "approved" = 0 AND "is_deleted" = 0"#,
+        batch_str,
+    )
+    .execute(db())
+    .await?;
+
+    Ok(ReviewOutcome::default())
 }
 
 /// `forum.messaging.last_contacted`: when `from_id` last wrote to each of
@@ -1080,7 +1228,21 @@ mod tests {
             pre_approved,
             batch: None,
         }
-        .insert(pool)
+        .send(pool)
+        .await
+        .unwrap()
+    }
+
+    /// How many of `sender`'s messages their recipients are owed an email
+    /// about.
+    async fn owed_for(pool: &SqlitePool, sender: &str) -> i64 {
+        sqlx::query_scalar(
+            r#"SELECT COUNT(*) FROM "delivery_notices" n
+               JOIN "posts" p ON p."post_id" = n."post_id"
+               WHERE p."author_id" = ?"#,
+        )
+        .bind(sender)
+        .fetch_one(pool)
         .await
         .unwrap()
     }
@@ -1104,6 +1266,103 @@ mod tests {
         )
         .await;
         post_in(pool, &topic, sender, recipient, false).await
+    }
+
+    /// What accepting what is waiting of `reviewed` does, when every
+    /// recipient accepts messages.
+    async fn accept_all(pool: &SqlitePool, reviewed: &str) -> ReviewOutcome {
+        let waiting = waiting(pool, reviewed).await.unwrap();
+        let accepted: Vec<String> = waiting.into_iter().map(|m| m.post_id).collect();
+        deliver_waiting(pool, &accepted, &[]).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_message_delivered_at_once_is_told_of_and_a_held_one_is_not() {
+        let pool = conversation(true).await;
+        check!(post(&pool, OTHER, MEMBER, false).await);
+        check!(owed_for(&pool, OTHER).await == 1);
+
+        check!(!open(&pool, THIRD, MEMBER).await);
+        check!(owed_for(&pool, THIRD).await == 0);
+    }
+
+    #[tokio::test]
+    async fn a_held_message_is_told_of_once_when_it_is_accepted() {
+        let pool = conversation(false).await;
+        check!(owed_for(&pool, MEMBER).await == 0);
+        let held: String = sqlx::query_scalar(r#"SELECT "post_id" FROM "posts""#)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        check!(accept_all(&pool, &held).await.delivered == 1);
+        check!(owed_for(&pool, MEMBER).await == 1);
+
+        // Its notice sent, and the message accepted over again.
+        sqlx::query(r#"DELETE FROM "delivery_notices""#)
+            .execute(&pool)
+            .await
+            .unwrap();
+        check!(accept_all(&pool, &held).await == ReviewOutcome::default());
+        deliver_waiting(&pool, &[held], &[]).await.unwrap();
+        check!(owed_for(&pool, MEMBER).await == 0);
+    }
+
+    #[tokio::test]
+    async fn an_accepted_message_is_dropped_if_its_recipient_now_refuses_them() {
+        let pool = conversation(false).await;
+        let held: String = sqlx::query_scalar(r#"SELECT "post_id" FROM "posts""#)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        check!(waiting(&pool, &held).await.unwrap()[0].recipient_id == OTHER);
+
+        let outcome = deliver_waiting(&pool, &[], &[held.clone()]).await.unwrap();
+        check!(
+            outcome
+                == ReviewOutcome {
+                    delivered: 0,
+                    refused: 1
+                }
+        );
+        check!(owed_for(&pool, MEMBER).await == 0);
+        check!(waiting(&pool, &held).await.unwrap().is_empty());
+
+        // Nothing was delivered, so writing back opens a correspondence.
+        check!(!post(&pool, OTHER, MEMBER, false).await);
+    }
+
+    #[tokio::test]
+    async fn accepting_a_batch_tells_of_the_copies_still_waiting() {
+        let pool = conversation(true).await;
+        let batch = Ulid::new().to_string();
+        let mut copies = Vec::new();
+        for _ in 0..3 {
+            let post_id = Ulid::new().to_string();
+            NewMessage {
+                post_id: &post_id,
+                topic_id: TOPIC,
+                body: "Everyone",
+                sender: MEMBER,
+                recipient: OTHER,
+                now: "2026-11-17T01:00:00Z",
+                pre_approved: false,
+                batch: Some(&batch),
+            }
+            .send(&pool)
+            .await
+            .unwrap();
+            copies.push(post_id);
+        }
+        // One copy was refused on its own beforehand.
+        sqlx::query(r#"UPDATE "posts" SET "is_deleted" = 1 WHERE "post_id" = ?"#)
+            .bind(&copies[0])
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        check!(accept_all(&pool, &batch).await.delivered == 2);
+        check!(owed_for(&pool, MEMBER).await == 2);
     }
 
     #[tokio::test]

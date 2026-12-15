@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use anyhow::{Error, anyhow};
 use common::message::forum::{
     ConversationSummary, DiscardMessage, ForumInfo, GetForumById, InboxQuery, InboxResponse,
-    MarkMessageRead, PostInfo, PostListQuery, RecipientsSince, ReplyToMessage,
-    ReplyToMessageResponse, SendMessage, SendMessageResponse, TopicInfo, is_personal_forum_slug,
+    MarkMessageRead, PostInfo, PostListQuery, RecipientsSince, ReplyToMessage, SendMessage,
+    SendOutcome, TopicInfo, is_personal_forum_slug,
 };
 use common::message::user::{BasicInfo, PROTECTED_SENDER_REFUSAL};
 use common::service::{request, send as nats_send};
@@ -18,7 +18,7 @@ use sailfish::TemplateOnce;
 use serde::Deserialize;
 use ulid::Ulid;
 
-use crate::component::compose::refusal;
+use crate::component::compose::{RECIPIENT_REFUSES, refusal};
 use crate::component::{Component, Head, StandardLayout};
 use crate::dashboard::entity_summary;
 use crate::local_time::{TimeFormat, local_time};
@@ -228,6 +228,16 @@ impl Sent {
     }
 }
 
+impl From<SendOutcome> for Sent {
+    fn from(outcome: SendOutcome) -> Sent {
+        match outcome {
+            SendOutcome::Delivered => Sent::Delivered,
+            SendOutcome::Held => Sent::Held,
+            SendOutcome::RecipientRefuses => Sent::Refused(RECIPIENT_REFUSES.to_string()),
+        }
+    }
+}
+
 /// What a member whose message waits for review is warned of, as orrery
 /// warns them.
 const SPAM_WARNING: &str =
@@ -235,8 +245,9 @@ const SPAM_WARNING: &str =
 
 /// Sends `user`'s message to `to`, a member or a project's or an event's
 /// message box, as orrery's `send_message` does: a subject and a body are
-/// required, a protected account may not write, and a member may write to
-/// at most [`DAILY_ENTITY_LIMIT`] different projects and events a day.
+/// required, a protected account may not write, a member may write to at most
+/// [`DAILY_ENTITY_LIMIT`] different projects and events a day, and nothing is
+/// sent to a member who doesn't accept messages.
 pub async fn send_message(
     user: &BasicInfo,
     to: Ulid,
@@ -265,7 +276,7 @@ pub async fn send_message(
         }
     }
 
-    let sent: SendMessageResponse = request(
+    let outcome: SendOutcome = request(
         "forum.messaging.send",
         SendMessage {
             from_user_id: user.user_id,
@@ -280,11 +291,7 @@ pub async fn send_message(
     )
     .await?;
 
-    Ok(if sent.delivered {
-        Sent::Delivered
-    } else {
-        Sent::Held
-    })
+    Ok(outcome.into())
 }
 
 #[handler]
@@ -298,7 +305,8 @@ pub async fn send(
         .parse()
         .map_err(|err| anyhow!("Invalid recipient: {}", err))?;
 
-    // Tell the sender whether it went, or waits for staff review.
+    // Tell the sender whether it went, or waits for staff review, or why it
+    // isn't sent.
     Ok(
         match send_message(&user_info, to_id, form.subject, form.body).await? {
             Sent::Delivered => sent_fragment("Your message has been sent."),
@@ -476,7 +484,7 @@ pub async fn reply(
         }
     }
 
-    let reply: ReplyToMessageResponse = request(
+    let outcome: SendOutcome = request(
         "forum.messaging.reply",
         ReplyToMessage {
             user_id: user_info.user_id,
@@ -489,12 +497,12 @@ pub async fn reply(
     )
     .await?;
 
-    // Tell the sender whether it went, or waits for staff review. (The reply
-    // form posts via HTMX, so this renders inline.)
-    Ok(if reply.delivered {
-        sent_fragment("Your reply has been sent.")
-    } else {
-        pending_review_fragment()
+    // Tell the sender whether it went, or waits for staff review, or why it
+    // isn't sent. (The reply form posts via HTMX, so this renders inline.)
+    Ok(match outcome.into() {
+        Sent::Delivered => sent_fragment("Your reply has been sent."),
+        Sent::Held => pending_review_fragment(),
+        Sent::Refused(problem) => limit_error_fragment(&problem),
     })
 }
 

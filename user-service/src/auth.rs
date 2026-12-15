@@ -360,6 +360,7 @@ async fn send_completion_email(email: &str, code: &str) -> Result<(), Error> {
             reply_to: noreply_reply_to(true),
             no_unsubscribe: false,
             open_label: None,
+            bulk: false,
         },
     )
     .await?;

@@ -1070,7 +1070,7 @@ pub const PROJECT: Schema = Schema {
                     label: Some("Notification email"),
                     holds: EMAIL,
                     required: Required::No,
-                    about: "An extra address that also gets SciStarter's emails about the project.",
+                    about: "Where messages people send the project through SciStarter go, instead of to the contact person.",
                     api: Api::Same,
                     kind: Kind::Email,
                 },

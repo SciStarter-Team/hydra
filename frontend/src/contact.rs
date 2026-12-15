@@ -370,6 +370,16 @@ impl FlatContacts {
 /// read without loading the whole project. Empty when it has none. The rows
 /// are stored in list order, so the first is the contact person.
 pub async fn contact_person_email(project_id: Ulid) -> Result<String, anyhow::Error> {
+    contact_email(common::shared::db(), project_id, ContactRole::ContactPerson).await
+}
+
+/// The address of the project's contact of the role `role`, the first if it
+/// has several, as it was written. Empty when it has none.
+pub async fn contact_email(
+    pool: &sqlx::SqlitePool,
+    project_id: Ulid,
+    role: ContactRole,
+) -> Result<String, anyhow::Error> {
     let project_id = project_id.to_string();
 
     let email = sqlx::query_scalar!(
@@ -377,9 +387,9 @@ pub async fn contact_person_email(project_id: Ulid) -> Result<String, anyhow::Er
            WHERE project_id = ? AND role = ?
            ORDER BY rowid LIMIT 1"#,
         project_id,
-        ContactRole::ContactPerson,
+        role,
     )
-    .fetch_optional(common::shared::db())
+    .fetch_optional(pool)
     .await?;
 
     Ok(email.unwrap_or_default())

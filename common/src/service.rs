@@ -601,6 +601,7 @@ pub async fn send_email(
         reply_to: reply_to.into(),
         no_unsubscribe: false,
         open_label: None,
+        bulk: false,
     };
 
     let response: SendEmailResponse = request("emailer.send", email_request).await?;
@@ -1002,7 +1003,7 @@ impl TriggerEvent {
 
     /// Whether this event's email tells someone about a particular project
     /// or event. Mail of that kind meant for the general inbox goes to the
-    /// projects inbox instead; see emailer-service's `project_notice_address`.
+    /// projects inbox instead; see `common::email::project_notice_address`.
     pub fn is_project_notice(&self) -> bool {
         self.category() == "project"
     }

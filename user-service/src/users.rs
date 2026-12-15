@@ -1826,6 +1826,31 @@ pub async fn review_authors(req: &Request) -> Result<ReviewAuthorsResponse, Erro
     Ok(ReviewAuthorsResponse { authors })
 }
 
+/// `user.info.refusing_messages`: which of the ids given are accounts that
+/// don't accept messages. A project or event always does, so an id that is no
+/// account's is never among them.
+pub async fn refusing_messages(req: &Request) -> Result<Vec<Ulid>, Error> {
+    let ids: Vec<Ulid> = flexbuffers::from_slice(&req.message.payload)?;
+
+    refusing_messages_in(db(), &ids).await
+}
+
+async fn refusing_messages_in(pool: &SqlitePool, ids: &[Ulid]) -> Result<Vec<Ulid>, Error> {
+    let ids = serde_json::to_string(ids)?;
+
+    sqlx::query_scalar!(
+        r#"SELECT "user_id" AS "user_id!: String" FROM "users"
+           WHERE "user_id" IN (SELECT "value" FROM json_each(?))
+             AND NOT "accept_messages""#,
+        ids,
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|id| Ok(id.as_ulid()?))
+    .collect()
+}
+
 pub async fn user_details_create(req: &Request) -> Result<UserDetailsResponse, Error> {
     let request: UserDetailsCreateRequest = decode_structured_message(req.message.clone())?;
 
@@ -2620,7 +2645,8 @@ mod tests {
             r#"create table "users" (
                  "user_id" text primary key not null,
                  "primary_email" text not null,
-                 "verified" boolean not null default 1
+                 "verified" boolean not null default 1,
+                 "accept_messages" integer not null default 1
                );
                create table "emails" (
                  "user_id" text not null references "users" ("user_id") on delete cascade,
@@ -2823,6 +2849,33 @@ mod tests {
                 .await
                 .unwrap()
                 == EmailAdded::Taken
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_account_that_says_so_refuses_messages() {
+        let pool = fixture().await;
+        sqlx::query(
+            r#"insert into "users" ("user_id", "primary_email", "accept_messages") values (?, ?, 0)"#,
+        )
+        .bind(BOB)
+        .bind("bob@example.invalid")
+        .execute(&pool)
+        .await
+        .unwrap();
+        let [ada, bob] = [ADA, BOB].map(|id| id.parse::<Ulid>().unwrap());
+
+        check!(
+            refusing_messages_in(&pool, &[ada, bob, Ulid::new()])
+                .await
+                .unwrap()
+                == [bob]
+        );
+        check!(
+            refusing_messages_in(&pool, &[ada])
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 

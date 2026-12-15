@@ -18,8 +18,8 @@ use common::{
     message::{
         forum::{
             BoxConversation, BoxFolder, BoxFolderQuery, BoxFolderResponse, Delivery,
-            MarkMessageRead, PostInfo, PostListQuery, RECENT_DAYS, ReplyToMessage,
-            ReplyToMessageResponse, TopicInfo,
+            MarkMessageRead, PostInfo, PostListQuery, RECENT_DAYS, ReplyToMessage, SendOutcome,
+            TopicInfo,
         },
         user::BasicInfo,
     },
@@ -40,12 +40,14 @@ use crate::{
         Head,
         compose::{Compose, Written},
     },
-    dashboard::entity_summary,
+    dashboard::{entity_summary, messages::Sent},
     entity::EntityKind,
     middleware::authorization::Authenticated,
     profile::{PublicName, public_names},
     project::editor_nav::{EditorFrame, EditorPage, Gate, gate_kind},
 };
+
+pub mod recipients;
 
 /// How many conversations a folder lists to a page.
 const PAGE_SIZE: u32 = 50;
@@ -517,7 +519,8 @@ async fn read(
 
 /// Answers the conversation `topic_id` as its box's owner, delivered at
 /// once: the project (or event) is writing back, not a member writing to
-/// it, so neither review nor the daily limit applies. A message sent shows
+/// it, so neither review nor the daily limit applies. It isn't sent to a
+/// member who doesn't accept messages. A message sent shows
 /// the conversation again, with it; with htmx, just the form, saying so.
 async fn answer(
     kind: EntityKind,
@@ -540,7 +543,7 @@ async fn answer(
     let outcome = match form.problem(&written) {
         Some(problem) => Err(problem.to_owned()),
         None => {
-            let _: ReplyToMessageResponse = request(
+            let outcome: SendOutcome = request(
                 "forum.messaging.reply",
                 ReplyToMessage {
                     user_id: owner.id,
@@ -550,7 +553,7 @@ async fn answer(
                 },
             )
             .await?;
-            Ok("Your message has been sent.".to_owned())
+            Sent::from(outcome).said()
         }
     };
 

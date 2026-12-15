@@ -8,8 +8,8 @@ use ulid::Ulid;
 /// public `/profile/:user_id` view.
 ///
 /// `is_self` controls whether edit chrome appears, with the links to the
-/// account's public pages; `target_user_id` is `Some` for non-self views and
-/// drives the "Send a message" button. `visible` is `false` when the public
+/// account's public pages; `target_user_id` is `Some` for the view of somebody
+/// else who accepts messages, and drives the "Send a message" button. `visible` is `false` when the public
 /// view is restricted — the template then renders a privacy placeholder
 /// rather than profile content.
 #[derive(TemplateOnce)]
@@ -97,7 +97,7 @@ impl ProfileCard {
             is_self: false,
             is_ambassador: false,
             visible: profile.visibility == PublicProfileVisibility::Public,
-            target_user_id: Some(profile.user_id),
+            target_user_id: profile.accept_messages.then_some(profile.user_id),
         }
     }
 
@@ -163,6 +163,22 @@ mod tests {
         check!(html.contains("X: @ada_l"));
         check!(html.contains(r#"href="https://www.instagram.com/ada.l/""#));
         check!(html.contains("Instagram: @ada.l"));
+    }
+
+    #[test]
+    fn only_someone_who_accepts_messages_can_be_written_to() {
+        check!(
+            card(false, false)
+                .render_once()
+                .unwrap()
+                .contains("Send a message")
+        );
+
+        let refusing = ProfileCard {
+            target_user_id: None,
+            ..card(false, false)
+        };
+        check!(!refusing.render_once().unwrap().contains("Send a message"));
     }
 
     #[test]

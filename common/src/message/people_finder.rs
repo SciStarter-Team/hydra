@@ -194,7 +194,7 @@ impl PeopleFinderAudience {
 }
 
 /// `user.people_finder.count`: how many people an audience holds, on each side
-/// of the operator divide. `operators` is the frontend's answer to
+/// of the operator divide, less those who don't accept messages. `operators` is the frontend's answer to
 /// `frontend.people_finder.operators`.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PeopleFinderCountRequest {
@@ -209,7 +209,7 @@ pub struct PeopleFinderCounts {
 }
 
 /// `user.people_finder.recipients`: one page of the people a request reaches,
-/// in `user_id` order, starting after `after`. A page shorter than `limit`
+/// none of whom refuse messages, in `user_id` order, starting after `after`. A page shorter than `limit`
 /// is the last. Paged because one dense area holds tens of thousands of
 /// people, more than fits in one NATS message.
 #[derive(Serialize, Deserialize, Debug, Clone)]

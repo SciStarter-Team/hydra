@@ -945,6 +945,11 @@ async fn main() -> Result<(), Error> {
         ));
         tasks.spawn(handler!(
             entity_group,
+            "mailbox",
+            message_box::recipients::mailbox
+        ));
+        tasks.spawn(handler!(
+            entity_group,
             "project_slugs",
             project::stats::slugs::project_slugs
         ));
@@ -979,7 +984,7 @@ async fn main() -> Result<(), Error> {
 
     println!("Listening on {}", env!("LISTEN_ON"));
     println!(
-        "Frontend NATS service started: frontend.health.check, frontend.entity.summary_by_id, frontend.entity.summary_by_slug, frontend.entity.project_slugs, frontend.inaturalist.projects, frontend.people_finder.operators"
+        "Frontend NATS service started: frontend.health.check, frontend.entity.summary_by_id, frontend.entity.summary_by_slug, frontend.entity.mailbox, frontend.entity.project_slugs, frontend.inaturalist.projects, frontend.people_finder.operators"
     );
     // The id peer messages are tagged with, and the one the staff query
     // tool reports as having answered a query against this instance's

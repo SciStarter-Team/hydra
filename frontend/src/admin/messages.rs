@@ -14,7 +14,9 @@
 
 use crate::component::{AdminLayout, Component};
 use crate::middleware::authorization::Authenticated;
-use common::message::forum::{ReviewBatchDecision, ReviewMessageDecision, ReviewMessageRow};
+use common::message::forum::{
+    ReviewBatchDecision, ReviewMessageDecision, ReviewMessageRow, ReviewOutcome,
+};
 use common::message::people_finder::{
     PeopleFinderCountRequest, PeopleFinderCounts, PeopleFinderDecided, PeopleFinderDecision,
     PeopleFinderPendingRequest, PeopleFinderVerdict,
@@ -205,12 +207,31 @@ struct ReviewForm {
 }
 
 /// The `<tr>` confirmation that replaces a reviewed row/batch after a decision.
-fn decision_row(accept: bool) -> String {
-    outcome_row(if accept {
-        "Approved &amp; delivered"
-    } else {
-        "Rejected"
-    })
+fn decision_row(accept: bool, outcome: ReviewOutcome) -> String {
+    outcome_row(&decision_label(accept, outcome))
+}
+
+/// What became of a reviewed message or batch, as HTML.
+fn decision_label(accept: bool, outcome: ReviewOutcome) -> String {
+    match outcome {
+        _ if !accept => "Rejected".to_string(),
+        ReviewOutcome {
+            delivered: 0,
+            refused: 0,
+        } => "Already decided by another reviewer".to_string(),
+        ReviewOutcome { refused: 0, .. } => "Approved &amp; delivered".to_string(),
+        ReviewOutcome {
+            delivered: 0,
+            refused: 1,
+        } => "Not delivered: the recipient no longer accepts messages".to_string(),
+        ReviewOutcome { delivered: 0, .. } => {
+            "Not delivered: the recipients no longer accept messages".to_string()
+        }
+        ReviewOutcome { delivered, refused } => format!(
+            "Approved &amp; delivered to {delivered} of {}; the rest no longer accept messages",
+            delivered + refused
+        ),
+    }
 }
 
 /// The `<tr>` that replaces a reviewed row, saying what became of it. `label`
@@ -232,7 +253,7 @@ async fn review(
 ) -> Result<poem::Response, anyhow::Error> {
     let post_id = Ulid::from_string(&id)?;
     let accept = form.decision == "accept";
-    let _: () = request(
+    let outcome: ReviewOutcome = request(
         "forum.messaging.review",
         ReviewMessageDecision { post_id, accept },
     )
@@ -240,7 +261,7 @@ async fn review(
 
     Ok(poem::Response::builder()
         .content_type("text/html")
-        .body(decision_row(accept)))
+        .body(decision_row(accept, outcome)))
 }
 
 #[handler]
@@ -251,7 +272,7 @@ async fn review_batch(
 ) -> Result<poem::Response, anyhow::Error> {
     let batch = Ulid::from_string(&batch)?;
     let accept = form.decision == "accept";
-    let _: () = request(
+    let outcome: ReviewOutcome = request(
         "forum.messaging.review_batch",
         ReviewBatchDecision { batch, accept },
     )
@@ -259,7 +280,7 @@ async fn review_batch(
 
     Ok(poem::Response::builder()
         .content_type("text/html")
-        .body(decision_row(accept)))
+        .body(decision_row(accept, outcome)))
 }
 
 #[derive(Deserialize)]
@@ -321,6 +342,24 @@ mod tests {
             ReviewGroup::Single(r) => &r.recipient,
             ReviewGroup::Batch(_) => panic!("expected a single, got a batch"),
         }
+    }
+
+    #[test]
+    fn a_reviewer_is_told_who_a_message_did_not_reach() {
+        let accepted =
+            |delivered, refused| decision_label(true, ReviewOutcome { delivered, refused });
+
+        assert_eq!(accepted(1, 0), "Approved &amp; delivered");
+        assert_eq!(
+            accepted(0, 1),
+            "Not delivered: the recipient no longer accepts messages"
+        );
+        assert_eq!(
+            accepted(3, 2),
+            "Approved &amp; delivered to 3 of 5; the rest no longer accept messages"
+        );
+        assert_eq!(accepted(0, 0), "Already decided by another reviewer");
+        assert_eq!(decision_label(false, ReviewOutcome::default()), "Rejected");
     }
 
     #[test]

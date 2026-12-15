@@ -299,15 +299,18 @@ pub struct SendMessage {
     pub pre_approved: bool,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct SendMessageResponse {
-    pub topic_id: Ulid,
-    pub post_id: Ulid,
-    /// Whether the message was delivered at once, being pre-approved or
-    /// written to someone who has written to the sender, rather than held
-    /// for staff review.
-    #[serde(default)]
-    pub delivered: bool,
+/// What came of a message (`forum.messaging.send`) or a reply
+/// (`forum.messaging.reply`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendOutcome {
+    /// Delivered at once, being pre-approved or written to someone who has
+    /// written to the sender.
+    Delivered,
+    /// Held for staff review.
+    Held,
+    /// Not sent, since its recipient doesn't accept messages
+    /// (`user.info.refusing_messages`).
+    RecipientRefuses,
 }
 
 /// Send one message to many recipients as a single batch
@@ -317,7 +320,8 @@ pub struct SendMessageResponse {
 /// `pre_approved` delivers immediately without review — used when a
 /// project/event messages its own participants (trusted like any
 /// entity-authored message). Otherwise each copy is held for review unless
-/// its recipient has written to the sender.
+/// its recipient has written to the sender. Nothing is sent to those who
+/// don't accept messages, whoever it is from.
 ///
 /// A message to more people than one request can carry is sent in parts,
 /// each naming the batch the first was given, so that the copies are still
@@ -343,6 +347,9 @@ pub struct SendBulkResponse {
     pub batch: Ulid,
     /// How many recipient copies were actually created.
     pub sent: i64,
+    /// Those it wasn't sent to, since they don't accept messages.
+    #[serde(default)]
+    pub refused: Vec<Ulid>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -354,16 +361,6 @@ pub struct ReplyToMessage {
     /// *as* the entity, so the reply is delivered without staff review.
     #[serde(default)]
     pub pre_approved: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct ReplyToMessageResponse {
-    pub post_id: Ulid,
-    /// Whether the reply was delivered at once, being an entity's send or
-    /// written to someone who has written to the sender, rather than held
-    /// for staff review.
-    #[serde(default)]
-    pub delivered: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -449,7 +446,9 @@ pub struct ReviewMessageRow {
 }
 
 /// A staff decision on a pending message (`forum.messaging.review`): accept
-/// delivers it (approved = 1); reject drops it (is_deleted = 1).
+/// delivers it (approved = 1), unless its recipient has stopped accepting
+/// messages since it was sent; reject drops it (is_deleted = 1). Answered
+/// with a [`ReviewOutcome`].
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ReviewMessageDecision {
     pub post_id: Ulid,
@@ -458,11 +457,23 @@ pub struct ReviewMessageDecision {
 
 /// A staff decision on a whole batch (`forum.messaging.review_batch`):
 /// applies accept/reject to every still-pending post sharing `batch`, so all
-/// copies of one bulk send are approved or rejected together.
+/// copies of one bulk send are approved or rejected together. Answered with a
+/// [`ReviewOutcome`].
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ReviewBatchDecision {
     pub batch: Ulid,
     pub accept: bool,
+}
+
+/// What accepting the messages a decision is about did. Both are none when
+/// nothing was waiting any more, and when the decision was to reject.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ReviewOutcome {
+    /// How many were delivered.
+    pub delivered: usize,
+    /// How many were dropped, since their recipients no longer accept
+    /// messages.
+    pub refused: usize,
 }
 
 /// How many days back a message box's folders list a conversation before

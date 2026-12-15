@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ulid::Ulid;
 
-use crate::linked_platform::LinkedPlatform;
+use crate::{linked_platform::LinkedPlatform, message::email::EmailRecipient};
 
 /// Full self-readable view of a user's profile. Returned by
 /// `user.profile.get` for the user themselves or for staff.
@@ -175,6 +175,9 @@ pub struct PublicProfile {
     pub educator: bool,
     pub ambassador: Option<String>,
     pub date_joined: String,
+    /// Whether the account can be written to. A restricted profile doesn't
+    /// say, and reads as though it can't.
+    pub accept_messages: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1533,6 +1536,21 @@ impl EntitySummary {
 
         format!("/{prefix}/{}", self.slug)
     }
+}
+
+/// A project's or an event's message box, for telling whoever reads it that
+/// a message has arrived. `frontend.entity.mailbox` answers with it, given the
+/// project's or event's id, or with `None` for any other id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntityMailbox {
+    pub name: String,
+
+    /// The path of the box's pages. A conversation is at this, a slash and
+    /// the conversation's id.
+    pub path: String,
+
+    /// Who is told of a message.
+    pub recipients: Vec<EmailRecipient>,
 }
 
 /// A user-saved point-of-interest. Returned by

@@ -314,8 +314,9 @@ async fn deliver(request_id: &str) -> Result<(), Error> {
                 continue;
             }
 
-            // One recipient who cannot be written to must not hold up the
-            // rest, as in `send_bulk`.
+            // Those who don't accept messages aren't among the recipients.
+            // One who cannot be written to must not hold up the rest, as in
+            // `send_bulk`.
             if let Err(err) = create_conversation(
                 to_id,
                 sender_id,

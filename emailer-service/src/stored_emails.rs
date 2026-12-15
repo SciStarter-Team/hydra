@@ -120,16 +120,17 @@ pub async fn handle_send_stored_email(req: &Request) -> Result<SendEmailResponse
     let mut additional_data = request.additional_data.unwrap_or_default();
     additional_data.push(("user_id".to_string(), request.user_id.to_string()));
 
-    let sending_id = crate::sends::send_email(
-        email.template_html,
-        email.subject,
-        vec![EmailRecipient::UserId(request.user_id)],
-        email.datasets,
-        Some(additional_data),
-        email.reply_to,
-        email.no_unsubscribe,
-        Some(email.slug),
-    )
+    let sending_id = crate::sends::send_email(SendEmailRequest {
+        template_html: email.template_html,
+        subject: email.subject,
+        recipients: vec![EmailRecipient::UserId(request.user_id)],
+        data_sets: email.datasets,
+        additional_data: Some(additional_data),
+        reply_to: email.reply_to,
+        no_unsubscribe: email.no_unsubscribe,
+        open_label: Some(email.slug),
+        bulk: false,
+    })
     .await?;
 
     Ok(SendEmailResponse { sending_id })

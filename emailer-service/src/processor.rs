@@ -1,6 +1,6 @@
 use anyhow::Error;
 use aws_sdk_sesv2::Client as SesClient;
-use common::{shared::db, timestring::TimeString};
+use common::{message::email::SendEmailRequest, shared::db, timestring::TimeString};
 use std::time::Duration;
 use ulid::Ulid;
 
@@ -706,16 +706,17 @@ async fn process_scheduled_sends() -> Result<bool, Error> {
 
     // Sent the way any other email is, and queued before the record of it
     // having been scheduled is deleted below.
-    let sending_id = send_email_queued(
-        item.template_html,
-        item.subject,
+    let sending_id = send_email_queued(SendEmailRequest {
+        template_html: item.template_html,
+        subject: item.subject,
         recipients,
         data_sets,
-        Some(additional_data),
+        additional_data: Some(additional_data),
         reply_to,
-        item.no_unsubscribe,
-        item.open_label,
-    )
+        no_unsubscribe: item.no_unsubscribe,
+        open_label: item.open_label,
+        bulk: false,
+    })
     .await?;
 
     // Delete the scheduled send record

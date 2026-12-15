@@ -133,9 +133,12 @@
                 </label>
 <% } %>
 
-                <label class="flex items-center gap-2 mb-3">
-                    <input type="checkbox" name="accept_messages" value="true"<% if self.profile.accept_messages { %> checked<% } %> />
-                    <span>Accept messages from all users and projects</span>
+                <label class="flex items-start gap-2 mb-3">
+                    <input type="checkbox" name="accept_messages" class="mt-1" value="true"<% if self.profile.accept_messages { %> checked<% } %> />
+                    <span>
+                        Accept messages from all users and projects
+                        <span class="block text-sm text-gray-600">Turn this off and nobody can write to you, even to answer a message of yours.</span>
+                    </span>
                 </label>
 
                 <label class="flex items-center gap-2 mb-3">

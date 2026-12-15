@@ -544,6 +544,7 @@ async fn email_stored_send(
             // it to themselves is what its trigger sends.
             no_unsubscribe: email_response.email.no_unsubscribe,
             open_label,
+            bulk: false,
         },
     )
     .await?;
@@ -907,6 +908,7 @@ async fn email_oneoff_send(
             ),
             no_unsubscribe: false,
             open_label,
+            bulk: false,
         },
     )
     .await?;

@@ -38,9 +38,14 @@ pub struct SendEmailRequest {
     /// on themselves.
     #[serde(default)]
     pub open_label: Option<String>,
+    /// One of many copies of a message that goes to each person in a request
+    /// of its own. Nobody is waiting for it, so it is sent after the mail that
+    /// somebody is waiting for, as a mailing to a set of people is.
+    #[serde(default)]
+    pub bulk: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EmailRecipient {
     Email(String),
     UserId(Ulid),

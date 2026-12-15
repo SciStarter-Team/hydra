@@ -8,6 +8,7 @@
 
 use anyhow::Error;
 use common::{message::user::BasicInfo, shared::db};
+use sqlx::SqlitePool;
 use ulid::Ulid;
 
 /// A page that can be edited.
@@ -32,6 +33,46 @@ impl From<&BasicInfo> for Editor {
             is_staff: user.is_staff || user.is_superuser,
         }
     }
+}
+
+/// The accounts that manage `page`: its creator, then its editors. These are
+/// the owner and the managers group of an entity in orrery.
+pub async fn managers(pool: &SqlitePool, page: Page) -> Result<Vec<Ulid>, Error> {
+    let named = match page {
+        Page::Project(project_id) => {
+            let project_id = project_id.to_string();
+            sqlx::query_scalar!(
+                r#"SELECT page_creator_id AS "user_id!: String" FROM projects WHERE project_id = ?1
+                   UNION ALL
+                   SELECT user_id FROM project_page_editors WHERE project_id = ?1"#,
+                project_id,
+            )
+            .fetch_all(pool)
+            .await?
+        }
+        Page::Event(event_id) => {
+            let event_id = event_id.to_string();
+            sqlx::query_scalar!(
+                r#"SELECT page_creator_id AS "user_id!: String" FROM events WHERE event_id = ?1
+                   UNION ALL
+                   SELECT user_id FROM event_page_editors WHERE event_id = ?1"#,
+                event_id,
+            )
+            .fetch_all(pool)
+            .await?
+        }
+    };
+
+    let mut managers = Vec::with_capacity(named.len());
+
+    // A page with no creator holds a blank or nil id.
+    for user_id in named.iter().filter_map(|id| id.parse::<Ulid>().ok()) {
+        if !user_id.is_nil() && !managers.contains(&user_id) {
+            managers.push(user_id);
+        }
+    }
+
+    Ok(managers)
 }
 
 /// Whether `editor` may edit `page`. A page that does not exist may not be

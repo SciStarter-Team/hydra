@@ -3621,6 +3621,11 @@ async fn main() {
         users::user_display_info_batch
     ));
     toplevel.spawn(handler!(user_info, "review_authors", users::review_authors));
+    toplevel.spawn(handler!(
+        user_info,
+        "refusing_messages",
+        users::refusing_messages
+    ));
 
     let stats = service.group("user.stats");
     toplevel.spawn(handler!(stats, "total_count", stats::total_count));

@@ -15,7 +15,9 @@ use common::{
 };
 use ulid::Ulid;
 
-/// Process recipients in the background, queueing them in batches
+/// Process recipients in the background, queueing them in batches. Those named
+/// in person are queued at the priority `named`, and a set's members as a
+/// mailing.
 /// Updates the database incrementally as recipients are queued
 async fn process_recipients_background(
     sending_id: String,
@@ -26,6 +28,7 @@ async fn process_recipients_background(
     additional_data_json: String,
     reply_to_json: Option<String>,
     no_unsubscribe: bool,
+    named: QueuePriority,
 ) -> Result<(), Error> {
     let queued_at = TimeString::now();
     let reply_to_json = reply_to_json.as_deref();
@@ -60,7 +63,7 @@ async fn process_recipients_background(
                     &additional_data_json,
                     reply_to_json,
                     &queued_at,
-                    QueuePriority::Individual,
+                    named,
                     no_unsubscribe,
                 )
                 .await?;
@@ -85,7 +88,7 @@ async fn process_recipients_background(
                     &additional_data_json,
                     reply_to_json,
                     &queued_at,
-                    QueuePriority::Individual,
+                    named,
                     no_unsubscribe,
                 )
                 .await?;
@@ -168,8 +171,9 @@ async fn increment_total_queued(sending_id: &str, count: u32) -> Result<(), Erro
 /// read highest priority first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum QueuePriority {
-    /// One of the recipients of a mailing to a set, which can number in the
-    /// tens of thousands and take hours to drain.
+    /// One of the recipients of a mailing to a set, or of one copy apiece of
+    /// a message to many, which can number in the tens of thousands and take
+    /// hours to drain.
     Mailing,
     /// A recipient the send named in person: a confirmation link, a welcome,
     /// a notice to staff. Somebody is waiting for it, so it does not wait
@@ -178,6 +182,16 @@ enum QueuePriority {
 }
 
 impl QueuePriority {
+    /// Where the recipients a send names in person stand, given whether the
+    /// send is one of many copies ([`SendEmailRequest::bulk`]).
+    fn of_named(bulk: bool) -> Self {
+        if bulk {
+            QueuePriority::Mailing
+        } else {
+            QueuePriority::Individual
+        }
+    }
+
     /// The value stored in `send_queue.priority`.
     fn rank(self) -> i64 {
         match self {
@@ -430,20 +444,25 @@ struct Sending {
     additional_data_json: String,
     reply_to_json: Option<String>,
     no_unsubscribe: bool,
+    named: QueuePriority,
 }
 
 impl Sending {
-    /// Create the record of a new sending, with nobody queued for it yet.
-    async fn create(
-        template_html: String,
-        subject: String,
-        recipients: &[EmailRecipient],
-        data_sets: Vec<String>,
-        additional_data: Option<Vec<(String, String)>>,
-        reply_to: Option<Vec<String>>,
-        no_unsubscribe: bool,
-        open_label: Option<String>,
-    ) -> Result<Self, Error> {
+    /// Create the record of a new sending, with nobody queued for it yet, and
+    /// give back with it who it is to be queued for.
+    async fn create(request: SendEmailRequest) -> Result<(Self, Vec<EmailRecipient>), Error> {
+        let SendEmailRequest {
+            template_html,
+            subject,
+            recipients,
+            data_sets,
+            additional_data,
+            reply_to,
+            no_unsubscribe,
+            open_label,
+            bulk,
+        } = request;
+
         let sending_id = Ulid::new();
         let sending_id_str = sending_id.to_string();
         let created_at = TimeString::now();
@@ -456,7 +475,7 @@ impl Sending {
             .filter(|r| !r.is_empty())
             .map(|r| serde_json::to_string(&r))
             .transpose()?;
-        let opens_by_sending = crate::opens::opens_by_sending(open_label.as_deref(), recipients);
+        let opens_by_sending = crate::opens::opens_by_sending(open_label.as_deref(), &recipients);
 
         // Create sending record with total_queued = 0 initially
         sqlx::query!(
@@ -476,7 +495,7 @@ impl Sending {
         .execute(db())
         .await?;
 
-        Ok(Sending {
+        let sending = Sending {
             sending_id,
             template_html,
             subject,
@@ -484,7 +503,10 @@ impl Sending {
             additional_data_json,
             reply_to_json,
             no_unsubscribe,
-        })
+            named: QueuePriority::of_named(bulk),
+        };
+
+        Ok((sending, recipients))
     }
 
     /// Queue recipients for this sending.
@@ -498,6 +520,7 @@ impl Sending {
             self.additional_data_json,
             self.reply_to_json,
             self.no_unsubscribe,
+            self.named,
         )
         .await
     }
@@ -505,27 +528,8 @@ impl Sending {
 
 /// Core logic for sending an email
 /// Creates a sending record and processes recipients in the background
-pub async fn send_email(
-    template_html: String,
-    subject: String,
-    recipients: Vec<EmailRecipient>,
-    data_sets: Vec<String>,
-    additional_data: Option<Vec<(String, String)>>,
-    reply_to: Option<Vec<String>>,
-    no_unsubscribe: bool,
-    open_label: Option<String>,
-) -> Result<Ulid, Error> {
-    let sending = Sending::create(
-        template_html,
-        subject,
-        &recipients,
-        data_sets,
-        additional_data,
-        reply_to,
-        no_unsubscribe,
-        open_label,
-    )
-    .await?;
+pub async fn send_email(request: SendEmailRequest) -> Result<Ulid, Error> {
+    let (sending, recipients) = Sending::create(request).await?;
     let sending_id = sending.sending_id;
 
     tracing::info!(
@@ -553,27 +557,8 @@ pub async fn send_email(
 /// For a caller that is about to forget the send was ever wanted -- a
 /// scheduled send deleting its own record -- and so must not do that while
 /// the queueing could still be lost.
-pub async fn send_email_queued(
-    template_html: String,
-    subject: String,
-    recipients: Vec<EmailRecipient>,
-    data_sets: Vec<String>,
-    additional_data: Option<Vec<(String, String)>>,
-    reply_to: Option<Vec<String>>,
-    no_unsubscribe: bool,
-    open_label: Option<String>,
-) -> Result<Ulid, Error> {
-    let sending = Sending::create(
-        template_html,
-        subject,
-        &recipients,
-        data_sets,
-        additional_data,
-        reply_to,
-        no_unsubscribe,
-        open_label,
-    )
-    .await?;
+pub async fn send_email_queued(request: SendEmailRequest) -> Result<Ulid, Error> {
+    let (sending, recipients) = Sending::create(request).await?;
     let sending_id = sending.sending_id;
 
     sending.queue(recipients).await?;
@@ -595,17 +580,7 @@ pub async fn handle_send_request(req: &Request) -> Result<SendEmailResponse, Err
         "Parsed send request"
     );
 
-    let sending_id = send_email(
-        request.template_html,
-        request.subject,
-        request.recipients,
-        request.data_sets,
-        request.additional_data,
-        request.reply_to,
-        request.no_unsubscribe,
-        request.open_label,
-    )
-    .await?;
+    let sending_id = send_email(request).await?;
 
     Ok(SendEmailResponse { sending_id })
 }
@@ -643,6 +618,7 @@ pub async fn handle_add_targets_request(
             sending.additional_data,
             sending.reply_to,
             sending.no_unsubscribe,
+            QueuePriority::Individual,
         )
         .await
         {

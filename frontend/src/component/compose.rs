@@ -98,6 +98,11 @@ pub const NO_SUBJECT: &str = "A subject is required";
 /// What a message without a body is refused with, in orrery's words.
 pub const NO_BODY: &str = "A message body is required";
 
+/// Why a message to someone who doesn't accept them isn't sent. orrery says
+/// nothing of it, and its sender takes it to have gone.
+pub const RECIPIENT_REFUSES: &str =
+    "They don't accept messages on SciStarter, so your message was not sent.";
+
 /// Why a message with `subject` (unless it's a reply, which has none of its
 /// own) and `body` can't be sent, if it can't, as orrery refuses it: the
 /// subject is asked for first. Blank is nothing written.

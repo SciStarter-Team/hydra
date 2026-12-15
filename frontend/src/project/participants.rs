@@ -32,7 +32,7 @@ use self::roster::{PAGE_SIZE, Row, SortBy};
 use crate::{
     component::{
         Head,
-        compose::{Compose, Written},
+        compose::{Compose, RECIPIENT_REFUSES, Written},
     },
     form::empty_as_none,
     htmx::from_htmx,
@@ -578,6 +578,7 @@ pub async fn message(
             .collect(),
         None => Vec::new(),
     };
+    let mut contacted: HashSet<Ulid> = HashSet::new();
     let outcome = if recipients.is_empty() {
         Err(match posted.audience {
             Some(Audience::Checked) | None => {
@@ -589,12 +590,9 @@ pub async fn message(
     } else if let Some(problem) = form.problem(&posted.written) {
         Err(problem.to_owned())
     } else {
-        send(project_id, &posted.written, &recipients).await?;
-        Ok(SENT.to_owned())
-    };
-    let contacted: HashSet<Ulid> = match outcome {
-        Ok(_) => recipients.into_iter().collect(),
-        Err(_) => HashSet::new(),
+        let refused = send(project_id, &posted.written, &recipients).await?;
+        contacted.extend(recipients.iter().filter(|user| !refused.contains(user)));
+        said(contacted.len(), refused.len())
     };
 
     let form = form.sent(posted.written, outcome);
@@ -620,10 +618,32 @@ pub async fn message(
 /// What the tab says of a message once it's sent, as orrery's does.
 const SENT: &str = "Your message has been sent.";
 
+/// What the tab says of a message sent to `reached` participants and not to
+/// another `refused`, who don't accept messages.
+fn said(reached: usize, refused: usize) -> Result<String, String> {
+    match (reached, refused) {
+        (_, 0) => Ok(SENT.to_owned()),
+        (0, 1) => Err(RECIPIENT_REFUSES.to_owned()),
+        (0, _) => Err("None of them accept messages, so your message was not sent.".to_owned()),
+        (_, 1) => Ok(format!(
+            "{SENT} It did not go to 1 participant, who doesn't accept messages."
+        )),
+        (_, _) => Ok(format!(
+            "{SENT} It did not go to {refused} participants, who don't accept messages."
+        )),
+    }
+}
+
 /// Sends `written` as project `project_id` to `recipients`, at once and as
-/// one batch, in as many parts as they need.
-async fn send(project_id: Ulid, written: &Written, recipients: &[Ulid]) -> Result<(), Error> {
+/// one batch, in as many parts as they need. Gives those it wasn't sent to,
+/// since they don't accept messages.
+async fn send(
+    project_id: Ulid,
+    written: &Written,
+    recipients: &[Ulid],
+) -> Result<HashSet<Ulid>, Error> {
     let mut batch = None;
+    let mut refused = HashSet::new();
     for part in recipients.chunks(SEND_PART) {
         let response: SendBulkResponse = request(
             "forum.messaging.send_bulk",
@@ -638,8 +658,9 @@ async fn send(project_id: Ulid, written: &Written, recipients: &[Ulid]) -> Resul
         )
         .await?;
         batch = Some(response.batch);
+        refused.extend(response.refused);
     }
-    Ok(())
+    Ok(refused)
 }
 
 /// When the project last wrote to someone; with `oob`, sent out of band to
@@ -658,6 +679,23 @@ struct ContactedCell {
 mod tests {
     use super::*;
     use assert2::check;
+
+    #[test]
+    fn the_sender_is_told_how_many_do_not_accept_messages() {
+        check!(said(3, 0) == Ok(SENT.to_owned()));
+        check!(said(0, 1) == Err(RECIPIENT_REFUSES.to_owned()));
+        check!(said(0, 2).is_err());
+        check!(
+            said(3, 1)
+                .unwrap()
+                .ends_with("1 participant, who doesn't accept messages.")
+        );
+        check!(
+            said(3, 2)
+                .unwrap()
+                .ends_with("2 participants, who don't accept messages.")
+        );
+    }
 
     #[test]
     fn someone_without_a_name_is_called_so_and_never_by_number() {

@@ -325,6 +325,7 @@ pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
             "ambassador",
             "public" as "public: bool",
             "protected" as "protected: bool",
+            "accept_messages" as "accept_messages: bool",
             "date_joined"
         FROM "users"
         WHERE "user_id" = ?"#,
@@ -366,6 +367,7 @@ pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
             educator: row.educator,
             ambassador: row.ambassador,
             date_joined: row.date_joined,
+            accept_messages: row.accept_messages,
         },
         // The handle and the avatar identify their owner as surely as the
         // name does, so a restricted profile carries neither: consumers
@@ -395,6 +397,7 @@ pub async fn public_get(req: &Request) -> Result<PublicProfile, Error> {
             // No caller renders it on a restricted profile; it is dropped so
             // that a new one cannot start.
             date_joined: String::new(),
+            accept_messages: false,
         },
     })
 }

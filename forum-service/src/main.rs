@@ -15,6 +15,7 @@ pub mod health;
 pub mod message_box;
 pub mod messaging;
 pub mod moderation;
+pub mod notice;
 pub mod people_finder;
 pub mod posts;
 pub mod sync;
@@ -192,6 +193,9 @@ async fn main() {
         people_finder::review
     ));
     toplevel.spawn(people_finder::delivery_worker());
+
+    // Emails to the recipients of delivered messages
+    toplevel.spawn(notice::worker());
 
     // Content filtering endpoints
     let filter = service.group("forum.filter");
