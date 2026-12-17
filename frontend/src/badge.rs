@@ -20,6 +20,7 @@ mod card;
 mod text;
 
 use crate::i18n::{Lang, current_lang, tr, tr_in};
+use crate::indexing::{Directive, canonical_url};
 use card::CardText;
 use text::{BadgeText, LanguageLink, badge_artwork, image_query};
 
@@ -255,7 +256,7 @@ async fn badge_class(
         &BadgeClassJson {
             context: "https://w3id.org/openbadges/v2".to_string(),
             type_: "BadgeClass".to_string(),
-            id: format!("https://{}/badges/{}", DOMAIN, badgeclass),
+            id: badgeclass_url(&badgeclass),
             name: badge.name().to_string(),
             description: badge.description().to_string(),
             image: format!("https://{}/badges/{}/badge.png", DOMAIN, badgeclass),
@@ -316,6 +317,18 @@ fn is_own_badge(session: &Session, user_ulid: Ulid) -> bool {
 /// the `badge-allowed` flag.
 fn released(user_info: &UserEmailInfo) -> bool {
     user_info.verified || user_info.badge_allowed
+}
+
+/// Where the page of the badge `badgeclass` is: the page every earner's
+/// page names as canonical, since all but the award is the same.
+fn badgeclass_path(badgeclass: &str) -> String {
+    format!("/badges/{badgeclass}")
+}
+
+/// The address of the badge `badgeclass`: its page, and the BadgeClass's
+/// id.
+fn badgeclass_url(badgeclass: &str) -> String {
+    format!("https://{DOMAIN}{}", badgeclass_path(badgeclass))
 }
 
 /// The address of the credential `user_id` earned in `badge`: its badge
@@ -596,10 +609,16 @@ async fn badge_instance(
         tracing::error!("Failed to render badge HTML: {}", e);
         poem::Error::from_status(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
-    Ok(Html(html_content)
-        .into_response()
-        .with_header("Vary", "Accept")
-        .into_response())
+    // To a search engine an earner's page is the badge's page with an
+    // award line, so it names the badge's page as the one to index.
+    Ok(
+        Directive::Canonical(canonical_url(&badgeclass_path(&badgeclass))).declared_on(
+            Html(html_content)
+                .into_response()
+                .with_header("Vary", "Accept")
+                .into_response(),
+        ),
+    )
 }
 
 #[derive(Serialize)]
@@ -818,7 +837,7 @@ fn build_badge_assertion(
         badge: BadgeClassEmbedded {
             context: "https://w3id.org/openbadges/v2".to_string(),
             type_: "BadgeClass".to_string(),
-            id: format!("https://{}/badges/{}", DOMAIN, badgeclass),
+            id: badgeclass_url(badgeclass),
             name: badge.name().to_string(),
             description: badge.description().to_string(),
             // The badge's image, not the page about it.
@@ -890,7 +909,7 @@ fn bake_badge(
             "https://{}/badges/{}/{}/badge.png",
             DOMAIN, badgeclass, user_id
         ))
-        .with_badge_class_id(format!("https://{}/badges/{}", DOMAIN, badgeclass))
+        .with_badge_class_id(badgeclass_url(badgeclass))
         .with_badge_class_name(badge.name())
         .with_badge_class_description(badge.description())
         .with_badge_class_image_url(badge.template_url())
@@ -943,7 +962,9 @@ struct BadgeTemplate {
     card_height: u32,
     /// The body of an email share, which takes no link of its own.
     share_message: String,
-    canonical_url: String,
+    /// The earner's own page, which is what is shared: its canonical
+    /// address is the badge's page instead (see [`badge_instance`]).
+    page_url: String,
     oembed_json: String,
     oembed_xml: String,
     badge_json: String,
@@ -979,7 +1000,6 @@ async fn render_badge_html(
     // were shown. What is baked into that artwork is the same assertion
     // either way.
     let image_url = format!("{}/badge.png{}", badge_url_relative, image_query(lang));
-    let canonical_url = badge_url.clone();
 
     let issued_zoned = issued_on(user_badge)?;
 
@@ -1030,8 +1050,8 @@ async fn render_badge_html(
         own_badge,
         lang: lang.code(),
         name: shown.name.clone(),
-        translation_notice: shown.translated.then(|| translation_notice(&canonical_url)),
-        language_links: text::language_links(*badge, &canonical_url, lang),
+        translation_notice: shown.translated.then(|| translation_notice(&badge_url)),
+        language_links: text::language_links(*badge, &badge_url, lang),
         linkedin_url: linkedin_add_url(*badge, user_id, &issued_zoned),
         badgeclass_description,
         badgeclass_criteria_text,
@@ -1040,24 +1060,24 @@ async fn render_badge_html(
         image_url,
         issued_on: crate::i18n::format_date(issued_zoned.date()),
         earn_url: shown.earn_url,
-        share_message: format!("{share}\n\n{canonical_url}"),
+        share_message: format!("{share}\n\n{badge_url}"),
         share_text: share,
         link_title: card.title(),
         link_description: link_description(&card, &shown.description),
         card_url: card_url(badgeclass, lang),
         card_width: card::WIDTH,
         card_height: card::HEIGHT,
-        canonical_url: canonical_url.clone(),
         oembed_json: format!(
             "{}/oembed.json?url={}&format=json",
             badge_url,
-            urlencoding::encode(&canonical_url)
+            urlencoding::encode(&badge_url)
         ),
         oembed_xml: format!(
             "{}/oembed.xml?url={}&format=xml",
             badge_url,
-            urlencoding::encode(&canonical_url)
+            urlencoding::encode(&badge_url)
         ),
+        page_url: badge_url,
         badge_json,
         download: params.download.unwrap_or(false),
         confirm_intro: tr(CONFIRM_INTRO).replace("{name}", &shown.name),
@@ -1095,7 +1115,7 @@ async fn render_badgeclass_html(badge: &Badge, badgeclass: &str) -> Result<Strin
     let badgeclass_description = markdown_to_html(&shown.description);
     // "/badges/", plural: that is where the routes are mounted. This page
     // used to name itself "/badge/", so its own image link 404'd.
-    let canonical_url = format!("https://{}/badges/{}", DOMAIN, badgeclass);
+    let canonical_url = badgeclass_url(badgeclass);
     let image_url = format!("{}/badge.png{}", &canonical_url, image_query(lang));
 
     let template = BadgeClassTemplate {

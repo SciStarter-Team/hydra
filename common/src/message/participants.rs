@@ -162,6 +162,36 @@ pub struct RosterAmongRequest {
     pub user_ids: Vec<Ulid>,
 }
 
+/// `user.roster.interested`: the members interested in a project, as its
+/// page shows them: those who joined it, saved it, or are among `likers`,
+/// whose accounts are public, unprotected, active, neither staff's nor a
+/// test's, and have a handle. `sample` of them are named: a choice that's
+/// the same on every visit and differs from project to project, never of
+/// one whose handle is an email address, which naming them would show.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InterestedRequest {
+    pub project_id: Ulid,
+    pub likers: Vec<Ulid>,
+    pub sample: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Interested {
+    /// How many they are, those not named included.
+    pub total: u64,
+    pub sample: Vec<InterestedMember>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterestedMember {
+    pub user_id: Ulid,
+    pub handle: String,
+    pub first_name: String,
+    pub last_name: String,
+    /// Their portrait, as stored; empty when they have none.
+    pub image: String,
+}
+
 /// `log.project_participants`: what each of `user_ids` has contributed to
 /// the project, as of now. Those who have contributed nothing are left out.
 #[derive(Debug, Clone, Serialize, Deserialize)]

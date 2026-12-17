@@ -11,6 +11,11 @@
 //   src/component/coverage_map.rs) titles the dialog for its area and draws
 //   the area on the one map the dialog keeps (`scistarter_maps`,
 //   area-map.js).
+// - An opener of the sign-in dialog (`SignInDialog`,
+//   src/component/detail_page/sign_in.rs) names what the visitor set out to
+//   do (`data-sign-in`): the dialog shows its part of what it says
+//   (`data-sign-in-for`), and keeps it (`data-wanted`), which detail-page.js
+//   remembers for when the visitor is back.
 //
 // Everything is listened for on the document, since the controls are
 // swapped in and out as the visitor acts on the page.
@@ -55,12 +60,22 @@
     }
   }
 
+  // The sign-in dialog's part for what `opener` was for.
+  function show_sign_in(opener, dialog) {
+    var wanted = opener.dataset.signIn;
+    dialog.dataset.wanted = wanted;
+    dialog.querySelectorAll('[data-sign-in-for]').forEach(function (part) {
+      part.hidden = part.dataset.signInFor !== wanted;
+    });
+  }
+
   document.addEventListener('click', function (event) {
     var opener = event.target.closest(':is(' + PAGES + ') [data-open-dialog]');
     if (opener) {
       var dialog = document.getElementById(opener.dataset.openDialog);
       if (dialog && dialog.showModal) {
         event.preventDefault();
+        if (opener.dataset.signIn) show_sign_in(opener, dialog);
         dialog.showModal();
         if (opener.dataset.coverageDialog) open_coverage(opener, dialog);
       }

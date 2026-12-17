@@ -12,6 +12,7 @@ use jiff::civil::Date;
 
 use super::{
     build::{Managers, Original},
+    countries::FIELD as COUNTRIES,
     values::{FormValues, List, Text, TextKind},
 };
 use crate::{
@@ -26,6 +27,7 @@ use crate::{
     project::{
         location::{PlaceGiven, PlaceOf, missing_place},
         rules::Summary,
+        where_and_how::When,
     },
     rewrite::Described,
     schema::fields::{DONE_AT_AN_ADDRESS, DONE_IN_A_RANGE, PROJECT, PROMOTE_ON_TARGET},
@@ -84,13 +86,15 @@ pub fn topics_help() -> String {
 }
 
 /// Everything wrong with `values` as a submission for `original`, with the
-/// accounts its managers field names found as `managers`, and who it's for
-/// chosen from `audience`.
+/// accounts its managers field names found as `managers`, who it's for
+/// chosen from `audience`, and `unknown` the codes among its countries that
+/// name no country ([`crate::project::where_and_how::Country::unknown`]).
 pub fn check(
     values: &FormValues,
     original: &Original,
     managers: &Managers,
     audience: &AudienceChoices,
+    unknown: &[String],
 ) -> FormErrors {
     let mut errors = FormErrors::new();
     let changed_text = |text: Text| original.changed(values, |v| v.text(text));
@@ -108,42 +112,38 @@ pub fn check(
         }
     }
 
-    // When and where.
-    let begin_changed = original.changed(values, |v| &v.begin);
-    let end_changed = original.changed(values, |v| &v.end);
-    let begin = date(&values.begin);
-    let end = date(&values.end);
-    if begin_changed && begin.is_err() {
-        errors.refuse("begin", "Enter the date as year, month and day.");
+    // Where, when and how, in the form's order: how people take part,
+    // where, then when.
+    let ways_changed = original.changed(values, |v| &v.ways);
+    if ways_changed && values.ways.is_empty() {
+        errors.require("take_part", "Choose at least one way people take part.");
     }
-    if end_changed && end.is_err() {
-        errors.refuse("end", "Enter the date as year, month and day.");
-    }
-    if let (Ok(Some(begin)), Ok(Some(end))) = (begin, end)
-        && (begin_changed || end_changed)
-        && end < begin
+    if values.asks_outside()
+        && (ways_changed || original.changed(values, |v| &v.outside))
+        && values.outside.is_none()
     {
-        errors.push(FormError::at("end", "The project can't end before it begins.").also("begin"));
+        errors.require(
+            "take_part_outside",
+            "Choose whether people will be outside.",
+        );
     }
-    if original.changed(values, |v| &v.month_completed)
-        && !matches!(whole(&values.month_completed), Ok(None) | Ok(Some(1..=12)))
-    {
-        errors.refuse("month_completed", "Choose a month.");
-    }
-    if original.changed(values, |v| &v.year_completed)
-        && !match whole(&values.year_completed) {
-            Ok(None) => true,
-            Ok(Some(year)) => COMPLETION_YEARS.contains(&year),
-            Err(()) => false,
-        }
-    {
-        errors.refuse("year_completed", "Choose a year.");
-    }
-    let location_changed = original.changed(values, |v| &v.location_type);
+    let location_changed = original.changed(values, |v| &v.location_type)
+        || original.changed(values, |v| &v.in_countries);
     if location_changed && values.location_type.is_none() {
         errors.require("location_type", "Choose where the project can be done.");
     }
+    if values.in_countries && (location_changed || original.changed(values, |v| &v.countries)) {
+        if values.countries.is_empty() {
+            errors.require(COUNTRIES, "Choose at least one country.");
+        } else if let Some(unknown) = unknown.first() {
+            errors.refuse(
+                COUNTRIES,
+                &format!("{unknown} isn't a country we know. Choose one from the list."),
+            );
+        }
+    }
     if values.location_type == Some(DONE_IN_A_RANGE)
+        && !values.in_countries
         && (location_changed || original.changed(values, |v| &v.regions))
         && values.regions.trim().is_empty()
     {
@@ -171,6 +171,36 @@ pub fn check(
             true => error.also(Text::City.name()),
             false => error,
         });
+    }
+
+    // When people can take part, and until when.
+    let when_changed = original.changed(values, |v| &v.when);
+    if when_changed && values.when.is_none() {
+        errors.require("take_part_when", "Choose when people can take part.");
+    }
+    if values.when == Some(When::Season)
+        && (when_changed || original.changed(values, |v| &v.months))
+        && values.months.is_empty()
+    {
+        errors.require("take_part_months", "Choose the months it's in season.");
+    }
+    if original.changed(values, |v| &v.end) && date(&values.end).is_err() {
+        errors.refuse("end", "Enter the date as year, month and day.");
+    }
+    // When it was completed, under its status.
+    if original.changed(values, |v| &v.month_completed)
+        && !matches!(whole(&values.month_completed), Ok(None) | Ok(Some(1..=12)))
+    {
+        errors.refuse("month_completed", "Choose a month.");
+    }
+    if original.changed(values, |v| &v.year_completed)
+        && !match whole(&values.year_completed) {
+            Ok(None) => true,
+            Ok(Some(year)) => COMPLETION_YEARS.contains(&year),
+            Err(()) => false,
+        }
+    {
+        errors.refuse("year_completed", "Choose a year.");
     }
 
     // The project's details.

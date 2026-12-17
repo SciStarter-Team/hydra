@@ -21,6 +21,7 @@ use super::{
     check::{amount, check, whole},
     values::{Flag, FormValues, List, Text},
 };
+use crate::project::where_and_how::{self, Country, Outside, Said, Way, When};
 use crate::{
     api::fields::{Fixed, Notes},
     audience::{AgeBands, form::AudienceChoices},
@@ -192,7 +193,9 @@ impl Managers {
 /// The record the API's `project/add` takes for what the form says of the
 /// fields saved through [`apply`]: each under its key, as the schema page
 /// describes it. A difficulty or a place never answered is left out, as
-/// a record that says nothing of them.
+/// a record that says nothing of them. What only some answers ask is
+/// empty under the others: whether people will be outside, the months in
+/// season, and the countries.
 pub fn record(values: &FormValues) -> Map<String, Value> {
     let mut fields = Map::new();
     let mut set = |key: &str, value: Value| {
@@ -205,6 +208,32 @@ pub fn record(values: &FormValues) -> Map<String, Value> {
     for flag in Flag::ALL {
         set(flag.name(), json!(values.flag(*flag)));
     }
+    for way in Way::ALL {
+        set(way.key(), json!(values.ways.contains(&way)));
+    }
+    let key = |key: Option<&'static str>| key.map_or(Value::Null, |key| json!(key));
+    set(
+        "take_part_outside",
+        key(values
+            .outside
+            .filter(|_| values.asks_outside())
+            .map(Outside::key)),
+    );
+    set("take_part_when", key(values.when.map(When::key)));
+    set(
+        "take_part_months",
+        json!(match values.when {
+            Some(When::Season) => values.months.numbers().collect(),
+            _ => Vec::<u8>::new(),
+        }),
+    );
+    set(
+        "countries",
+        json!(match values.in_countries {
+            true => values.countries.as_slice(),
+            false => &[],
+        }),
+    );
     for list in List::ALL {
         set(list.name(), json!(values.list(*list)));
     }
@@ -227,7 +256,6 @@ pub fn record(values: &FormValues) -> Map<String, Value> {
         "time_per_participation",
         json!(values.time_per_participation.trim()),
     );
-    set("begin", json!(values.begin.trim()));
     set("end", json!(values.end.trim()));
     set("promotion_target", json!(values.promotion_target.trim()));
     set(
@@ -379,7 +407,9 @@ fn new_project(user_id: Ulid) -> ProjectAll {
 /// everything there is to fix. `managers` is what the managers field names
 /// ([`Managers::resolve`]), `lists` the lists the form picks from, and
 /// `user` whoever submitted it, staff or not (`is_staff`): staff set staff's
-/// own tags, and anyone else keeps those saved.
+/// own tags, and anyone else keeps those saved. `countries` are the codes
+/// it names no country by ([`Country::unknown`]). It fails only when what
+/// the save works out can't be read.
 pub async fn build(
     values: &FormValues,
     original: &Original,
@@ -387,16 +417,24 @@ pub async fn build(
     lists: &ChoiceLists,
     user: Ulid,
     is_staff: bool,
-) -> Result<Built, FormErrors> {
+) -> Result<Result<Built, FormErrors>, Error> {
     let audience = AudienceChoices::of(lists);
-    let mut errors = check(values, original, managers, &audience);
+    let unknown = Country::unknown(&values.countries).await?;
+    let mut errors = check(values, original, managers, &audience, &unknown);
     if !errors.is_empty() {
-        return Err(errors);
+        return Ok(Err(errors));
     }
 
     let mut project = match original.saved() {
         Some(saved) => saved.project.clone(),
         None => new_project(user),
+    };
+    // How it stood before, which what the save changes of where, when and
+    // how is judged by.
+    let at_home = where_and_how::at_home_slug(lists);
+    let before = match original.saved() {
+        Some(saved) => Said::of(&saved.project, at_home),
+        None => Said::default(),
     };
     let mut changed = BTreeSet::new();
 
@@ -475,7 +513,9 @@ pub async fn build(
     {
         project.status = status;
     }
-    if changed_by("regions", &|was| was.regions != values.regions) {
+    // An area that's its countries' is worked out from them, as the save
+    // ends ([`where_and_how::reconcile`]).
+    if !values.in_countries && changed_by("regions", &|was| was.regions != values.regions) {
         project.regions = match values.regions.trim() {
             "" => None,
             regions => match crate::coverage::multipolygon(db(), &json!(regions)).await {
@@ -551,12 +591,22 @@ pub async fn build(
     };
 
     if !errors.is_empty() {
-        return Err(errors);
+        return Ok(Err(errors));
     }
-    Ok(Built {
+
+    // What the answers to where, when and how say of the older fields, or
+    // the older fields of the answers, as what changed calls for.
+    changed.extend(
+        where_and_how::reconcile(&mut project, &before, at_home)
+            .await?
+            .into_iter()
+            .map(str::to_string),
+    );
+
+    Ok(Ok(Built {
         project,
         changed,
         references,
         investigators,
-    })
+    }))
 }

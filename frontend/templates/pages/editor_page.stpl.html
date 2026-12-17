@@ -3,10 +3,6 @@
   <head>
     <%+ self.head %>
     <title><%= &self.title %> - SciStarter</title>
-    <% if !self.indexable { %>
-    <meta name="robots" content="noindex">
-    <% } %>
-    <link rel="canonical" href="<%= &self.canonical %>">
     <%# The page as Markdown, for AI tools and other readers of text. %>
     <link rel="alternate" type="text/markdown" href="<%= &self.markdown %>">
     <% if !self.description.is_empty() { %>

@@ -1,10 +1,17 @@
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration,
+};
 
 use anyhow::Error;
 use common::service::decode_structured_message;
 use common::shared::{db, nats};
 use common::timestring::TimeString;
-use futures::StreamExt;
+use futures::{
+    FutureExt, StreamExt,
+    future::{BoxFuture, Shared},
+};
 use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 
@@ -31,11 +38,86 @@ pub trait LazyCached: Clone + Send + Sync + 'static {
 /// Look up a cached value.
 ///
 /// - If cached and fresh: returns the value immediately.
-/// - If cached but stale: returns the stale value immediately and
-///   spawns a background task to refresh it.
-/// - If not cached at all: blocks on `fetch_fresh()`, caches the
-///   result, and returns it.
+/// - If cached but stale: returns the stale value immediately, and has it
+///   refreshed in the background.
+/// - If not cached at all: waits for it to be fetched and cached, and
+///   returns it.
+///
+/// However many ask for a value at once, it's fetched once ([`fetching`]).
 pub async fn get_cached<T: LazyCached>(source: &T) -> Result<String, Error> {
+    match cached(source).await? {
+        Some(value) => Ok(value),
+        None => fetching(source).await.map_err(shared_error),
+    }
+}
+
+/// Look up a cached value, as [`get_cached`] does, but wait no longer than
+/// `wait` for one that isn't cached yet: `None` when it isn't there by
+/// then. It's cached once it comes, for whoever asks next, which waits for
+/// the same fetch.
+pub async fn get_cached_within<T: LazyCached>(
+    source: &T,
+    wait: Duration,
+) -> Result<Option<String>, Error> {
+    if let Some(value) = cached(source).await? {
+        return Ok(Some(value));
+    }
+    match tokio::time::timeout(wait, fetching(source)).await {
+        Ok(fetched) => fetched.map(Some).map_err(shared_error),
+        Err(_) => Ok(None),
+    }
+}
+
+/// A fetch of a value and its caching, which everyone asking for it while
+/// it runs shares.
+type Fetch = Shared<BoxFuture<'static, Result<String, Arc<Error>>>>;
+
+/// The fetches running, by cache key.
+static FETCHING: LazyLock<Mutex<HashMap<String, Fetch>>> = LazyLock::new(Default::default);
+
+/// `source`'s value fetched and cached: by the fetch already running for
+/// it, if one is, else by one started now. It runs to the end, cached for
+/// whoever asks next, whether or not anyone is still waiting for it.
+fn fetching<T: LazyCached>(source: &T) -> Fetch {
+    let key = source.cache_key();
+    let mut running = FETCHING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(fetch) = running.get(&key) {
+        return fetch.clone();
+    }
+
+    let source = source.clone();
+    let finished = key.clone();
+    let logged = key.clone();
+    let fetch = async move {
+        let fetched = get_fresh(&source).await.map_err(Arc::new);
+        FETCHING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&finished);
+        fetched
+    }
+    .boxed()
+    .shared();
+    running.insert(key, fetch.clone());
+
+    let driven = fetch.clone();
+    tokio::spawn(async move {
+        if let Err(e) = driven.await {
+            tracing::warn!(key = logged, "lazy cache fetch failed: {e:#}");
+        }
+    });
+    fetch
+}
+
+fn shared_error(error: Arc<Error>) -> Error {
+    anyhow::anyhow!("{error:#}")
+}
+
+/// What's cached for `source`, stale or not, with a stale value's refresh
+/// under way; `None` when nothing is.
+async fn cached<T: LazyCached>(source: &T) -> Result<Option<String>, Error> {
     let key = source.cache_key();
 
     let row = sqlx::query!(
@@ -45,37 +127,18 @@ pub async fn get_cached<T: LazyCached>(source: &T) -> Result<String, Error> {
     .fetch_optional(db())
     .await?;
 
-    match row {
-        Some(row) => {
-            let value = row.value;
-
-            // Check staleness
-            if let Ok(updated_at) = row.updated_at.parse::<Timestamp>() {
-                let now = Timestamp::now();
-                let age = now.duration_since(updated_at).unsigned_abs();
-                if age > source.max_age() {
-                    // Stale — spawn background refresh
-                    let source = source.clone();
-                    tokio::spawn(async move {
-                        if let Err(e) = refresh_cache(&source).await {
-                            tracing::warn!(
-                                key = source.cache_key(),
-                                "lazy cache background refresh failed: {e}"
-                            );
-                        }
-                    });
-                }
-            }
-
-            Ok(value)
-        }
-        None => {
-            // No cached value — block on fetch
-            let value = source.fetch_fresh().await?;
-            store_cached(&key, &value).await?;
-            Ok(value)
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if let Ok(updated_at) = row.updated_at.parse::<Timestamp>() {
+        let age = Timestamp::now().duration_since(updated_at).unsigned_abs();
+        if age > source.max_age() {
+            // Refreshed in the background, by the fetch already running if
+            // there is one.
+            drop(fetching(source));
         }
     }
+    Ok(Some(row.value))
 }
 
 /// Push a scalar subquery reading `source`'s cached value, so that a query
@@ -139,10 +202,6 @@ pub async fn follow<T: Announced>(source: T) {
 
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
-}
-
-async fn refresh_cache<T: LazyCached>(source: &T) -> Result<(), Error> {
-    get_fresh(source).await.map(|_| ())
 }
 
 /// `source`'s value as its source has it now, which is cached in place of

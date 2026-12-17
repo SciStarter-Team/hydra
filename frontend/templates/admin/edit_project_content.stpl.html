@@ -1307,6 +1307,167 @@
           </form>
         </div>
       </div>
+      <%# How, when and in which countries people take part, as the project
+          form asks it (crate::project::where_and_how). Saving one brings the
+          older fields above into agreement with them, and saving one of
+          those brings these into agreement with it. %>
+      <h4 class="text-sm font-medium text-gray-700 mt-4">Where, when and how</h4>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="flex items-center">
+          <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/take_part_online" hx-target="this" hx-swap="none">
+            <input
+                name="value"
+                value="true"
+                id="take_part_online"
+                type="checkbox"
+                <% if self.project.take_part_online { %>checked<% } %>
+            class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+            >
+            <label for="take_part_online" class="ml-2 block text-sm text-gray-900">Online</label>
+            <button
+                type="submit"
+                class="ml-2 inline-flex items-center px-1 py-1 border border-gray-300 rounded text-xs text-gray-700 bg-gray-50 hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+        <div class="flex items-center">
+          <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/take_part_at_home" hx-target="this" hx-swap="none">
+            <input
+                name="value"
+                value="true"
+                id="take_part_at_home"
+                type="checkbox"
+                <% if self.project.take_part_at_home { %>checked<% } %>
+            class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+            >
+            <label for="take_part_at_home" class="ml-2 block text-sm text-gray-900">At home, offline</label>
+            <button
+                type="submit"
+                class="ml-2 inline-flex items-center px-1 py-1 border border-gray-300 rounded text-xs text-gray-700 bg-gray-50 hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+        <div class="flex items-center">
+          <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/take_part_outdoors" hx-target="this" hx-swap="none">
+            <input
+                name="value"
+                value="true"
+                id="take_part_outdoors"
+                type="checkbox"
+                <% if self.project.take_part_outdoors { %>checked<% } %>
+            class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+            >
+            <label for="take_part_outdoors" class="ml-2 block text-sm text-gray-900">Outdoors on their own</label>
+            <button
+                type="submit"
+                class="ml-2 inline-flex items-center px-1 py-1 border border-gray-300 rounded text-xs text-gray-700 bg-gray-50 hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+        <div class="flex items-center">
+          <form class="flex items-center" hx-put="/-admin/projects/<%= self.project.id %>/field/take_part_at_a_place" hx-target="this" hx-swap="none">
+            <input
+                name="value"
+                value="true"
+                id="take_part_at_a_place"
+                type="checkbox"
+                <% if self.project.take_part_at_a_place { %>checked<% } %>
+            class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+            >
+            <label for="take_part_at_a_place" class="ml-2 block text-sm text-gray-900">At a specific place or event</label>
+            <button
+                type="submit"
+                class="ml-2 inline-flex items-center px-1 py-1 border border-gray-300 rounded text-xs text-gray-700 bg-gray-50 hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label for="take_part_outside" class="block text-sm font-medium text-gray-700">Will people be outside?</label>
+          <form class="mt-1 flex" hx-put="/-admin/projects/<%= self.project.id %>/field/take_part_outside" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="take_part_outside"
+                value="<%= self.project.take_part_outside %>"
+                class="block w-full min-w-0 px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 text-gray-500 text-sm hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+          <p class="mt-1 text-xs text-gray-500">yes, some or no; blank when not asked (only at home or at a place)</p>
+        </div>
+        <div>
+          <label for="take_part_when" class="block text-sm font-medium text-gray-700">When can people take part?</label>
+          <form class="mt-1 flex" hx-put="/-admin/projects/<%= self.project.id %>/field/take_part_when" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="take_part_when"
+                value="<%= self.project.take_part_when %>"
+                class="block w-full min-w-0 px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 text-gray-500 text-sm hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+          <p class="mt-1 text-xs text-gray-500">anytime, schedule, season or nature; blank when not answered</p>
+        </div>
+        <div>
+          <label for="take_part_months" class="block text-sm font-medium text-gray-700">Months in season</label>
+          <form class="mt-1 flex" hx-put="/-admin/projects/<%= self.project.id %>/field/take_part_months" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="take_part_months"
+                value="<%= self.project.take_part_months %>"
+                class="block w-full min-w-0 px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 text-gray-500 text-sm hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+          <p class="mt-1 text-xs text-gray-500">Month numbers, 1 to 12, separated by commas, such as 4,5,6</p>
+        </div>
+        <div>
+          <label for="countries" class="block text-sm font-medium text-gray-700">Countries</label>
+          <form class="mt-1 flex" hx-put="/-admin/projects/<%= self.project.id %>/field/countries" hx-target="this" hx-swap="none">
+            <input
+                type="text"
+                name="value"
+                id="countries"
+                value="<%= self.project.countries %>"
+                class="block w-full min-w-0 px-3 py-2 border border-gray-300 rounded-l-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm bg-white"
+            >
+            <button
+                type="submit"
+                class="inline-flex items-center px-3 py-2 border border-l-0 border-gray-300 rounded-r-md bg-gray-50 text-gray-500 text-sm hover:bg-gray-100"
+            >
+              Save
+            </button>
+          </form>
+          <p class="mt-1 text-xs text-gray-500">ISO two-letter codes separated by commas, such as CA,MX; the area becomes their shapes</p>
+        </div>
+      </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label for="location-type" class="block text-sm font-medium text-gray-700">Location Type</label>

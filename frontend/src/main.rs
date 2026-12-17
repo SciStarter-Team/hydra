@@ -44,6 +44,7 @@ pub mod home;
 pub mod hosted_form;
 pub mod htmx;
 pub mod i18n;
+pub mod indexing;
 pub mod invitation;
 pub mod keepalive;
 pub mod lazy_cache;
@@ -314,7 +315,7 @@ fn user_facing() -> impl Endpoint {
                 .with(middleware::session_cookie::EnablePartitionedCookies),
         )
         .at(
-            "/login",
+            auth::LOGIN_PATH,
             get(auth::login_signup_page).post(
                 auth::login_action
                     .with(auth::credential_rate_limit())
@@ -389,6 +390,10 @@ fn user_facing() -> impl Endpoint {
             get(project::form::add_page).post(project::form::add_submit),
         )
         .at("/add/project/check", post(project::form::add_check))
+        .at(
+            project::form::countries::SEARCH_PATH,
+            get(project::form::countries::country_search),
+        )
         .at("/add/project/draft", post(project::form::add_draft))
         .at(add::related::SEARCH_PATH, get(add::related::related_search))
         .at(add::same_name::PATH, get(add::same_name::same_name))
@@ -499,6 +504,10 @@ fn user_facing() -> impl Endpoint {
                     .with(auth::credential_rate_limit())
                     .with(middleware::session_cookie::EnablePartitionedCookies),
             ),
+        )
+        .at(
+            "/-detail/:id/members",
+            get(component::detail_page::interested::members_fragment),
         )
         .at(
             "/-detail/:id/edit-log",
@@ -740,6 +749,10 @@ fn dynamic() -> impl Endpoint {
         .with(server_session())
         .with(middleware::session_cookie::SessionCookieMiddleware)
         .with(SetHeader::new().overriding("Cache-Control", "no-store"))
+        // Inside NormalizePath, so that a page's canonical address is its
+        // path as served, without the trailing slash it may have been asked
+        // with.
+        .with(indexing::Indexing::for_this_server())
         .with(NormalizePath::new(TrailingSlash::Trim))
 }
 
@@ -801,6 +814,9 @@ async fn main() -> Result<(), Error> {
         .nest("/oauth2", oauth2::oauth2_routes())
         .nest("/.well-known", oauth2::well_known_routes())
         .nest_no_strip("/", dynamic())
+        // Until cutover nothing this server answers is to be indexed, files
+        // included; the pages say so themselves (crate::indexing).
+        .with_if(!common::primary::is_primary(), indexing::until_cutover())
         .with_if(
             cfg!(not(debug_assertions)),
             SetHeader::new().overriding(
@@ -834,6 +850,7 @@ async fn main() -> Result<(), Error> {
     let _wiki_page_updates = tokio::spawn(wiki::WikiPage::peering_task());
     let _news_item_updates = tokio::spawn(news::NewsItem::peering_task());
     let _staff_pick_updates = tokio::spawn(staff_pick::StaffPick::peering_task());
+    let _featured_results_updates = tokio::spawn(search::featured::FeaturedResults::peering_task());
     let _translation_updates = tokio::spawn(i18n::Phrase::peering_task());
     let _webinar_updates = tokio::spawn(webinar::Webinar::peering_task());
     let _content_editor_updates = tokio::spawn(editor::grant::ContentEditor::peering_task());
@@ -900,6 +917,7 @@ async fn main() -> Result<(), Error> {
     let _synchronize_regions = tokio::spawn(sync::synchronize_regions());
     let _admin_areas = tokio::spawn(admin_area::keep());
     let _synchronize_exchanges = tokio::spawn(sync::synchronize_exchanges());
+    let _synchronize_featured_results = tokio::spawn(sync::synchronize_featured_results());
     let _synchronize_possible_duplicates =
         tokio::spawn(project::possible_duplicate::mirror::synchronize());
     let _update_expired_statuses = tokio::spawn(sync::update_expired_statuses());
@@ -1706,6 +1724,24 @@ mod sync {
         special_skills: String,
         indoors: bool,
         outdoors: bool,
+        // section Where, when and how (orrery's core 0329), which the older
+        // fields above are kept agreeing with. Absent from an orrery that
+        // predates them: the answers are then read from the older fields
+        // ([`crate::project::where_and_how::answer_from_older`]).
+        take_part_online: Option<bool>,
+        take_part_at_home: Option<bool>,
+        take_part_outdoors: Option<bool>,
+        take_part_at_a_place: Option<bool>,
+        /// "yes", "some", "no", or "" when not asked or not answered.
+        take_part_outside: Option<String>,
+        /// "anytime", "schedule", "season", "nature", or "" when not
+        /// answered.
+        take_part_when: Option<String>,
+        /// The months in season, 1 to 12, joined by ",".
+        take_part_months: Option<String>,
+        /// ISO 3166-1 alpha-2 codes, joined by ","; the project's `regions`
+        /// are their shapes.
+        countries: Option<String>,
         // section Data
         data_results: String,
         data_aggregation: String, // multiple, joined by ||
@@ -2130,6 +2166,41 @@ mod sync {
                     }
                 };
                 proj.special_skills = data.special_skills;
+
+                // Where, when and how people take part, as orrery answers it,
+                // or, from an orrery that doesn't yet send the answers, as
+                // its older fields (set above) say.
+                {
+                    use crate::{
+                        choice::OrreryValue,
+                        project::where_and_how::{
+                            Months, Outside, When, answer_from_older, countries_from_saved,
+                        },
+                    };
+                    if data.take_part_online.is_some() || data.take_part_when.is_some() {
+                        proj.take_part_online = data.take_part_online.unwrap_or_default();
+                        proj.take_part_at_home = data.take_part_at_home.unwrap_or_default();
+                        proj.take_part_outdoors = data.take_part_outdoors.unwrap_or_default();
+                        proj.take_part_at_a_place = data.take_part_at_a_place.unwrap_or_default();
+                        proj.take_part_outside =
+                            Outside::from_key(data.take_part_outside.as_deref().unwrap_or(""));
+                        proj.take_part_when =
+                            When::from_key(data.take_part_when.as_deref().unwrap_or(""));
+                        proj.take_part_months =
+                            Months::from_saved(data.take_part_months.as_deref().unwrap_or(""));
+                        proj.countries =
+                            countries_from_saved(data.countries.as_deref().unwrap_or(""));
+                    } else {
+                        let at_home = OrreryValue::AT_HOME.id.to_string();
+                        let at_home = data
+                            .activity_ids
+                            .as_deref()
+                            .unwrap_or("")
+                            .split(',')
+                            .any(|id| id.trim() == at_home);
+                        answer_from_older(&mut proj, at_home);
+                    }
+                }
                 proj.data_results = data.data_results;
                 proj.data_aggregation = data
                     .data_aggregation
@@ -3664,6 +3735,50 @@ mod sync {
                         "Could not synchronize exchange {} ({}): {}",
                         exchange.id, exchange.name, e
                     );
+                }
+            }
+
+            sleep(Duration::from_secs(60 * 60)).await;
+        }
+    }
+
+    /// Keep the header search's featured pages as orrery has them.
+    ///
+    /// Until the cutover, staff keep the list in orrery's admin, and there
+    /// are a few dozen, so the whole list is fetched each hour and replaces
+    /// hydra's: a page taken off it there goes here too.
+    #[tracing::instrument]
+    pub async fn synchronize_featured_results() -> Result<(), anyhow::Error> {
+        use crate::peering::LoadStorePeered;
+        use crate::search::featured::{FeaturedResult, FeaturedResults};
+
+        let client = reqwest::Client::new();
+        loop {
+            let fetched: Result<Vec<FeaturedResult>, anyhow::Error> = async {
+                Ok(client
+                    .get("https://scistarter.org/staff/sync/featured_results")
+                    .bearer_auth(env!("SYNC_TOKEN"))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?)
+            }
+            .await;
+
+            match fetched {
+                Ok(results) => {
+                    let results = FeaturedResults::new(results);
+                    if FeaturedResults::load(()).await.ok().as_ref() != Some(&results)
+                        && let Err(e) = results.store().await
+                    {
+                        tracing::error!("Could not keep the featured results: {e:#}");
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("Could not fetch the featured results: {e:#}");
+                    sleep(Duration::from_secs(5 * 60)).await;
+                    continue;
                 }
             }
 

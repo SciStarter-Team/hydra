@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use ulid::Ulid;
 
 use crate::component::Component;
+use crate::indexing::Directive;
 use crate::lazy_cache::{LazyCached, get_cached};
 use crate::local_time::{TimeFormat, local_time};
 use crate::middleware::analytics::{Device, Interaction};
@@ -39,12 +40,14 @@ use crate::project::linked_platform::{NamedAccount, name_account};
 pub mod address;
 pub mod event;
 pub mod events;
+pub mod interested;
 pub mod link;
 pub mod linked;
 pub mod markdown;
 pub mod name;
 pub mod parent;
 pub mod project;
+pub mod sign_in;
 
 const DOMAIN: &str = env!("DOMAIN");
 
@@ -607,15 +610,16 @@ pub struct PageHead {
     pub description: String,
     /// Absolute URL of the page's uploaded image; empty when none was.
     pub image: String,
-    /// The page's canonical address, absolute: its share tags' and its
-    /// canonical link's.
+    /// The page's canonical address, absolute: its share tags', and the
+    /// one it declares to [`crate::indexing`].
     pub canonical: String,
     /// The path of the page as Markdown, for the page that has one.
     pub markdown: Option<String>,
     /// The schema.org description of what the page is about, as JSON-LD
     /// that is safe inside a `<script>`; see [`json_ld`].
     pub structured_data: Option<String>,
-    /// Whether search engines may index it.
+    /// Whether search engines may index it, which it declares to
+    /// [`crate::indexing`].
     pub indexable: bool,
 }
 
@@ -690,15 +694,12 @@ impl Representation {
 
 /// A page written as Markdown, whose canonical address is `canonical`. A
 /// page that answers in either form says it varies by what's accepted.
-pub fn markdown_response(markdown: String, canonical: &str) -> poem::Response {
-    poem::Response::builder()
+pub fn markdown_response(markdown: String, canonical: &str) -> Result<poem::Response, Error> {
+    let response = poem::Response::builder()
         .content_type("text/markdown; charset=utf-8")
         .header(poem::http::header::VARY, "Accept")
-        .header(
-            poem::http::header::LINK,
-            format!("<{canonical}>; rel=\"canonical\""),
-        )
-        .body(markdown)
+        .body(markdown);
+    Ok(Directive::Canonical(url::Url::parse(canonical)?).declared_on(response))
 }
 
 /// A whole page in the detail look at `path` (a project's or an event's, or
@@ -716,6 +717,7 @@ pub(crate) async fn page_response<C: TemplateOnce>(
         .await?;
 
     let vary = page.markdown.is_some();
+    let directive = Directive::of_page(page.indexable, url::Url::parse(&page.canonical)?);
     let mut response = DetailPageWrapper {
         head: head.prepare(None).await?,
         layout,
@@ -730,6 +732,7 @@ pub(crate) async fn page_response<C: TemplateOnce>(
             poem::http::HeaderValue::from_static("Accept"),
         );
     }
+    directive.declare(&mut response);
     Ok(response)
 }
 

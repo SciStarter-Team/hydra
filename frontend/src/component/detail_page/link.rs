@@ -36,12 +36,14 @@ impl Link {
             .collect()
     }
 
-    /// Tags, which go nowhere.
-    pub fn tags(tags: &[String]) -> Vec<Link> {
+    /// Tags, each a link to what a finder finds with it, as `to` gives
+    /// it: [`FinderLink::tag_to_projects`] or
+    /// [`FinderLink::tag_to_events`].
+    pub fn tags(tags: &[String], to: fn(&str) -> FinderLink) -> Vec<Link> {
         tags.iter()
-            .map(|tag| Link {
-                text: tag.clone(),
-                to: None,
+            .map(|tag| {
+                let link = to(tag);
+                Link::site(&link.name, &link.path)
             })
             .collect()
     }
@@ -65,8 +67,7 @@ pub enum To {
 }
 
 /// A row's chips (Darlene, Dec 2026): links as the design guide's small
-/// buttons, and names that go nowhere, such as tags, as quieter chips of
-/// the same size.
+/// buttons, and names that go nowhere as quieter chips of the same size.
 #[derive(TemplateOnce)]
 #[template(path = "component/chips.stpl.html")]
 pub struct Chips<'a> {
@@ -81,14 +82,21 @@ mod tests {
     use crate::{choice::ChoiceList, search::link::tests::event_link};
 
     #[test]
-    fn choices_are_buttons_and_tags_are_quieter() {
+    fn choices_and_tags_are_buttons_into_the_finder_and_names_are_quieter() {
         let mut chips =
             Link::in_finder(&[event_link(ChoiceList::Topic, "space", "Astronomy & Space")]);
-        chips.extend(Link::tags(&["night".into()]));
+        chips.extend(Link::tags(
+            &["bees & wasps".into()],
+            FinderLink::tag_to_events,
+        ));
+        chips.push(Link {
+            text: "night".into(),
+            to: None,
+        });
         let html = Chips { chips: &chips }.render_once().unwrap();
         check!(
             html.trim()
-                == r#"<ul class="detail__chips"><li><a class="detail__small-button" href="/events?topic=space">Astronomy &amp; Space</a></li><li><span class="detail__tag">night</span></li></ul>"#
+                == r#"<ul class="detail__chips"><li><a class="detail__small-button" href="/events?topic=space">Astronomy &amp; Space</a></li><li><a class="detail__small-button" href="/events?tag=bees%20%26%20wasps">bees &amp; wasps</a></li><li><span class="detail__tag">night</span></li></ul>"#
         );
     }
 }

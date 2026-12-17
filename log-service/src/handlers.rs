@@ -11,11 +11,12 @@ use common::{
         EntityListParticipant, EntityListStatsRequest, EntityListStatsResponse,
         ExternalLinkClickthroughResponse, ExternalLinksResponse, GoUrlStatsRequest,
         GoUrlStatsResponse, Housekeeping, LastChangedRequest, LastChangedResponse, LastEdits,
-        LastEditsRequest, PageChange, ProjectLikesRequest, ProjectLikesResponse,
-        ProjectMemberCountRequest, ProjectMemberCountResponse, ProjectParticipationRecord,
-        ProjectParticipationRequest, ProjectParticipationResponse, ProjectReviewsRequest,
-        ProjectReviewsResponse, RatingSetRequest, RecentActivityRequest, RecentActivityResponse,
-        ReviewEntry, ReviewKeptPrivateRequest, ReviewSetRequest, ReviewersByProjectsRequest,
+        LastEditsRequest, PageChange, ProjectLikersRequest, ProjectLikersResponse,
+        ProjectLikesRequest, ProjectLikesResponse, ProjectMemberCountRequest,
+        ProjectMemberCountResponse, ProjectParticipationRecord, ProjectParticipationRequest,
+        ProjectParticipationResponse, ProjectReviewsRequest, ProjectReviewsResponse,
+        RatingSetRequest, RecentActivityRequest, RecentActivityResponse, ReviewEntry,
+        ReviewKeptPrivateRequest, ReviewSetRequest, ReviewersByProjectsRequest,
         ReviewersByProjectsResponse, UserLastViewRequest, UserLastViewResponse,
         UserParticipationBreakdownEntry, UserParticipationBreakdownRequest,
         UserParticipationBreakdownResponse, UserParticipationEntry, UserParticipationRequest,
@@ -1498,6 +1499,29 @@ pub async fn handle_project_likes(
 ) -> Result<ProjectLikesResponse> {
     let request: ProjectLikesRequest = decode_structured_message(req.message.clone())?;
     project_likes(&request.project_id, request.user_id.as_deref()).await
+}
+
+/// `log.project_likers`
+pub async fn handle_project_likers(
+    req: &async_nats::service::Request,
+) -> Result<ProjectLikersResponse> {
+    let request: ProjectLikersRequest = decode_structured_message(req.message.clone())?;
+    let project_id = request.project_id.to_string();
+
+    // A like from someone signed out is under a synthetic "anon:" id,
+    // which names nobody.
+    let user_ids = sqlx::query_scalar!(
+        r#"SELECT user_id FROM project_ratings_cache
+           WHERE project_id = ? AND amount > 0 AND user_id NOT LIKE 'anon:%'"#,
+        project_id
+    )
+    .fetch_all(common::shared::db())
+    .await?
+    .iter()
+    .filter_map(|user_id| user_id.parse().ok())
+    .collect();
+
+    Ok(ProjectLikersResponse { user_ids })
 }
 
 pub async fn handle_rating_set(req: &async_nats::service::Request) -> Result<ProjectLikesResponse> {

@@ -1,0 +1,6 @@
+<%# What a country search found (`CountryResults`,
+    src/project/form/countries.rs), as the picker's options, which
+    js/combobox.js lets the arrow keys move through and Enter or a click
+    pick; and, out of band, how many, said aloud. Nothing searched for
+    clears both. %>
+<% let searched = self.found.is_some(); let found = self.found.unwrap_or_default(); let n = found.len(); %><% for (i, country) in found.iter().enumerate() { %><li id="country-options-<%= i %>" role="option" aria-selected="false" data-code="<%= &country.code %>" data-name="<%= &country.name %>"><span class="place-name"><%= &country.name %></span></li><% } %><span id="country-status" hx-swap-oob="innerHTML"><% if !searched { %><% } else if n == 0 { %>No country by that name<% } else if n == 1 { %>1 country found<% } else { %><%= n %> countries found<% } %></span>

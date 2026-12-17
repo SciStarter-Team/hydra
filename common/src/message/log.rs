@@ -615,6 +615,18 @@ pub struct ProjectLikesResponse {
     pub liked: bool,
 }
 
+/// `log.project_likers`: the members who like a project. A like from
+/// someone signed out names nobody, and is left out.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectLikersRequest {
+    pub project_id: Ulid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectLikersResponse {
+    pub user_ids: Vec<Ulid>,
+}
+
 /// Set a user's like state on a project, or with no user, add a like from
 /// someone signed out, as orrery takes one: each is a like of its own, and
 /// can't be taken back. Returns the updated count and state.

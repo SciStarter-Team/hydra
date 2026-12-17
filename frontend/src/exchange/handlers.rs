@@ -15,6 +15,7 @@ use sailfish::TemplateOnce;
 use ulid::Ulid;
 
 pub(super) use crate::catalogue::{Catalogue, EVENTS, PROJECTS};
+use crate::indexing::{Directive, canonical_url};
 use crate::local_time::{Clocks, TimeFormat, local_time};
 use crate::middleware::analytics::{Device, Interaction};
 use crate::middleware::authorization::Authenticated;
@@ -1018,7 +1019,7 @@ pub async fn exchange_event(
         .get::<String>("csrf-token")
         .unwrap_or_else(|| "".to_string());
 
-    Ok(Html(
+    let response = Html(
         ExchangeEventPage {
             exchange,
             user: TemplateUser::from(auth),
@@ -1029,7 +1030,15 @@ pub async fn exchange_event(
         }
         .render_once()?,
     )
-    .into_response())
+    .into_response();
+    // The exchange's copy of the event's page, which is the one to index,
+    // and nothing to index while unpublished: only the exchange's own
+    // people see it then.
+    Ok(Directive::of_page(
+        row.publish,
+        canonical_url(&crate::event::detail::path(&slug)),
+    )
+    .declared_on(response))
 }
 
 /// The slug of the project an orrery-era exchange address names, if any.
@@ -2956,7 +2965,14 @@ pub async fn exchange_project(
         squelch,
     };
 
-    Ok(Html(template.render_once()?).into_response())
+    // The exchange's copy of the project's page, which is the one to index,
+    // and nothing to index while unpublished: only the exchange's own
+    // people see it then.
+    Ok(Directive::of_page(
+        project_row.publish,
+        canonical_url(&crate::project::detail::path(&project_slug)),
+    )
+    .declared_on(Html(template.render_once()?).into_response()))
 }
 
 /// Save project to user's bookmarks

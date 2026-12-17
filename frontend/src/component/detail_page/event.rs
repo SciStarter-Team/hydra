@@ -62,10 +62,10 @@ impl EventPage {
         let event = &content.event;
 
         if representation == Representation::Markdown {
-            return Ok(markdown_response(
+            return markdown_response(
                 crate::event::markdown::page(event, content.now),
                 &event.page_url(),
-            ));
+            );
         }
 
         let page = PageHead {
@@ -669,8 +669,11 @@ mod tests {
         let html = content(hike()).render_once().unwrap();
 
         check!(html.contains(
-            r#"<a class="detail__link-action" id="detail-save" href="/login?next=%2Fevents%2Fbeach-hike">"#
+            r#"<a class="detail__link-action" id="detail-save" href="/login?next=%2Fevents%2Fbeach-hike" data-open-dialog="detail-sign-in" data-sign-in="save" aria-haspopup="dialog">"#
         ));
+        check!(html.contains(r#"id="detail-sign-in""#));
+        check!(html.contains("Save this event"));
+        check!(html.contains("Create a free SciStarter account to save events"));
     }
 
     #[test]

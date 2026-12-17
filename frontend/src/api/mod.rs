@@ -136,6 +136,7 @@ where
         .with(crate::middleware::session_cookie::server_session())
         .with(crate::middleware::error_pages::ErrorPages)
         .with(poem::middleware::SetHeader::new().overriding("Cache-Control", "no-store"))
+        .with(crate::indexing::Indexing::for_this_server())
 }
 
 /// All routes under /api: partner-facing API endpoints (API key, JWT, or

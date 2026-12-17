@@ -1,6 +1,6 @@
 // The project form's own (src/project/form.rs), adding a project or editing
-// one: its lists of rows (publications, investigators, resources) and a
-// resource's upload. What it shares with the event form, the problems it
+// one: its lists of rows (publications, investigators, resources), a
+// resource's upload, and the countries it's open in. What it shares with the event form, the problems it
 // tells as the person goes and what leaving it unsaved asks, is
 // detail-form.js's, and the projects it links to are picked as the event
 // form's are (related-picker.js); which parts show for which answers is its
@@ -99,6 +99,60 @@
   }
 
   // ---------------------------------------------------------------------
+  // The countries it's open in (`CountryPicker`,
+  // src/project/form/countries.rs): a combobox (js/combobox.js) whose pick
+  // adds the country's chip, copied from the picker's template, and each
+  // chip's × takes it off again. Backspace in an empty search takes off
+  // the last.
+
+  function countrySaid(picker, words) {
+    var status = picker.querySelector("[data-country-status]");
+    if (status) status.textContent = words;
+  }
+
+  function addCountry(option) {
+    var picker = option.closest("[data-country-picker]");
+    var chips = picker.querySelector("[data-country-chips]");
+    var code = option.getAttribute("data-code");
+    var name = option.getAttribute("data-name");
+    if (!chips.querySelector('[data-country="' + code + '"]')) {
+      var chip = picker.querySelector("template[data-country-chip]").content.firstElementChild.cloneNode(true);
+      chip.setAttribute("data-country", code);
+      chip.querySelector("[data-country-name]").textContent = name;
+      chip.querySelector("input").value = code;
+      chip.querySelector("[data-remove-country]").setAttribute("aria-label", "Remove " + name);
+      chips.appendChild(chip);
+      chips.hidden = false;
+      window.DetailForm.changed(picker.closest("form"));
+    }
+    var query = picker.querySelector("[data-country-query]");
+    query.value = "";
+    query.focus();
+    countrySaid(picker, "Added " + name);
+  }
+
+  function removeCountry(chip) {
+    var picker = chip.closest("[data-country-picker]");
+    var chips = picker.querySelector("[data-country-chips]");
+    var name = chip.querySelector("[data-country-name]").textContent;
+    chip.remove();
+    chips.hidden = !chips.querySelector("[data-country]");
+    window.DetailForm.changed(picker.closest("form"));
+    picker.querySelector("[data-country-query]").focus();
+    countrySaid(picker, "Removed " + name);
+  }
+
+  document.addEventListener("ss:pick", function (e) {
+    if (e.target.closest && e.target.closest("[data-country-picker]")) addCountry(e.target);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Backspace" || !e.target.matches || !e.target.matches("[data-country-query]") || e.target.value) return;
+    var last = e.target.closest("[data-country-picker]").querySelector("[data-country]:last-child");
+    if (last) removeCountry(last);
+  });
+
+  // ---------------------------------------------------------------------
   // Setting up
 
   document.addEventListener("click", function (e) {
@@ -109,6 +163,8 @@
       addRow(form, target.getAttribute("data-add-row"));
     } else if ((target = e.target.closest("[data-remove-row]"))) {
       removeRow(form, target.closest("[data-row]"));
+    } else if ((target = e.target.closest("[data-remove-country]"))) {
+      removeCountry(target.closest("[data-country]"));
     }
   });
 

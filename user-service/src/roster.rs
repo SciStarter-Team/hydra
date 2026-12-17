@@ -6,21 +6,25 @@
 //! hands a project's managers a name and a way to write to it, and for the
 //! people the flag covers, that they took part is itself what identifies
 //! them.
+//!
+//! The members interested in a project, as its page shows a few of them
+//! ([`interested`]), are drawn from the roster too, with those who like it.
 
 use anyhow::{Error, bail};
 use async_nats::service::Request;
 use common::{
     message::{
         participants::{
-            Participant, ParticipantKind, RosterAmongRequest, RosterEntry, RosterFilters,
-            RosterMatchingRequest, RosterRequest, RosterResponse, RosterSort, SortOrder,
-            StarRequest,
+            Interested, InterestedMember, InterestedRequest, Participant, ParticipantKind,
+            RosterAmongRequest, RosterEntry, RosterFilters, RosterMatchingRequest, RosterRequest,
+            RosterResponse, RosterSort, SortOrder, StarRequest,
         },
         user::display_name,
     },
     service::decode_structured_message,
     shared::db,
 };
+use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool, sqlite::SqliteRow};
 use ulid::Ulid;
 
@@ -261,6 +265,92 @@ async fn among_roster(
     Ok(participants)
 }
 
+/// `user.roster.interested`
+pub async fn interested(req: &Request) -> Result<Interested, Error> {
+    let request: InterestedRequest = decode_structured_message(req.message.clone())?;
+    interested_in(db(), request).await
+}
+
+async fn interested_in(pool: &SqlitePool, request: InterestedRequest) -> Result<Interested, Error> {
+    let project_id = request.project_id.to_string();
+    let likers = serde_json::to_string(
+        &request
+            .likers
+            .iter()
+            .map(|user_id| user_id.to_string())
+            .collect::<Vec<_>>(),
+    )?;
+
+    // Everyone interested whose account may be shown, and whether their
+    // handle is an email address.
+    let shown: Vec<(String, bool)> = sqlx::query_as(
+        r#"WITH "interested" ("user_id") AS (
+               SELECT "user_id" FROM "project_joins" WHERE "project_id" = ?1
+               UNION SELECT "user_id" FROM "bookmarks" WHERE "project_id" = ?1
+               UNION SELECT "value" FROM json_each(?2)
+           )
+           SELECT u."user_id", instr(u."handle", '@') > 0
+           FROM "interested" i JOIN "users" u ON u."user_id" = i."user_id"
+           WHERE u."public" = 1 AND u."protected" = 0 AND u."is_active" = 1
+             AND u."is_staff" = 0 AND u."is_superuser" = 0 AND u."is_test" = 0
+             AND trim(coalesce(u."handle", '')) != ''"#,
+    )
+    .bind(&project_id)
+    .bind(&likers)
+    .fetch_all(pool)
+    .await?;
+
+    // The same few every time for the project, and different few for each:
+    // those whose digest with it comes first.
+    let mut nameable: Vec<([u8; 32], &str)> = shown
+        .iter()
+        .filter(|(_, email_handle)| !email_handle)
+        .map(|(user_id, _)| {
+            let digest = Sha256::digest(format!("{project_id}:{user_id}"));
+            (digest.into(), user_id.as_str())
+        })
+        .collect();
+    nameable.sort_unstable();
+    let chosen: Vec<&str> = nameable
+        .iter()
+        .take(request.sample as usize)
+        .map(|(_, user_id)| *user_id)
+        .collect();
+
+    let mut sample = Vec::with_capacity(chosen.len());
+    if !chosen.is_empty() {
+        let mut query = QueryBuilder::new(
+            r#"SELECT "user_id", coalesce("handle", ''), coalesce("first_name", ''),
+                      coalesce("last_name", ''), coalesce("image", '')
+               FROM "users" WHERE "user_id" IN ("#,
+        );
+        let mut ids = query.separated(", ");
+        for user_id in &chosen {
+            ids.push_bind(*user_id);
+        }
+        query.push(")");
+        let mut found: Vec<(String, String, String, String, String)> =
+            query.build_query_as().fetch_all(pool).await?;
+        for user_id in &chosen {
+            if let Some(at) = found.iter().position(|row| row.0 == *user_id) {
+                let (user_id, handle, first_name, last_name, image) = found.swap_remove(at);
+                sample.push(InterestedMember {
+                    user_id: user_id.parse()?,
+                    handle,
+                    first_name: first_name.trim().to_string(),
+                    last_name: last_name.trim().to_string(),
+                    image: image.trim().to_string(),
+                });
+            }
+        }
+    }
+
+    Ok(Interested {
+        total: shown.len() as u64,
+        sample,
+    })
+}
+
 /// `text` with LIKE's wildcards and escape taken literally.
 fn like_escaped(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -331,7 +421,10 @@ mod tests {
             r#"CREATE TABLE "users" ("user_id" TEXT PRIMARY KEY,
                    "first_name" TEXT NOT NULL DEFAULT '', "last_name" TEXT NOT NULL DEFAULT '',
                    "handle" TEXT NOT NULL DEFAULT '', "protected" INTEGER NOT NULL DEFAULT 0,
-                   "legacy_v3_id" INTEGER)"#,
+                   "legacy_v3_id" INTEGER, "public" INTEGER NOT NULL DEFAULT 1,
+                   "is_active" INTEGER NOT NULL DEFAULT 1, "is_staff" INTEGER NOT NULL DEFAULT 0,
+                   "is_superuser" INTEGER NOT NULL DEFAULT 0, "is_test" INTEGER NOT NULL DEFAULT 0,
+                   "image" TEXT)"#,
             r#"CREATE TABLE "project_joins" ("user_id" TEXT NOT NULL,
                    "project_id" TEXT NOT NULL, "when" TEXT NOT NULL,
                    "starred" BOOLEAN NOT NULL DEFAULT 1, "consented" TEXT,
@@ -350,16 +443,20 @@ mod tests {
             (CY, "Cy", "Young", "cy", true, Some(1867)),
             (DEE, "Dee", "", "dee", false, None),
         ] {
-            sqlx::query(r#"INSERT INTO "users" VALUES (?, ?, ?, ?, ?, ?)"#)
-                .bind(user)
-                .bind(first)
-                .bind(last)
-                .bind(handle)
-                .bind(protected)
-                .bind(number)
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                r#"INSERT INTO "users"
+                   ("user_id", "first_name", "last_name", "handle", "protected", "legacy_v3_id")
+                   VALUES (?, ?, ?, ?, ?, ?)"#,
+            )
+            .bind(user)
+            .bind(first)
+            .bind(last)
+            .bind(handle)
+            .bind(protected)
+            .bind(number)
+            .execute(&pool)
+            .await
+            .unwrap();
         }
 
         for (user, when) in [
@@ -557,5 +654,75 @@ mod tests {
                 == [ADA, BEA]
         );
         check!(found[0].kind == ParticipantKind::Joined);
+    }
+
+    #[tokio::test]
+    async fn the_interested_are_those_who_joined_saved_or_like_it_and_may_be_shown() {
+        const EVE: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1E";
+        const MAIL: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1F";
+        const STAFF: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1G";
+        const SHY: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1H";
+        const NOBODY: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1J";
+
+        let pool = pool().await;
+        for (user, handle, staff, public) in [
+            (EVE, "eve", false, true),
+            (MAIL, "mail@example.org", false, true),
+            (STAFF, "staff", true, false),
+            (SHY, "shy", false, false),
+        ] {
+            sqlx::query(
+                r#"INSERT INTO "users" ("user_id", "handle", "is_staff", "public", "image")
+                   VALUES (?, ?, ?, ?, 'portraits/x.jpg')"#,
+            )
+            .bind(user)
+            .bind(handle)
+            .bind(staff)
+            .bind(public)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            r#"INSERT INTO "project_joins" VALUES (?, ?, '2026-05-01T00:00:00Z', 1, NULL)"#,
+        )
+        .bind(MAIL)
+        .bind(PROJECT)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let asking = |sample: u32| InterestedRequest {
+            project_id: PROJECT.parse().unwrap(),
+            // Ada likes it as well as having joined it; Nobody has no
+            // account here.
+            likers: [ADA, EVE, STAFF, SHY, NOBODY]
+                .map(|id| id.parse().unwrap())
+                .to_vec(),
+            sample,
+        };
+
+        let all = interested_in(&pool, asking(10)).await.unwrap();
+        // Ada, Bea, Dee, Eve, and the one whose handle is an address; not
+        // Cy, protected, staff, or the private.
+        check!(all.total == 5);
+        let mut named: Vec<String> = all.sample.iter().map(|m| m.user_id.to_string()).collect();
+        named.sort();
+        check!(named == [ADA, BEA, DEE, EVE]);
+        check!(all.sample.iter().all(|member| !member.handle.contains('@')));
+
+        // The same few each time, the fewer the first of the more.
+        let two = interested_in(&pool, asking(2)).await.unwrap();
+        check!(two.total == 5);
+        check!(two.sample[..] == all.sample[..2]);
+        check!(interested_in(&pool, asking(10)).await.unwrap() == all);
+
+        let eve = all
+            .sample
+            .iter()
+            .find(|member| member.user_id.to_string() == EVE)
+            .unwrap();
+        check!(eve.image == "portraits/x.jpg");
+        check!(eve.first_name.is_empty());
     }
 }

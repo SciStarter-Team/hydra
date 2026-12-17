@@ -24,6 +24,7 @@ use crate::{
         linked_platform::{push_zooniverse_affiliate_filter, zooniverse_affiliates},
         location::ANYWHERE,
         push_listed_project,
+        where_and_how::When,
     },
 };
 
@@ -76,11 +77,17 @@ pub enum Filter {
 
     /// Can be done outdoors, and maybe indoors too.
     Outdoors,
+
+    /// Taken part in online or at home.
+    FromHome,
+
+    /// With no real barrier to taking part: [`push_anywhere_anytime`].
+    AnywhereAnytime,
     AllStatuses,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 13] = [
+    pub const ALL: [Filter; 15] = [
         Filter::Online,
         Filter::ClassroomMaterials,
         Filter::MobileApp,
@@ -93,6 +100,8 @@ impl Filter {
         Filter::Zooniverse,
         Filter::Indoors,
         Filter::Outdoors,
+        Filter::FromHome,
+        Filter::AnywhereAnytime,
         Filter::AllStatuses,
     ];
 
@@ -117,6 +126,8 @@ impl Filter {
             Filter::Zooniverse => 10,
             Filter::Indoors => 11,
             Filter::Outdoors => 12,
+            Filter::FromHome => 13,
+            Filter::AnywhereAnytime => 14,
             Filter::AllStatuses => 99,
         }
     }
@@ -133,7 +144,9 @@ impl Filter {
             | Filter::OnlyOutdoors
             | Filter::Zooniverse
             | Filter::Indoors
-            | Filter::Outdoors => true,
+            | Filter::Outdoors
+            | Filter::FromHome
+            | Filter::AnywhereAnytime => true,
             Filter::Online | Filter::WithinUsa | Filter::OutsideUsa | Filter::AllStatuses => false,
         }
     }
@@ -224,6 +237,12 @@ pub struct FinderQuery {
     /// it; the finder offers no such narrowing, so its addresses don't
     /// carry it ([`FinderQuery::params`]).
     pub in_person: bool,
+
+    /// Whether to leave out the projects that can be done anywhere, anytime
+    /// ([`push_anywhere_anytime`]), which the Project Finder lists apart
+    /// from what's near a place ([`FinderQuery::anywhere_anytime`]). Its
+    /// addresses don't carry it.
+    pub leave_out_anywhere_anytime: bool,
 }
 
 impl Default for FinderQuery {
@@ -246,6 +265,7 @@ impl Default for FinderQuery {
             projects: true,
             active: true,
             in_person: false,
+            leave_out_anywhere_anytime: false,
         }
     }
 }
@@ -435,6 +455,28 @@ impl FinderQuery {
         self.filters.contains(&filter)
     }
 
+    /// Whether the search is centred on a place ([`FinderQuery::place`]).
+    pub fn is_placed(&self) -> bool {
+        self.place().is_some()
+    }
+
+    /// The projects it would find that can be done anywhere, anytime,
+    /// wherever it's centred: the group the Project Finder lists apart from
+    /// what's near a place.
+    pub fn anywhere_anytime(&self) -> FinderQuery {
+        let mut group = FinderQuery {
+            location: String::new(),
+            longitude: None,
+            latitude: None,
+            leave_out_anywhere_anytime: false,
+            ..self.clone()
+        };
+        if !group.has(Filter::AnywhereAnytime) {
+            group.filters.push(Filter::AnywhereAnytime);
+        }
+        group
+    }
+
     /// Whether the search asks for something only a project can be: an
     /// activity, a Sustainable Development Goal, or a filter of
     /// [`Filter::only_projects`]. Such a search finds no events.
@@ -568,6 +610,11 @@ impl FinderQuery {
 
         if self.in_person {
             qb.push(" AND p.in_person = 1");
+        }
+
+        if self.leave_out_anywhere_anytime {
+            qb.push(" AND NOT ");
+            push_anywhere_anytime(qb);
         }
 
         if !self.sdg.is_empty() {
@@ -985,6 +1032,23 @@ fn push_usa_condition(qb: &mut QueryBuilder<Sqlite>, catalogue: &Catalogue, filt
     qb.push(")");
 }
 
+/// What can be done from anywhere, whenever someone likes: a project (`p`)
+/// open anywhere in the world, that hasn't said it's tied to a schedule, a
+/// season or nature's timing, and isn't taken part in only at a specific
+/// place or event. What doesn't say when or how has no barrier it's said.
+/// Darlene's "anywhere, anytime", as orrery's `ANYWHERE_ANYTIME`: the
+/// finder's filter, and the group a search near a place lists apart.
+fn push_anywhere_anytime(qb: &mut QueryBuilder<Sqlite>) {
+    qb.push("(p.location_type = ");
+    qb.push_bind(ANYWHERE);
+    qb.push(format!(
+        " AND p.take_part_when IN ('', '{anytime}') \
+         AND (p.take_part_online = 1 OR p.take_part_at_home = 1 OR p.take_part_outdoors = 1 \
+         OR p.take_part_at_a_place = 0))",
+        anytime = When::Anytime.key(),
+    ));
+}
+
 fn push_project_filter(qb: &mut QueryBuilder<Sqlite>, filter: Filter) {
     match filter {
         Filter::Online => {
@@ -1026,6 +1090,13 @@ fn push_project_filter(qb: &mut QueryBuilder<Sqlite>, filter: Filter) {
         }
         Filter::Outdoors => {
             qb.push(" AND p.outdoors = 1");
+        }
+        Filter::FromHome => {
+            qb.push(" AND (p.take_part_online = 1 OR p.take_part_at_home = 1)");
+        }
+        Filter::AnywhereAnytime => {
+            qb.push(" AND ");
+            push_anywhere_anytime(qb);
         }
         Filter::Zooniverse => push_zooniverse_affiliate_filter(qb),
         Filter::AllStatuses => {}

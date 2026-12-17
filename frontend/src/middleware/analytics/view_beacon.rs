@@ -12,10 +12,10 @@
 //! beacon is signed the same way, for the same reason.
 
 use hmac::{Hmac, Mac};
-use lol_html::html_content::ContentType;
-use lol_html::{RewriteStrSettings, element, rewrite_str};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+use crate::middleware::html::{append_to_head, escape};
 
 /// The secret beacons are signed with. A key is derived from it for
 /// beacons alone (see [`ViewBeacon::mac`]), so a beacon signature is
@@ -76,12 +76,6 @@ impl ViewBeacon {
 
     /// The element that carries the beacon in the page.
     fn meta(&self) -> String {
-        let escape = |value: &str| {
-            let mut escaped = String::new();
-            sailfish::runtime::escape::escape_to_string(value, &mut escaped);
-            escaped
-        };
-
         format!(
             r#"<meta name="{META_NAME}" content="{}" data-path="{}" data-query="{}">"#,
             escape(&self.signature),
@@ -93,21 +87,7 @@ impl ViewBeacon {
     /// `page` with the beacon in its `<head>`, or `None` for a page that has
     /// none to put it in.
     pub fn place_in(&self, page: &str) -> anyhow::Result<Option<String>> {
-        let meta = self.meta();
-        let mut placed = false;
-
-        let rewritten = rewrite_str(
-            page,
-            RewriteStrSettings::new().append_element_content_handler(element!("head", |el| {
-                if !placed {
-                    el.append(&meta, ContentType::Html);
-                    placed = true;
-                }
-                Ok(())
-            })),
-        )?;
-
-        Ok(placed.then_some(rewritten))
+        append_to_head(page, &self.meta())
     }
 }
 

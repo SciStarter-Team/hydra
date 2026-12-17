@@ -20,10 +20,10 @@ fn a_zero_or_unreadable_coordinate_is_no_coordinate() {
 
 #[test]
 fn every_filter_is_read_back_from_its_number() {
-    for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 99] {
+    for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 99] {
         check!(Filter::from_code(code).map(Filter::code) == Some(code));
     }
-    check!(Filter::from_code(13) == None);
+    check!(Filter::from_code(15) == None);
 }
 
 #[test]
@@ -797,6 +797,102 @@ async fn what_can_be_done_indoors_may_also_be_done_outdoors() {
         slugs.sort();
         check!(slugs == expected, "{filter:?}");
     }
+}
+
+/// Projects taken part in each way, named for it, with the timing and
+/// place each has, as orrery's finder tests have them.
+async fn ways_of_taking_part(pool: &SqlitePool) {
+    let any = format!("location_type = '{ANYWHERE}'");
+    add_project(
+        pool,
+        "online",
+        "Online",
+        &format!("take_part_online = 1, {any}"),
+    )
+    .await;
+    add_project(
+        pool,
+        "kitchen",
+        "Kitchen",
+        &format!("take_part_at_home = 1, take_part_when = 'anytime', {any}"),
+    )
+    .await;
+    // Outdoors anywhere, but only in season.
+    add_project(
+        pool,
+        "fireflies",
+        "Fireflies",
+        &format!("take_part_outdoors = 1, take_part_when = 'season', {any}"),
+    )
+    .await;
+    // Only at a place, though anywhere in the world.
+    add_project(
+        pool,
+        "museums",
+        "Museums",
+        &format!("take_part_at_a_place = 1, {any}"),
+    )
+    .await;
+    // At home, but only near a point.
+    add_project(
+        pool,
+        "backyard",
+        "Backyard",
+        &format!("take_part_at_home = 1, {}", point(NYC.0, NYC.1)),
+    )
+    .await;
+    // Saying nothing of how or when: no barrier it's said.
+    add_project(pool, "unsaid", "Unsaid", &any).await;
+}
+
+#[tokio::test]
+async fn from_home_finds_what_is_done_online_or_at_home() {
+    let pool = database(None).await;
+    ways_of_taking_part(&pool).await;
+    let query = FinderQuery {
+        filters: vec![Filter::FromHome],
+        ..FinderQuery::default()
+    };
+    let mut slugs = found(&pool, &query).await;
+    slugs.sort();
+    check!(slugs == ["backyard", "kitchen", "online"]);
+}
+
+#[tokio::test]
+async fn anywhere_anytime_finds_what_has_no_barrier_said() {
+    let pool = database(None).await;
+    ways_of_taking_part(&pool).await;
+    let query = FinderQuery {
+        filters: vec![Filter::AnywhereAnytime],
+        ..FinderQuery::default()
+    };
+    let mut slugs = found(&pool, &query).await;
+    slugs.sort();
+    check!(slugs == ["kitchen", "online", "unsaid"]);
+}
+
+#[tokio::test]
+async fn a_search_near_a_place_can_list_anywhere_anytime_apart() {
+    let pool = database(None).await;
+    ways_of_taking_part(&pool).await;
+    let near = from_nyc();
+    check!(near.is_placed());
+    let rest = FinderQuery {
+        leave_out_anywhere_anytime: true,
+        ..near.clone()
+    };
+    let mut slugs = found(&pool, &rest).await;
+    slugs.sort();
+    check!(slugs == ["backyard", "fireflies", "museums"]);
+
+    let group = near.anywhere_anytime();
+    check!(!group.is_placed());
+    check!(group.filters == [Filter::AnywhereAnytime]);
+    // Its address names the filter, and nothing of the place.
+    check!(group.params() == [("filters", "14".to_owned())]);
+    let mut slugs = found(&pool, &group).await;
+    slugs.sort();
+    check!(slugs == ["kitchen", "online", "unsaid"]);
 }
 
 #[tokio::test]

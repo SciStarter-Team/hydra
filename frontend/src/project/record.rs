@@ -24,6 +24,7 @@ use crate::{
         all::ProjectAll,
         investigator::ProjectInvestigator,
         reference::{ProjectReference, ReferenceType},
+        where_and_how::{Months, Outside, When},
     },
     schema::fields::{
         PROJECT_DIFFICULTIES, PROJECT_LOCATION_TYPES, PROMOTE_ANYTIME, PROMOTE_NEVER,
@@ -304,6 +305,21 @@ pub fn apply(proj: &mut ProjectAll, contacts: &mut FlatContacts, key: &str, read
         ("in_person", Flag(v)) => proj.in_person = v,
         ("indoors", Flag(v)) => proj.indoors = v,
         ("outdoors", Flag(v)) => proj.outdoors = v,
+        ("take_part_online", Flag(v)) => proj.take_part_online = v,
+        ("take_part_at_home", Flag(v)) => proj.take_part_at_home = v,
+        ("take_part_outdoors", Flag(v)) => proj.take_part_outdoors = v,
+        ("take_part_at_a_place", Flag(v)) => proj.take_part_at_a_place = v,
+        ("take_part_outside", Fixed(v)) => {
+            proj.take_part_outside = Outside::from_key(meaning_key(v))
+        }
+        ("take_part_when", Fixed(v)) => proj.take_part_when = When::from_key(meaning_key(v)),
+        ("take_part_months", FixedMany(v)) => {
+            proj.take_part_months = Months::of(v.into_iter().filter_map(|month| match month {
+                crate::api::fields::Fixed::Code(number) => Some(number),
+                crate::api::fields::Fixed::Word(_) => None,
+            }))
+        }
+        ("countries", Countries(v)) => proj.countries = v,
         ("begin", Time(v)) => proj.begin = v,
         ("end", Time(v)) => proj.end = v,
         ("month_completed", Whole(v)) => proj.month_completed = v.map(|v| v as i32),
@@ -359,6 +375,14 @@ pub fn apply(proj: &mut ProjectAll, contacts: &mut FlatContacts, key: &str, read
         _ => return false,
     }
     true
+}
+
+/// The word a fixed answer is sent and saved as; "" for none, or a code.
+fn meaning_key(answer: Option<Fixed>) -> &'static str {
+    match answer {
+        Some(Fixed::Word(word)) => word,
+        _ => "",
+    }
 }
 
 /// Whether a field is one of the project's contacts.

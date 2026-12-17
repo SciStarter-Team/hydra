@@ -31,6 +31,7 @@ use crate::{
         detail_page::{Representation, json_ld, markdown, markdown_response},
     },
     entity::Entity,
+    indexing::{Directive, canonical_url},
     peering::LoadStorePeered,
     widget::{self, WidgetParams, WidgetRequest},
 };
@@ -92,7 +93,8 @@ pub async fn response(
         .and_then(Viewer::previewed_as);
 
     let path = entity.canonical_path();
-    let canonical = format!("https://{DOMAIN}{path}");
+    let page_url = canonical_url(&path);
+    let canonical = page_url.to_string();
     let markdown_url = format!("{canonical}{}", markdown::SUFFIX);
     let indexable = revision.indexable && !showing_draft && previewed_as.is_none();
     let widget_request = WidgetRequest {
@@ -115,7 +117,7 @@ pub async fn response(
                 },
             )
             .await?;
-            markdown_response(metadata::markdown(revision, &body, &canonical)?, &canonical)
+            markdown_response(metadata::markdown(revision, &body, &canonical)?, &canonical)?
         }
         Representation::Html => {
             let viewer = match previewed_as.clone() {
@@ -185,7 +187,6 @@ pub async fn response(
                 author: revision.author.clone(),
                 canonical: canonical.clone(),
                 markdown: markdown_url.clone(),
-                indexable,
                 structured_data,
                 css: page_stylesheet(revision),
             }
@@ -205,11 +206,9 @@ pub async fn response(
         }
     };
 
-    if !indexable {
-        response
-            .headers_mut()
-            .insert("X-Robots-Tag", "noindex".parse().expect("a valid header"));
-    }
+    // Either form of the page, a draft or a preview of it included, says
+    // whether it is to be indexed.
+    Directive::of_page(indexable, page_url).declare(&mut response);
 
     Ok(response)
 }
@@ -342,7 +341,6 @@ struct EditorPageView {
     canonical: String,
     /// The page's address as Markdown.
     markdown: String,
-    indexable: bool,
     /// Its schema.org description, safe inside a `<script>`.
     structured_data: String,
     css: String,

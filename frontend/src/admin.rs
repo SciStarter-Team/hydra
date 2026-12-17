@@ -16,6 +16,7 @@ pub mod engine_room;
 pub mod entities;
 pub mod events;
 pub mod exchanges;
+pub mod featured_results;
 pub mod files;
 pub mod girlscouts;
 pub mod integrations;
@@ -94,6 +95,8 @@ pub fn routes() -> impl Endpoint {
         .nest("/news", news::routes())
         // Staff Picks (CSM)
         .nest("/staff-picks", staff_picks::routes())
+        // The header search's featured pages
+        .nest("/featured-results", featured_results::routes())
         // Webinars
         .nest("/webinars", webinars::routes())
         // Communities

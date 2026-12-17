@@ -1,0 +1,65 @@
+<%# The featured pages (crate::admin::featured_results::FeaturedList), each
+    in a form of its own, then one to add a page. Each change replaces the
+    whole list. %>
+<% use crate::admin::featured_results::FeaturedList; %>
+<div id="featured-results" class="px-6 py-4 space-y-4">
+    <% if let Some(problem) = self.problem { %>
+    <p class="text-sm text-red-600" role="alert"><%= problem %></p>
+    <% } %>
+    <% if self.results.is_empty() { %>
+    <p class="text-sm text-gray-500">There are no featured pages.</p>
+    <% } %>
+    <% for result in self.results.iter() { %>
+    <form class="grid grid-cols-1 md:grid-cols-[1fr_1fr_2fr_6rem_auto] gap-2 md:items-end border-b border-gray-200 pb-4"
+          hx-post="/-admin/featured-results" hx-target="#featured-results" hx-swap="outerHTML">
+        <input type="hidden" name="was" value="<%= &result.link %>">
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Label</span>
+            <input name="label" required value="<%= &result.label %>" 
+                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Address</span>
+            <input name="link" required value="<%= &result.link %>"
+                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Words that find it</span>
+            <input name="terms" value="<%= result.terms.join(", ") %>"
+                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Position</span>
+            <input name="position" type="number" required value="<%= result.position %>"
+                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <div class="flex gap-2">
+            <button type="submit" class="min-h-[44px] px-4 rounded-md bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">Save</button>
+            <button type="button" class="min-h-[44px] px-4 rounded-md border border-gray-300 text-sm text-gray-700 hover:bg-gray-50"
+                    hx-delete="<%= FeaturedList::removal(&result.link) %>"
+                    hx-target="#featured-results" hx-swap="outerHTML"
+                    hx-confirm="Take <%= &result.label %> off the featured pages?">Remove</button>
+        </div>
+    </form>
+    <% } %>
+    <form class="grid grid-cols-1 md:grid-cols-[1fr_1fr_2fr_6rem_auto] gap-2 md:items-end"
+          hx-post="/-admin/featured-results" hx-target="#featured-results" hx-swap="outerHTML">
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Label</span>
+            <input name="label" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Address</span>
+            <input name="link" required placeholder="/citizensciencemonth" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Words that find it</span>
+            <input name="terms" placeholder="csm, citizen science month" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Position</span>
+            <input name="position" type="number" required value="<%= self.results.last().map_or(1, |last| last.position + 1) %>" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm">
+        </label>
+        <button type="submit" class="min-h-[44px] px-4 rounded-md bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">Add a page</button>
+    </form>
+</div>

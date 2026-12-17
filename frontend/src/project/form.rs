@@ -16,6 +16,7 @@
 
 pub mod build;
 pub mod check;
+pub mod countries;
 pub mod values;
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -35,6 +36,7 @@ use self::{
     check::topics_max,
     values::{FormValues, Investigator, List, Reference, Resource, Text, TextKind},
 };
+use crate::project::where_and_how::Country;
 use crate::{
     add::{AddQuery, TagInput, published_on_arrival, same_name::SameNameHolder, session_exchange},
     api::fields::{Fixed, FixedAnswers, Listing},
@@ -183,6 +185,8 @@ pub struct FormShell {
     same_name: SameNameHolder,
     image: ImageField,
     region: RegionEditor,
+    /// The countries it's open in.
+    countries: countries::CountryPicker,
     /// The lists who the project is for is chosen from, and who it was
     /// saved for.
     audience: AudienceChoices,
@@ -216,6 +220,11 @@ impl FormShell {
                 Listing::Choice(choices) => ChoiceValue::offered(choices, &original.kept(*list))
                     .await?
                     .into_iter()
+                    .filter(|value| {
+                        !value
+                            .orrery_id
+                            .is_some_and(|id| list.recorded_not_asked().contains(&id))
+                    })
                     .map(CheckboxOption::from)
                     .collect(),
                 Listing::Vocabulary(vocabulary) => vocabulary_options(*list, vocabulary),
@@ -228,8 +237,12 @@ impl FormShell {
                     false,
                 ),
                 List::ParticipationTasks => ("What do you ask participants to do?".into(), false),
-                List::Activities
-                | List::DataAggregation
+                List::Activities => (
+                    "What people can be doing when they take part, such as hiking or fishing. Choose all that apply."
+                        .into(),
+                    false,
+                ),
+                List::DataAggregation
                 | List::DataAccess
                 | List::DataConsent
                 | List::IntendedOutcomes
@@ -252,6 +265,8 @@ impl FormShell {
 
         let image = cover_image(&values, &errors);
         let tags = tag_input(&values);
+        let countries =
+            countries::CountryPicker::of(&values.countries, &Country::all().await?, &errors);
         let region = RegionEditor::new(
             "regions",
             "project-regions",
@@ -306,6 +321,7 @@ impl FormShell {
             same_name,
             image,
             region,
+            countries,
             audience: AudienceChoices::load().await?,
             saved_audience: original.saved().map(|saved| saved.values.audience.clone()),
             just_saved: false,
@@ -376,17 +392,26 @@ impl FormShell {
     }
 
     /// The answers to "Where can people do this project?", in the event
-    /// form's words, order and notes ([`PLACE_ANSWERS`]): each as the form
-    /// submits it, its words and the note under them.
+    /// form's words, order and notes ([`PLACE_ANSWERS`]), with the project's
+    /// own "In certain countries" after an area: each as the form submits
+    /// it, its words and the note under them.
     fn place_answers() -> impl Iterator<Item = (String, &'static str, &'static str)> {
         let [at, area, anywhere] = PLACE_ANSWERS;
+        let answer =
+            |(answer, (_, words, note)): (Fixed, (&'static str, &'static str, &'static str))| {
+                (answer.to_string(), words, note)
+            };
         [
-            (DONE_AT_AN_ADDRESS, at),
-            (DONE_IN_A_RANGE, area),
-            (DONE_ANYWHERE, anywhere),
+            answer((DONE_AT_AN_ADDRESS, at)),
+            answer((DONE_IN_A_RANGE, area)),
+            (
+                values::IN_CERTAIN_COUNTRIES.to_string(),
+                "In certain countries",
+                "Taking part, or the data, is limited to the countries named.",
+            ),
+            answer((DONE_ANYWHERE, anywhere)),
         ]
         .into_iter()
-        .map(|(answer, (_, words, note))| (answer.to_string(), words, note))
     }
 
     /// The place search, for a project at one place, as the event form's.
@@ -582,7 +607,7 @@ pub async fn add_submit(
         user.user_id,
         user.is_staff(),
     )
-    .await
+    .await?
     {
         Ok(built) => built,
         Err(errors) => {
@@ -759,7 +784,7 @@ pub async fn edit_submit(
         user.user_id,
         user.is_staff(),
     )
-    .await
+    .await?
     {
         Ok(built) => built,
         Err(errors) => {
@@ -843,7 +868,8 @@ pub async fn save(saved: &Saved, built: &Built, editor: &BasicInfo) -> Result<()
 async fn check_reply(values: &FormValues, original: &Original) -> Result<Response, anyhow::Error> {
     let managers = Managers::resolve(values, original).await?;
     let audience = AudienceChoices::load().await?;
-    let errors = check::check(values, original, &managers, &audience);
+    let unknown = Country::unknown(&values.countries).await?;
+    let errors = check::check(values, original, &managers, &audience, &unknown);
     Ok(Html(CheckAnswer::new(&errors).render_once()?).into_response())
 }
 

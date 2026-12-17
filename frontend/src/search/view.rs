@@ -277,6 +277,8 @@ fn logged_filter(filter: Filter) -> &'static str {
         Filter::Zooniverse => "zooniverse_affiliate",
         Filter::Indoors => "indoors",
         Filter::Outdoors => "outdoors",
+        Filter::FromHome => "from_home",
+        Filter::AnywhereAnytime => "anywhere_anytime",
         Filter::AllStatuses => "all_statuses",
     }
 }

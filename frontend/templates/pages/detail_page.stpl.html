@@ -4,10 +4,6 @@
     <%+ self.head %>
     <% let page = &self.page; %>
     <title><%= &page.title %> - SciStarter</title>
-    <% if !page.indexable { %>
-    <meta name="robots" content="noindex">
-    <% } %>
-    <link rel="canonical" href="<%= &page.canonical %>">
     <% if let Some(markdown) = &page.markdown { %>
     <link rel="alternate" type="text/markdown" href="<%= markdown %>">
     <% } %>

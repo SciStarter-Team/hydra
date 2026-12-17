@@ -23,6 +23,7 @@ use super::{
 use crate::{
     component::{Component, Head, StandardLayout},
     entity::Entity,
+    indexing::Directive,
     middleware::authorization::Authenticated,
     oauth2::{grants, resource::EDITOR_MCP},
     peering::LoadStorePeered,
@@ -88,7 +89,8 @@ async fn page<C: TemplateOnce>(
         title: title.to_string(),
     }
     .render_once()?;
-    Ok(Html(html).into_response())
+    // The editors' own area, not a page for search engines.
+    Ok(Directive::NoIndex.declared_on(Html(html).into_response()))
 }
 
 #[derive(TemplateOnce)]

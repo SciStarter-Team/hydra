@@ -36,9 +36,28 @@ pub const PATH: &str = "/finder";
 /// one, two or three columns.
 pub const PAGE_SIZE: u32 = 12;
 
+/// How many of the projects that can be done anywhere, anytime a search
+/// near a place shows under what's near: a row of cards.
+const ANYWHERE_SHOWN: u32 = 3;
+
+/// The projects that can be done anywhere, anytime, listed apart from what
+/// a search near a place finds, so they neither crowd out what's near nor
+/// go missing: the first few, and the way to them all.
+struct AnywhereGroup {
+    cards: Vec<Card>,
+    total: u32,
+
+    /// The search for them all.
+    address: String,
+}
+
 /// Where the form puts a filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FilterGroup {
+    /// Over the rest, under "Quick filters", for what people most often
+    /// look for.
+    Quick,
+
     /// Under "Only projects that…".
     Only,
 
@@ -63,6 +82,30 @@ struct FilterChoice {
 /// Every filter, in the order the form offers them and their chips follow
 /// the Affiliate's.
 const FILTER_CHOICES: &[FilterChoice] = &[
+    FilterChoice {
+        filter: Filter::FromHome,
+        label: "From home",
+        chip: "From home",
+        group: FilterGroup::Quick,
+    },
+    FilterChoice {
+        filter: Filter::Indoors,
+        label: "Indoors",
+        chip: "Indoors",
+        group: FilterGroup::Quick,
+    },
+    FilterChoice {
+        filter: Filter::Outdoors,
+        label: "Outdoors",
+        chip: "Outdoors",
+        group: FilterGroup::Quick,
+    },
+    FilterChoice {
+        filter: Filter::AnywhereAnytime,
+        label: "Anywhere, anytime",
+        chip: "Anywhere, anytime",
+        group: FilterGroup::Quick,
+    },
     FilterChoice {
         filter: Filter::Online,
         label: "can be done virtually",
@@ -98,18 +141,6 @@ const FILTER_CHOICES: &[FilterChoice] = &[
         label: "are outside the USA",
         chip: "Outside the USA",
         group: FilterGroup::Where,
-    },
-    FilterChoice {
-        filter: Filter::Indoors,
-        label: "can be done indoors",
-        chip: "Indoors",
-        group: FilterGroup::Only,
-    },
-    FilterChoice {
-        filter: Filter::Outdoors,
-        label: "can be done outdoors",
-        chip: "Outdoors",
-        group: FilterGroup::Only,
     },
     FilterChoice {
         filter: Filter::OnlyOutdoors,
@@ -217,11 +248,31 @@ pub async fn project_finder(
     query.longitude = place.longitude();
     query.latitude = place.latitude();
 
-    let found = query
-        .page(params.page(), PAGE_SIZE)
-        .await
-        .map_err(internal)?;
+    // Near a place, what can be done anywhere, anytime is a group of its
+    // own, under what's near, on the first page.
+    let grouped = query.is_placed() && !query.has(Filter::AnywhereAnytime);
+    let found = FinderQuery {
+        leave_out_anywhere_anytime: grouped,
+        ..query.clone()
+    }
+    .page(params.page(), PAGE_SIZE)
+    .await
+    .map_err(internal)?;
     let cards = cards(&found.hits).await.map_err(internal)?;
+    let anywhere = if grouped && found.page == 1 {
+        let group = query.anywhere_anytime();
+        let found = group.page(1, ANYWHERE_SHOWN).await.map_err(internal)?;
+        Some(AnywhereGroup {
+            cards: crate::search::card::cards(&found.hits)
+                .await
+                .map_err(internal)?,
+            total: found.total,
+            address: search_address(&group, 1),
+        })
+        .filter(|group| group.total > 0)
+    } else {
+        None
+    };
 
     let swapping = req.headers().contains_key("HX-Request");
     if !swapping {
@@ -251,6 +302,7 @@ pub async fn project_finder(
         page: found.page,
         total: found.total,
         cards,
+        anywhere,
         lists,
         query,
         geosearch_key: env!("GEOSEARCH_KEY"),
@@ -411,6 +463,9 @@ struct ProjectFinder {
     page: u32,
     total: u32,
     cards: Vec<Card>,
+
+    /// Near a place, what can be done anywhere, anytime.
+    anywhere: Option<AnywhereGroup>,
     chips: Vec<Chip>,
     pager: Option<Pager>,
     lists: ChoiceLists,
@@ -452,13 +507,14 @@ impl ProjectFinder {
     }
 
     /// How many choices are made under "More filters", for its button to
-    /// say while it's closed.
+    /// say while it's closed: the quick filters, over it, aren't counted.
     fn chosen_count(&self) -> usize {
         let query = &self.query;
         let offered = |filter: &Filter| {
-            FILTER_CHOICES
-                .iter()
-                .any(|choice| choice.filter == *filter && choice.group != FilterGroup::Unlisted)
+            FILTER_CHOICES.iter().any(|choice| {
+                choice.filter == *filter
+                    && !matches!(choice.group, FilterGroup::Unlisted | FilterGroup::Quick)
+            })
         };
         query.topic.len()
             + query.activity.len()
@@ -523,6 +579,24 @@ impl ProjectFinder {
             .map(|(index, card)| FinderCard {
                 card,
                 index,
+                in_event_finder: false,
+                from: self.now,
+            })
+    }
+
+    /// The anywhere, anytime group's cards, each told apart from the
+    /// results' by its place after them.
+    fn anywhere_cards<'a>(
+        &'a self,
+        group: &'a AnywhereGroup,
+    ) -> impl Iterator<Item = FinderCard<'a>> {
+        group
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(index, card)| FinderCard {
+                card,
+                index: self.cards.len() + index,
                 in_event_finder: false,
                 from: self.now,
             })

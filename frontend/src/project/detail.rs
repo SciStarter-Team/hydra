@@ -14,8 +14,9 @@ use ulid::Ulid;
 use super::{
     ProjectStatus,
     field::{DIFFICULTY_VOCABULARY, TIME_PER_PARTICIPATION},
-    form::values::{Flag, WAYS},
+    form::values::List,
     location::{AT_AN_ADDRESS, IN_A_RANGE, StoredLocation, Where},
+    where_and_how::{Months, Outside, TakingPart, Ways, When},
 };
 use crate::{
     audience::Who,
@@ -30,7 +31,7 @@ use crate::{
     entity::{Entity, EntityKind},
     participant_file::ParticipantFile,
     rewrite::Described,
-    search::{link::FinderLink, query::Filter},
+    search::link::FinderLink,
     share::Handles,
 };
 
@@ -65,24 +66,20 @@ pub enum Flavour {
 }
 
 impl Flavour {
-    pub fn label(self) -> &'static str {
+    /// The label its page's panel gives it, and what the label's
+    /// explanation says: none for a project taken part in on its own site,
+    /// which is what most are, so the label would tell nobody anything.
+    pub fn badge(self) -> Option<(&'static str, &'static str)> {
         match self {
-            Flavour::Hosted => "SciStarter Hosted Project",
-            Flavour::UnderConstruction => "Project Under Construction",
-            Flavour::OffSite => "Off-site Project",
-        }
-    }
-
-    /// What the label's explanation says.
-    pub fn explanation(self) -> &'static str {
-        match self {
-            Flavour::Hosted => "This project is hosted on SciStarter!",
-            Flavour::UnderConstruction => {
-                "This project isn't ready for you to participate, but you can let the project leader know you'd like to join. We'll alert them and you'll hear from them soon!"
-            }
-            Flavour::OffSite => {
-                "This project takes place outside of SciStarter. You'll have to tell us if you've joined the project in your dashboard (after clicking the visit link below) or below."
-            }
+            Flavour::Hosted => Some((
+                "SciStarter Hosted Project",
+                "This project is hosted on SciStarter!",
+            )),
+            Flavour::UnderConstruction => Some((
+                "Project Under Construction",
+                "This project isn't ready for you to participate, but you can let the project leader know you'd like to join. We'll alert them and you'll hear from them soon!",
+            )),
+            Flavour::OffSite => None,
         }
     }
 }
@@ -149,14 +146,6 @@ pub struct Social {
 pub struct Reference {
     pub label: String,
     pub url: Option<String>,
-}
-
-/// A way of taking part a project offers, with the Project Finder's filter
-/// for the projects taken part in that way, when it has one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Way {
-    pub name: &'static str,
-    pub filter: Option<Filter>,
 }
 
 /// Another project, which a project's page links to.
@@ -274,19 +263,24 @@ pub struct ProjectDetail {
 
     pub special_skills: String,
 
+    /// What becomes of its data, and under what license, as stored and as
+    /// HTML that's safe to show; and where the data is.
+    pub data_results: String,
+    pub data_results_html: String,
+    pub data_license: String,
+    pub data_license_html: String,
+    pub data_url: Option<String>,
+
     /// Who it's for: open to everyone or which audiences, and its ages.
     pub who: Who,
 
-    /// The values it picks of each list, in list order.
+    /// The values it picks of each list, in list order: of the activities,
+    /// those its page shows.
     pub activities: Vec<FinderLink>,
     pub topics: Vec<FinderLink>,
 
-    /// The ways of taking part it offers, as the form asks them.
-    pub ways: Vec<Way>,
-
-    /// How often to take part (`participation_schedule`); empty when it
-    /// doesn't say.
-    pub frequency: String,
+    /// How and when people take part.
+    pub taking_part: TakingPart,
 
     /// How hard it is, in the form's words.
     pub difficulty: Option<&'static str>,
@@ -465,11 +459,18 @@ impl ProjectDetail {
                 mobile_app_url_ios,
                 materials,
                 special_skills,
-                entirely_online as "entirely_online: bool",
-                on_demand as "on_demand: bool",
-                in_person as "in_person: bool",
+                data_results,
+                data_license,
+                data_publication_url,
                 indoors as "indoors: bool",
                 outdoors as "outdoors: bool",
+                take_part_online as "take_part_online: bool",
+                take_part_at_home as "take_part_at_home: bool",
+                take_part_outdoors as "take_part_outdoors: bool",
+                take_part_at_a_place as "take_part_at_a_place: bool",
+                take_part_outside,
+                take_part_when,
+                take_part_months,
                 participation_schedule,
                 difficulty,
                 time_per_participation,
@@ -523,8 +524,14 @@ impl ProjectDetail {
                 row.specific_audience,
                 &row.limited_to
             ),
-            picks(ChoiceList::Activity, &id),
-            picks(ChoiceList::Topic, &id),
+            // "At home" is said by how people take part, over the
+            // description, as the form asks it.
+            picks(
+                ChoiceList::Activity,
+                &id,
+                List::Activities.recorded_not_asked()
+            ),
+            picks(ChoiceList::Topic, &id, &[]),
             async {
                 sqlx::query_as!(
                     ParticipantFile,
@@ -598,21 +605,20 @@ impl ProjectDetail {
             IN_A_RANGE => trimmed(&row.location_description),
             _ => String::new(),
         };
-        let ways = WAYS
-            .iter()
-            .filter(|(flag, _, _)| match flag {
-                Flag::EntirelyOnline => row.entirely_online,
-                Flag::OnDemand => row.on_demand,
-                Flag::InPerson => row.in_person,
-                Flag::Indoors => row.indoors,
-                Flag::Outdoors => row.outdoors,
-                Flag::DataVisualization => false,
-            })
-            .map(|(flag, name, _)| Way {
-                name,
-                filter: finder_filter(*flag),
-            })
-            .collect();
+        let taking_part = TakingPart {
+            ways: Ways {
+                online: row.take_part_online,
+                at_home: row.take_part_at_home,
+                outdoors: row.take_part_outdoors,
+                at_a_place: row.take_part_at_a_place,
+                outside: Outside::from_key(&row.take_part_outside),
+            },
+            indoors: row.indoors,
+            outdoors: row.outdoors,
+            when: When::from_key(&row.take_part_when),
+            months: Months::from_saved(&row.take_part_months),
+            timing_note: said(trimmed(&row.participation_schedule)),
+        };
 
         let outcomes = match (row.outcomes_label.trim(), row.outcomes_link.trim()) {
             (label, link) if !label.is_empty() && !link.is_empty() => {
@@ -699,11 +705,15 @@ impl ProjectDetail {
             ),
             materials: row.materials,
             special_skills: trimmed(&row.special_skills),
+            data_results_html: crate::rich_text::html(&row.data_results),
+            data_results: row.data_results,
+            data_license_html: crate::rich_text::html(&row.data_license),
+            data_license: row.data_license,
+            data_url: present(&row.data_publication_url),
             who,
             activities,
             topics,
-            ways,
-            frequency: said(trimmed(&row.participation_schedule)),
+            taking_part,
             difficulty: DIFFICULTY_VOCABULARY
                 .iter()
                 .copied()
@@ -886,27 +896,23 @@ fn provided_by(origin: &str) -> Option<String> {
     )
 }
 
-/// The values of `list` that the project `id` picks, in list order.
-async fn picks(list: ChoiceList, id: &str) -> Result<Vec<FinderLink>, Error> {
-    Ok(ChoiceValue::picked_by(list, id)
-        .await?
+/// The values of `list` that the project `id` picks, in list order, but
+/// those whose ids (orrery's) are `left_out`.
+async fn picks(list: ChoiceList, id: &str, left_out: &[i64]) -> Result<Vec<FinderLink>, Error> {
+    Ok(shown(&ChoiceValue::picked_by(list, id).await?, left_out))
+}
+
+/// `values`, but those whose ids (orrery's) are `left_out`, as links into
+/// the Project Finder.
+fn shown(values: &[ChoiceValue], left_out: &[i64]) -> Vec<FinderLink> {
+    values
         .iter()
+        .filter(|value| !value.orrery_id.is_some_and(|id| left_out.contains(&id)))
         .map(FinderLink::to_projects)
-        .collect())
+        .collect()
 }
 
-/// The Project Finder's filter for the projects taken part in a way, when
-/// it has one.
-fn finder_filter(way: Flag) -> Option<Filter> {
-    match way {
-        Flag::EntirelyOnline => Some(Filter::Online),
-        Flag::Indoors => Some(Filter::Indoors),
-        Flag::Outdoors => Some(Filter::Outdoors),
-        Flag::OnDemand | Flag::InPerson | Flag::DataVisualization => None,
-    }
-}
-
-/// How often to take part, as written, or nothing for the answers that
+/// Anything else about timing, as written, or nothing for the answers that
 /// don't say: "Unspecified" and a bare "Other", which old forms offered.
 fn said(frequency: String) -> String {
     if ["unspecified", "other"]
@@ -1000,6 +1006,11 @@ pub(crate) mod tests {
             materials: "An internet-connected computer, tablet, or smartphone".into(),
             materials_html: "<p>An internet-connected computer, tablet, or smartphone</p>".into(),
             special_skills: String::new(),
+            data_results: String::new(),
+            data_results_html: String::new(),
+            data_license: String::new(),
+            data_license_html: String::new(),
+            data_url: None,
             who: crate::audience::Who {
                 audience: crate::audience::Audience {
                     specific: false,
@@ -1014,8 +1025,7 @@ pub(crate) mod tests {
                 project_link(ChoiceList::Topic, "physics", "Physics"),
                 project_link(ChoiceList::Topic, "astronomy-space", "Astronomy & Space"),
             ],
-            ways: Vec::new(),
-            frequency: String::new(),
+            taking_part: TakingPart::default(),
             difficulty: None,
             average_time: Some("Fifteen minutes"),
             training_materials: None,
@@ -1039,15 +1049,6 @@ pub(crate) mod tests {
             form_id: Ulid::nil(),
             href: "/form/inspector".into(),
         }
-    }
-
-    #[test]
-    fn each_way_of_taking_part_the_finder_filters_by_links_to_it() {
-        check!(finder_filter(Flag::EntirelyOnline) == Some(Filter::Online));
-        check!(finder_filter(Flag::Indoors) == Some(Filter::Indoors));
-        check!(finder_filter(Flag::Outdoors) == Some(Filter::Outdoors));
-        check!(finder_filter(Flag::OnDemand) == None);
-        check!(finder_filter(Flag::InPerson) == None);
     }
 
     #[test]
@@ -1105,6 +1106,45 @@ pub(crate) mod tests {
 
         project.form = Some(hosted_form());
         check!(project.flavour() == Flavour::Hosted);
+    }
+
+    #[test]
+    fn only_a_project_taken_part_in_on_scistarter_wears_a_badge() {
+        check!(Flavour::OffSite.badge() == None);
+        check!(
+            Flavour::Hosted.badge().map(|(label, _)| label) == Some("SciStarter Hosted Project")
+        );
+        check!(
+            Flavour::UnderConstruction.badge().map(|(label, _)| label)
+                == Some("Project Under Construction")
+        );
+    }
+
+    #[test]
+    fn at_home_is_left_to_how_people_take_part() {
+        let activity = |id: i64, slug: &str, name: &str| ChoiceValue {
+            list: ChoiceList::Activity,
+            slug: slug.into(),
+            name: name.into(),
+            position: 1,
+            orrery_id: Some(id),
+            deprecated: None,
+            age_from: None,
+            audience_kind: None,
+            other: false,
+        };
+        let picked = [
+            activity(crate::choice::OrreryValue::AT_HOME.id, "at-home", "At home"),
+            activity(33, "on-a-walk", "On a walk, run"),
+        ];
+        check!(
+            shown(&picked, List::Activities.recorded_not_asked())
+                == vec![project_link(
+                    ChoiceList::Activity,
+                    "on-a-walk",
+                    "On a walk, run"
+                )]
+        );
     }
 
     #[test]

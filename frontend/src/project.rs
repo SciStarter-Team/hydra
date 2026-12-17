@@ -21,6 +21,7 @@ pub mod rules;
 pub mod schema_org;
 pub mod stats;
 pub mod visitor;
+pub mod where_and_how;
 
 /// Join `user_id` to `project_id`, on the evidence `source` names.
 pub async fn join(

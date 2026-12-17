@@ -36,6 +36,9 @@ use crate::{
     session::{pending_transitions, session_tags},
 };
 
+/// Where the login and signup page is.
+pub const LOGIN_PATH: &str = "/login";
+
 /// Look at the badge a tracked go link staked out for this visitor, without
 /// spending it.
 ///
@@ -464,7 +467,7 @@ pub async fn login_signup_page(
     }
 
     let layout = StandardLayout::new(
-        "/login",
+        LOGIN_PATH,
         LoginSignupContent {
             system: params.system.unwrap_or_default(),
             password: params.password.unwrap_or_default(),

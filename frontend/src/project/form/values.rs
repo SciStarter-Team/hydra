@@ -18,13 +18,15 @@ use crate::{
     add::related::RelatedSubmission,
     api::fields::{Fixed, Listing, posted_answer},
     audience::{AgeBands, form::AudienceAnswers},
+    choice::OrreryValue,
     choice::order::Order,
     contact::FlatContacts,
+    project::where_and_how::{Months, Outside, Way, Ways, When, countries_from_saved},
     project::{ProjectStatus, all::ProjectAll, record, reference::ReferenceType},
     rewrite::Described,
     schema::fields::{
-        PROJECT, PROJECT_DIFFICULTIES, PROJECT_LOCATION_TYPES, PROJECT_PROMOTION_TIMES,
-        PROJECT_STATUSES,
+        DONE_IN_A_RANGE, PROJECT, PROJECT_DIFFICULTIES, PROJECT_LOCATION_TYPES,
+        PROJECT_PROMOTION_TIMES, PROJECT_STATUSES,
     },
     social_accounts::Accounts,
 };
@@ -224,36 +226,19 @@ macro_rules! named {
 
 named! {
     /// A yes-or-no field, a checkbox submitted only when it's ticked.
+    /// Whether a project is virtual, and can be done indoors or outdoors,
+    /// aren't among them: they follow from how people take part ([`Way`]),
+    /// and the save works them out ([`crate::project::where_and_how`]).
     Flag {
-        Indoors = "indoors",
-        Outdoors = "outdoors",
-        EntirelyOnline = "entirely_online",
         OnDemand = "on_demand",
         InPerson = "in_person",
         DataVisualization = "data_visualization",
     }
 }
 
-/// The ways of taking part the form asks about, under "How people take
-/// part", in its order, as the project's page names them too: each one's
-/// flag, its name, and what it means.
-pub const WAYS: [(Flag, &str, &str); 3] = [
-    (
-        Flag::EntirelyOnline,
-        "Virtual",
-        "Done entirely on the internet: participants don't travel, collect observations, or need instruments. A virtual project may still be limited to an area, given above.",
-    ),
-    (
-        Flag::Indoors,
-        "Indoors",
-        "Most or all of it can be done indoors.",
-    ),
-    (
-        Flag::Outdoors,
-        "Outdoors",
-        "Most or all of it can be done outdoors.",
-    ),
-];
+/// The form's answer to where a project is done for one open in certain
+/// countries: saved as across an area (NEAR), with the countries.
+pub const IN_CERTAIN_COUNTRIES: &str = "COUNTRIES";
 
 /// Ways of taking part the form asked about once, and no longer does, as
 /// they said nothing the others don't (Daniel, 2026-12-04): "On demand"
@@ -264,9 +249,6 @@ pub const RETIRED_WAYS: [Flag; 2] = [Flag::OnDemand, Flag::InPerson];
 impl Flag {
     fn of_saved(self, project: &ProjectAll) -> bool {
         match self {
-            Flag::Indoors => project.indoors,
-            Flag::Outdoors => project.outdoors,
-            Flag::EntirelyOnline => project.entirely_online,
             Flag::OnDemand => project.on_demand,
             Flag::InPerson => project.in_person,
             Flag::DataVisualization => project.data_visualization,
@@ -314,14 +296,18 @@ impl List {
         }
     }
 
-    /// The ids of its fixed list's values that record what a participant
-    /// did, which affiliate projects send, rather than describe the project
-    /// (Daniel, Dec 2026; orrery's `recorded_not_asked`): "Joined the
-    /// project" and "Participated". The form never offers them, but one
-    /// saved with them keeps them, as it keeps any value it doesn't offer.
+    /// The ids (orrery's) of its values the form never offers (orrery's
+    /// `never_offered`): those of the fixed list's that record what a
+    /// participant did, which affiliate projects send, rather than describe
+    /// the project (Daniel, Dec 2026), "Joined the project" and
+    /// "Participated"; and the activity "At home", which "How do people
+    /// take part?" asks, and the save keeps in step with it. One saved with
+    /// them keeps them, as it keeps any value it doesn't offer.
     pub fn recorded_not_asked(self) -> &'static [i64] {
+        const AT_HOME: [i64; 1] = [OrreryValue::AT_HOME.id];
         match self {
             List::ParticipationTasks => &[194, 202],
+            List::Activities => &AT_HOME,
             _ => &[],
         }
     }
@@ -437,7 +423,23 @@ pub struct FormValues {
     /// none.
     pub time_per_participation: String,
 
+    /// Where it's done: across an area for one in certain countries, which
+    /// `in_countries` tells apart.
     pub location_type: Option<Fixed>,
+
+    /// Whether it's open in certain countries (`countries`), the form's own
+    /// answer to where, which saves as across an area, theirs.
+    pub in_countries: bool,
+    pub countries: Vec<String>,
+
+    /// How people take part, and whether they'll be outside, which is
+    /// asked only of a project done at home or at a place.
+    pub ways: BTreeSet<Way>,
+    pub outside: Option<Outside>,
+
+    /// When people can take part, and the months of one in season.
+    pub when: Option<When>,
+    pub months: Months,
 
     /// Where the place is, for one at a place: where a place picked in the
     /// place search is, or where it was saved pinned; blank for an address
@@ -452,8 +454,8 @@ pub struct FormValues {
     /// The area, as GeoJSON.
     pub regions: String,
 
-    /// Dates, as YYYY-MM-DD.
-    pub begin: String,
+    /// Dates, as YYYY-MM-DD. When a project began isn't asked: what was
+    /// saved stays as it was.
     pub end: String,
     pub promotion_target: String,
 
@@ -518,11 +520,14 @@ struct Submission {
     status: String,
     time_per_participation: String,
     location_type: String,
+    countries: Vec<String>,
+    take_part_outside: String,
+    take_part_when: String,
+    take_part_months: Vec<String>,
     latitude: String,
     longitude: String,
     place_query: String,
     regions: String,
-    begin: String,
     end: String,
     promotion_target: String,
     promotion_time: String,
@@ -577,6 +582,28 @@ impl FormValues {
         self.flags.contains(&flag)
     }
 
+    /// How people take part, as answered.
+    pub fn take_part(&self) -> Ways {
+        Ways::chosen(self.ways.iter().copied(), self.outside)
+    }
+
+    /// Whether the form asks if people will be outside: for a project
+    /// taken part in at home or at a place.
+    pub fn asks_outside(&self) -> bool {
+        self.take_part().asks_outside()
+    }
+
+    /// The answer to where it's done, as the form's radios submit it:
+    /// "In certain countries" ([`IN_CERTAIN_COUNTRIES`]) for one in
+    /// countries.
+    pub fn place_answer(&self) -> Option<String> {
+        if self.in_countries {
+            Some(IN_CERTAIN_COUNTRIES.to_string())
+        } else {
+            self.location_type.map(|answer| answer.to_string())
+        }
+    }
+
     pub fn list(&self, list: List) -> &[String] {
         self.lists.get(&list).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -610,12 +637,15 @@ impl FormValues {
             serde_urlencoded::from_str(body).map_err(|err| Unreadable(err.to_string()))?;
         let mut texts = BTreeMap::new();
         let mut flags = BTreeSet::new();
+        let mut ways = BTreeSet::new();
         let mut lists: BTreeMap<List, Vec<String>> = BTreeMap::new();
         for (name, value) in pairs {
             if let Some(text) = Text::named(&name) {
                 texts.insert(text, value);
             } else if let Some(flag) = Flag::named(&name) {
                 flags.insert(flag);
+            } else if let Some(way) = Way::named(&name) {
+                ways.insert(way);
             } else if let Some(list) = name.strip_suffix("[]").and_then(List::named) {
                 let value = value.trim();
                 let picked = lists.entry(list).or_default();
@@ -649,12 +679,25 @@ impl FormValues {
             difficulty: posted_answer(PROJECT_DIFFICULTIES, &submission.difficulty),
             status: posted_answer(PROJECT_STATUSES, &submission.status),
             time_per_participation: submission.time_per_participation.trim().to_string(),
-            location_type: posted_answer(PROJECT_LOCATION_TYPES, &submission.location_type),
+            location_type: match submission.location_type.trim() {
+                IN_CERTAIN_COUNTRIES => Some(DONE_IN_A_RANGE),
+                answer => posted_answer(PROJECT_LOCATION_TYPES, answer),
+            },
+            in_countries: submission.location_type.trim() == IN_CERTAIN_COUNTRIES,
+            countries: countries_from_saved(&submission.countries.join(",")),
+            ways,
+            outside: Outside::from_key(submission.take_part_outside.trim()),
+            when: When::from_key(submission.take_part_when.trim()),
+            months: Months::of(
+                submission
+                    .take_part_months
+                    .iter()
+                    .filter_map(|month| month.trim().parse().ok()),
+            ),
             latitude: submission.latitude.trim().to_string(),
             longitude: submission.longitude.trim().to_string(),
             place_query: submission.place_query.trim().to_string(),
             regions: submission.regions.trim().to_string(),
-            begin: submission.begin.trim().to_string(),
             end: submission.end.trim().to_string(),
             promotion_target: submission.promotion_target.trim().to_string(),
             promotion_time: posted_answer(PROJECT_PROMOTION_TIMES, &submission.promotion_time),
@@ -750,6 +793,17 @@ impl FormValues {
             status: project.status.orrery_code().map(Fixed::Code),
             time_per_participation: project.time_per_participation.clone(),
             location_type: record::location_answer(&project.location_type),
+            // A project in an area that's its countries' is open in them.
+            in_countries: record::location_answer(&project.location_type) == Some(DONE_IN_A_RANGE)
+                && !project.countries.is_empty(),
+            countries: project.countries.clone(),
+            ways: Way::ALL
+                .into_iter()
+                .filter(|way| Ways::of(project).has(*way))
+                .collect(),
+            outside: project.take_part_outside,
+            when: project.take_part_when,
+            months: project.take_part_months,
             latitude: saved
                 .address
                 .coordinates
@@ -762,7 +816,6 @@ impl FormValues {
                 .unwrap_or_default(),
             place_query: String::new(),
             regions: project.regions.clone().unwrap_or_default(),
-            begin: date(&project.begin),
             end: date(&project.end),
             promotion_target: date(&project.promotion_target),
             promotion_time: Some(record::promotion_answer(project.promotion_time)),

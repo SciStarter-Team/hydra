@@ -197,7 +197,7 @@
           <div><dt><%= crate::choice::ChoiceList::EventProgram.heading() %></dt><dd><%+ Chips { chips: &Link::in_finder(&event.programs) } %></dd></div>
           <% } %>
           <% if !event.tags.is_empty() { %>
-          <div><dt>Tags</dt><dd><%+ Chips { chips: &Link::tags(&event.tags) } %></dd></div>
+          <div><dt>Tags</dt><dd><%+ Chips { chips: &Link::tags(&event.tags, crate::search::link::FinderLink::tag_to_events) } %></dd></div>
           <% } %>
           <% if let Some(url) = event.ticket_url().filter(|_| action != Some(Action::Register)) { %>
           <div><dt>Registration link</dt><dd class="detail__url"><a href="<%= url %>" target="_blank" rel="noopener"><%= url %></a></dd></div>
@@ -237,6 +237,10 @@
       <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
     </div>
   </dialog>
+  <% } %>
+
+  <% if event.publish_status.is_published() && self.saved == crate::component::detail_page::SaveState::SignedOut { %>
+  <%+ crate::component::detail_page::sign_in::SignInDialog { page: &event.path(), kind: crate::rewrite::Described::Event, offered: crate::component::detail_page::sign_in::MembersOnly::ON_AN_EVENT } %>
   <% } %>
 
   <script src="/-static/js/detail-dialogs.js" defer></script>

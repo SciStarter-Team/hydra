@@ -1,16 +1,18 @@
 <%#
   A project's page (`ProjectPageContent`, src/component/detail_page/
   project.rs), as orrery's project page lays it out (templates/project/
-  page.stpl.html there): its picture, over its goal, task and where; its
-  description, how to get started, details and reviews; and beside them the
-  panel of ways to take part and projects the visitor may like. Its editors
-  are shown the way to the project's edit form; the page itself isn't
-  edited.
+  page.stpl.html there): its picture, its goal and task, then where, how,
+  when and who; its description, how to get started, its details under
+  their headings and its reviews; and beside them the panel of ways to take
+  part. Its editors are shown the way to the project's edit form; the page
+  itself isn't edited. A visitor signed out who uses what only members can
+  is asked to sign in (`SignInDialog`).
 %>
 <%
   use crate::component::detail_page::project::{LikeButton, ListsControl, PanelActions, ProjectBar, ReviewsSection};
+  use crate::component::detail_page::sign_in::{MembersOnly, SignInDialog};
   use crate::project::editor_nav::{EditorNav, EditorPage};
-  use crate::{component::detail_page::link::{Chips, To}, project::{detail::Opening, rows::Shown}};
+  use crate::{component::detail_page::link::{Chips, To}, project::{detail::Opening, rows::{Section, Shown}}};
 
   let project = &self.project;
   let visitor = &self.visitor;
@@ -49,35 +51,37 @@
     <div class="project__columns">
       <div class="project__primary">
         <div class="project__intro">
-          <figure class="project__image">
-            <div class="detail__frame">
-              <img src="<%= crate::thumbnail::shown(project.shown_image()) %>" alt="">
-              <% if ended { %>
-              <span class="project__ended">This project has ended</span>
+          <%# The picture over the goal and task, so that what the project is
+              for is in sight from the start: in one column a short banner,
+              beside the panel the column's width. %>
+          <div class="project__summary">
+            <figure class="project__image">
+              <div class="detail__frame">
+                <img src="<%= crate::thumbnail::shown(project.shown_image()) %>" alt="">
+                <% if ended { %>
+                <span class="project__ended">This project has ended</span>
+                <% } %>
+              </div>
+              <% if !project.image_credit.is_empty() && project.image_credit != "null" { %>
+              <figcaption><%= &project.image_credit %></figcaption>
               <% } %>
-            </div>
-            <% if !project.image_credit.is_empty() && project.image_credit != "null" { %>
-            <figcaption><%= &project.image_credit %></figcaption>
-            <% } %>
-          </figure>
-          <div class="project__reactions">
-            <%+ LikeButton { target_id: &target_id, likes: visitor.likes, signed_in } %>
-            <%+ ListsControl { target_id: &target_id, path: &page_path, signed_in, lists: &visitor.lists, open: false, problem: None } %>
+            </figure>
+
+            <dl class="project__facts">
+              <% if let Some(note) = project.status_note() { %>
+              <div><dt>Status</dt><dd><%= &note %></dd></div>
+              <% } %>
+              <% if !project.goal.is_empty() { %>
+              <div><dt>Goal</dt><dd><%= &project.goal %></dd></div>
+              <% } %>
+              <% if !project.task.is_empty() { %>
+              <div><dt>Task</dt><dd><%= &project.task %></dd></div>
+              <% } %>
+            </dl>
           </div>
 
-          <dl class="project__facts">
-            <% if let Some(note) = project.status_note() { %>
-            <div><dt>Status</dt><dd><%= &note %></dd></div>
-            <% } %>
-            <% if !project.goal.is_empty() { %>
-            <div><dt>Goal</dt><dd><%= &project.goal %></dd></div>
-            <% } %>
-            <% if !project.task.is_empty() { %>
-            <div><dt>Task</dt><dd><%= &project.task %></dd></div>
-            <% } %>
-          </dl>
-
-          <%# Where and who can participate, as an event's page has them. %>
+          <%# Where, how, when and who can participate, as an event's page
+              has where and who. %>
           <div class="project__where-who">
             <% let place = project.place_lines(); %>
             <% if !place.is_empty() { %>
@@ -95,6 +99,37 @@
               </div>
             </div>
             <% } %>
+            <% let taking_part = &project.taking_part; %>
+            <% if let Some(how) = taking_part.how() { %>
+            <div class="detail__fact">
+              <%+ crate::component::line_icon::LineIcon::Route.with_class("detail__icon") %>
+              <div>
+                <p><span class="sr-only">How you take part: </span><%= &how %></p>
+                <% if let Some(setting) = taking_part.setting() { %>
+                <p class="detail__note"><%= setting %></p>
+                <% } %>
+              </div>
+            </div>
+            <% } %>
+            <% let when = taking_part.when(); %>
+            <% if when.is_some() || !taking_part.timing_note.is_empty() { %>
+            <div class="detail__fact">
+              <%+ crate::component::line_icon::LineIcon::Calendar.with_class("detail__icon") %>
+              <div>
+                <% if let Some(when) = &when { %>
+                <p><span class="sr-only">When: </span><%= when %></p>
+                <% } %>
+                <% if !taking_part.timing_note.is_empty() { %>
+                <% if when.is_some() { %>
+                <p class="detail__note"><%= &taking_part.timing_note %></p>
+                <% } else { %>
+                <%# Said alone, it needs saying what it's of: "Per week". %>
+                <p>How often: <%= &taking_part.timing_note %></p>
+                <% } %>
+                <% } %>
+              </div>
+            </div>
+            <% } %>
             <div class="detail__fact">
               <%+ crate::component::line_icon::LineIcon::People.with_class("detail__icon") %>
               <div>
@@ -104,6 +139,17 @@
                 <% } %>
               </div>
             </div>
+          </div>
+
+          <%# Its likes and lists, and the members interested in it, after
+              what it is and how it's taken part in. %>
+          <div class="project__community">
+            <div class="project__reactions">
+              <%+ LikeButton { target_id: &target_id, likes: visitor.likes, signed_in } %>
+              <%+ ListsControl { target_id: &target_id, path: &page_path, signed_in, lists: &visitor.lists, open: false, problem: None } %>
+            </div>
+
+            <%+ self.members.clone() %>
           </div>
         </div>
 
@@ -144,19 +190,27 @@
 
           <% include!("./project_rows.stpl.html"); %>
 
+          <% if self.suggestion.is_some() { %>
+          <p class="project__suggest"><button type="button" class="detail__link-action" data-open-dialog="project-suggestion" aria-haspopup="dialog">Suggest an edit</button></p>
+          <% } %>
+
           <%+ ReviewsSection { target_id: &target_id, path: &page_path, reviews: &self.reviews, signed_in, private: self.review_private, outcome: None } %>
         </div>
       </div>
 
+      <%# The panel, which stays in sight beside the rest, where it's beside
+          it, as the bar along the window's foot does where it isn't. %>
       <div class="project__secondary">
         <aside class="detail__panel project__panel" aria-label="Taking part">
+          <% if let Some((label, explanation)) = flavour.badge() { %>
           <div class="project__flavour">
-            <span><%= flavour.label() %></span>
+            <span><%= label %></span>
             <details class="project__explain">
-              <summary><span aria-hidden="true">&#9432;</span><span class="sr-only">What is a <%= flavour.label() %>?</span></summary>
-              <p><%= flavour.explanation() %></p>
+              <summary><span aria-hidden="true">&#9432;</span><span class="sr-only">What is a <%= label %>?</span></summary>
+              <p><%= explanation %></p>
             </details>
           </div>
+          <% } %>
           <% if project.is_affiliate { %>
           <p class="project__affiliate">
             <img src="/-static/img/affiliate-inline.svg" alt="This project is a SciStarter Affiliate">
@@ -164,20 +218,6 @@
           </p>
           <% } %>
           <%+ PanelActions { project, actions: &self.actions, save: visitor.save_state(), note: None, out_of_band: false } %>
-        </aside>
-
-        <aside class="project__related" aria-labelledby="project-related-title">
-          <h2 id="project-related-title">Projects you may like</h2>
-          <% if !self.featured.is_empty() { %>
-          <ul>
-            <% for item in self.featured.iter() { %>
-            <li><a href="<%= &item.href %>"><%= &item.name %></a></li>
-            <% } %>
-          </ul>
-          <% } %>
-          <% if self.suggestion.is_some() { %>
-          <p><button type="button" class="detail__link-action" data-open-dialog="project-suggestion" aria-haspopup="dialog">Suggest an edit</button></p>
-          <% } %>
         </aside>
       </div>
     </div>
@@ -193,6 +233,9 @@
     </div>
     <%+ crate::component::detail_page::project::message_form(&target_id) %>
   </dialog>
+  <% } %>
+  <% if !signed_in { %>
+  <%+ SignInDialog { page: &page_path, kind: crate::rewrite::Described::Project, offered: MembersOnly::ON_A_PROJECT } %>
   <% } %>
   <% if let Some(suggestion) = &self.suggestion { %>
   <dialog class="detail__dialog" id="project-suggestion" aria-labelledby="project-suggestion-title">

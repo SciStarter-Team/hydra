@@ -29,6 +29,23 @@ impl FinderLink {
         FinderLink::new(projects::PATH, value)
     }
 
+    /// The tag `tag`, which an event carries, in the Event Finder.
+    pub fn tag_to_events(tag: &str) -> FinderLink {
+        FinderLink::tagged(events::PATH, tag)
+    }
+
+    /// The tag `tag`, which a project carries, in the Project Finder.
+    pub fn tag_to_projects(tag: &str) -> FinderLink {
+        FinderLink::tagged(projects::PATH, tag)
+    }
+
+    fn tagged(finder: &str, tag: &str) -> FinderLink {
+        FinderLink {
+            name: tag.to_owned(),
+            path: address(finder, &[("tag", tag.to_owned())]),
+        }
+    }
+
     /// `filter`, named `name`, in the Project Finder.
     pub fn to_filter(filter: Filter, name: &str) -> FinderLink {
         FinderLink {

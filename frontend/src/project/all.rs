@@ -21,8 +21,10 @@ use crate::{
 use strum::IntoEnumIterator;
 
 use super::{
-    ProjectParticipationDegree, ProjectPromotionTime, ProjectStatus, field::ProjectFieldType,
+    ProjectParticipationDegree, ProjectPromotionTime, ProjectStatus,
+    field::ProjectFieldType,
     field_source::FieldSource,
+    where_and_how::{Months, Outside, When, countries_from_saved, countries_saved, key_of},
 };
 
 /// Container for all project fields.
@@ -184,6 +186,21 @@ pub struct ProjectAll {
     pub in_person: bool,
     pub indoors: bool,
     pub outdoors: bool,
+
+    /// How, when and in which countries people take part, as the form asks
+    /// it; the older fields above follow it
+    /// ([`crate::project::where_and_how`]).
+    pub take_part_online: bool,
+    pub take_part_at_home: bool,
+    pub take_part_outdoors: bool,
+    pub take_part_at_a_place: bool,
+    pub take_part_outside: Option<Outside>,
+    pub take_part_when: Option<When>,
+    pub take_part_months: Months,
+
+    /// ISO 3166-1 alpha-2 codes, in the order chosen; its `regions` are
+    /// their shapes.
+    pub countries: Vec<String>,
     pub regions: Option<String>,
     pub regions_description: String,
     pub point: Option<String>,
@@ -414,6 +431,10 @@ impl ProjectAll {
         let project_id = self.project_id.to_string();
         let page_creator_id = self.page_creator_id.to_string();
         let part_of = self.part_of.map(|u| u.to_string());
+        let take_part_outside = key_of(self.take_part_outside, Outside::key);
+        let take_part_when = key_of(self.take_part_when, When::key);
+        let take_part_months = self.take_part_months.saved();
+        let countries = countries_saved(&self.countries);
 
         sqlx::query!(
             r#"insert into projects (
@@ -530,6 +551,14 @@ impl ProjectAll {
           "linkedin_page",
           "click_is_participation",
           "opengraph_image",
+          "take_part_online",
+          "take_part_at_home",
+          "take_part_outdoors",
+          "take_part_at_a_place",
+          "take_part_outside",
+          "take_part_when",
+          "take_part_months",
+          "countries",
           "regions",
           "point"
         ) values (
@@ -646,6 +675,14 @@ impl ProjectAll {
           ?113,
           ?114,
           ?115,
+          ?116,
+          ?117,
+          ?118,
+          ?119,
+          ?120,
+          ?121,
+          ?122,
+          ?123,
           case
             when ?107 is null then
               null
@@ -776,6 +813,14 @@ impl ProjectAll {
           "specific_audience" = excluded."specific_audience",
           "limited_to" = excluded."limited_to",
           "linkedin_page" = excluded."linkedin_page",
+          "take_part_online" = excluded."take_part_online",
+          "take_part_at_home" = excluded."take_part_at_home",
+          "take_part_outdoors" = excluded."take_part_outdoors",
+          "take_part_at_a_place" = excluded."take_part_at_a_place",
+          "take_part_outside" = excluded."take_part_outside",
+          "take_part_when" = excluded."take_part_when",
+          "take_part_months" = excluded."take_part_months",
+          "countries" = excluded."countries",
           "regions" = excluded."regions",
           "point" = excluded."point"
         "#,
@@ -894,6 +939,14 @@ impl ProjectAll {
             self.linkedin_page,
             self.click_is_participation,
             self.opengraph_image,
+            self.take_part_online,
+            self.take_part_at_home,
+            self.take_part_outdoors,
+            self.take_part_at_a_place,
+            take_part_outside,
+            take_part_when,
+            take_part_months,
+            countries,
         )
         .execute(&mut tx)
         .await?;
@@ -1497,6 +1550,14 @@ impl ProjectAll {
             in_person: merge_field!(in_person, InPerson, copy),
             indoors: merge_field!(indoors, Indoors, copy),
             outdoors: merge_field!(outdoors, Outdoors, copy),
+            take_part_online: merge_field!(take_part_online, TakePartOnline, copy),
+            take_part_at_home: merge_field!(take_part_at_home, TakePartAtHome, copy),
+            take_part_outdoors: merge_field!(take_part_outdoors, TakePartOutdoors, copy),
+            take_part_at_a_place: merge_field!(take_part_at_a_place, TakePartAtAPlace, copy),
+            take_part_outside: merge_field!(take_part_outside, TakePartOutside, copy),
+            take_part_when: merge_field!(take_part_when, TakePartWhen, copy),
+            take_part_months: merge_field!(take_part_months, TakePartMonths, copy),
+            countries: merge_field!(countries, Countries),
             regions: merge_field!(regions, Regions),
             regions_description: merge_field!(regions_description, RegionsDescription),
             point: merge_field!(point, Point),
@@ -1635,6 +1696,8 @@ impl LoadStorePeered for ProjectAll {
                 outcome_other, university_affiliation, circuit_id,
                 sustainable_development_goals,
                 specific_audience as "specific_audience: bool", limited_to,
+                take_part_online, take_part_at_home, take_part_outdoors, take_part_at_a_place,
+                take_part_outside, take_part_when, take_part_months, countries,
                 AsGeoJSON(regions) as "regions: Option<String>", AsGeoJSON(point) as "point: Option<String>"
             FROM projects WHERE project_id = ?"#,
             project_id_str
@@ -1928,6 +1991,14 @@ impl LoadStorePeered for ProjectAll {
             in_person: project_row.in_person,
             indoors: project_row.indoors,
             outdoors: project_row.outdoors,
+            take_part_online: project_row.take_part_online,
+            take_part_at_home: project_row.take_part_at_home,
+            take_part_outdoors: project_row.take_part_outdoors,
+            take_part_at_a_place: project_row.take_part_at_a_place,
+            take_part_outside: Outside::from_key(&project_row.take_part_outside),
+            take_part_when: When::from_key(&project_row.take_part_when),
+            take_part_months: Months::from_saved(&project_row.take_part_months),
+            countries: countries_from_saved(&project_row.countries),
             regions_description: project_row.regions_description,
             address: project_row.address,
             city: project_row.city,

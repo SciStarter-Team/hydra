@@ -1,0 +1,22 @@
+<%#
+  What a visitor who isn't signed in is told when they use something only
+  members can (`SignInDialog`, src/component/detail_page/sign_in.rs): a part
+  for each such thing the page offers, the one for the control that opened
+  it shown (detail-dialogs.js). Either way back remembers what they set out
+  to do, for the page to finish once they're signed in (detail-page.js).
+%>
+<% use crate::component::detail_page::sign_in::{log_in, sign_up}; %>
+<dialog class="detail__dialog detail__sign-in" id="detail-sign-in" aria-labelledby="detail-sign-in-title">
+  <div class="detail__dialog-head">
+    <h2 id="detail-sign-in-title"><% for (index, what) in self.offered.iter().enumerate() { %><span data-sign-in-for="<%= what.code() %>"<% if index > 0 { %> hidden<% } %>><%= what.title(self.kind) %></span><% } %></h2>
+    <button type="button" class="detail__close" aria-label="Close" data-close-dialog><%+ crate::component::line_icon::LineIcon::Close.with_class("detail__close-icon") %></button>
+  </div>
+  <% for (index, what) in self.offered.iter().enumerate() { %>
+  <div data-sign-in-for="<%= what.code() %>"<% if index > 0 { %> hidden<% } %>>
+    <p><%= what.why(self.kind) %></p>
+    <p class="detail__note"><%= what.after() %></p>
+  </div>
+  <% } %>
+  <a class="detail__primary" href="<%= sign_up(self.page) %>" data-sign-in-go>Create a free account</a>
+  <a class="detail__secondary" href="<%= log_in(self.page) %>" data-sign-in-go>Log in</a>
+</dialog>

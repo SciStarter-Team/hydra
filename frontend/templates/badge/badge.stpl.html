@@ -21,7 +21,7 @@
     <meta property="og:image:width" content="<%= self.card_width %>">
     <meta property="og:image:height" content="<%= self.card_height %>">
     <meta property="og:image:alt" content="<%= &self.link_title %>">
-    <meta property="og:url" content="<%= &self.canonical_url %>">
+    <meta property="og:url" content="<%= &self.page_url %>">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="SciStarter">
     <meta name="twitter:card" content="summary_large_image">
@@ -84,7 +84,7 @@
                 <h3 class="badge-subheading"><%= crate::i18n::tr(crate::badge::SOCIAL_HEADING) %></h3>
                 <p class="ss-xxs mb-2"><%= crate::i18n::tr(crate::badge::SOCIAL_EXPLANATION) %></p>
                 <%+ crate::share::ShareLinks {
-                    url: &self.canonical_url,
+                    url: &self.page_url,
                     text: &self.share_text,
                     image: &self.card_url,
                     target_id: None,

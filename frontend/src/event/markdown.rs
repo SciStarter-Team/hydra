@@ -16,8 +16,9 @@ use crate::{
     add::words::webpage_label,
     audience::DETAILS_LABEL,
     choice::ChoiceList,
-    component::detail_page::markdown::{
-        SUFFIX, autolink, destination, finder_links, inline, link, site,
+    component::detail_page::{
+        link::Link,
+        markdown::{SUFFIX, autolink, destination, finder_links, inline, link, site},
     },
     rewrite::Described,
     search::link::FinderLink,
@@ -181,7 +182,14 @@ fn write_page(page: &mut String, event: &EventDetail, now: Timestamp) -> std::fm
     choices(ChoiceList::EventFormat, &event.formats, &mut rows);
     choices(ChoiceList::EventProgram, &event.programs, &mut rows);
     if !event.tags.is_empty() {
-        rows.push(format!("**Tags:** {}", inline(&event.tags.join(", "))));
+        rows.push(format!(
+            "**Tags:** {}",
+            Link::tags(&event.tags, FinderLink::tag_to_events)
+                .iter()
+                .map(link)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
     if let Some(url) = event
         .url
@@ -332,7 +340,7 @@ The program is *free*.
 ## More about the event
 
 - **Topics:** [Ocean](<{site}/events?topic=ocean>), [Animals](<{site}/events?topic=animals>)
-- **Tags:** beach survey, marine\\_debris
+- **Tags:** [beach survey](<{site}/events?tag=beach%20survey>), [marine\\_debris](<{site}/events?tag=marine_debris>)
 
 ---
 

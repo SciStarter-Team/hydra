@@ -87,16 +87,26 @@ fn write_page(
     if !note.is_empty() {
         facts.push(format!("**Location notes:** {}", inline(note)));
     }
+    let taking_part = &project.taking_part;
+    if let Some(how) = taking_part.how() {
+        facts.push(format!("**How:** {}", inline(&how)));
+    }
+    if let Some(setting) = taking_part.setting() {
+        facts.push(format!("**Setting:** {setting}"));
+    }
+    if let Some(when) = taking_part.when() {
+        facts.push(format!("**When:** {}", inline(&when)));
+    }
+    if !taking_part.timing_note.is_empty() {
+        facts.push(format!("**Timing:** {}", inline(&taking_part.timing_note)));
+    }
     facts.push(format!("**Who:** {}", inline(&project.who.headline())));
     if let Some(note) = project.who.note() {
         facts.push(format!("**{DETAILS_LABEL}:** {}", inline(note)));
     }
-    let flavour = project.flavour();
-    facts.push(format!(
-        "**{}:** {}",
-        inline(flavour.label()),
-        inline(flavour.explanation())
-    ));
+    if let Some((label, explanation)) = project.flavour().badge() {
+        facts.push(format!("**{}:** {}", inline(label), inline(explanation)));
+    }
     if project.is_affiliate {
         facts.push(
             "**SciStarter Affiliate:** Your participation in this project will be recorded and credited in your SciStarter dashboard!".into(),
@@ -207,12 +217,11 @@ fn write_page(
         }
     }
 
-    let rows = project.rows(false, now);
-    if !rows.is_empty() {
+    for group in project.groups(false, now) {
         writeln!(page)?;
-        writeln!(page, "## More about the project")?;
+        writeln!(page, "## {}", group.section.heading())?;
         writeln!(page)?;
-        for row in rows {
+        for row in group.rows {
             let label = inline(row.label);
             match &row.value {
                 Shown::Text(text) | Shown::LastChanged(text) => {
@@ -333,7 +342,6 @@ Presented by NASA
 - **Task:** Review telescope data and flag artifacts
 - **Where:** Global, anywhere on the planet
 - **Who:** Ages 18 and older
-- **Off-site Project:** This project takes place outside of SciStarter. You'll have to tell us if you've joined the project in your dashboard (after clicking the visit link below) or below.
 - **SciStarter Affiliate:** Your participation in this project will be recorded and credited in your SciStarter dashboard!
 - **Visit:** [https://www.zooniverse.org/projects/inspector](<https://www.zooniverse.org/projects/inspector>)
 
@@ -353,14 +361,23 @@ Artifact InSPECtor is hosted on Zooniverse. Connect once to credit contributions
 
 Only classifications made after connecting can be credited.
 
-## More about the project
+## What you'll need
+
+- **How long each time:** Fifteen minutes
+- **Materials and instruments:** An internet-connected computer, tablet, or smartphone
+
+## Learn more
 
 - **Project webpage:** [Artifact InSPECtor](<https://www.zooniverse.org/projects/inspector>)
 - **How-to video:** [How to do Artifact InSPECtor](<https://example.org/video>)
-- **How long each time:** Fifteen minutes
-- **Materials and instruments:** An internet-connected computer, tablet, or smartphone
+
+## Find more like this
+
 - **Topics:** [Physics](<{site}/finder?topic=physics>), [Astronomy & Space](<{site}/finder?topic=astronomy-space>)
-- **Tags:** nasa, universe
+- **Tags:** [nasa](<{site}/finder?tag=nasa>), [universe](<{site}/finder?tag=universe>)
+
+## About this listing
+
 - **Last updated:** September 30, 2026
 
 ## Reviews (1)
@@ -380,6 +397,31 @@ Project page: [{site}/projects/artifact-inspector](<{site}/projects/artifact-ins
                     ),
                 )
         );
+    }
+
+    #[test]
+    fn how_and_when_people_take_part_are_facts() {
+        use crate::project::where_and_how::{Months, Outside, TakingPart, Ways, When};
+
+        let mut project = inspector();
+        project.taking_part = TakingPart {
+            ways: Ways {
+                at_home: true,
+                outdoors: true,
+                outside: Some(Outside::Yes),
+                ..Ways::default()
+            },
+            when: Some(When::Season),
+            months: Months::of([11, 12, 1, 2]),
+            timing_note: "Best at dusk".into(),
+            ..TakingPart::default()
+        };
+        let md = page(&project, &[], at("2026-11-24T12:00:00Z"));
+        check!(md.contains("**How:** At home or outdoors on your own\n- **Setting:** Outdoors\n"));
+        check!(md.contains("**When:** In season, November to February"));
+        check!(md.contains("**Timing:** Best at dusk"));
+
+        check!(!page(&inspector(), &[], at("2026-11-24T12:00:00Z")).contains("**How:**"));
     }
 
     #[test]

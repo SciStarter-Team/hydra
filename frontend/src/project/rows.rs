@@ -1,7 +1,7 @@
-//! The rows of details under a project's description: one list, which its
-//! page and its Markdown both write, in the order the project form asks for
-//! them and in the form's words, so that what a project gave reads the same
-//! wherever it's shown, as orrery's `project::rows` lists them.
+//! The rows of details under a project's description, gathered under
+//! headings ([`Section`]), which its page and its Markdown both write, in
+//! the project form's words, so that what a project gave reads the same
+//! wherever it's shown, as orrery's `project::rows` gathers them.
 
 use super::detail::ProjectDetail;
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
         long_date,
     },
     rewrite::Described,
-    search::projects::filter_path,
+    search::link::FinderLink,
 };
 
 /// A row: what it is, and the project's answer.
@@ -69,188 +69,263 @@ pub fn dollars(amount: f64) -> String {
     }
 }
 
+/// The headings a project's rows are gathered under, in the page's order:
+/// what taking part takes, where to learn more, what else on SciStarter
+/// goes with it, what becomes of its data, how to find more like it, and,
+/// last and in small print, the record of the listing itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Needs,
+    LearnMore,
+    Related,
+    Data,
+    Discover,
+    Record,
+}
+
+impl Section {
+    pub const ALL: [Section; 6] = [
+        Section::Needs,
+        Section::LearnMore,
+        Section::Related,
+        Section::Data,
+        Section::Discover,
+        Section::Record,
+    ];
+
+    pub fn heading(self) -> &'static str {
+        match self {
+            Section::Needs => "What you'll need",
+            Section::LearnMore => "Learn more",
+            Section::Related => "Related on SciStarter",
+            Section::Data => "Data and results",
+            Section::Discover => "Find more like this",
+            Section::Record => "About this listing",
+        }
+    }
+
+    /// The id of its heading on the page.
+    pub fn id(self) -> &'static str {
+        match self {
+            Section::Needs => "project-needs",
+            Section::LearnMore => "project-learn-more",
+            Section::Related => "project-related-links",
+            Section::Data => "project-data",
+            Section::Discover => "project-discover",
+            Section::Record => "project-record",
+        }
+    }
+}
+
+/// A section's rows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub section: Section,
+    pub rows: Vec<Row>,
+}
+
 impl ProjectDetail {
-    /// The rows a visitor is shown at `now`, who is `staff` or not.
-    pub fn rows(&self, staff: bool, now: jiff::Timestamp) -> Vec<Row> {
+    /// The rows a visitor is shown at `now`, who is `staff` or not, under
+    /// their headings: those with rows, in order.
+    pub fn groups(&self, staff: bool, now: jiff::Timestamp) -> Vec<Group> {
+        Section::ALL
+            .into_iter()
+            .map(|section| Group {
+                section,
+                rows: self.rows_of(section, staff, now),
+            })
+            .filter(|group| !group.rows.is_empty())
+            .collect()
+    }
+
+    /// The rows under `section`.
+    fn rows_of(&self, section: Section, staff: bool, now: jiff::Timestamp) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
         let mut row = |label: &'static str, value: Shown| rows.push(Row { label, value });
 
-        // When and where; who can take part is told with where, over the
-        // description.
-        if !self.ways.is_empty() {
-            row(
-                "How people take part",
-                Shown::Chips(
-                    self.ways
-                        .iter()
-                        .map(|way| Link {
-                            text: way.name.to_owned(),
-                            to: way.filter.map(|filter| To::Site(filter_path(filter))),
-                        })
-                        .collect(),
-                ),
-            );
-        }
-
-        // Its links.
-        if let Some(url) = &self.url {
-            row(
-                webpage_label(Described::Project),
-                Shown::Links(vec![Link {
-                    text: self.name.clone(),
-                    to: Some(To::Visit(url.clone())),
-                }]),
-            );
-        }
-        if !self.social.is_empty() {
-            row(
-                "Social media",
-                Shown::Links(
-                    self.social
-                        .iter()
-                        .map(|social| Link::elsewhere(social.network, &social.url))
-                        .collect(),
-                ),
-            );
-        }
-        if let (Some((_, url)), Some(text)) = (&self.video, self.video_text()) {
-            row(
-                "How-to video",
-                Shown::Links(vec![Link::elsewhere(&text, url)]),
-            );
-        }
-
-        // Taking part.
-        if !self.frequency.is_empty() {
-            row(
-                "How often to take part",
-                Shown::Text(self.frequency.clone()),
-            );
-        }
-        if let Some(time) = self.average_time {
-            row("How long each time", Shown::Text(time.to_owned()));
-        }
-        if let Some(difficulty) = self.difficulty {
-            row("Difficulty", Shown::Text(difficulty.to_owned()));
-        }
-        if let Some(url) = &self.training_materials {
-            row("Training materials", Shown::Address(url.clone()));
-        }
-        if let Some(url) = &self.classroom_materials {
-            row("Educator's guides", Shown::Address(url.clone()));
-        }
-        if !self.resources.is_empty() {
-            row(
-                "Additional resources",
-                Shown::List(
-                    self.resources
-                        .iter()
-                        .map(|file| Link {
-                            text: file.name.clone(),
-                            to: Some(To::Download(file.url.clone())),
-                        })
-                        .collect(),
-                ),
-            );
-        }
-
-        // What participants need.
-        if let Some(expense) = self.total_expense {
-            row(
-                "Total cost to the participant",
-                Shown::Text(dollars(expense)),
-            );
-        }
-        let materials = crate::rich_text::markdown(&self.materials);
-        if !materials.is_empty() {
-            row(
-                "Materials and instruments",
-                Shown::Prose {
-                    html: self.materials_html.clone(),
-                    markdown: materials,
-                },
-            );
-        }
-        if let Some(url) = &self.android_app {
-            row("Android app", Shown::Address(url.clone()));
-        }
-        if let Some(url) = &self.ios_app {
-            row("iOS app", Shown::Address(url.clone()));
-        }
-        if !self.special_skills.is_empty() {
-            row("Special skills", Shown::Text(self.special_skills.clone()));
-        }
-
-        // What else on SciStarter belongs with it, above how people find
-        // more like it.
-        for (label, links) in self.related(now).rows() {
-            row(label, Shown::List(links.to_vec()));
-        }
-
-        // Helping people discover it.
-        if !self.topics.is_empty() {
-            row("Topics", Shown::Chips(Link::in_finder(&self.topics)));
-        }
-        if !self.activities.is_empty() {
-            row(
-                "Related activities",
-                Shown::Chips(Link::in_finder(&self.activities)),
-            );
-        }
-        if !self.tags.is_empty() {
-            row("Tags", Shown::Chips(Link::tags(&self.tags)));
-        }
-
-        // What's been said of it, and what came of it.
-        if !self.references.is_empty() {
-            row(
-                "Media mentions and publications",
-                Shown::List(
-                    self.references
-                        .iter()
-                        .map(|reference| Link {
-                            text: reference.label.clone(),
-                            to: reference.url.clone().map(To::Elsewhere),
-                        })
-                        .collect(),
-                ),
-            );
-        }
-        if let Some((label, link)) = &self.outcomes {
-            row("Outcomes", Shown::Links(vec![Link::elsewhere(label, link)]));
-        }
-
-        // The record.
-        let by = |editor: &str| {
-            if editor.is_empty() {
-                String::new()
-            } else {
-                format!(" by {editor}")
+        match section {
+            Section::Needs => {
+                if let Some(expense) = self.total_expense {
+                    row(
+                        "Total cost to the participant",
+                        Shown::Text(dollars(expense)),
+                    );
+                }
+                if let Some(time) = self.average_time {
+                    row("How long each time", Shown::Text(time.to_owned()));
+                }
+                if let Some(difficulty) = self.difficulty {
+                    row("Difficulty", Shown::Text(difficulty.to_owned()));
+                }
+                let materials = crate::rich_text::markdown(&self.materials);
+                if !materials.is_empty() {
+                    row(
+                        "Materials and instruments",
+                        Shown::Prose {
+                            html: self.materials_html.clone(),
+                            markdown: materials,
+                        },
+                    );
+                }
+                if !self.special_skills.is_empty() {
+                    row("Special skills", Shown::Text(self.special_skills.clone()));
+                }
+                if let Some(url) = &self.android_app {
+                    row("Android app", Shown::Address(url.clone()));
+                }
+                if let Some(url) = &self.ios_app {
+                    row("iOS app", Shown::Address(url.clone()));
+                }
             }
-        };
-        if staff {
-            let record = self.record.clone().unwrap_or_default();
-            if let Some(updated) = self.updated {
-                row(
-                    "Last updated (project)",
-                    Shown::LastChanged(format!(
-                        "{}{}",
-                        long_date(updated),
-                        by(&record.last_editor)
-                    )),
-                );
+
+            Section::LearnMore => {
+                if let Some(url) = &self.url {
+                    row(
+                        webpage_label(Described::Project),
+                        Shown::Links(vec![Link {
+                            text: self.name.clone(),
+                            to: Some(To::Visit(url.clone())),
+                        }]),
+                    );
+                }
+                if !self.social.is_empty() {
+                    row(
+                        "Social media",
+                        Shown::Links(
+                            self.social
+                                .iter()
+                                .map(|social| Link::elsewhere(social.network, &social.url))
+                                .collect(),
+                        ),
+                    );
+                }
+                if let (Some((_, url)), Some(text)) = (&self.video, self.video_text()) {
+                    row(
+                        "How-to video",
+                        Shown::Links(vec![Link::elsewhere(&text, url)]),
+                    );
+                }
+                if let Some(url) = &self.training_materials {
+                    row("Training materials", Shown::Address(url.clone()));
+                }
+                if let Some(url) = &self.classroom_materials {
+                    row("Educator's guides", Shown::Address(url.clone()));
+                }
+                if !self.resources.is_empty() {
+                    row(
+                        "Additional resources",
+                        Shown::List(
+                            self.resources
+                                .iter()
+                                .map(|file| Link {
+                                    text: file.name.clone(),
+                                    to: Some(To::Download(file.url.clone())),
+                                })
+                                .collect(),
+                        ),
+                    );
+                }
             }
-            if let Some(edit) = &record.internal_edit {
-                row(
-                    "Last updated (internal)",
-                    Shown::Text(format!("{}{}", long_date(edit.when), by(&edit.editor))),
-                );
+
+            Section::Related => {
+                for (label, links) in self.related(now).rows() {
+                    row(label, Shown::List(links.to_vec()));
+                }
             }
-        } else if let Some(updated) = self.updated {
-            row("Last updated", Shown::Text(long_date(updated)));
-        }
-        if let Some(provider) = &self.provided_by {
-            row("Provided to SciStarter by", Shown::Text(provider.clone()));
+
+            Section::Data => {
+                for (label, stored, html) in [
+                    (
+                        "What happens with the data",
+                        &self.data_results,
+                        &self.data_results_html,
+                    ),
+                    ("Data license", &self.data_license, &self.data_license_html),
+                ] {
+                    let markdown = crate::rich_text::markdown(stored);
+                    if !markdown.is_empty() {
+                        row(
+                            label,
+                            Shown::Prose {
+                                html: html.clone(),
+                                markdown,
+                            },
+                        );
+                    }
+                }
+                if let Some(url) = &self.data_url {
+                    row("Where the data is", Shown::Address(url.clone()));
+                }
+                if let Some((label, link)) = &self.outcomes {
+                    row("Outcomes", Shown::Links(vec![Link::elsewhere(label, link)]));
+                }
+                if !self.references.is_empty() {
+                    row(
+                        "Media mentions and publications",
+                        Shown::List(
+                            self.references
+                                .iter()
+                                .map(|reference| Link {
+                                    text: reference.label.clone(),
+                                    to: reference.url.clone().map(To::Elsewhere),
+                                })
+                                .collect(),
+                        ),
+                    );
+                }
+            }
+
+            Section::Discover => {
+                if !self.topics.is_empty() {
+                    row("Topics", Shown::Chips(Link::in_finder(&self.topics)));
+                }
+                if !self.activities.is_empty() {
+                    row(
+                        "Related activities",
+                        Shown::Chips(Link::in_finder(&self.activities)),
+                    );
+                }
+                if !self.tags.is_empty() {
+                    row(
+                        "Tags",
+                        Shown::Chips(Link::tags(&self.tags, FinderLink::tag_to_projects)),
+                    );
+                }
+            }
+
+            Section::Record => {
+                let by = |editor: &str| {
+                    if editor.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" by {editor}")
+                    }
+                };
+                if staff {
+                    let record = self.record.clone().unwrap_or_default();
+                    if let Some(updated) = self.updated {
+                        row(
+                            "Last updated (project)",
+                            Shown::LastChanged(format!(
+                                "{}{}",
+                                long_date(updated),
+                                by(&record.last_editor)
+                            )),
+                        );
+                    }
+                    if let Some(edit) = &record.internal_edit {
+                        row(
+                            "Last updated (internal)",
+                            Shown::Text(format!("{}{}", long_date(edit.when), by(&edit.editor))),
+                        );
+                    }
+                } else if let Some(updated) = self.updated {
+                    row("Last updated", Shown::Text(long_date(updated)));
+                }
+                if let Some(provider) = &self.provided_by {
+                    row("Provided to SciStarter by", Shown::Text(provider.clone()));
+                }
+            }
         }
         rows
     }
@@ -263,12 +338,26 @@ mod tests {
     use super::*;
     use crate::{
         participant_file::ParticipantFile,
-        project::detail::{Linked, Reference, Way, tests::inspector},
-        search::query::Filter,
+        project::detail::{Linked, Reference, tests::inspector},
     };
 
     fn labels(rows: &[Row]) -> Vec<&'static str> {
         rows.iter().map(|row| row.label).collect()
+    }
+
+    fn headed(groups: &[Group]) -> Vec<(&'static str, Vec<&'static str>)> {
+        groups
+            .iter()
+            .map(|group| (group.section.heading(), labels(&group.rows)))
+            .collect()
+    }
+
+    fn every_row(groups: Vec<Group>) -> Vec<Row> {
+        groups.into_iter().flat_map(|group| group.rows).collect()
+    }
+
+    fn now() -> jiff::Timestamp {
+        "2026-11-24T12:00:00Z".parse().unwrap()
     }
 
     #[test]
@@ -283,20 +372,9 @@ mod tests {
     }
 
     #[test]
-    fn rows_come_in_the_forms_order_and_words() {
+    fn rows_are_gathered_under_headings_in_the_forms_words() {
         let mut project = inspector();
-        project.frequency = "Every few days".into();
         project.difficulty = Some("Medium");
-        project.ways = vec![
-            Way {
-                name: "Virtual",
-                filter: Some(Filter::Online),
-            },
-            Way {
-                name: "Outdoors",
-                filter: Some(Filter::Outdoors),
-            },
-        ];
         project.total_expense = Some(12.5);
         project.connected = vec![Linked {
             name: "Stream Sense".into(),
@@ -311,45 +389,39 @@ mod tests {
             url: None,
         }];
 
-        let rows = project.rows(false, "2026-11-24T12:00:00Z".parse().unwrap());
+        let groups = project.groups(false, now());
         check!(
-            labels(&rows)
+            headed(&groups)
                 == vec![
-                    "How people take part",
-                    "Project webpage",
-                    "How-to video",
-                    "How often to take part",
-                    "How long each time",
-                    "Difficulty",
-                    "Additional resources",
-                    "Total cost to the participant",
-                    "Materials and instruments",
-                    "Related citizen science project",
-                    "Topics",
-                    "Tags",
-                    "Media mentions and publications",
-                    "Last updated",
+                    (
+                        "What you'll need",
+                        vec![
+                            "Total cost to the participant",
+                            "How long each time",
+                            "Difficulty",
+                            "Materials and instruments",
+                        ]
+                    ),
+                    (
+                        "Learn more",
+                        vec!["Project webpage", "How-to video", "Additional resources"]
+                    ),
+                    (
+                        "Related on SciStarter",
+                        vec!["Related citizen science project"]
+                    ),
+                    ("Data and results", vec!["Media mentions and publications"]),
+                    ("Find more like this", vec!["Topics", "Tags"]),
+                    ("About this listing", vec!["Last updated"]),
                 ]
         );
 
+        let rows = every_row(groups);
         let value = |label: &str| {
             rows.iter()
                 .find(|row| row.label == label)
                 .map(|row| row.value.clone())
         };
-        check!(
-            value("How people take part")
-                == Some(Shown::Chips(vec![
-                    Link {
-                        text: "Virtual".into(),
-                        to: Some(To::Site("/finder?filters=1".into())),
-                    },
-                    Link {
-                        text: "Outdoors".into(),
-                        to: Some(To::Site("/finder?filters=12".into())),
-                    },
-                ]))
-        );
         check!(value("Total cost to the participant") == Some(Shown::Text("$12.50".into())));
         check!(value("Last updated") == Some(Shown::Text("September 30, 2026".into())));
         check!(
@@ -369,6 +441,56 @@ mod tests {
     }
 
     #[test]
+    fn what_becomes_of_the_data_comes_before_what_came_of_the_project() {
+        let mut project = inspector();
+        project.data_results = "We publish the counts each year.".into();
+        project.data_results_html = "<p>We publish the counts each year.</p>".into();
+        project.data_license = "CC BY 4.0".into();
+        project.data_license_html = "<p>CC BY 4.0</p>".into();
+        project.data_url = Some("https://osf.io/bees".into());
+        project.outcomes = Some(("Counts".into(), "https://osf.io/bees/counts".into()));
+
+        let groups = project.groups(false, now());
+        let data = groups
+            .iter()
+            .find(|group| group.section == Section::Data)
+            .unwrap();
+        check!(
+            labels(&data.rows)
+                == [
+                    "What happens with the data",
+                    "Data license",
+                    "Where the data is",
+                    "Outcomes",
+                ]
+        );
+        check!(
+            data.rows[1].value
+                == Shown::Prose {
+                    html: "<p>CC BY 4.0</p>".into(),
+                    markdown: "CC BY 4.0".into(),
+                }
+        );
+    }
+
+    #[test]
+    fn tags_find_more_like_them_in_the_project_finder() {
+        let mut project = inspector();
+        project.tags = vec!["bees & wasps".into()];
+
+        let rows = every_row(project.groups(false, now()));
+        check!(
+            rows.iter()
+                .find(|row| row.label == "Tags")
+                .map(|row| &row.value)
+                == Some(&Shown::Chips(vec![Link::site(
+                    "bees & wasps",
+                    "/finder?tag=bees%20%26%20wasps"
+                )]))
+        );
+    }
+
+    #[test]
     fn staff_are_told_who_made_the_last_edits() {
         use crate::project::detail::{Edit, StaffRecord};
 
@@ -381,34 +503,26 @@ mod tests {
             }),
         });
 
-        let rows = project.rows(true, "2026-11-24T12:00:00Z".parse().unwrap());
-        let records: Vec<&Row> = rows
-            .iter()
-            .filter(|row| row.label.starts_with("Last updated"))
-            .collect();
+        let groups = project.groups(true, now());
+        let record = groups.last().unwrap();
+        check!(record.section == Section::Record);
         check!(
-            records
+            record.rows
                 == vec![
-                    &Row {
+                    Row {
                         label: "Last updated (project)",
                         value: Shown::LastChanged(
                             "September 30, 2026 by roland@example.org".into()
                         ),
                     },
-                    &Row {
+                    Row {
                         label: "Last updated (internal)",
                         value: Shown::Text("October 2, 2026".into()),
                     },
                 ]
         );
 
-        let rows = project.rows(false, "2026-11-24T12:00:00Z".parse().unwrap());
-        check!(
-            rows.iter()
-                .filter(|row| row.label.starts_with("Last updated"))
-                .map(|row| row.label)
-                .collect::<Vec<_>>()
-                == vec!["Last updated"]
-        );
+        let groups = project.groups(false, now());
+        check!(labels(&groups.last().unwrap().rows) == vec!["Last updated"]);
     }
 }

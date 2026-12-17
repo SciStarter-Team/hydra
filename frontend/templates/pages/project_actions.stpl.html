@@ -3,9 +3,10 @@
     what's been said of what the visitor did there. Saying they've joined
     swaps it for itself; connecting a platform account replaces it out of
     band. Every link to the project's website is marked `data-visit`, which
-    counts the visit (pagelife.js). %>
+    counts the visit (pagelife.js). Messaging is offered to everyone: a
+    visitor signed out is asked to sign in first (`sign_in`). %>
 <%
-  use crate::component::detail_page::{SaveButtonInclude, project::ActionLink};
+  use crate::component::detail_page::{SaveButtonInclude, project::ActionLink, sign_in::{MembersOnly, log_in, opens, then}};
 
   let actions = self.actions;
   let target_id = self.project.project_id.to_string();
@@ -24,21 +25,23 @@
     <% } %>
   </ul>
   <% } %>
-  <% if actions.save || actions.message || actions.share { %>
   <div class="detail__actions">
     <% if actions.save { %>
     <%+ SaveButtonInclude { state: self.save, target_id: &target_id, page: &self.project.path() } %>
     <% } %>
-    <% if actions.message { %>
-    <button type="button" class="detail__link-action" data-open-dialog="project-message" aria-haspopup="dialog">
+    <% if actions.signed_in { %>
+    <button type="button" class="detail__link-action" data-open-dialog="project-message" aria-haspopup="dialog"<%- then(MembersOnly::Message) %>>
       <%+ crate::component::line_icon::LineIcon::Mail.with_class("detail__icon") %>Message
     </button>
+    <% } else { %>
+    <a class="detail__link-action" href="<%= log_in(&self.project.path()) %>"<%- opens(MembersOnly::Message) %>>
+      <%+ crate::component::line_icon::LineIcon::Mail.with_class("detail__icon") %>Message
+    </a>
     <% } %>
     <% if actions.share { %>
     <%+ self.share() %>
     <% } %>
   </div>
-  <% } %>
   <% if actions.joined { %>
   <p class="project__joined">You have joined this project!</p>
   <% } %>

@@ -28,7 +28,12 @@ use crate::{
         image_field::ImageUrlInput,
         location_picker::RegionEditor,
     },
-    project::{ProjectStatus, all::ProjectAll, field::ProjectFieldType},
+    project::{
+        ProjectStatus,
+        all::ProjectAll,
+        field::ProjectFieldType,
+        where_and_how::{Months, Outside, Way, When},
+    },
     rewrite::{Described, RewriteOffer},
     schema::fields::{DONE_ANYWHERE, DONE_AT_AN_ADDRESS, PROJECT, PROMOTE_ANYTIME},
 };
@@ -56,6 +61,12 @@ fn lists() -> ChoiceLists {
             ChoiceValue::sample(choice_list(List::Topics), "birds", "Birds", Some(1)),
             ChoiceValue::sample(choice_list(List::Topics), "water", "Water", Some(2)),
             ChoiceValue::sample(choice_list(List::Activities), "hiking", "Hiking", Some(4)),
+            ChoiceValue::sample(
+                choice_list(List::Activities),
+                "at-home",
+                "At home",
+                Some(37),
+            ),
         ]
         .into_iter()
         .chain(audience_values())
@@ -85,7 +96,9 @@ fn filled() -> FormValues {
     ] {
         values.texts.insert(text, value.to_string());
     }
-    values.flags = BTreeSet::from([Flag::Outdoors, Flag::OnDemand]);
+    values.flags = BTreeSet::from([Flag::OnDemand]);
+    values.ways = BTreeSet::from([Way::Outdoors]);
+    values.when = Some(When::Anytime);
     values.lists = BTreeMap::from([
         (List::Topics, vec!["birds".to_string()]),
         (List::Activities, vec!["hiking".to_string()]),
@@ -102,7 +115,6 @@ fn filled() -> FormValues {
     values.location_type = Some(DONE_ANYWHERE);
     values.contact_is_manager = Some(true);
     values.promotion_time = Some(PROMOTE_ANYTIME);
-    values.begin = "2026-03-01".to_string();
     values.end = "2026-10-31".to_string();
     values.total_expense = "12.5".to_string();
     values.month_completed = String::new();
@@ -170,6 +182,7 @@ async fn a_new_project_reads_back_as_it_was_given() {
         false,
     )
     .await
+    .unwrap()
     .unwrap();
     check!(built.project.page_creator_id == user);
     check!(built.project.status == ProjectStatus::Active);
@@ -225,6 +238,7 @@ async fn an_edit_saves_and_claims_only_what_it_changed() {
         false,
     )
     .await
+    .unwrap()
     .unwrap();
     let original = Original::Saved(Box::new(saved(built.project)));
     let mut values = original.saved().unwrap().values.clone();
@@ -241,6 +255,7 @@ async fn an_edit_saves_and_claims_only_what_it_changed() {
         false,
     )
     .await
+    .unwrap()
     .unwrap();
 
     check!(edit.changed == BTreeSet::from(["goal".to_string()]));
@@ -263,6 +278,7 @@ async fn an_unchanged_edit_changes_nothing() {
         false,
     )
     .await
+    .unwrap()
     .unwrap();
     let original = Original::Saved(Box::new(saved(built.project)));
     let values = original.saved().unwrap().values.clone();
@@ -275,6 +291,7 @@ async fn an_unchanged_edit_changes_nothing() {
         false,
     )
     .await
+    .unwrap()
     .unwrap();
 
     check!(edit.changed.is_empty());
@@ -322,7 +339,9 @@ fn the_form_sends_no_name_twice() {
 
 #[test]
 fn a_submission_is_read_whole() {
-    let body = "name=Fern+Watch&goal=Count&task=Look&outdoors=yes&topics%5B%5D=birds\
+    let body = "name=Fern+Watch&goal=Count&task=Look&take_part_outdoors=yes&take_part_at_a_place=yes\
+        &take_part_outside=some&take_part_when=season&take_part_months%5B%5D=4\
+        &take_part_months%5B%5D=5&topics%5B%5D=birds\
         &topics%5B%5D=water&contact_is_manager=no&difficulty=2&status=0\
         &location_type=AT&promotion_time=ANYTIME\
         &references%5B4%5D%5Btype%5D=2&references%5B4%5D%5Blabel%5D=Paper\
@@ -336,8 +355,11 @@ fn a_submission_is_read_whole() {
 
     check!(values.name == "Fern Watch");
     check!(values.text(Text::Goal) == "Count");
-    check!(values.flag(Flag::Outdoors));
-    check!(!values.flag(Flag::Indoors));
+    check!(values.ways == BTreeSet::from([Way::Outdoors, Way::AtAPlace]));
+    check!(values.outside == Some(Outside::SomeOfTheTime));
+    check!(values.when == Some(When::Season));
+    check!(values.months == Months::of([4, 5]));
+    check!(!values.in_countries);
     check!(values.list(List::Topics) == ["birds", "water"]);
     check!(values.contact_is_manager == Some(false));
     check!(values.difficulty == Some(Fixed::Code(2)));
@@ -363,11 +385,19 @@ fn a_submission_is_read_whole() {
 #[test]
 fn a_new_project_is_asked_what_orrery_asks() {
     let values = FormValues::blank(String::new());
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
+    let errors = check_form(
+        &values,
+        &Original::New,
+        &Managers::Unchanged,
+        &audience(),
+        &[],
+    );
     let told = messages(&errors);
     for message in [
         "Enter a name for your project.",
+        "Choose at least one way people take part.",
         "Choose where the project can be done.",
+        "Choose when people can take part.",
         "Add a cover image for your project.",
         "Add a description of your project.",
         "Explain how to get started.",
@@ -380,8 +410,13 @@ fn a_new_project_is_asked_what_orrery_asks() {
     }
     // Told in the order the form asks them.
     let at = |message: &str| told.iter().position(|told| told == message).unwrap();
-    check!(at("Enter a name for your project.") < at("Choose where the project can be done."));
-    check!(at("Choose where the project can be done.") < at("Add a cover image for your project."));
+    check!(at("Enter a name for your project.") < at("Choose at least one way people take part."));
+    check!(
+        at("Choose at least one way people take part.")
+            < at("Choose where the project can be done.")
+    );
+    check!(at("Choose where the project can be done.") < at("Choose when people can take part."));
+    check!(at("Choose when people can take part.") < at("Add a cover image for your project."));
     check!(at("Add a cover image for your project.") < at("Add a description of your project."));
     check!(at("Add a description of your project.") < at("Explain how to get started."));
     check!(at("Explain how to get started.") < at("Choose at least one topic."));
@@ -392,7 +427,165 @@ fn a_new_project_is_asked_what_orrery_asks() {
     check!(problem(&errors, "goal").is_some());
     check!(problem(&errors, "task").is_some());
 
-    check!(check_form(&filled(), &Original::New, &Managers::Unchanged, &audience()).is_empty());
+    check!(
+        check_form(
+            &filled(),
+            &Original::New,
+            &Managers::Unchanged,
+            &audience(),
+            &[]
+        )
+        .is_empty()
+    );
+}
+
+/// What only some answers ask is asked of those: whether people will be
+/// outside of a project done at home or at a place, the months of one in
+/// season, and the countries of one in certain countries, which must be
+/// countries.
+#[test]
+fn what_only_some_answers_ask_is_asked_of_those() {
+    let told = |values: &FormValues, unknown: &[String]| {
+        messages(&check_form(
+            values,
+            &Original::New,
+            &Managers::Unchanged,
+            &audience(),
+            unknown,
+        ))
+    };
+    let mut values = filled();
+    check!(told(&values, &[]).is_empty());
+
+    values.ways.insert(Way::AtHome);
+    check!(told(&values, &[]) == ["Choose whether people will be outside."]);
+    values.outside = Some(Outside::No);
+    check!(told(&values, &[]).is_empty());
+
+    values.when = Some(When::Season);
+    check!(told(&values, &[]) == ["Choose the months it's in season."]);
+    values.months = Months::of([6, 7]);
+    check!(told(&values, &[]).is_empty());
+
+    values.location_type = Some(crate::schema::fields::DONE_IN_A_RANGE);
+    values.in_countries = true;
+    check!(told(&values, &[]) == ["Choose at least one country."]);
+    values.countries = vec!["CA".to_string(), "XX".to_string()];
+    check!(
+        told(&values, &["XX".to_string()])
+            == ["XX isn't a country we know. Choose one from the list."]
+    );
+    check!(told(&values, &[]).is_empty());
+}
+
+/// The form sends what only some answers ask only with those answers, so
+/// that an answer left behind by another isn't saved.
+#[test]
+fn what_only_some_answers_ask_is_sent_only_with_them() {
+    let mut values = filled();
+    values.outside = Some(Outside::Yes);
+    values.months = Months::of([4]);
+    values.countries = vec!["CA".to_string()];
+    let sent = record(&values);
+    check!(sent["take_part_outdoors"] == serde_json::json!(true));
+    check!(sent["take_part_online"] == serde_json::json!(false));
+    check!(sent["take_part_outside"] == serde_json::Value::Null);
+    check!(sent["take_part_when"] == serde_json::json!("anytime"));
+    check!(sent["take_part_months"] == serde_json::json!([]));
+    check!(sent["countries"] == serde_json::json!([]));
+
+    values.ways.insert(Way::AtAPlace);
+    values.when = Some(When::Season);
+    values.in_countries = true;
+    let sent = record(&values);
+    check!(sent["take_part_outside"] == serde_json::json!("yes"));
+    check!(sent["take_part_months"] == serde_json::json!([4]));
+    check!(sent["countries"] == serde_json::json!(["CA"]));
+}
+
+/// "In certain countries" is submitted as its own answer, and saved as an
+/// area; a project saved in an area with countries is shown in them again.
+#[test]
+fn certain_countries_are_an_area_of_their_own() {
+    let values = FormValues::submitted(
+        "location_type=COUNTRIES&countries%5B%5D=ca&countries%5B%5D=MX&countries%5B%5D=CA",
+    )
+    .unwrap();
+    check!(values.in_countries);
+    check!(values.location_type == Some(crate::schema::fields::DONE_IN_A_RANGE));
+    check!(values.countries == ["CA", "MX"]);
+    check!(values.place_answer().as_deref() == Some("COUNTRIES"));
+
+    let project = ProjectAll {
+        project_id: Ulid::new(),
+        location_type: crate::project::location::IN_A_RANGE.to_string(),
+        countries: vec!["CA".to_string()],
+        ..ProjectAll::default()
+    };
+    check!(saved(project.clone()).values.in_countries);
+    let drawn = ProjectAll {
+        countries: Vec::new(),
+        ..project
+    };
+    check!(!saved(drawn).values.in_countries);
+}
+
+/// What the answers to how people take part say of the older fields is
+/// saved with them, the activity "At home" included; an edit that doesn't
+/// change the answers leaves the older fields as they were.
+#[tokio::test]
+async fn the_older_fields_follow_the_answers() {
+    let mut values = filled();
+    values.ways = BTreeSet::from([Way::Online, Way::AtHome]);
+    values.outside = Some(Outside::SomeOfTheTime);
+    let built = build(
+        &values,
+        &Original::New,
+        &Managers::Unchanged,
+        &lists(),
+        Ulid::new(),
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let project = &built.project;
+    check!(!project.entirely_online);
+    check!(project.indoors);
+    check!(project.outdoors);
+    check!(project.activities.contains("at-home"));
+    check!(project.take_part_at_home);
+    check!(project.take_part_outside == Some(Outside::SomeOfTheTime));
+
+    // Online alone is virtual, and indoors; no longer at home.
+    let original = Original::Saved(Box::new(saved(built.project)));
+    let mut values = original.saved().unwrap().values.clone();
+    check!(values.ways == BTreeSet::from([Way::Online, Way::AtHome]));
+    // "At home" is never offered, but kept.
+    check!(
+        values
+            .list(List::Activities)
+            .contains(&"at-home".to_string())
+    );
+    values.ways = BTreeSet::from([Way::Online]);
+    let edit = build(
+        &values,
+        &original,
+        &Managers::Unchanged,
+        &lists(),
+        Ulid::new(),
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    check!(edit.project.entirely_online);
+    check!(edit.project.indoors);
+    check!(!edit.project.outdoors);
+    check!(!edit.project.activities.contains("at-home"));
+    check!(edit.changed.contains("entirely_online"));
+    check!(edit.changed.contains("activities"));
+    check!(edit.changed.contains("take_part_at_home"));
 }
 
 #[test]
@@ -406,10 +599,10 @@ fn an_edit_is_checked_only_where_it_changes() {
     };
     let original = Original::Saved(Box::new(saved(project)));
     let mut values = original.saved().unwrap().values.clone();
-    check!(check_form(&values, &original, &Managers::Unchanged, &audience()).is_empty());
+    check!(check_form(&values, &original, &Managers::Unchanged, &audience(), &[]).is_empty());
 
     values.texts.insert(Text::Url, "ferns".to_string());
-    let errors = check_form(&values, &original, &Managers::Unchanged, &audience());
+    let errors = check_form(&values, &original, &Managers::Unchanged, &audience(), &[]);
     check!(messages(&errors) == ["Enter the whole link, starting with https:// or http://."]);
 }
 
@@ -418,9 +611,24 @@ fn a_name_is_held_to_the_limit_unless_kept_as_saved() {
     let longer = "é".repeat(NAME_LIMIT + 1);
     let mut values = filled();
     values.name = "é".repeat(NAME_LIMIT);
-    check!(check_form(&values, &Original::New, &Managers::Unchanged, &audience()).is_empty());
+    check!(
+        check_form(
+            &values,
+            &Original::New,
+            &Managers::Unchanged,
+            &audience(),
+            &[]
+        )
+        .is_empty()
+    );
     values.name = longer.clone();
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
+    let errors = check_form(
+        &values,
+        &Original::New,
+        &Managers::Unchanged,
+        &audience(),
+        &[],
+    );
     check!(messages(&errors) == ["Shorten the name to 80 characters or fewer."]);
 
     // A project saved with a longer name keeps it through an edit, but not
@@ -432,9 +640,9 @@ fn a_name_is_held_to_the_limit_unless_kept_as_saved() {
     };
     let original = Original::Saved(Box::new(saved(project)));
     let mut values = original.saved().unwrap().values.clone();
-    check!(check_form(&values, &original, &Managers::Unchanged, &audience()).is_empty());
+    check!(check_form(&values, &original, &Managers::Unchanged, &audience(), &[]).is_empty());
     values.name = format!("{longer}!");
-    let errors = check_form(&values, &original, &Managers::Unchanged, &audience());
+    let errors = check_form(&values, &original, &Managers::Unchanged, &audience(), &[]);
     check!(messages(&errors) == ["Shorten the name to 80 characters or fewer."]);
 }
 
@@ -445,12 +653,17 @@ fn links_addresses_dates_and_numbers_are_checked_as_such() {
         .texts
         .insert(Text::NotificationEmail, "ada@".to_string());
     values.texts.insert(Text::DataUrl, "data".to_string());
-    values.begin = "2026-10-31".to_string();
-    values.end = "2026-03-01".to_string();
+    values.end = "2026-13-01".to_string();
     values.month_completed = "13".to_string();
     values.year_completed = "26".to_string();
     values.total_expense = "a lot".to_string();
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
+    let errors = check_form(
+        &values,
+        &Original::New,
+        &Managers::Unchanged,
+        &audience(),
+        &[],
+    );
 
     check!(
         problem(&errors, "notification_email").as_deref()
@@ -460,8 +673,7 @@ fn links_addresses_dates_and_numbers_are_checked_as_such() {
         problem(&errors, "data_publication_url").as_deref()
             == Some("Enter the whole link, starting with https:// or http://.")
     );
-    check!(problem(&errors, "end").as_deref() == Some("The project can't end before it begins."));
-    check!(problem(&errors, "begin").as_deref() == Some("The project can't end before it begins."));
+    check!(problem(&errors, "end").as_deref() == Some("Enter the date as year, month and day."));
     check!(problem(&errors, "month_completed").as_deref() == Some("Choose a month."));
     check!(problem(&errors, "year_completed").as_deref() == Some("Choose a year."));
     check!(problem(&errors, "total_expense").as_deref() == Some("Enter an amount, such as 12.50."));
@@ -478,7 +690,13 @@ fn an_address_and_rows_are_checked_where_they_are_given() {
     });
     values.references[0].label = String::new();
     values.investigators[0].name = String::new();
-    let errors = check_form(&values, &Original::New, &Managers::Unchanged, &audience());
+    let errors = check_form(
+        &values,
+        &Original::New,
+        &Managers::Unchanged,
+        &audience(),
+        &[],
+    );
 
     check!(
         problem(&errors, "address").as_deref()
@@ -508,7 +726,7 @@ fn a_manager_without_an_account_is_refused_only_when_typed() {
     values.managers = "nobody@example.org".to_string();
     let refused =
         Managers::Refused("No SciStarter account has the address nobody@example.org.".to_string());
-    let errors = check_form(&values, &Original::New, &refused, &audience());
+    let errors = check_form(&values, &Original::New, &refused, &audience(), &[]);
     check!(
         problem(&errors, "managers").as_deref()
             == Some("No SciStarter account has the address nobody@example.org.")
@@ -548,6 +766,7 @@ fn shell(original: &Original, values: FormValues, errors: FormErrors) -> FormShe
     };
     FormShell {
         editing,
+        countries: super::countries::CountryPicker::of(&values.countries, &[], &errors),
         image: super::cover_image(&values, &errors),
         tags: super::tag_input(&values),
         same_name: crate::add::same_name::SameNameHolder::none(Described::Project),
@@ -619,7 +838,10 @@ fn a_retired_way_of_taking_part_is_kept_but_not_offered() {
     check!(html.contains(r#"<input type="hidden" name="on_demand" value="yes">"#));
     check!(!html.contains(r#"type="checkbox" name="on_demand""#));
     check!(!html.contains("name=\"in_person\""));
-    check!(html.contains(r#"type="checkbox" name="outdoors" value="yes" checked"#));
+    check!(html.contains(r#"type="checkbox" name="take_part_outdoors" value="yes" checked"#));
+    check!(!html.contains(r#"name="outdoors""#));
+    check!(!html.contains(r#"name="indoors""#));
+    check!(!html.contains(r#"name="entirely_online""#));
     check!(html.contains("How long each time"));
 }
 
@@ -660,7 +882,7 @@ fn each_section_heading_leads_with_its_icon() {
     // part, its links, then what it costs, as an event's admission.
     let at = |text: &str| html.find(text).unwrap();
     let order = [
-        "<span>When and where</span>",
+        "<span>Where, when and how</span>",
         "<span>Project details</span>",
         ">Who can participate?<span",
         "<span>Project links &amp; sign-up</span>",
@@ -678,7 +900,14 @@ fn each_section_heading_leads_with_its_icon() {
         check!(at(pair[0]) < at(pair[1]), "{} before {}", pair[0], pair[1]);
     }
     // Within them, as orrery's form asks.
-    check!(at(r#"name="begin""#) < at(r#"name="location_type""#));
+    check!(!html.contains(r#"name="begin""#));
+    check!(at(r#"name="take_part_online""#) < at(r#"name="take_part_outside""#));
+    check!(at(r#"name="take_part_outside""#) < at(r#"name="activities[]""#));
+    check!(at(r#"name="activities[]""#) < at(r#"name="location_type""#));
+    check!(at(r#"name="location_type""#) < at(r#"name="take_part_when""#));
+    check!(at(r#"name="take_part_when""#) < at(r#"name="participation_schedule""#));
+    check!(at(r#"name="participation_schedule""#) < at(r#"name="end""#));
+    check!(at(r#"name="end""#) < at(r#"name="status""#));
     check!(at("Project cover image") < at(r#"name="goal""#));
     check!(at(r#"name="url""#) < at(r#"name="signup_url""#));
     check!(at(r#"name="topics[]""#) < at(r#"name="tags""#));
@@ -831,7 +1060,11 @@ fn every_problem_is_told_under_its_field() {
         ImageUrlInput::NAME,
         "location_type",
         "regions",
-        "begin",
+        "take_part",
+        "take_part_outside",
+        "countries",
+        "take_part_when",
+        "take_part_months",
         "end",
         "month_completed",
         "year_completed",
@@ -877,7 +1110,13 @@ fn a_project_at_one_place_gives_its_address_or_city() {
     values.location_type = Some(DONE_AT_AN_ADDRESS);
     let told = |values: &FormValues| {
         problem(
-            &check_form(values, &Original::New, &Managers::Unchanged, &audience()),
+            &check_form(
+                values,
+                &Original::New,
+                &Managers::Unchanged,
+                &audience(),
+                &[],
+            ),
             "address",
         )
     };
@@ -920,6 +1159,7 @@ async fn a_project_is_pinned_where_its_place_was_picked() {
             false,
         )
         .await
+        .unwrap()
         .unwrap()
     };
     let mut values = filled();
@@ -1028,6 +1268,7 @@ async fn social_accounts_are_saved_as_handles_or_addresses_and_old_ones_kept() {
         false,
     )
     .await
+    .unwrap()
     .unwrap();
     check!(built.project.instagram_page == "https://www.instagram.com/scistarter/");
     check!(built.project.twitter_name == "SciStarter");
@@ -1041,11 +1282,11 @@ async fn social_accounts_are_saved_as_handles_or_addresses_and_old_ones_kept() {
     };
     let original = Original::Saved(Box::new(saved(project)));
     let mut values = original.saved().unwrap().values.clone();
-    check!(check_form(&values, &original, &Managers::Unchanged, &audience()).is_empty());
+    check!(check_form(&values, &original, &Managers::Unchanged, &audience(), &[]).is_empty());
     values
         .texts
         .insert(Text::TwitterName, "@also not a name".to_string());
-    let errors = check_form(&values, &original, &Managers::Unchanged, &audience());
+    let errors = check_form(&values, &original, &Managers::Unchanged, &audience(), &[]);
     check!(
         problem(&errors, "twitter_name").as_deref()
             == Some("Enter the name on X, such as @yourname, or the profile's address.")

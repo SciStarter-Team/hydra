@@ -2,8 +2,9 @@
 // (templates/pages/{event,project}_page_content.stpl.html): keeps its
 // calendar menu to one open at a time, shows the bar along the window's
 // foot (always, on a phone; on a tablet, while the panel's button is out of
-// sight), and says once the hours an event's dates all share. Its dialogs
-// are detail-dialogs.js's, and the map of its area coverage-map.js's.
+// sight), says once the hours an event's dates all share, and finishes
+// what a visitor set out to do before signing in. Its dialogs are
+// detail-dialogs.js's, and the map of its area coverage-map.js's.
 (function () {
   // The bar along the window's foot (`data-action-bar`) offers the panel's
   // button where the page is one column, as on a phone or a tablet. On a
@@ -119,6 +120,50 @@
   } else {
     ready();
   }
+
+  // What a visitor set out to do, from the sign-in dialog
+  // (pages/detail_sign_in.stpl.html), is remembered as they leave it, for
+  // half an hour, with the page it was on (`ss_then`, "<path>|<code>"). Only
+  // this script remembers anything, so another site can't plant an action.
+  var THEN = 'ss_then';
+  function cookie_tail() {
+    return '; Path=/; SameSite=Lax' + (window.location.protocol === 'https:' ? '; Secure' : '');
+  }
+  document.addEventListener('click', function (event) {
+    var go = event.target.closest('#detail-page #detail-sign-in [data-sign-in-go]');
+    if (!go) return;
+    var wanted = go.closest('dialog').dataset.wanted;
+    if (!wanted) return;
+    document.cookie = THEN + '=' + encodeURIComponent(window.location.pathname + '|' + wanted) +
+      '; Max-Age=1800' + cookie_tail();
+  });
+
+  // Back on the page, signed in, the page finishes it: it uses the member's
+  // control for it (`data-then`), a box to write in taken to and the rest
+  // pressed. What's remembered is forgotten either way, and only the page it
+  // was on acts on it; a page without the control, as one still signed out
+  // has, or one already saved, does nothing.
+  window.addEventListener('load', function () {
+    var remembered = null;
+    document.cookie.split(';').forEach(function (pair) {
+      var at = pair.indexOf('=');
+      if (at > 0 && pair.slice(0, at).trim() === THEN) {
+        remembered = decodeURIComponent(pair.slice(at + 1));
+      }
+    });
+    if (remembered === null) return;
+    document.cookie = THEN + '=; Max-Age=0' + cookie_tail();
+    var split = remembered.lastIndexOf('|');
+    if (split < 0 || remembered.slice(0, split) !== window.location.pathname) return;
+    var control = document.querySelector('#detail-page [data-then="' + CSS.escape(remembered.slice(split + 1)) + '"]');
+    if (!control) return;
+    control.scrollIntoView({ block: 'center' });
+    if (control.matches('textarea, input')) {
+      control.focus();
+    } else {
+      control.click();
+    }
+  });
 
   // One calendar menu open at a time, and a click elsewhere closes it.
   document.addEventListener('click', function (event) {

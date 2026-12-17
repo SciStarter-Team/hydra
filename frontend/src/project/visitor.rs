@@ -271,7 +271,11 @@ pub struct Actions {
     /// of, since nobody else can see it yet.
     pub save: bool,
     pub share: bool,
-    pub message: bool,
+
+    /// Whether the visitor is signed in, as messaging the team needs; one
+    /// who isn't is asked to sign in first
+    /// ([`crate::component::detail_page::sign_in`]).
+    pub signed_in: bool,
 
     /// What the visitor is offered to say they've done, if anything.
     pub took_part: Option<TookPart>,
@@ -298,7 +302,7 @@ impl Actions {
             others: Vec::new(),
             save: published && !joined,
             share: published,
-            message: signed_in,
+            signed_in,
             took_part: None,
             joined,
         };
@@ -393,12 +397,12 @@ mod tests {
         check!(signed_out.primary == Some(Action::VisitPrompt { href: website() }));
         check!(signed_out.leaving() == Some(website().as_str()));
         check!(signed_out.save);
-        check!(!signed_out.message);
+        check!(!signed_out.signed_in);
         check!(signed_out.took_part.is_none());
 
         let not_joined = Actions::of(&project, &visitor(Standing::NotJoined));
         check!(not_joined.primary == Some(Action::Visit { href: website() }));
-        check!(not_joined.message);
+        check!(not_joined.signed_in);
         check!(not_joined.took_part == Some(TookPart::Joined));
         check!(not_joined.leaving() == None);
 
@@ -410,7 +414,7 @@ mod tests {
     }
 
     /// A project not yet published can't be saved or shared, since nobody
-    /// else can see it yet; it can still be messaged.
+    /// else can see it yet.
     #[test]
     fn a_project_not_yet_published_is_neither_saved_nor_shared() {
         let mut project = inspector();
@@ -419,7 +423,6 @@ mod tests {
         let actions = Actions::of(&project, &visitor(Standing::NotJoined));
         check!(!actions.save);
         check!(!actions.share);
-        check!(actions.message);
     }
 
     #[test]
@@ -431,12 +434,6 @@ mod tests {
         check!(actions.took_part == Some(TookPart::Participated));
         check!(TookPart::Participated.label() == "I participated in this project.");
         check!(TookPart::Participated.thanks() == "Congratulations!");
-    }
-
-    #[test]
-    fn anyone_signed_in_may_message_the_project_and_no_one_signed_out() {
-        check!(Actions::of(&inspector(), &visitor(Standing::NotJoined)).message);
-        check!(!Actions::of(&inspector(), &visitor(Standing::SignedOut)).message);
     }
 
     #[test]

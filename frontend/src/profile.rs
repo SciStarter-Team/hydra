@@ -17,6 +17,7 @@ use serde::Deserialize;
 use ulid::Ulid;
 
 use crate::component::{Component, Head, StandardLayout};
+use crate::indexing::Directive;
 use crate::middleware::authorization::Authenticated;
 use crate::profile_card::ProfileCard;
 
@@ -112,7 +113,9 @@ pub async fn public_profile_page(
     let profile: PublicProfile =
         common::service::request("user.profile.public_get", target_id.to_string()).await?;
 
-    render_public_profile(viewer_info, profile).await
+    // A page about one person, and nothing for search engines to show
+    // (Daniel, 2026-12-17).
+    Ok(Directive::NoIndex.declared_on(render_public_profile(viewer_info, profile).await?))
 }
 
 #[derive(Debug, Deserialize)]

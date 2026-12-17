@@ -27,7 +27,6 @@
 //! the exchange and partner-embedded copies of project pages.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
 use anyhow::Error;
 use common::message::user::{
@@ -49,25 +48,13 @@ use url::Url;
 
 use crate::communities::list_communities;
 use crate::entity::EntityKind;
+use crate::indexing::canonical_url;
 use crate::page_change::last_changes;
 use crate::project::{ProjectStatus, push_listing_rule};
 use crate::training::{self, dataethics::DataEthicsLanguage};
 
-const DOMAIN: &str = env!("DOMAIN");
-
 /// The most URLs the sitemap protocol allows in one sitemap.
 const MAX_URLS: usize = 50_000;
-
-static SITE: LazyLock<Url> =
-    LazyLock::new(|| Url::parse(&format!("https://{DOMAIN}/")).expect("DOMAIN is not a host name"));
-
-/// The absolute URL of `path` on this site, percent-encoded as the protocol
-/// requires.
-fn absolute(path: &str) -> Url {
-    let mut url = SITE.clone();
-    url.set_path(path);
-    url
-}
 
 /// Each path a section lists, in order, with the target whose changes are
 /// changes to the page there, if the log follows one.
@@ -113,7 +100,7 @@ impl Section {
     /// The URL of the sitemap holding part `part` of this section, counting
     /// from 1.
     fn sitemap_url(self, part: usize) -> Url {
-        let mut url = absolute(&format!("/sitemap/{}", self.file_name()));
+        let mut url = canonical_url(&format!("/sitemap/{}", self.file_name()));
         if part > 1 {
             url.set_query(Some(&format!("part={part}")));
         }
@@ -137,10 +124,11 @@ fn part_count(count: usize) -> usize {
 }
 
 /// The public pages served by routes of their own rather than by entities.
-fn fixed_pages() -> [&'static str; 18] {
+fn fixed_pages() -> [&'static str; 19] {
     [
         "/",
-        "/finder",
+        crate::search::projects::PATH,
+        crate::search::events::PATH,
         "/data",
         "/communities",
         "/citizensciencemonth",
@@ -347,7 +335,7 @@ pub async fn section_sitemap(
     let entries = listed
         .into_iter()
         .map(|(path, target)| Entry {
-            loc: absolute(path),
+            loc: canonical_url(path),
             lastmod: target.and_then(|target| changes.get(&target).cloned()),
         })
         .collect();
@@ -355,21 +343,29 @@ pub async fn section_sitemap(
     Ok(xml(UrlSet { entries }.render_once()?))
 }
 
-/// `/robots.txt`, which says where the sitemap is.
+/// `/robots.txt`, which says where the sitemap is once this server is the
+/// primary, and nothing before: until cutover nothing it lists is to be
+/// indexed ([`crate::indexing`]).
 ///
 /// What crawlers may fetch is left to Cloudflare's managed robots.txt, which
 /// it prepends to whatever the origin serves, so this says nothing else. A
 /// `Sitemap` line belongs to no group of rules, which is what lets it follow
-/// theirs.
+/// theirs. Nothing is disallowed before cutover either: a crawler that may
+/// not fetch a page never sees that it is not to be indexed.
 #[handler]
 pub async fn robots_txt() -> Response {
     Response::builder()
         .content_type("text/plain; charset=utf-8")
-        .body(robots())
+        .body(robots(common::primary::is_primary()))
 }
 
-fn robots() -> String {
-    format!("Sitemap: {}\n", absolute("/sitemap.xml"))
+/// The robots.txt of a server that is or is not the `primary`.
+fn robots(primary: bool) -> String {
+    if primary {
+        format!("Sitemap: {}\n", canonical_url("/sitemap.xml"))
+    } else {
+        String::new()
+    }
 }
 
 #[cfg(test)]
@@ -380,6 +376,8 @@ mod tests {
     use sqlx::sqlite::SqlitePoolOptions;
 
     use super::*;
+
+    const DOMAIN: &str = env!("DOMAIN");
 
     #[test]
     fn a_section_is_split_only_once_it_outgrows_one_sitemap() {
@@ -410,15 +408,15 @@ mod tests {
 
     #[test]
     fn paths_are_percent_encoded() {
-        check!(absolute("/a b/é").path() == "/a%20b/%C3%A9");
-        check!(absolute("/training/faq").path() == "/training/faq");
+        check!(canonical_url("/a b/é").path() == "/a%20b/%C3%A9");
+        check!(canonical_url("/training/faq").path() == "/training/faq");
     }
 
     #[test]
     fn urls_are_escaped_for_xml() {
         let body = UrlSet {
             entries: vec![Entry {
-                loc: absolute("/this&that"),
+                loc: canonical_url("/this&that"),
                 lastmod: None,
             }],
         }
@@ -435,7 +433,7 @@ mod tests {
         let when = TimeString::try_from("2026-10-22T11:02:10Z".to_string()).unwrap();
         let body = UrlSet {
             entries: vec![Entry {
-                loc: absolute("/projects/active"),
+                loc: canonical_url("/projects/active"),
                 lastmod: Some(when),
             }],
         }
@@ -447,7 +445,12 @@ mod tests {
 
     #[test]
     fn robots_txt_names_only_the_sitemap() {
-        check!(robots() == format!("Sitemap: https://{DOMAIN}/sitemap.xml\n"));
+        check!(robots(true) == format!("Sitemap: https://{DOMAIN}/sitemap.xml\n"));
+    }
+
+    #[test]
+    fn before_cutover_robots_txt_names_no_sitemap() {
+        check!(robots(false) == "");
     }
 
     /// One project per case the listing rule decides, named for it, each with

@@ -1,8 +1,7 @@
 <%# The project's reviews and the form that adds one (`ReviewsSection`), as
     orrery's templates/project/reviews.stpl.html has them: writing one swaps
     the section for itself, as it is now. %>
-<% use crate::component::detail_page::project::ReviewOutcome; %>
-<% let next = urlencoding::encode(self.path).to_string(); %>
+<% use crate::component::detail_page::{project::ReviewOutcome, sign_in::{MembersOnly, log_in, opens, then}}; %>
 <section class="detail__section project__reviews" id="project-reviews" aria-labelledby="project-reviews-title">
   <h2 id="project-reviews-title">Reviews (<%= self.reviews.len() %>)</h2>
   <% if !self.reviews.is_empty() { %>
@@ -22,7 +21,7 @@
   <% if self.signed_in { %>
   <h3 class="project__subheading"><label for="project-review-text">Write a review</label></h3>
   <form hx-post="/-detail/<%= self.target_id %>/review" hx-target="#project-reviews" hx-swap="outerHTML" class="project__form">
-    <textarea name="text" id="project-review-text" rows="4" required></textarea>
+    <textarea name="text" id="project-review-text" rows="4" required<%- then(MembersOnly::Review) %>></textarea>
     <label class="project__check"><input type="checkbox" name="private" value="true"<% if self.private { %> checked<% } %>> Keep this review private</label>
     <% match &self.outcome { Some(ReviewOutcome::Saved { private }) => { %>
     <p class="project__said" role="status">Thank you for your review<% if *private { %>, which is kept private<% } %>.</p>
@@ -32,6 +31,6 @@
     <button type="submit" class="detail__primary">Submit review</button>
   </form>
   <% } else { %>
-  <p><a href="/login?next=<%= &next %>">Log in</a> or <a href="/login?action=signup&amp;next=<%= &next %>">sign up</a> to add your review.</p>
+  <p><a class="detail__link-action" href="<%= log_in(self.path) %>"<%- opens(MembersOnly::Review) %>>Write a review</a></p>
   <% } %>
 </section>

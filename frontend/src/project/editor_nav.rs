@@ -25,6 +25,7 @@ use crate::{
     edit_access::{self, Editor, Page},
     entity::{Entity, EntityKind},
     hosted_form,
+    indexing::Directive,
     peering::LoadStorePeered,
 };
 
@@ -293,7 +294,7 @@ impl<C: TemplateOnce> EditorFrame<C> {
 
     /// The whole page, for `user`, at `here`, its document headed by
     /// `head`: titled with the page's title and the project's name, as
-    /// orrery's are.
+    /// orrery's are, and kept out of search engines.
     pub async fn respond(
         self,
         here: String,
@@ -301,13 +302,15 @@ impl<C: TemplateOnce> EditorFrame<C> {
         user: Arc<BasicInfo>,
     ) -> Result<Response, Error> {
         let title = format!("{} | {}", self.head.title, self.head.name);
-        EditorDocument {
+        let response = EditorDocument {
             head: head.prepare(None).await?,
             title,
             layout: StandardLayout::new(here, self).prepare(Some(user)).await?,
         }
         .into_response(None)
-        .await
+        .await?;
+        // An editor's tools, not a page for search engines.
+        Ok(Directive::NoIndex.declared_on(response))
     }
 }
 

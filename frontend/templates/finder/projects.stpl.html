@@ -49,6 +49,15 @@
           <p class="finder__message" role="status" data-location-message></p>
         </div>
 
+        <fieldset class="finder__choices finder__quick">
+          <legend>Quick filters</legend>
+          <div class="finder__choice-list">
+            <% for choice in offered_filters(FilterGroup::Quick) { %>
+            <label class="finder__choice"><input type="checkbox" name="filters" value="<%= choice.filter.code() %>"<% if query.has(choice.filter) { %> checked<% } %>> <span><%= choice.label %></span></label>
+            <% } %>
+          </div>
+        </fieldset>
+
         <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
           <summary>More filters<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
           <div class="finder__more-body">
@@ -148,6 +157,19 @@
         <% } %>
 
         <% if let Some(pager) = &self.pager { %><div class="finder__toolbar finder__toolbar--end"><%+ pager.clone() %></div><% } %>
+
+        <% if let Some(group) = &self.anywhere { %>
+        <section class="finder__group" aria-labelledby="finder-anywhere-heading">
+          <h3 class="finder__group-title" id="finder-anywhere-heading">Anywhere, anytime</h3>
+          <p class="finder__note">These aren't tied to a place or a schedule, so you can do them from wherever you are.</p>
+          <div class="finder__grid">
+            <% for card in self.anywhere_cards(group) { %><%+ card %><% } %>
+          </div>
+          <% if group.total as usize > group.cards.len() { %>
+          <p class="finder__group-more"><a href="<%= &group.address %>" hx-get="<%= &group.address %>">See all <%= group.total %> anywhere, anytime projects</a></p>
+          <% } %>
+        </section>
+        <% } %>
       </section>
     </div>
   </div>

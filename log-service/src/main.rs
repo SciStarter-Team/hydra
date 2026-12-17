@@ -31,9 +31,9 @@ use handlers::{
     handle_gourl_totals, handle_health_check, handle_join, handle_last_active_for,
     handle_last_changed, handle_last_edits, handle_page_view, handle_participation_analytics,
     handle_participation_by_email, handle_participation_by_users, handle_participation_summary,
-    handle_project_likes, handle_project_member_count, handle_project_participation,
-    handle_project_participation_record, handle_project_reviews, handle_rating_set,
-    handle_recent_activity, handle_review_kept_private, handle_review_set,
+    handle_project_likers, handle_project_likes, handle_project_member_count,
+    handle_project_participation, handle_project_participation_record, handle_project_reviews,
+    handle_rating_set, handle_recent_activity, handle_review_kept_private, handle_review_set,
     handle_reviewers_by_projects, handle_search_event, handle_share,
     handle_top_performers_analytics, handle_user_emails_update, handle_user_first_participation,
     handle_user_last_view, handle_user_participation, handle_user_participation_breakdown,
@@ -370,6 +370,7 @@ async fn main() -> Result<()> {
         handle_last_active_for
     ));
     toplevel.spawn(handler!(log_group, "project_likes", handle_project_likes));
+    toplevel.spawn(handler!(log_group, "project_likers", handle_project_likers));
     toplevel.spawn(handler!(log_group, "rating_set", handle_rating_set));
     toplevel.spawn(handler!(
         log_group,
@@ -545,6 +546,7 @@ async fn main() -> Result<()> {
     println!("  - log.zooniverse.projects");
     println!("  - log.zooniverse.admin.{{list,add,update,delete,access}}");
     println!("  - log.project_likes");
+    println!("  - log.project_likers");
     println!("  - log.rating_set");
     println!("  - log.project_reviews");
     println!("  - log.reviewers_by_projects");

@@ -212,6 +212,33 @@
     }
 }
 
+/* The quick filters, side by side as far as they fit, open over the rest. */
+#finder-page .finder__quick .finder__choice-list {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 24px;
+}
+
+/* What can be done anywhere, anytime, under what a search near a place
+   found: set apart by a rule. */
+#finder-page .finder__group {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--detail-line);
+}
+
+#finder-page .finder__group-title {
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--detail-heading);
+}
+
+#finder-page .finder__group-more {
+    margin: 40px 0 0;
+    font-size: 16px;
+}
+
 /* A long list scrolls inside the form rather than running it on. */
 #finder-page .finder__choices--long .finder__choice-list {
     max-height: 240px;

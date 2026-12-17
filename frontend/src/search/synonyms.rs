@@ -45,14 +45,18 @@ pub fn phrases_for(phrase: &str) -> Vec<String> {
         .unwrap_or_else(|| vec![phrase.to_owned()])
 }
 
-/// `phrase` as it's compared: lower case, its words one space apart, and
-/// its last word singular.
-fn comparable(phrase: &str) -> String {
-    let words = phrase
+/// `phrase` in lower case, its words one space apart.
+pub(super) fn words(phrase: &str) -> String {
+    phrase
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .to_lowercase();
+        .to_lowercase()
+}
+
+/// `phrase` as it's compared: [`words`], with its last word singular.
+pub(super) fn comparable(phrase: &str) -> String {
+    let words = words(phrase);
     match words.strip_suffix('s') {
         Some(singular) if !singular.is_empty() => singular.to_owned(),
         _ => words,

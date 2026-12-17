@@ -45,6 +45,7 @@ use crate::{
         possible_duplicate::note_possible_duplicates,
         record::{apply, investigators, is_contact, references, resolve_accounts},
         reference::ProjectReference,
+        where_and_how::{self, Said},
     },
     schema::fields::PROJECT,
     submission::Submission,
@@ -518,6 +519,13 @@ pub async fn project_add(body: String) -> Result<Response, Error> {
             proj
         }
     };
+    // What it said of where and how people take part, which the record's
+    // changes to one side bring the other into agreement with.
+    let said_before = if is_new {
+        Said::default()
+    } else {
+        Said::of(&proj, where_and_how::at_home_slug(&lists))
+    };
 
     // The image and the coverage, which can refuse the request.
     let image = match obj.get("image") {
@@ -702,6 +710,10 @@ pub async fn project_add(body: String) -> Result<Response, Error> {
         apply(&mut proj, &mut contacts, "location_type", location_type);
     }
 
+    // Where and how people take part, and the older fields that say part of
+    // it, are brought into agreement, whichever the record changed.
+    where_and_how::reconcile(&mut proj, &said_before, where_and_how::at_home_slug(&lists)).await?;
+
     // Owner and page managers. A new project is the key's own account's,
     // which manages it and goes on doing so; whoever the record's
     // admin_email_hashes name owns it instead, and manages it too. One that
@@ -847,6 +859,11 @@ mod tests {
             Kind::Fixed(answers) | Kind::Coded { answers, .. } => {
                 serde_json::from_str(&answers[answers.len() - 1].0.json()).unwrap()
             }
+            Kind::FixedMany(answers) => {
+                json!([
+                    serde_json::from_str::<Value>(&answers[answers.len() - 1].0.json()).unwrap()
+                ])
+            }
             Kind::Listed { from, .. } | Kind::OneListed(from) => match from {
                 Listing::Vocabulary(vocabulary) => json!(vocabulary.0[0].0),
                 Listing::Choice(_) | Listing::EventTypes => json!(1),
@@ -857,7 +874,9 @@ mod tests {
             Kind::Amount => json!("12.50"),
             Kind::Resources => json!([["Guide", "https://example.org/guide"]]),
             Kind::Tags => json!("birds"),
-            Kind::Related { .. } | Kind::Point | Kind::Area | Kind::Special => return None,
+            Kind::Related { .. } | Kind::Point | Kind::Area | Kind::Countries | Kind::Special => {
+                return None;
+            }
         })
     }
 
@@ -894,6 +913,7 @@ mod tests {
                 }
                 None => match field.kind {
                     Kind::Related { .. } => Read::Related(vec![Ulid::new()]),
+                    Kind::Countries => Read::Countries(vec!["CA".to_string()]),
                     _ => unreachable!("{} has no sample", field.key),
                 },
             };

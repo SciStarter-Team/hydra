@@ -3830,12 +3830,14 @@ async fn main() {
         project_stats::primary_since
     ));
 
-    // Each project's roster, for its Participant Manager.
+    // Each project's roster, for its Participant Manager, and the members
+    // interested in it, for its page.
     let roster_group = service.group("user.roster");
     toplevel.spawn(handler!(roster_group, "list", roster::list));
     toplevel.spawn(handler!(roster_group, "star", roster::star));
     toplevel.spawn(handler!(roster_group, "matching", roster::matching));
     toplevel.spawn(handler!(roster_group, "among", roster::among));
+    toplevel.spawn(handler!(roster_group, "interested", roster::interested));
 
     let forms_group = service.group("user.forms");
     toplevel.spawn(handler!(forms_group, "get", forms::get));

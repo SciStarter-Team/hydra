@@ -291,6 +291,15 @@ pub enum Kind {
     /// One of a fixed set, or blank.
     Fixed(FixedAnswers),
 
+    /// Any number of a fixed set, each as [`Kind::Fixed`] takes one: a
+    /// list, or one of them alone; blank for none.
+    FixedMany(FixedAnswers),
+
+    /// Countries, each by its ISO 3166-1 alpha-2 code ("US"): a list, or
+    /// text separated by commas; blank for none. A code that names no
+    /// country is refused.
+    Countries,
+
     /// One of a fixed set of codes, sent as a number, or as a word: one of
     /// `words`, ignoring case, or any other, which stands for `otherwise`.
     /// A refusal suggests `example`.
@@ -349,6 +358,9 @@ pub enum Read {
     Text(String),
     Flag(bool),
     Fixed(Option<Fixed>),
+    FixedMany(Vec<Fixed>),
+    /// ISO 3166-1 alpha-2 codes, in their order, each once.
+    Countries(Vec<String>),
     Listed(Vec<Picked>),
     OneListed(Option<Picked>),
     Time(Option<TimeString>),
@@ -401,6 +413,8 @@ impl Kind {
             Kind::Email => email(field, value).map(Read::Text),
             Kind::Flag => flag(field, value).map(Read::Flag),
             Kind::Fixed(answers) => fixed(field, value, answers).map(Read::Fixed),
+            Kind::FixedMany(answers) => fixed_many(field, value, answers).map(Read::FixedMany),
+            Kind::Countries => countries(field, value).await.map(Read::Countries),
             Kind::Coded {
                 answers,
                 words,
@@ -444,7 +458,9 @@ impl Kind {
     /// The fixed set of answers it takes, if it does.
     pub fn answers(self) -> Option<FixedAnswers> {
         match self {
-            Kind::Fixed(answers) | Kind::Coded { answers, .. } => Some(answers),
+            Kind::Fixed(answers) | Kind::FixedMany(answers) | Kind::Coded { answers, .. } => {
+                Some(answers)
+            }
             _ => None,
         }
     }
@@ -525,6 +541,61 @@ fn fixed(field: &str, value: &Value, answers: FixedAnswers) -> Result<Option<Fix
                 format!("{field} must be one of {}.", answers.join(", ")),
             )
         })
+}
+
+fn fixed_many(field: &str, value: &Value, answers: FixedAnswers) -> Result<Vec<Fixed>, Refused> {
+    let value = unwrap(value);
+    if blank(value) {
+        return Ok(Vec::new());
+    }
+    let items = match value {
+        Value::Array(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let mut picked = Vec::new();
+    for item in items {
+        if let Some(answer) = fixed(field, item, answers)?
+            && !picked.contains(&answer)
+        {
+            picked.push(answer);
+        }
+    }
+    Ok(picked)
+}
+
+async fn countries(field: &str, value: &Value) -> Result<Vec<String>, Refused> {
+    let value = unwrap(value);
+    let refused = || Refused::new(field, format!("{field} must be two-letter country codes."));
+    let sent: Vec<&str> = match value {
+        Value::Null => Vec::new(),
+        Value::String(text) => text.split(',').collect(),
+        Value::Array(items) => items
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<_>>()
+            .ok_or_else(refused)?,
+        _ => return Err(refused()),
+    };
+    let mut codes: Vec<String> = Vec::new();
+    for code in sent {
+        let code = code.trim().to_ascii_uppercase();
+        if !code.is_empty() && !codes.contains(&code) {
+            codes.push(code);
+        }
+    }
+    let unknown = crate::project::where_and_how::Country::unknown(&codes)
+        .await
+        .map_err(|err| {
+            tracing::error!(?err, "Countries couldn't be looked up");
+            Refused::new(field, format!("{field} couldn't be checked; try again."))
+        })?;
+    if !unknown.is_empty() {
+        return Err(Refused::new(
+            field,
+            format!("{field} names no country by {}.", unknown.join(", ")),
+        ));
+    }
+    Ok(codes)
 }
 
 fn coded(

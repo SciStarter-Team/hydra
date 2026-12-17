@@ -421,6 +421,42 @@
     }
 }
 
+/* The other way, beside the page's one button, outlined: in the sign-in
+   dialog, logging in beside making an account. */
+:is(#detail-page, #finder-page) a.detail__secondary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 20px;
+    border: 1px solid var(--detail-action);
+    border-radius: 4px;
+    background: #fff;
+    color: var(--detail-action);
+    font: inherit;
+    font-size: 17px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+:is(#detail-page, #finder-page) a.detail__secondary:active {
+    border-color: var(--detail-action-dark);
+    color: var(--detail-action-dark);
+}
+
+@media (hover: hover) {
+    :is(#detail-page, #finder-page) a.detail__secondary:hover {
+        border-color: var(--detail-action-dark);
+        color: var(--detail-action-dark);
+    }
+}
+
+#detail-page .detail__sign-in p {
+    margin: 0 0 8px;
+    line-height: 1.5;
+}
+
 /* The bar along the window's foot, which offers the page's button where
    the page is one column: on a phone always, and wider while the panel's
    is out of sight (detail-page.js), as Eventbrite's pages do; in two
@@ -1058,9 +1094,9 @@ body:has(#detail-page .detail__bar[data-shown]) {
 }
 
 /* Columns: one below 960px, as an event's page has them, in reading order
-   (picture and facts, the panel, the details, related projects). Above,
-   60/40, the panel and related projects running down the right beside the
-   rest. */
+   (picture and facts, the panel, the details). Above, 60/40, the panel
+   down the right beside the rest, staying in sight as the page scrolls:
+   the right column runs the page's length (`stretch`) for it to stay in. */
 
 #detail-page .project__columns {
     display: flex;
@@ -1076,7 +1112,6 @@ body:has(#detail-page .detail__bar[data-shown]) {
 #detail-page .project__intro { order: 1; }
 #detail-page .project__panel { order: 2; }
 #detail-page .project__body { order: 3; }
-#detail-page .project__related { order: 4; }
 
 @media (min-width: 960px) {
     #detail-page .project__columns {
@@ -1091,15 +1126,32 @@ body:has(#detail-page .detail__bar[data-shown]) {
         display: block;
     }
 
-    #detail-page .project__related {
-        margin-top: 24px;
+    #detail-page .project__secondary {
+        align-self: stretch;
+    }
+
+    /* A panel taller than the window scrolls within itself, rather than
+       hiding its foot. */
+    #detail-page .project__panel {
+        position: sticky;
+        top: 24px;
+        max-height: calc(100vh - 48px);
+        overflow-y: auto;
     }
 }
 
-/* The picture, leading as an event's does, with its likes and lists
-   under it, then its goal, task and where. */
+/* The picture, leading as an event's does, over the goal and task: in one
+   column a short banner, beside the panel the column's width at up to 4:3.
+   Then where, how, when and who, then its likes and lists and the members
+   interested in it. */
 
 #detail-page .project__intro {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#detail-page .project__summary {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -1109,9 +1161,30 @@ body:has(#detail-page .detail__bar[data-shown]) {
     margin: 0;
 }
 
+/* A banner: no taller than a 16:9 frame (the event page's frame is 4:3),
+   so the goal and task are in sight under it. */
+#detail-page .project__image .detail__frame img {
+    max-height: 56.25cqw;
+}
+
+@media (min-width: 960px) {
+    #detail-page .project__image .detail__frame img {
+        max-height: 75cqw;
+    }
+}
+
 #detail-page .project__image figcaption {
     margin-top: 6px;
     font-size: var(--text-sm);
+}
+
+/* Its likes and lists and members, set off as where and who are. */
+#detail-page .project__community {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 14px;
+    border-top: 1px solid var(--detail-line);
 }
 
 #detail-page .project__reactions {
@@ -1119,6 +1192,79 @@ body:has(#detail-page .detail__bar[data-shown]) {
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 24px;
+}
+
+/* The members interested in it (and the placeholder that loads them):
+   in even rows, two across, or three where there's room, each a finger's
+   height, a portrait or an initial in a circle beside their name, which a
+   long one is cut short of rather than widening its column; then how many
+   more there are, on a line of its own. */
+#detail-page .project__members h2 {
+    margin: 0 0 2px;
+    font-family: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+#detail-page .project__members {
+    container-type: inline-size;
+}
+
+#detail-page .project__members-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+@container (min-width: 420px) {
+    #detail-page .project__members-list {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+#detail-page .project__member {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 44px;
+}
+
+#detail-page .project__member-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#detail-page .project__members img,
+#detail-page .project__member-initial {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+}
+
+#detail-page .project__members img {
+    object-fit: cover;
+}
+
+#detail-page .project__member-initial {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--detail-tint);
+    color: var(--detail-heading);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+#detail-page .project__members-more {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--detail-muted);
 }
 
 /* Along the picture's foot, clear of what's in the middle of it. */
@@ -1237,6 +1383,41 @@ body:has(#detail-page .detail__bar[data-shown]) {
     margin-top: 32px;
 }
 
+/* Each heading's rows start under it, as the description does. */
+#detail-page .project__group .detail__rows {
+    margin-top: 0;
+}
+
+/* The record of the listing, last, in small print: label and date in a
+   line. */
+#detail-page .project__record {
+    margin-top: 32px;
+    font-size: var(--text-sm);
+    color: var(--detail-muted);
+}
+
+#detail-page .project__record .detail__rows {
+    margin: 0;
+}
+
+#detail-page .project__record .detail__rows > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 6px;
+    padding: 2px 0;
+    border: 0;
+}
+
+#detail-page .project__record .detail__rows dt {
+    font-size: inherit;
+    font-weight: 400;
+    color: inherit;
+}
+
+#detail-page .project__record .detail__rows dt::after {
+    content: ":";
+}
+
 #detail-page .project__how-to {
     margin-top: 1em;
 }
@@ -1272,9 +1453,11 @@ body:has(#detail-page .detail__bar[data-shown]) {
 }
 
 /* A row's list (`Shown::List`, `RelatedRows`): an item a line, each link a
-   finger's height. */
+   finger's height at least, and an even space between links whether they
+   wrap or not. The list is drawn up by a link's padding, so the first is
+   level with the row's label. */
 #detail-page .detail__rows dd > ul {
-    margin: 0;
+    margin: -8px 0;
     padding: 0;
     list-style: none;
 }
@@ -1283,11 +1466,21 @@ body:has(#detail-page .detail__bar[data-shown]) {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+    padding-block: 8px;
 }
 
 /* The panel */
 
+/* With nothing over it in the panel, the button starts at the panel's
+   edge, rather than set apart from what isn't there. */
+#detail-page .project__panel > .project__actions:first-child > :is(a, button).detail__primary:first-child {
+    margin-top: 0;
+}
+
+/* The explanation opens under the label, across the panel, which scrolls
+   within itself beside the page and would cut off what stood out of it. */
 #detail-page .project__flavour {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1295,7 +1488,7 @@ body:has(#detail-page .detail__bar[data-shown]) {
 }
 
 #detail-page .project__explain {
-    position: relative;
+    position: static;
 }
 
 #detail-page .project__explain > summary {
@@ -1324,10 +1517,10 @@ body:has(#detail-page .detail__bar[data-shown]) {
 
 #detail-page .project__explain > p {
     position: absolute;
-    right: -8px;
+    left: 0;
+    right: 0;
     top: 100%;
     z-index: 10;
-    width: min(280px, 70vw);
     padding: 10px 12px;
     border-radius: 4px;
     background: var(--detail-heading);
@@ -1396,33 +1589,14 @@ body:has(#detail-page .detail__bar[data-shown]) {
     margin-top: 6px;
 }
 
-/* Related projects */
-
-#detail-page .project__related h2 {
-    margin: 0 0 8px;
+/* "Suggest an edit", under the record of the listing, a link among the
+   page's links. */
+#detail-page .project__suggest {
+    margin-top: 4px;
+    font-size: var(--text-sm);
 }
 
-/* Each project a finger's height on a phone, the rows touching; a line's
-   with a mouse, the rows apart. */
-#detail-page .project__related li > a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-}
-
-@media (min-width: 768px) {
-    #detail-page .project__related li {
-        padding: 4px 0;
-    }
-
-    #detail-page .project__related li > a {
-        display: inline;
-        min-height: auto;
-    }
-}
-
-/* "Suggest an edit", a link among the links above it. */
-#detail-page .project__related .detail__link-action {
+#detail-page .project__suggest .detail__link-action {
     color: var(--detail-action);
 }
 

@@ -1,0 +1,21 @@
+<%# The members interested in the project (`MembersStrip`,
+    src/component/detail_page/interested.rs): a few by name, each with
+    their portrait or their initial, both a link to their profile, and how
+    many more there are. Until they're known, a placeholder that loads them;
+    with nobody to name, nothing. %>
+<% use crate::component::detail_page::interested::Shown; %>
+<% match &self.shown { Shown::Members(members) => { %>
+<section class="project__members" id="project-members" aria-labelledby="project-members-title">
+  <h2 id="project-members-title">Members interested in this project</h2>
+  <ul class="project__members-list">
+    <% for member in members.named.iter() { %>
+    <li><a class="project__member" href="<%= &member.href %>"><% if let Some(portrait) = &member.portrait { %><img src="<%= portrait %>" alt="" width="32" height="32" decoding="async"><% } else { %><span class="project__member-initial" aria-hidden="true"><%= &member.initial %></span><% } %><span class="project__member-name"><%= &member.name %></span></a></li>
+    <% } %>
+  </ul>
+  <% if members.more > 0 { %>
+  <p class="project__members-more">and <%= crate::number::thousands(members.more as i64) %> more</p>
+  <% } %>
+</section>
+<% } Shown::Coming => { %>
+<div id="project-members" hx-get="/-detail/<%= &self.target_id %>/members" hx-trigger="load" hx-swap="outerHTML"></div>
+<% } Shown::Nobody => {} } %>

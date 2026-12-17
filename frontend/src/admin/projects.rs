@@ -15,6 +15,9 @@ use crate::project::field::{
     STAKEHOLDERS_VOCABULARY, SUSTAINABLE_DEVELOPMENT_GOALS_VOCABULARY, Vocabulary,
 };
 use crate::project::field_source::FieldSource;
+use crate::project::where_and_how::{
+    Country, Months, Outside, When, countries_from_saved, countries_saved, key_of,
+};
 use crate::project::{ProjectRejectionReason, SUBMISSION_REJECTION_NOTICES};
 use crate::submission::{SubmissionKind, Submitter, notice_fields};
 use common::insensitivestring::InsensitiveString;
@@ -266,6 +269,15 @@ pub struct AdminProjectFull {
     pub in_person: bool,
     pub indoors: bool,
     pub outdoors: bool,
+    pub take_part_online: bool,
+    pub take_part_at_home: bool,
+    pub take_part_outdoors: bool,
+    pub take_part_at_a_place: bool,
+    /// The answers as they're saved: keys, month numbers and country codes.
+    pub take_part_outside: String,
+    pub take_part_when: String,
+    pub take_part_months: String,
+    pub countries: String,
     pub regions: Option<String>,
     pub regions_description: String,
     pub point: Option<String>,
@@ -448,6 +460,14 @@ impl AdminProjectFull {
             in_person: project.in_person,
             indoors: project.indoors,
             outdoors: project.outdoors,
+            take_part_online: project.take_part_online,
+            take_part_at_home: project.take_part_at_home,
+            take_part_outdoors: project.take_part_outdoors,
+            take_part_at_a_place: project.take_part_at_a_place,
+            take_part_outside: key_of(project.take_part_outside, Outside::key).to_string(),
+            take_part_when: key_of(project.take_part_when, When::key).to_string(),
+            take_part_months: project.take_part_months.saved(),
+            countries: countries_saved(&project.countries),
             regions_description: project.regions_description,
             address: project.address,
             city: project.city,
@@ -1360,6 +1380,14 @@ fn get_field_label(field_type: &str) -> &str {
         "in_person" => "In Person",
         "indoors" => "Indoors",
         "outdoors" => "Outdoors",
+        "take_part_online" => "Online",
+        "take_part_at_home" => "At home, offline",
+        "take_part_outdoors" => "Outdoors on their own",
+        "take_part_at_a_place" => "At a specific place or event",
+        "take_part_outside" => "Will people be outside?",
+        "take_part_when" => "When can people take part?",
+        "take_part_months" => "Months in season",
+        "countries" => "Countries",
         // Multiselect fields
         "topics" => "Topics",
         "fields_of_science" => "Fields of Science",
@@ -1848,6 +1876,14 @@ async fn projects_update_field(
         "in_person" => crate::project::field::ProjectFieldType::InPerson,
         "indoors" => crate::project::field::ProjectFieldType::Indoors,
         "outdoors" => crate::project::field::ProjectFieldType::Outdoors,
+        "take_part_online" => ProjectFieldType::TakePartOnline,
+        "take_part_at_home" => ProjectFieldType::TakePartAtHome,
+        "take_part_outdoors" => ProjectFieldType::TakePartOutdoors,
+        "take_part_at_a_place" => ProjectFieldType::TakePartAtAPlace,
+        "take_part_outside" => ProjectFieldType::TakePartOutside,
+        "take_part_when" => ProjectFieldType::TakePartWhen,
+        "take_part_months" => ProjectFieldType::TakePartMonths,
+        "countries" => ProjectFieldType::Countries,
         "regions" => crate::project::field::ProjectFieldType::Regions,
         "regions_description" => crate::project::field::ProjectFieldType::RegionsDescription,
         "point" => crate::project::field::ProjectFieldType::Point,
@@ -2552,6 +2588,51 @@ async fn projects_update_field(
                 });
                 crate::project::field::ProjectFieldValue::Outdoors(bool_value)
             }
+            ProjectFieldType::TakePartOnline
+            | ProjectFieldType::TakePartAtHome
+            | ProjectFieldType::TakePartOutdoors
+            | ProjectFieldType::TakePartAtAPlace => {
+                let yes = form_value.parse::<bool>().unwrap_or_else(|_| {
+                    form_value.to_lowercase() == "true"
+                        || form_value == "1"
+                        || form_value.to_lowercase() == "on"
+                });
+                match field_type_enum {
+                    ProjectFieldType::TakePartOnline => ProjectFieldValue::TakePartOnline(yes),
+                    ProjectFieldType::TakePartAtHome => ProjectFieldValue::TakePartAtHome(yes),
+                    ProjectFieldType::TakePartOutdoors => ProjectFieldValue::TakePartOutdoors(yes),
+                    _ => ProjectFieldValue::TakePartAtAPlace(yes),
+                }
+            }
+            ProjectFieldType::TakePartOutside => {
+                let key = form_value.trim();
+                let answer = Outside::from_key(key);
+                if answer.is_none() && !key.is_empty() {
+                    anyhow::bail!("Will people be outside? is yes, some, no or blank");
+                }
+                ProjectFieldValue::TakePartOutside(answer)
+            }
+            ProjectFieldType::TakePartWhen => {
+                let key = form_value.trim();
+                let answer = When::from_key(key);
+                if answer.is_none() && !key.is_empty() {
+                    anyhow::bail!(
+                        "When can people take part? is anytime, schedule, season, nature or blank"
+                    );
+                }
+                ProjectFieldValue::TakePartWhen(answer)
+            }
+            ProjectFieldType::TakePartMonths => {
+                ProjectFieldValue::TakePartMonths(Months::from_saved(&form_value))
+            }
+            ProjectFieldType::Countries => {
+                let codes = countries_from_saved(&form_value);
+                let unknown = Country::unknown(&codes).await?;
+                if !unknown.is_empty() {
+                    anyhow::bail!("No country has the code {}", unknown.join(", "));
+                }
+                ProjectFieldValue::Countries(codes)
+            }
             crate::project::field::ProjectFieldType::Regions => {
                 let option_value = if form_value.is_empty() {
                     None
@@ -2822,12 +2903,25 @@ async fn projects_update_field(
         FieldSource::Staff,
     );
 
+    // What it said of where and how people take part, which a change to
+    // one side brings the other into agreement with.
+    let said_before =
+        crate::project::where_and_how::said_before_saving(parsed_project_id, &field_type).await?;
+
     // Store the field using the LoadStorePeered implementation
     let moves_point = project_field.field.is_address_part();
     match project_field.store().await {
         Ok(_) => {
             if moves_point {
                 crate::geocode::repin_project(parsed_project_id, Some(FieldSource::Staff)).await?;
+            }
+            if let Some(before) = &said_before {
+                crate::project::where_and_how::reconcile_stored(
+                    parsed_project_id,
+                    before,
+                    FieldSource::Staff,
+                )
+                .await?;
             }
             if let Some(user_info) = &user_info {
                 common::service::log_activity(

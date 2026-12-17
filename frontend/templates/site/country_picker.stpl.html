@@ -1,0 +1,34 @@
+<% use crate::component::floating_field::FieldProblems; use crate::project::form::countries::{FIELD, SEARCH_PATH}; %>
+<%# The countries a project is open in (`CountryPicker`,
+    src/project/form/countries.rs): a chip for each one chosen, holding its
+    code as `countries[]`, then a search that offers the countries whose
+    names have a word starting with what's typed, a combobox whose options
+    the search sends (js/combobox.js). Picking one adds its chip, copied from
+    the template at the end, and its × takes it off again
+    (js/project-form.js). %>
+<% let problem = self.errors.described_by(FIELD); %>
+<div class="country-picker field-group" data-country-picker data-problem-holder>
+  <p class="related-picked-title" aria-hidden="true">Countries<span class="pill-required"> *</span></p>
+  <ul class="country-chips" aria-label="Countries chosen" data-country-chips<% if self.chosen.is_empty() { %> hidden<% } %>>
+    <% for (code, name) in &self.chosen { %>
+    <li class="country-chip" data-country="<%= code %>"><span data-country-name><%= name %></span><input type="hidden" name="<%= FIELD %>[]" value="<%= code %>"><button type="button" class="country-chip-remove" aria-label="Remove <%= name %>" data-remove-country><span aria-hidden="true">&times;</span></button></li>
+    <% } %>
+  </ul>
+  <div class="place-search" data-combobox>
+    <div class="pill-field">
+      <label class="pill-body">
+        <span class="pill-label">Find a country<span class="pill-required" aria-hidden="true"> *</span></span>
+        <%# No part of the form (`form=""`); the field's problems are told
+            under it all the same (`data-problem-for`, js/detail-form.js). %>
+        <input type="search" name="q" form="" placeholder="Type a country's name" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="country-options" aria-expanded="false" aria-required="true" aria-describedby="<% if let Some(problem) = &problem { %><%= problem %> <% } %>countries-help"<% if problem.is_some() { %> aria-invalid="true"<% } %> data-problem-for="<%= FIELD %>" data-combobox-query data-country-query
+          hx-get="<%= SEARCH_PATH %>" hx-include="previous [data-country-chips]" hx-trigger="input changed delay:150ms, search"
+          hx-target="#country-options" hx-swap="innerHTML">
+      </label>
+    </div>
+    <ul id="country-options" class="place-search-results" role="listbox" aria-label="Countries" data-combobox-options></ul>
+    <span id="country-status" class="sr-only" aria-live="polite" data-country-status></span>
+  </div>
+  <%+ FieldProblems::under(&self.errors, FIELD) %>
+  <p id="countries-help" class="field-help">Type a country's name, then choose it. Add as many as you need.</p>
+  <template data-country-chip><li class="country-chip" data-country=""><span data-country-name></span><input type="hidden" name="<%= FIELD %>[]" value=""><button type="button" class="country-chip-remove" aria-label="Remove" data-remove-country><span aria-hidden="true">&times;</span></button></li></template>
+</div>

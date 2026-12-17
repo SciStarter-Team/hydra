@@ -296,6 +296,14 @@ impl OrreryValue {
         id: 34,
     };
 
+    /// The activity "At home", which says what a project's
+    /// `take_part_at_home` says, and which a save keeps in step with it
+    /// ([`crate::project::where_and_how`]); the form doesn't offer it.
+    pub const AT_HOME: OrreryValue = OrreryValue {
+        from: OrreryList::Activities,
+        id: 37,
+    };
+
     /// Values orrery renamed, each with every name it goes by: partners,
     /// older records and the events scanner send former names, and the
     /// current one may be sent before the copy here has it. Orrery's
@@ -413,6 +421,16 @@ impl OrreryValue {
     /// Whether `value` is this one.
     pub fn is(self, value: &ChoiceValue) -> bool {
         value.orrery_id == Some(self.id) && self.from.lists().contains(&value.list)
+    }
+
+    /// This value among `lists`, as [`OrreryValue::find`] finds it in the
+    /// copy, unless they have none with its id.
+    pub fn among(self, lists: &ChoiceLists) -> Option<&ChoiceValue> {
+        self.from
+            .lists()
+            .iter()
+            .flat_map(|list| lists.get(*list))
+            .find(|value| value.orrery_id == Some(self.id))
     }
 
     /// This value as copied here, from whichever list the copy put it in,

@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 pub mod card;
 pub mod events;
+pub mod featured;
 pub mod legacy_api;
 pub mod link;
 pub mod location;
@@ -26,20 +27,61 @@ pub mod when;
 #[cfg(test)]
 pub(crate) mod fixtures;
 
-/// A search result for public entity search
-#[derive(Debug, Clone)]
+/// A suggestion the header's search makes: what it's called, what kind of
+/// page it is ("Project", "Featured"), and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchResult {
-    pub slug: String,
-    pub entity_type: String,
     pub title: String,
+    pub kind: String,
+    pub link: String,
 }
 
 impl SearchResult {
-    /// Canonical link for this result based on its entity type.
-    pub fn link(&self) -> String {
-        format!("{}{}", path_prefix_for(&self.entity_type), self.slug)
+    /// The page at `slug`, found by the search, of the type the index gives
+    /// it.
+    fn found(slug: &str, entity_type: &str, title: String) -> SearchResult {
+        let kind = match entity_type.to_lowercase().as_str() {
+            "project" => "Project",
+            "event" => "Event",
+            _ => "Page",
+        };
+        SearchResult {
+            title,
+            link: format!("{}{}", path_prefix_for(kind), slug),
+            kind: kind.to_owned(),
+        }
     }
 }
+
+/// The header's suggestions: the featured pages that fit what was typed
+/// ([`featured`]), then what the search `found`, but for a page that's
+/// featured already.
+fn featured_first(
+    featured: Vec<&featured::FeaturedResult>,
+    found: Vec<SearchResult>,
+) -> Vec<SearchResult> {
+    let mut seen: std::collections::HashSet<String> = featured
+        .iter()
+        .map(|result| result.link.to_ascii_lowercase())
+        .collect();
+    featured
+        .into_iter()
+        .map(|result| SearchResult {
+            title: result.label.clone(),
+            kind: featured::KIND.to_owned(),
+            link: result.link.clone(),
+        })
+        .chain(
+            found
+                .into_iter()
+                .filter(|result| seen.insert(result.link.to_ascii_lowercase())),
+        )
+        .take(SUGGESTED)
+        .collect()
+}
+
+/// How many suggestions the header lists at most.
+const SUGGESTED: usize = 20;
 
 /// Map an entity-type label to its URL path prefix. Accepts both the
 /// stored kind name (`Project`/`Event`) and the autocomplete display
@@ -117,7 +159,7 @@ fn entities_query(search_term: String) -> sqlx::QueryBuilder<sqlx::Sqlite> {
     crate::tag::push_not_kept_from_search(&mut qb, "project_tags", "project_id", "e.target");
     crate::tag::push_not_kept_from_search(&mut qb, "event_tags", "event_id", "e.target");
     qb.push(format!(
-        " ORDER BY {FTS_TITLE_MATCH} DESC, {FTS_RELEVANCE} LIMIT 20"
+        " ORDER BY {FTS_TITLE_MATCH} DESC, {FTS_RELEVANCE} LIMIT {SUGGESTED}"
     ));
     qb
 }
@@ -148,21 +190,23 @@ pub async fn search_entities(query: &str) -> Result<Vec<SearchResult>, Error> {
     let results = rows
         .into_iter()
         .filter_map(|row| {
-            let entity_type = row.entity_type?;
-            let display_type = match entity_type.to_lowercase().as_str() {
-                "project" => "Project",
-                "event" => "Event",
-                _ => "Page",
-            };
-            Some(SearchResult {
-                slug: row.slug?,
-                entity_type: display_type.to_string(),
-                title: row.title?,
-            })
+            Some(SearchResult::found(
+                &row.slug?,
+                &row.entity_type?,
+                row.title?,
+            ))
         })
         .collect();
 
     Ok(results)
+}
+
+/// What the header's search suggests for `query`: [`featured_first`], over
+/// [`search_entities`].
+pub async fn suggestions(query: &str) -> Result<Vec<SearchResult>, Error> {
+    let found = search_entities(query).await?;
+    let featured = featured::FeaturedResults::current().await;
+    Ok(featured_first(featured.fitting(query), found))
 }
 
 pub fn routes() -> impl Endpoint {
@@ -173,7 +217,7 @@ pub fn routes() -> impl Endpoint {
 async fn handle_search_autocomplete(Query(query): Query<SearchQuery>) -> Result<Response> {
     let search_term = query.q.as_deref().unwrap_or("");
 
-    let results = search_entities(search_term).await.map_err(|e| {
+    let results = suggestions(search_term).await.map_err(|e| {
         tracing::error!("Search error: {}", e);
         poem::Error::from_string(e.to_string(), poem::http::StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -213,6 +257,48 @@ mod tests {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 
     use super::description_excerpt;
+
+    #[test]
+    fn featured_pages_lead_the_suggestions_and_are_not_suggested_twice() {
+        use super::{
+            SearchResult,
+            featured::{FeaturedResult, FeaturedResults},
+            featured_first,
+        };
+
+        let featured = FeaturedResults::new(vec![FeaturedResult {
+            label: "Citizen Science Month".into(),
+            link: "/CitizenScienceMonth".into(),
+            terms: vec!["csm".into()],
+            position: 1,
+        }]);
+        let found = vec![
+            SearchResult::found("csm-kit", "project", "CSM Kit".into()),
+            SearchResult::found(
+                "citizensciencemonth",
+                "page",
+                "Citizen Science Month".into(),
+            ),
+        ];
+
+        let suggested = featured_first(featured.fitting("csm"), found.clone());
+        check!(
+            suggested
+                == vec![
+                    SearchResult {
+                        title: "Citizen Science Month".into(),
+                        kind: "Featured".into(),
+                        link: "/CitizenScienceMonth".into(),
+                    },
+                    SearchResult {
+                        title: "CSM Kit".into(),
+                        kind: "Project".into(),
+                        link: "/projects/csm-kit".into(),
+                    },
+                ]
+        );
+        check!(featured_first(featured.fitting("owls"), found.clone()) == found);
+    }
 
     #[test]
     fn delta_description_renders_as_plain_text() {

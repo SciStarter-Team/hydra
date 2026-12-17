@@ -12,6 +12,7 @@ use crate::{
 use super::{
     ProjectParticipationDegree, ProjectPromotionTime, ProjectRejectionReason, ProjectStatus,
     field_source::FieldSource,
+    where_and_how::{Months, Outside, When, countries_from_saved, countries_saved, key_of},
 };
 
 /// A fixed list a project's field picks from, which staff don't edit: each
@@ -368,6 +369,16 @@ pub enum ProjectFieldValue {
     OnDemand(bool),
     InPerson(bool),
     Indoors(bool),
+    /// How, when and in which countries people take part
+    /// ([`crate::project::where_and_how`]).
+    TakePartOnline(bool),
+    TakePartAtHome(bool),
+    TakePartOutdoors(bool),
+    TakePartAtAPlace(bool),
+    TakePartOutside(Option<Outside>),
+    TakePartWhen(Option<When>),
+    TakePartMonths(Months),
+    Countries(Vec<String>),
     Outdoors(bool),
     Regions(Option<String>),
     RegionsDescription(String),
@@ -688,6 +699,14 @@ impl ProjectField {
             ProjectFieldValue::OnDemand(_) => ProjectFieldType::OnDemand,
             ProjectFieldValue::InPerson(_) => ProjectFieldType::InPerson,
             ProjectFieldValue::Indoors(_) => ProjectFieldType::Indoors,
+            ProjectFieldValue::TakePartOnline(_) => ProjectFieldType::TakePartOnline,
+            ProjectFieldValue::TakePartAtHome(_) => ProjectFieldType::TakePartAtHome,
+            ProjectFieldValue::TakePartOutdoors(_) => ProjectFieldType::TakePartOutdoors,
+            ProjectFieldValue::TakePartAtAPlace(_) => ProjectFieldType::TakePartAtAPlace,
+            ProjectFieldValue::TakePartOutside(_) => ProjectFieldType::TakePartOutside,
+            ProjectFieldValue::TakePartWhen(_) => ProjectFieldType::TakePartWhen,
+            ProjectFieldValue::TakePartMonths(_) => ProjectFieldType::TakePartMonths,
+            ProjectFieldValue::Countries(_) => ProjectFieldType::Countries,
             ProjectFieldValue::Outdoors(_) => ProjectFieldType::Outdoors,
             ProjectFieldValue::Regions(_) => ProjectFieldType::Regions,
             ProjectFieldValue::RegionsDescription(_) => ProjectFieldType::RegionsDescription,
@@ -2306,6 +2325,52 @@ impl ProjectField {
         ))
     }
 
+    /// One of the answers to where, when and how people take part,
+    /// `field_type`.
+    async fn read_where_and_how(
+        project_id: Ulid,
+        field_type: ProjectFieldType,
+    ) -> Result<Self, Error> {
+        let project_id_str = project_id.to_string();
+        let row = sqlx::query!(
+            "SELECT take_part_online, take_part_at_home, take_part_outdoors,
+                    take_part_at_a_place, take_part_outside, take_part_when,
+                    take_part_months, countries
+             FROM projects WHERE project_id = ?",
+            project_id_str
+        )
+        .fetch_one(db())
+        .await?;
+        let value = match field_type {
+            ProjectFieldType::TakePartOnline => {
+                ProjectFieldValue::TakePartOnline(row.take_part_online)
+            }
+            ProjectFieldType::TakePartAtHome => {
+                ProjectFieldValue::TakePartAtHome(row.take_part_at_home)
+            }
+            ProjectFieldType::TakePartOutdoors => {
+                ProjectFieldValue::TakePartOutdoors(row.take_part_outdoors)
+            }
+            ProjectFieldType::TakePartAtAPlace => {
+                ProjectFieldValue::TakePartAtAPlace(row.take_part_at_a_place)
+            }
+            ProjectFieldType::TakePartOutside => {
+                ProjectFieldValue::TakePartOutside(Outside::from_key(&row.take_part_outside))
+            }
+            ProjectFieldType::TakePartWhen => {
+                ProjectFieldValue::TakePartWhen(When::from_key(&row.take_part_when))
+            }
+            ProjectFieldType::TakePartMonths => {
+                ProjectFieldValue::TakePartMonths(Months::from_saved(&row.take_part_months))
+            }
+            ProjectFieldType::Countries => {
+                ProjectFieldValue::Countries(countries_from_saved(&row.countries))
+            }
+            other => anyhow::bail!("{other} isn't an answer to where, when and how"),
+        };
+        Ok(ProjectField::new(project_id, value))
+    }
+
     async fn read_outdoors(project_id: Ulid) -> Result<Self, Error> {
         let project_id_str = project_id.to_string();
         let outdoors = sqlx::query_scalar!(
@@ -3625,6 +3690,76 @@ impl ProjectField {
         Ok(())
     }
 
+    /// One of the answers to where, when and how people take part.
+    async fn save_where_and_how(&self) -> Result<(), Error> {
+        let project_id = self.project_id.to_string();
+        let query = match &self.field {
+            ProjectFieldValue::TakePartOnline(value) => sqlx::query!(
+                "UPDATE projects SET take_part_online = ? WHERE project_id = ?",
+                value,
+                project_id
+            ),
+            ProjectFieldValue::TakePartAtHome(value) => sqlx::query!(
+                "UPDATE projects SET take_part_at_home = ? WHERE project_id = ?",
+                value,
+                project_id
+            ),
+            ProjectFieldValue::TakePartOutdoors(value) => sqlx::query!(
+                "UPDATE projects SET take_part_outdoors = ? WHERE project_id = ?",
+                value,
+                project_id
+            ),
+            ProjectFieldValue::TakePartAtAPlace(value) => sqlx::query!(
+                "UPDATE projects SET take_part_at_a_place = ? WHERE project_id = ?",
+                value,
+                project_id
+            ),
+            ProjectFieldValue::TakePartOutside(value) => {
+                let value = key_of(*value, Outside::key);
+                sqlx::query!(
+                    "UPDATE projects SET take_part_outside = ? WHERE project_id = ?",
+                    value,
+                    project_id
+                )
+            }
+            ProjectFieldValue::TakePartWhen(value) => {
+                let value = key_of(*value, When::key);
+                sqlx::query!(
+                    "UPDATE projects SET take_part_when = ? WHERE project_id = ?",
+                    value,
+                    project_id
+                )
+            }
+            ProjectFieldValue::TakePartMonths(value) => {
+                let value = value.saved();
+                return sqlx::query!(
+                    "UPDATE projects SET take_part_months = ? WHERE project_id = ?",
+                    value,
+                    project_id
+                )
+                .execute(db())
+                .await
+                .map(|_| ())
+                .map_err(Error::from);
+            }
+            ProjectFieldValue::Countries(value) => {
+                let value = countries_saved(value);
+                return sqlx::query!(
+                    "UPDATE projects SET countries = ? WHERE project_id = ?",
+                    value,
+                    project_id
+                )
+                .execute(db())
+                .await
+                .map(|_| ())
+                .map_err(Error::from);
+            }
+            other => anyhow::bail!("{other:?} isn't an answer to where, when and how"),
+        };
+        query.execute(db()).await?;
+        Ok(())
+    }
+
     async fn save_regions_description(&self, regions_description: &str) -> Result<(), Error> {
         let project_id_str = self.project_id.to_string();
         sqlx::query!(
@@ -4148,6 +4283,14 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldValue::OnDemand(on_demand) => self.save_on_demand(*on_demand).await,
             ProjectFieldValue::InPerson(in_person) => self.save_in_person(*in_person).await,
             ProjectFieldValue::Indoors(indoors) => self.save_indoors(*indoors).await,
+            ProjectFieldValue::TakePartOnline(_)
+            | ProjectFieldValue::TakePartAtHome(_)
+            | ProjectFieldValue::TakePartOutdoors(_)
+            | ProjectFieldValue::TakePartAtAPlace(_)
+            | ProjectFieldValue::TakePartOutside(_)
+            | ProjectFieldValue::TakePartWhen(_)
+            | ProjectFieldValue::TakePartMonths(_)
+            | ProjectFieldValue::Countries(_) => self.save_where_and_how().await,
             ProjectFieldValue::Outdoors(outdoors) => self.save_outdoors(*outdoors).await,
             ProjectFieldValue::RegionsDescription(regions_description) => {
                 self.save_regions_description(regions_description).await
@@ -4384,6 +4527,14 @@ impl LoadStorePeered for ProjectField {
             ProjectFieldType::OnDemand => Self::read_on_demand(project_id).await,
             ProjectFieldType::InPerson => Self::read_in_person(project_id).await,
             ProjectFieldType::Indoors => Self::read_indoors(project_id).await,
+            ProjectFieldType::TakePartOnline
+            | ProjectFieldType::TakePartAtHome
+            | ProjectFieldType::TakePartOutdoors
+            | ProjectFieldType::TakePartAtAPlace
+            | ProjectFieldType::TakePartOutside
+            | ProjectFieldType::TakePartWhen
+            | ProjectFieldType::TakePartMonths
+            | ProjectFieldType::Countries => Self::read_where_and_how(project_id, field_type).await,
             ProjectFieldType::Outdoors => Self::read_outdoors(project_id).await,
             ProjectFieldType::RegionsDescription => {
                 Self::read_regions_description(project_id).await

@@ -29,7 +29,8 @@ use ulid::Ulid;
 use super::{
     DESCRIPTION_LIMIT, DetailPageKind, PageHead, PlatformAccountForm, PlatformAccountOutcome,
     PlatformAccountVisitor, Representation, ReviewForDisplay, SaveState, displayable_reviews,
-    edit_permission, json_ld, markdown_response, page_response, review_kept_private, summary_of,
+    edit_permission, interested::MembersStrip, json_ld, markdown_response, page_response,
+    review_kept_private, summary_of,
 };
 use crate::{
     component::{
@@ -75,10 +76,10 @@ impl ProjectPage {
         store_normalized(&project);
 
         if representation == Representation::Markdown {
-            return Ok(markdown_response(
+            return markdown_response(
                 crate::project::markdown::page(&project, &reviews, Timestamp::now()),
                 &project.page_url(),
-            ));
+            );
         }
 
         let page = PageHead {
@@ -93,9 +94,8 @@ impl ProjectPage {
             indexable: true,
         };
 
-        let (visitor, featured, suggestion, review_private) = tokio::try_join!(
+        let (visitor, suggestion, review_private, members) = tokio::try_join!(
             Visitor::of(user, &project),
-            featured_projects(),
             SuggestionForm::of(user, self.target_id),
             async {
                 match user {
@@ -103,6 +103,7 @@ impl ProjectPage {
                     None => Ok(false),
                 }
             },
+            async { Ok(MembersStrip::for_page(self.target_id).await) },
         )?;
         let content = ProjectPageContent {
             new_submission: self.new_submission
@@ -116,8 +117,8 @@ impl ProjectPage {
             project,
             can_edit,
             is_staff,
-            featured,
             suggestion,
+            members,
             now: Timestamp::now(),
         };
 
@@ -196,28 +197,6 @@ fn platform_form(project: &ProjectDetail, visitor: &Visitor) -> Option<PlatformA
     })
 }
 
-/// A project offered as one the visitor may like.
-pub struct Featured {
-    pub name: String,
-    pub href: String,
-}
-
-/// The projects SciStarter features now, published ones only, in their
-/// featured order, each by its own name and page, as orrery's page offers
-/// them.
-async fn featured_projects() -> Result<Vec<Featured>, Error> {
-    Ok(crate::schedule::Schedule::get_current_featured_items()
-        .await?
-        .into_iter()
-        .filter(|item| item.entity_kind == EntityKind::Project && item.published)
-        .filter(|item| !item.entity_name.is_empty())
-        .map(|item| Featured {
-            href: item.entity_kind.path(&item.entity_slug),
-            name: item.entity_name,
-        })
-        .collect())
-}
-
 #[derive(TemplateOnce)]
 #[template(path = "pages/project_page_content.stpl.html")]
 pub struct ProjectPageContent {
@@ -241,10 +220,12 @@ pub struct ProjectPageContent {
     /// Whether the visitor's own review is kept private, which the review
     /// form's checkbox starts as.
     pub review_private: bool,
-    pub featured: Vec<Featured>,
 
     /// The form that suggests an edit, for a visitor signed in.
     pub suggestion: Option<SuggestionForm>,
+
+    /// The members interested in it, under its likes and lists.
+    pub members: MembersStrip,
     pub now: Timestamp,
 }
 
@@ -948,8 +929,11 @@ mod tests {
             can_edit: false,
             is_staff: false,
             new_submission: false,
-            featured: Vec::new(),
             suggestion: None,
+            members: MembersStrip {
+                target_id: String::new(),
+                shown: super::super::interested::Shown::Nobody,
+            },
             now: "2026-11-25T12:00:00Z".parse().unwrap(),
         }
     }
@@ -986,12 +970,47 @@ mod tests {
         check!(html.contains(r#"<h2 id="project-suggestion-title">Suggest an Edit</h2>"#));
         check!(html.contains(r#"value="Ada Lovelace""#));
         check!(html.contains(&format!(r#"hx-post="/-detail/{target_id}/suggestion""#)));
+        // Suggesting an edit comes after the record of the listing, before
+        // the reviews.
+        let at = |text: &str| html.find(text).unwrap_or_else(|| panic!("no {text}"));
+        check!(at(r#"id="project-record""#) < at(r#"class="project__suggest""#));
+        check!(at(r#"class="project__suggest""#) < at("project-reviews-title"));
+        // Back from signing in, the page finds the member's controls.
+        check!(html.contains(
+            r#"data-open-dialog="project-message" aria-haspopup="dialog" data-then="message""#
+        ));
+        check!(html.contains(r#"aria-pressed="false" data-then="save""#));
+        check!(html.contains(r#"data-then="lists""#));
+        check!(html.contains(r#"required data-then="review""#));
+        check!(!html.contains(r#"id="detail-sign-in""#));
 
         let html = content(inspector(), visitor(Standing::SignedOut))
             .render_once()
             .unwrap();
         check!(!html.contains("project-message"));
         check!(!html.contains("project-suggestion"));
+    }
+
+    #[test]
+    fn a_visitor_signed_out_is_asked_to_sign_in_for_what_only_members_do() {
+        let html = content(inspector(), visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+
+        // Each is a link to log in, back to the page, which opens the
+        // dialog where scripts run.
+        for code in ["save", "lists", "message", "review"] {
+            check!(html.contains(&format!(
+                r#"href="/login?next=%2Fprojects%2Fartifact-inspector" data-open-dialog="detail-sign-in" data-sign-in="{code}" aria-haspopup="dialog""#
+            )));
+            check!(html.contains(&format!(r#"data-sign-in-for="{code}""#)));
+        }
+        check!(html.contains(">Write a review</a>"));
+        check!(
+            html.contains(r#"<dialog class="detail__dialog detail__sign-in" id="detail-sign-in""#)
+        );
+        check!(html.contains("Message this project"));
+        check!(!html.contains("data-then="));
     }
 
     #[test]
@@ -1028,11 +1047,72 @@ mod tests {
 
         check!(html.contains(r#"data-open-dialog="project-leaving""#));
         check!(html.contains("You are about to leave SciStarter"));
-        check!(html.contains("Off-site Project"));
+        // Most projects are taken part in on their own sites: saying so
+        // tells nobody anything.
+        check!(!html.contains("Off-site Project"));
+        check!(!html.contains("project__flavour"));
         check!(html.contains("Connect Your Zooniverse Account"));
         // Signing in to like it, or to list it, comes back to the page.
         check!(html.contains("/login?next=%2Fprojects%2Fartifact-inspector"));
         check!(!html.contains("Edit this project"));
+    }
+
+    #[test]
+    fn the_details_are_under_headings_and_the_reviews_follow_them() {
+        let html = content(inspector(), visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+        let at = |text: &str| html.find(text).unwrap_or_else(|| panic!("no {text}"));
+
+        check!(
+            at(r#"<h2 id="project-needs">What you&#039;ll need</h2>"#)
+                < at(r#"id="project-learn-more""#)
+        );
+        check!(at(r#"id="project-learn-more""#) < at(r#"id="project-discover""#));
+        check!(at(r#"id="project-discover""#) < at(r#"id="project-record""#));
+        check!(html.contains(r#"<h2 id="project-record" class="sr-only">About this listing</h2>"#));
+        check!(at(r#"id="project-record""#) < at("project-reviews-title"));
+        check!(at("project-reviews-title") < at("project__secondary"));
+        check!(!html.contains("Projects you may like"));
+        check!(html.contains(r#"href="/finder?tag=nasa""#));
+    }
+
+    #[test]
+    fn likes_lists_and_members_come_after_what_and_how_before_the_details() {
+        let mut page = content(inspector(), visitor(Standing::SignedOut));
+        page.members = MembersStrip {
+            target_id: Ulid::nil().to_string(),
+            shown: super::super::interested::Shown::Coming,
+        };
+        let html = page.render_once().unwrap();
+        let at = |text: &str| html.find(text).unwrap_or_else(|| panic!("no {text}"));
+
+        check!(at("project__facts") < at("project__where-who"));
+        check!(at("project__where-who") < at("project__community"));
+        check!(at("project__community") < at("project__reactions"));
+        check!(at("project__reactions") < at(r#"id="project-members""#));
+        check!(at(r#"id="project-members""#) < at("project__body"));
+    }
+
+    #[test]
+    fn a_setting_is_a_word_and_a_timing_note_alone_says_what_its_of() {
+        use crate::project::where_and_how::{Outside, TakingPart, Ways};
+
+        let mut project = inspector();
+        project.taking_part = TakingPart {
+            ways: Ways {
+                at_home: true,
+                outside: Some(Outside::No),
+                ..Ways::default()
+            },
+            timing_note: "Per week".into(),
+            ..TakingPart::default()
+        };
+        let html = content(project, visitor(Standing::SignedOut))
+            .render_once()
+            .unwrap();
+        check!(html.contains(r#"<p class="detail__note">Indoors</p>"#));
+        check!(html.contains("<p>How often: Per week</p>"));
     }
 
     #[test]

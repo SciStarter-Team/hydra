@@ -1,16 +1,18 @@
 <%# "Add to my lists" (`ListsControl`): the visitor's lists the project is
     on, each to take it off, and a way to put it on another, a new one
-    included. Every change swaps it for itself, left open. %>
+    included. Every change swaps it for itself, left open. A visitor
+    signed out is asked to sign in (`sign_in`), and back, finds it open. %>
 <%
+  use crate::component::detail_page::sign_in::{MembersOnly, log_in, opens, then};
   use crate::project::visitor::ListEntry;
   let marked: Vec<&ListEntry> = self.lists.iter().filter(|list| list.marked()).collect();
   let unmarked: Vec<&ListEntry> = self.lists.iter().filter(|list| !list.marked()).collect();
 %>
 <% if !self.signed_in { %>
-<a class="detail__link-action project__lists" id="project-lists" href="/login?next=<%= urlencoding::encode(self.path).to_string() %>">Add to my lists</a>
+<a class="detail__link-action project__lists" id="project-lists" href="<%= log_in(self.path) %>"<%- opens(MembersOnly::Lists) %>>Add to my lists</a>
 <% } else { %>
 <details class="project__lists" id="project-lists"<% if self.open { %> open<% } %>>
-  <summary class="detail__link-action"><% if marked.is_empty() { %>Add to my lists<% } else { %>On my lists<% } %></summary>
+  <summary class="detail__link-action"<%- then(MembersOnly::Lists) %>><% if marked.is_empty() { %>Add to my lists<% } else { %>On my lists<% } %></summary>
   <div class="project__lists-menu">
     <% if !marked.is_empty() { %>
     <ul class="project__listed">
