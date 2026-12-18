@@ -3,6 +3,7 @@ pub mod acts_connected;
 pub mod add;
 pub mod admin;
 pub mod admin_area;
+pub mod agent;
 pub mod ambassador;
 pub mod api;
 pub mod articulate;
@@ -348,13 +349,13 @@ fn user_facing() -> impl Endpoint {
             event::form::ADD_PATH,
             get(event::form::add_page).post(event::form::add_submit),
         )
-        .at("/add/event/check", post(event::form::add_check))
+        .at(event::form::ADD_CHECK_PATH, post(event::form::add_check))
         .at("/add/event/draft", post(event::form::add_draft))
         .at(
             "/events/:slug/edit",
             get(event::form::edit_page).post(event::form::edit_submit),
         )
-        .at("/events/:slug/edit/check", post(event::form::edit_check))
+        .at(event::form::EDIT_CHECK_PATH, post(event::form::edit_check))
         .at("/events/:slug/messages", get(message_box::event_inbox))
         .at("/events/:slug/messages/sent", get(message_box::event_sent))
         .at(
@@ -389,7 +390,10 @@ fn user_facing() -> impl Endpoint {
             project::form::ADD_PATH,
             get(project::form::add_page).post(project::form::add_submit),
         )
-        .at("/add/project/check", post(project::form::add_check))
+        .at(
+            project::form::ADD_CHECK_PATH,
+            post(project::form::add_check),
+        )
         .at(
             project::form::countries::SEARCH_PATH,
             get(project::form::countries::country_search),
@@ -674,7 +678,7 @@ fn user_facing() -> impl Endpoint {
             get(project::form::edit_page).post(project::form::edit_submit),
         )
         .at(
-            "/projects/:slug/edit/check",
+            project::form::EDIT_CHECK_PATH,
             post(project::form::edit_check),
         )
         .at(
@@ -739,6 +743,11 @@ fn dynamic() -> impl Endpoint {
         .nest("/-embed", embed::routes())
         .nest("/-social-feed", social_feed::routes())
         .nest_no_strip("/", user_facing())
+        // An agent browsing session changes nothing and leaves no analytics
+        // behind. Inside the authentication middleware, which says whose
+        // session it is, and outside everything that could record or change
+        // anything.
+        .with(agent::ReadOnly)
         .with(middleware::error_pages::ErrorPages)
         // Wraps the whole dynamic tree rather than just the user-facing
         // branch, so that `?lang=` means the same thing everywhere it can be

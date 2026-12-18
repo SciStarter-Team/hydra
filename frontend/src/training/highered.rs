@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use anyhow::Error;
 use common::message::user::{
-    BasicInfo, WorkflowProgressRequest, WorkflowProgressResponse, WorkflowStatusResponse,
+    BasicInfo, UserInfo, WorkflowProgressRequest, WorkflowProgressResponse, WorkflowStatusResponse,
     WorkflowType,
 };
 use poem::{Response, handler, web::Redirect};
@@ -132,12 +132,13 @@ pub async fn progress(Authenticated(user_info): Authenticated) -> Result<Respons
     render_progress_fragment(steps, count)
 }
 
-/// Records the "explore" step (if signed in) and redirects to the AAPS site —
-/// the hydra equivalent of orrery's state-trigger link.
+/// Records the "explore" step (if signed in, and not as an agent, which
+/// changes nothing) and redirects to the AAPS site — the hydra equivalent of
+/// orrery's state-trigger link.
 #[handler]
 pub async fn explore(Authenticated(user_info): Authenticated) -> Redirect {
     let content = HigherEdContent::current(()).await;
-    if let Some(user) = user_info {
+    if let Some(user) = user_info.filter(|user| !user.is_agent()) {
         let _: Result<WorkflowProgressResponse, _> = common::service::request(
             "user.workflow.progress",
             WorkflowProgressRequest {

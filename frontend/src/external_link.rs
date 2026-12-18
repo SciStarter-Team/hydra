@@ -47,9 +47,14 @@ pub async fn handle_external_link(
         request: hit.into(),
     };
 
-    // Call log service to record clickthrough and get URL
-    let response: ExternalLinkClickthroughResponse = request("log.links.clickthrough", &req_data)
-        .await
+    // Call log service to record clickthrough and get URL; an agent's
+    // (crate::agent) is not recorded, so it only asks for the URL.
+    let response: Result<ExternalLinkClickthroughResponse, _> = if common::agent::is_serving() {
+        request("log.links.url", link_id).await
+    } else {
+        request("log.links.clickthrough", &req_data).await
+    };
+    let response = response
         .context("Failed to record external link clickthrough")
         .map_err(|e| {
             error!("External link clickthrough error: {}", e);

@@ -25,6 +25,8 @@
 //!   site sends without being asked, and the triggers that send them.
 //! - **Go links** (see [`super::golinks`]) — the `/go/<slug>` short
 //!   addresses.
+//! - **Browsing** (see [`super::browser_session`]) — read-only sessions on
+//!   the site, signed in to an agent account, for a headless browser.
 //!
 //! All writes go through the `LoadStorePeered::store()` path so changes
 //! propagate to every frontend instance, exactly as the admin handlers
@@ -66,15 +68,20 @@ pub fn endpoint() -> impl Endpoint {
 
 /// Refuse a request that does not carry a valid MCP bearer token, before
 /// the protocol is spoken at all.
-async fn authenticate<E: Endpoint>(next: E, request: Request) -> poem::Result<Response> {
+///
+/// The token presented is left in the request's extensions, where a tool
+/// reads it back with [server::caller] to say who called it.
+async fn authenticate<E: Endpoint>(next: E, mut request: Request) -> poem::Result<Response> {
     let presented = request
         .headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
-        .and_then(|auth| auth.strip_prefix("Bearer "));
+        .and_then(|auth| auth.strip_prefix("Bearer "))
+        .map(str::to_string);
 
     if let Some(token) = presented {
-        if McpToken::validate(token).await.is_ok() {
+        if let Ok(token) = McpToken::validate(&token).await {
+            request.extensions_mut().insert(token);
             return Ok(next.call(request).await?.into_response());
         }
     }
@@ -117,16 +124,17 @@ impl ServerHandler for ContentServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let arguments = server::arguments(request.arguments);
+        let caller = server::caller::<McpToken>(&context);
 
-        Ok(server::text_result(call(&request.name, arguments).await).into())
+        Ok(server::text_result(call(&request.name, arguments, caller.as_ref()).await).into())
     }
 }
 
-/// Run the tool called `name`.
-async fn call(name: &str, arguments: Value) -> Result<String, Error> {
+/// Run the tool called `name` for the holder of `caller`.
+async fn call(name: &str, arguments: Value, caller: Option<&McpToken>) -> Result<String, Error> {
     match name {
         "list_content" => tool_list_content(arguments).await,
         "get_content" => tool_get_content(arguments).await,
@@ -149,6 +157,10 @@ async fn call(name: &str, arguments: Value) -> Result<String, Error> {
                 return result;
             }
             if let Some(result) = super::golinks::dispatch(other, arguments.clone()).await {
+                return result;
+            }
+            if let Some(result) = super::browser_session::dispatch(other, &arguments, caller).await
+            {
                 return result;
             }
             match super::query::dispatch(other, arguments).await {
@@ -780,6 +792,7 @@ pub(crate) fn get_tools() -> Value {
     list.extend(super::editor_pages::tool_definitions());
     list.extend(super::email::tool_definitions());
     list.extend(super::golinks::tool_definitions());
+    list.extend(super::browser_session::tool_definitions());
     list.extend(super::query::tool_definitions());
 
     tools

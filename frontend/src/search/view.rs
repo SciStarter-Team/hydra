@@ -178,8 +178,13 @@ pub struct SearchLog<'a> {
 }
 
 impl SearchLog<'_> {
-    /// Sends the record on, without waiting: a failure is only logged.
+    /// Sends the record on, without waiting: a failure is only logged. An
+    /// agent's search (crate::agent) is not recorded.
     pub fn send(self) {
+        if common::agent::is_serving() {
+            return;
+        }
+
         let query = self.query;
         let has_phrase = !query.phrase.trim().is_empty();
         let has_place = query.longitude.is_some() && query.latitude.is_some();

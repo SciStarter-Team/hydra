@@ -6,7 +6,7 @@ use common::message::forum::{
     MarkMessageRead, PostInfo, PostListQuery, RecipientsSince, ReplyToMessage, SendMessage,
     SendOutcome, TopicInfo, is_personal_forum_slug,
 };
-use common::message::user::{BasicInfo, PROTECTED_SENDER_REFUSAL};
+use common::message::user::{BasicInfo, PROTECTED_SENDER_REFUSAL, UserInfo};
 use common::service::{request, send as nats_send};
 use common::timestring::TimeString;
 use poem::{
@@ -368,14 +368,17 @@ pub async fn thread(
     )
     .await?;
 
-    nats_send(
-        "forum.messaging.read",
-        MarkMessageRead {
-            user_id: user_info.user_id,
-            topic_id: topic_ulid,
-        },
-    )
-    .await?;
+    // An agent (crate::agent) only looks.
+    if !user_info.is_agent() {
+        nats_send(
+            "forum.messaging.read",
+            MarkMessageRead {
+                user_id: user_info.user_id,
+                topic_id: topic_ulid,
+            },
+        )
+        .await?;
+    }
 
     let post_models: Vec<PostModel> = posts
         .into_iter()

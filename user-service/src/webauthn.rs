@@ -1,24 +1,19 @@
 use anyhow::{Context, Result, anyhow};
 use async_nats::service::Request;
 use common::{
-    message::{
-        user::BasicInfo,
-        webauthn::{
-            WebAuthnAuthenticationCompleteRequest, WebAuthnAuthenticationCompleteResponse,
-            WebAuthnAuthenticationStartRequest, WebAuthnAuthenticationStartResponse,
-            WebAuthnCredentialDeleteRequest, WebAuthnCredentialDeleteResponse,
-            WebAuthnCredentialInfo, WebAuthnCredentialsListRequest,
-            WebAuthnCredentialsListResponse, WebAuthnRegistrationCompleteRequest,
-            WebAuthnRegistrationCompleteResponse, WebAuthnRegistrationStartRequest,
-            WebAuthnRegistrationStartResponse,
-        },
+    message::webauthn::{
+        WebAuthnAuthenticationCompleteRequest, WebAuthnAuthenticationCompleteResponse,
+        WebAuthnAuthenticationStartRequest, WebAuthnAuthenticationStartResponse,
+        WebAuthnCredentialDeleteRequest, WebAuthnCredentialDeleteResponse, WebAuthnCredentialInfo,
+        WebAuthnCredentialsListRequest, WebAuthnCredentialsListResponse,
+        WebAuthnRegistrationCompleteRequest, WebAuthnRegistrationCompleteResponse,
+        WebAuthnRegistrationStartRequest, WebAuthnRegistrationStartResponse,
     },
     shared::db,
     webauthn::ulid_to_uuid,
 };
 use flexbuffers;
 use serde_json;
-use ulid::Ulid;
 use url::Url;
 use webauthn_rs::prelude::*;
 
@@ -345,43 +340,36 @@ pub async fn authentication_complete(
     .context("Failed to update credential after authentication")?;
 
     // Get the associated user
-    let user_data = sqlx::query!(
-        r#"SELECT u.user_id, u.handle, u.is_superuser, u.is_page_manager, u.public, u.protected, u.point
-           FROM users u
-           JOIN webauthn_credentials wc ON u.user_id = wc.user_id
-           WHERE wc.credential_id = ?"#,
+    let user_id = sqlx::query_scalar!(
+        r#"SELECT "user_id" FROM "webauthn_credentials" WHERE "credential_id" = ?"#,
         credential_id
     )
     .fetch_optional(db())
     .await
     .context("Failed to fetch user for authenticated credential")?;
 
-    if let Some(user) = user_data {
-        // Convert back to ULID and create BasicInfo
-        let user_id = user
-            .user_id
-            .parse::<Ulid>()
-            .context("Invalid user ID in database")?;
+    let basic_info = match user_id {
+        Some(user_id) => crate::users::basic_info(&user_id)
+            .await
+            .context("Failed to fetch user for authenticated credential")?,
+        None => None,
+    };
 
-        let basic_info = BasicInfo {
-            user_id,
-            handle: user.handle,
-            is_superuser: user.is_superuser != 0,
-            is_staff: user.is_superuser != 0 || user.is_page_manager != 0,
-            public: user.public != 0,
-            protected: user.protected != 0,
-            needs_point: user.point.as_ref().map_or(true, |p| p.is_empty()),
-        };
-
-        Ok(WebAuthnAuthenticationCompleteResponse {
+    match basic_info {
+        // An agent account is signed in only by the sessions the staff MCP
+        // tool opens for it.
+        Some(basic_info) if basic_info.is_agent => Ok(WebAuthnAuthenticationCompleteResponse {
+            basic_info: None,
+            error_message: Some("This account cannot sign in".to_string()),
+        }),
+        Some(basic_info) => Ok(WebAuthnAuthenticationCompleteResponse {
             basic_info: Some(basic_info),
             error_message: None,
-        })
-    } else {
-        Ok(WebAuthnAuthenticationCompleteResponse {
+        }),
+        None => Ok(WebAuthnAuthenticationCompleteResponse {
             basic_info: None,
             error_message: Some("Authentication successful but user not found".to_string()),
-        })
+        }),
     }
 }
 

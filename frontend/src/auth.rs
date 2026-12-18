@@ -792,6 +792,10 @@ pub async fn complete_signup_action(
     Authenticated(user_info): Authenticated,
     Query(params): Query<CompleteSignupParameters>,
 ) -> Result<Response, anyhow::Error> {
+    if let Some(refused) = crate::agent::refused(&user_info) {
+        return Ok(refused);
+    }
+
     let code = params.code.unwrap_or_default();
 
     if !code.is_empty() {

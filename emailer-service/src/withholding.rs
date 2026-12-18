@@ -46,6 +46,9 @@ pub enum Withheld {
     /// The user has asked not to be sent email.
     OptedOut,
 
+    /// The user is an agent account, which belongs to no person.
+    Agent,
+
     /// The address can never be delivered to.
     Invalid,
 
@@ -65,6 +68,7 @@ impl Withheld {
         match self {
             Withheld::Unverified => "unverified",
             Withheld::OptedOut => "opted_out",
+            Withheld::Agent => "agent",
             Withheld::Invalid => "invalid",
             Withheld::Unsubscribed => Suppression::Unsubscribe.as_str(),
             Withheld::Bounced => Suppression::Bounce.as_str(),
@@ -138,7 +142,9 @@ pub async fn delivery(addressee: &Addressee) -> Result<Delivery, Error> {
                 );
             })?;
 
-            let withheld = if !user.verified {
+            let withheld = if user.is_agent {
+                Some(Withheld::Agent)
+            } else if !user.verified {
                 Some(Withheld::Unverified)
             } else if !user.accept_emails {
                 Some(Withheld::OptedOut)

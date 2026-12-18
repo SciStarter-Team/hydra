@@ -6,7 +6,7 @@ use crate::session::pending_transitions;
 use crate::upload::storage::FileMetadata;
 use anyhow::{Context, Result};
 use common::message::user::{
-    BasicInfo, WorkflowProgressRequest, WorkflowProgressResponse, WorkflowType,
+    BasicInfo, UserInfo, WorkflowProgressRequest, WorkflowProgressResponse, WorkflowType,
 };
 use common::request_kind::RequestKind;
 use common::service::log_clickthrough;
@@ -531,11 +531,13 @@ pub async fn handle_go_url(
             return Ok(refuse_prefetch());
         }
         // Only somebody following the link takes the step it records or
-        // carries the session value it sets.
-        RequestKind::Click => {
+        // carries the session value it sets, and an agent (crate::agent),
+        // which changes nothing, does neither.
+        RequestKind::Click if !user_info.is_agent() => {
             record_tracked_transition(&go_url, user_info.as_ref(), session).await;
             apply_session_set(&go_url, session);
         }
+        RequestKind::Click => {}
         RequestKind::Probe | RequestKind::Embed | RequestKind::Automated => {}
     }
 

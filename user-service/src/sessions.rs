@@ -205,6 +205,17 @@ pub async fn store(req: &Request) -> Result<(), Error> {
     save_session(&session).await
 }
 
+/// Store session data, replying once it is stored.
+///
+/// For a session handed to somebody before any request of theirs could have
+/// stored it, such as an agent browsing session, which has to be there by the
+/// time its cookie is first presented.
+pub async fn save(req: &Request) -> Result<(), Error> {
+    let session: Session = flexbuffers::from_slice(&req.message.payload)?;
+
+    save_session(&session).await
+}
+
 /// Fetch session data
 pub async fn retrieve(req: &Request) -> Result<Option<Session>, Error> {
     let session_id: String = flexbuffers::from_slice(&req.message.payload)?;

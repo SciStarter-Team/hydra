@@ -10,6 +10,7 @@
 //! tools in [`query`]. Both are served through [`server`], which adapts the
 //! official SDK's transport to poem.
 
+pub mod browser_session;
 pub mod content;
 pub mod editor_pages;
 pub mod email;

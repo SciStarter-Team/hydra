@@ -31,6 +31,9 @@ pub fn oauth2_routes() -> Route {
             "/authorize",
             get(authorize::authorize_get)
                 .post(authorize::authorize_post)
+                // An agent browsing session may look at the consent page,
+                // but grants nothing.
+                .with(crate::agent::ReadOnly)
                 .with(AuthMiddleware)
                 .with(server_session()),
         )

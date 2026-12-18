@@ -27,14 +27,14 @@ use handlers::{
     handle_affiliate_participation, handle_analytics_query, handle_articulate_completion,
     handle_articulate_completion_record, handle_clickthrough, handle_clickthrough_analytics,
     handle_contributors, handle_edit_log, handle_email_event, handle_entity_list_stats,
-    handle_external_link_clickthrough, handle_external_links, handle_go_url_stats,
-    handle_gourl_totals, handle_health_check, handle_join, handle_last_active_for,
-    handle_last_changed, handle_last_edits, handle_page_view, handle_participation_analytics,
-    handle_participation_by_email, handle_participation_by_users, handle_participation_summary,
-    handle_project_likers, handle_project_likes, handle_project_member_count,
-    handle_project_participation, handle_project_participation_record, handle_project_reviews,
-    handle_rating_set, handle_recent_activity, handle_review_kept_private, handle_review_set,
-    handle_reviewers_by_projects, handle_search_event, handle_share,
+    handle_external_link_clickthrough, handle_external_link_url, handle_external_links,
+    handle_go_url_stats, handle_gourl_totals, handle_health_check, handle_join,
+    handle_last_active_for, handle_last_changed, handle_last_edits, handle_page_view,
+    handle_participation_analytics, handle_participation_by_email, handle_participation_by_users,
+    handle_participation_summary, handle_project_likers, handle_project_likes,
+    handle_project_member_count, handle_project_participation, handle_project_participation_record,
+    handle_project_reviews, handle_rating_set, handle_recent_activity, handle_review_kept_private,
+    handle_review_set, handle_reviewers_by_projects, handle_search_event, handle_share,
     handle_top_performers_analytics, handle_user_emails_update, handle_user_first_participation,
     handle_user_last_view, handle_user_participation, handle_user_participation_breakdown,
     handle_user_tags_update, handle_users_active_since,
@@ -458,6 +458,7 @@ async fn main() -> Result<()> {
         "clickthrough",
         handle_external_link_clickthrough
     ));
+    toplevel.spawn(handler!(links_group, "url", handle_external_link_url));
 
     // Acts of Science endpoints
     let acts_group = svc.group("log.acts");
@@ -529,6 +530,7 @@ async fn main() -> Result<()> {
     println!("  - log.exchange_engagement");
     println!("  - log.links.get_or_create");
     println!("  - log.links.clickthrough");
+    println!("  - log.links.url");
     println!("  - log.clickthrough_analytics");
     println!("  - log.participation_analytics");
     println!("  - log.recent_activity");

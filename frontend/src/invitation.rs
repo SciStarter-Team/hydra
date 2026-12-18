@@ -419,6 +419,10 @@ pub async fn accept_invitation(
     Path(invitation_id): Path<String>,
     Authenticated(user_info): Authenticated,
 ) -> Result<Response, Error> {
+    if let Some(refused) = crate::agent::refused(&user_info) {
+        return Ok(refused);
+    }
+
     let Some(user_info) = user_info else {
         return Ok(
             Redirect::see_other(format!("/login?next=/invitations/{invitation_id}"))

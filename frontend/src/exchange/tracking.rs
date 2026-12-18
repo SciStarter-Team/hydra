@@ -66,8 +66,9 @@ impl TrackedAction {
     }
 }
 
-/// Record one exchange event. Everyone is recorded, signed in or not; the
-/// device and interaction ids are what tell visitors and visits apart.
+/// Record one exchange event. Everyone is recorded, signed in or not, but for
+/// an agent (crate::agent); the device and interaction ids are what tell
+/// visitors and visits apart.
 #[allow(clippy::too_many_arguments)]
 pub async fn record(
     exchange_id: Ulid,
@@ -79,6 +80,10 @@ pub async fn record(
     action: TrackedAction,
     extra: Option<String>,
 ) -> Result<(), Error> {
+    if common::agent::is_serving() {
+        return Ok(());
+    }
+
     send(
         "log.exchange_event",
         ExchangeEvent {

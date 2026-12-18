@@ -1101,6 +1101,36 @@ pub async fn handle_external_links(
     Ok(ExternalLinksResponse { links })
 }
 
+/// The page slug and address of an external link, if there is one.
+async fn external_link<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    link_id: ulid::Ulid,
+) -> Result<Option<(String, String)>, anyhow::Error> {
+    let link_id = link_id.to_string();
+
+    Ok(sqlx::query!(
+        "SELECT slug, url FROM external_links WHERE link_id = ?",
+        link_id
+    )
+    .fetch_optional(executor)
+    .await?
+    .map(|row| (row.slug, row.url)))
+}
+
+/// The address an external link leads to, recording nothing: for a hit that
+/// is not to be counted, which is an agent's (see `common::agent`).
+pub async fn handle_external_link_url(
+    req: &async_nats::service::Request,
+) -> Result<ExternalLinkClickthroughResponse, anyhow::Error> {
+    let link_id: ulid::Ulid = decode_structured_message(req.message.clone())?;
+
+    Ok(ExternalLinkClickthroughResponse {
+        url: external_link(common::shared::db(), link_id)
+            .await?
+            .map(|(_, url)| url),
+    })
+}
+
 pub async fn handle_external_link_clickthrough(
     req: &async_nats::service::Request,
 ) -> Result<ExternalLinkClickthroughResponse, anyhow::Error> {
@@ -1116,16 +1146,8 @@ pub async fn handle_external_link_clickthrough(
     let mut tx = db.begin().await?;
 
     // Get URL and slug for this link_id
-    let link_id_str = request.link_id.to_string();
-    let link = sqlx::query!(
-        "SELECT slug, url FROM external_links WHERE link_id = ?",
-        link_id_str
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    let (slug, url) = match link {
-        Some(row) => (row.slug, Some(row.url)),
+    let (slug, url) = match external_link(&mut *tx, request.link_id).await? {
+        Some((slug, url)) => (slug, Some(url)),
         None => (String::new(), None),
     };
 

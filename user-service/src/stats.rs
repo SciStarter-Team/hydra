@@ -7,10 +7,13 @@ use common::message::user::{
 };
 use common::service::decode_structured_message;
 
+// Every count of accounts here leaves out the agent accounts (`is_agent`),
+// which belong to no person.
+
 /// Get total user count
 pub async fn total_count(_req: &async_nats::service::Request) -> Result<UserCountResponse> {
     // Count total users from the database
-    let user_count = sqlx::query!("SELECT COUNT(*) as count FROM users")
+    let user_count = sqlx::query!("SELECT COUNT(*) as count FROM users WHERE NOT is_agent")
         .fetch_one(db())
         .await?
         .count as u64;
@@ -21,10 +24,11 @@ pub async fn total_count(_req: &async_nats::service::Request) -> Result<UserCoun
 /// Get verified user count
 pub async fn verified_count(_req: &async_nats::service::Request) -> Result<UserCountResponse> {
     // Count verified users from the database
-    let user_count = sqlx::query!("SELECT COUNT(*) as count FROM users where verified = 1")
-        .fetch_one(db())
-        .await?
-        .count as u64;
+    let user_count =
+        sqlx::query!("SELECT COUNT(*) as count FROM users where verified = 1 AND NOT is_agent")
+            .fetch_one(db())
+            .await?
+            .count as u64;
 
     Ok(UserCountResponse { count: user_count })
 }
@@ -35,7 +39,7 @@ pub async fn count_as_of(req: &async_nats::service::Request) -> Result<UserCount
     let before = request.before.to_string();
 
     let user_count = sqlx::query!(
-        "SELECT COUNT(*) as count FROM users WHERE date_joined < ?",
+        "SELECT COUNT(*) as count FROM users WHERE date_joined < ? AND NOT is_agent",
         before
     )
     .fetch_one(db())
@@ -50,22 +54,23 @@ pub async fn admin_analytics(
     _req: &async_nats::service::Request,
 ) -> Result<AdminAnalyticsResponse> {
     // Get total users
-    let total_users = sqlx::query!("SELECT COUNT(*) as count FROM users")
+    let total_users = sqlx::query!("SELECT COUNT(*) as count FROM users WHERE NOT is_agent")
         .fetch_one(db())
         .await?
         .count as u32;
 
     // Get verified users
-    let verified_users = sqlx::query!("SELECT COUNT(*) as count FROM users WHERE verified = 1")
-        .fetch_one(db())
-        .await?
-        .count as u32;
+    let verified_users =
+        sqlx::query!("SELECT COUNT(*) as count FROM users WHERE verified = 1 AND NOT is_agent")
+            .fetch_one(db())
+            .await?
+            .count as u32;
 
     // Get monthly verified signups (last 30 days)
     let monthly_signups = sqlx::query!(
         "SELECT COUNT(*) as count FROM users
          WHERE date_joined > datetime('now', '-30 days')
-         AND verified = 1"
+         AND verified = 1 AND NOT is_agent"
     )
     .fetch_one(db())
     .await?
@@ -75,7 +80,7 @@ pub async fn admin_analytics(
     let weekly_signups = sqlx::query!(
         "SELECT COUNT(*) as count FROM users
          WHERE date_joined > datetime('now', '-7 days')
-         AND verified = 1"
+         AND verified = 1 AND NOT is_agent"
     )
     .fetch_one(db())
     .await?
@@ -85,7 +90,7 @@ pub async fn admin_analytics(
     let daily_signups = sqlx::query!(
         "SELECT COUNT(*) as count FROM users
          WHERE DATE(date_joined) = DATE('now')
-         AND verified = 1"
+         AND verified = 1 AND NOT is_agent"
     )
     .fetch_one(db())
     .await?
@@ -115,7 +120,7 @@ pub async fn geographic_analytics(
             COUNT(*) as user_count
         FROM users
         WHERE date(date_joined) >= ? AND date(date_joined) <= ?
-        AND verified = 1
+        AND verified = 1 AND NOT is_agent
         GROUP BY country, country_code
         ORDER BY user_count DESC
         LIMIT 50
@@ -153,6 +158,7 @@ pub async fn activity_analytics(
             SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) as new_verified
         FROM users
         WHERE date(date_joined) >= ? AND date(date_joined) <= ?
+        AND NOT is_agent
         GROUP BY DATE(date_joined)
         ORDER BY date DESC
         "#,
@@ -171,7 +177,7 @@ pub async fn activity_analytics(
             COUNT(*) as count,
             SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) as verified_count
         FROM users
-        WHERE date(date_joined) <= ?
+        WHERE date(date_joined) <= ? AND NOT is_agent
         "#,
         request.end_date
     )

@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
 
 use anyhow::Error;
-use common::{shared::db, timestring::TimeString};
+use common::{message::user::UserInfo, shared::db, timestring::TimeString};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use poem::{
     Response, handler,
@@ -428,13 +428,16 @@ pub async fn index(
     };
 
     // Looking at the page is what moves the bookmark, so the next visit
-    // starts from here whichever window this one showed.
-    ImportReviewVisit {
-        user_id: user_info.user_id,
-        viewed_at: now.into(),
+    // starts from here whichever window this one showed. An agent
+    // (crate::agent) only looks, and moves nothing.
+    if !user_info.is_agent() {
+        ImportReviewVisit {
+            user_id: user_info.user_id,
+            viewed_at: now.into(),
+        }
+        .store()
+        .await?;
     }
-    .store()
-    .await?;
 
     let origins = summarize(&arrivals(since, now).await?)
         .into_iter()

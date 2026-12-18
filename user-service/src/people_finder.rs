@@ -119,6 +119,7 @@ async fn members(
                       )
                   AND ST_Distance(u."point", MakePoint(?, ?, 4326), 1) < ?
                   AND u."accept_messages"
+                  AND NOT u."is_agent"
                   AND (NOT ? OR EXISTS (SELECT 1 FROM json_each(?) l WHERE l."value" = u."user_id"))
                   AND (NOT ? OR EXISTS (SELECT 1 FROM "ambassador_progress" p
                                          WHERE p."user_id" = u."user_id"
@@ -242,7 +243,8 @@ mod tests {
                  "user_id" text NOT NULL,
                  "primary_email" text NOT NULL,
                  "accept_messages" integer NOT NULL DEFAULT 1,
-                 "ambassador" text
+                 "ambassador" text,
+                 "is_agent" integer NOT NULL DEFAULT 0
                );
                SELECT AddGeometryColumn('users', 'point', 4326, 'POINT', 'XY');
                SELECT CreateSpatialIndex('users', 'point');
@@ -472,6 +474,32 @@ mod tests {
             PeopleFinderCounts {
                 participants: 1,
                 operators: 1
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn agent_accounts_are_neither_counted_nor_reached() {
+        let pool = fixture().await;
+
+        let person_here = person(&pool, HERE).await;
+        let agent = person(&pool, HERE).await;
+        exec(
+            &pool,
+            r#"UPDATE "users" SET "is_agent" = 1 WHERE "user_id" = ?"#,
+            agent,
+        )
+        .await;
+
+        assert_eq!(
+            reached(&pool, &[], &[], PeopleFinderReach::Everyone).await,
+            ids(&[person_here])
+        );
+        assert_eq!(
+            counts(&pool, &audience(&[]), &[]).await.unwrap(),
+            PeopleFinderCounts {
+                participants: 1,
+                operators: 0
             }
         );
     }

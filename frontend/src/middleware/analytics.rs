@@ -131,7 +131,9 @@ impl<E: Endpoint> Endpoint for AnalyticsMiddlewareEndpoint<E> {
             None
         };
 
-        let beacon = (page_request == PageRequest::Speculative)
+        // An agent's view is not counted (crate::agent), so its page carries
+        // no beacon to count it with later.
+        let beacon = (page_request == PageRequest::Speculative && !common::agent::is_serving())
             .then(|| ViewBeacon::new(req.uri().path(), req.uri().query().unwrap_or_default()));
 
         let extensions = req.extensions_mut();
@@ -187,9 +189,10 @@ struct PageView {
 impl PageView {
     /// Sends the view to the log service off the response path. Analytics
     /// must never add latency to page rendering, and geolocation resolution
-    /// does a NATS round-trip, so this is spawned fire-and-forget.
+    /// does a NATS round-trip, so this is spawned fire-and-forget, still
+    /// knowing whether it was an agent's view, which is not recorded.
     fn record(self) {
-        tokio::spawn(async move {
+        common::agent::spawn(async move {
             if let Err(e) = log_pageview(
                 None, // when - let it use current time
                 self.ip_address

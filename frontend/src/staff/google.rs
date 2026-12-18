@@ -25,6 +25,7 @@ use serde::Deserialize;
 
 use crate::component::html_escape;
 use crate::geocode::geocode_parts;
+use crate::middleware::authorization::Authenticated;
 
 /// The OAuth client staff authorize. Shared with orrery, whose redirect URI is
 /// already registered against it, so the handshake keeps working through the
@@ -120,8 +121,14 @@ struct SheetValues {
 #[tracing::instrument(skip(session))]
 pub async fn authorized(
     session: &Session,
+    Authenticated(user_info): Authenticated,
     Query(query): Query<AuthorizedQuery>,
 ) -> Result<Response, anyhow::Error> {
+    // The import writes; an agent (crate::agent) changes nothing.
+    if let Some(refused) = crate::agent::refused(&user_info) {
+        return Ok(refused);
+    }
+
     // Single use: whatever happens next, this handshake's state is spent.
     let expected: Option<String> = session.get(STATE_KEY);
     session.remove(STATE_KEY);

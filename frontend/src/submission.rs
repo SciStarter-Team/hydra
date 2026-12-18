@@ -515,6 +515,7 @@ mod tests {
             verified: true,
             badge_allowed: false,
             accept_emails: true,
+            is_agent: false,
         }
     }
 

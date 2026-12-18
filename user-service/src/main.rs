@@ -244,6 +244,12 @@ async fn users_synchronize() {
         is_superuser: bool,
         is_staff: bool,
         is_test: bool,
+        // Orrery's `core_user.is_agent`, marking an account an AI assistant
+        // browses the site as. Absent from a payload orrery sent before it
+        // learned to carry the flag, and read as unset, so the sync survives
+        // either side deploying first.
+        #[serde(default)]
+        is_agent: bool,
         is_active: bool,
         first_name: String,
         last_name: String,
@@ -691,7 +697,8 @@ async fn users_synchronize() {
                      "api_projects_notify_reviewers",
                      "zooniverse_id",
                      "zooniverse_id_received_at",
-                     "instagram_profile"
+                     "instagram_profile",
+                     "is_agent"
                    )
                    values (
                      ?1,
@@ -776,7 +783,8 @@ async fn users_synchronize() {
                      ?76,
                      ?77,
                      ?78,
-                     ?79
+                     ?79,
+                     ?80
                    )
                    on conflict ("user_id") do update set
                      "legacy_v2_id" = excluded."legacy_v2_id",
@@ -794,6 +802,7 @@ async fn users_synchronize() {
                      "is_superuser" = excluded."is_superuser",
                      "is_staff" = excluded."is_staff",
                      "is_test" = excluded."is_test",
+                     "is_agent" = excluded."is_agent",
                      "is_active" = excluded."is_active",
                      "public" = excluded."public",
                      "accept_emails" = excluded."accept_emails",
@@ -936,6 +945,7 @@ async fn users_synchronize() {
                 user.zooniverse_id,
                 zooniverse_id_received_at,
                 user.instagram_profile,
+                user.is_agent,
             )
             .execute(db)
             .await
@@ -3612,6 +3622,7 @@ async fn main() {
     let info = service.group("user.basic_info");
     toplevel.spawn(handler!(info, "by_username", users::basic_info_by_username));
     toplevel.spawn(handler!(info, "by_user_id", users::basic_info_by_user_id));
+    toplevel.spawn(handler!(info, "agent", users::agent_account));
 
     let user_info = service.group("user.info");
     toplevel.spawn(handler!(user_info, "email_info", users::user_email_info));
@@ -3642,6 +3653,7 @@ async fn main() {
 
     let session = service.group("user.session");
     toplevel.spawn(recv_handler!(session, "store", sessions::store));
+    toplevel.spawn(handler!(session, "save", sessions::save));
     toplevel.spawn(handler!(session, "retrieve", sessions::retrieve));
     toplevel.spawn(handler!(session, "delete", sessions::delete));
 

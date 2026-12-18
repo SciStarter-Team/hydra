@@ -19,18 +19,6 @@ use ulid::Ulid;
 /// likely to have Turnstile blocked) isn't locked out.
 const PENDING_SIGNUP_IP_HOURLY_LIMIT: i64 = 30;
 
-#[derive(Debug)]
-struct UserWithPassword {
-    user_id: String,
-    handle: String,
-    password: String,
-    is_staff: i64,
-    is_superuser: i64,
-    public: i64,
-    protected: i64,
-    point: Option<String>,
-}
-
 /// Sign the current session up for a new account
 pub async fn signup(req: &Request) -> Result<Option<BasicInfo>, Error> {
     let form: Signup = flexbuffers::from_slice(&req.message.payload)?;
@@ -329,15 +317,9 @@ async fn create_account(
         }
     }
 
-    Ok(BasicInfo {
-        user_id: user_id,
-        handle,
-        is_staff: false,
-        is_superuser: false,
-        public: true,
-        protected,
-        needs_point: point.is_none(),
-    })
+    crate::users::basic_info(&user_id_str)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("The account {user_id} was created but cannot be read"))
 }
 
 async fn send_completion_email(email: &str, code: &str) -> Result<(), Error> {
@@ -678,49 +660,42 @@ pub async fn complete_signup(req: &Request) -> Result<Option<CompleteSignupRespo
 pub async fn login(req: &Request) -> Result<Option<BasicInfo>, Error> {
     let form: Login = flexbuffers::from_slice(&req.message.payload)?;
 
-    // Look up user by email using query_as
-    let user_record = sqlx::query_as!(
-        UserWithPassword,
-        r#"select u.user_id, u.handle, u.password, u.is_staff, u.is_superuser, u.public, u.protected,
-           AsText(u.point) as "point: String"
-           from users u
-           join emails e on u.user_id = e.user_id
-           where e.email = ?
+    let Some(user) = sqlx::query!(
+        r#"select u."user_id", u."password", u."is_agent" as "is_agent: bool"
+           from "users" u
+           join "emails" e on u."user_id" = e."user_id"
+           where e."email" = ?
            limit 1"#,
         form.email
     )
     .fetch_optional(db())
-    .await?;
+    .await?
+    else {
+        return Ok(None);
+    };
 
-    if let Some(user) = user_record {
-        // Verify password
-        if djangohashers::check_password(&form.password, &user.password).unwrap_or(false) {
-            // Log successful login
-            let user_id = user.user_id.as_ulid().ok();
-            log_activity(None, "login", user_id, None, None).await.ok();
+    let user_id = user.user_id.as_ulid().ok();
 
-            // Return BasicInfo
-            Ok(Some(BasicInfo {
-                user_id: user.user_id.as_ulid()?,
-                handle: user.handle,
-                is_staff: user.is_staff != 0,
-                is_superuser: user.is_superuser != 0,
-                public: user.public != 0,
-                protected: user.protected != 0,
-                needs_point: user.point.as_ref().map_or(true, |p| p.trim().is_empty()),
-            }))
-        } else {
-            // Log failed login attempt
-            let user_id = user.user_id.as_ulid().ok();
-            log_activity(None, "login-failed", user_id, None, None)
-                .await
-                .ok();
-            Ok(None)
-        }
-    } else {
-        // User not found
-        Ok(None)
+    // An agent account is signed in only by the sessions the staff MCP tool
+    // opens for it. Orrery gives it an unusable password, but the refusal
+    // does not rest on that.
+    if user.is_agent {
+        log_activity(None, "login-refused-agent", user_id, None, None)
+            .await
+            .ok();
+        return Ok(None);
     }
+
+    if !djangohashers::check_password(&form.password, &user.password).unwrap_or(false) {
+        log_activity(None, "login-failed", user_id, None, None)
+            .await
+            .ok();
+        return Ok(None);
+    }
+
+    log_activity(None, "login", user_id, None, None).await.ok();
+
+    crate::users::basic_info(&user.user_id).await
 }
 
 /// Verify credentials for the Science Near Me login bridge and, on success,

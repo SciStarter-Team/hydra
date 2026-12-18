@@ -35,6 +35,10 @@ impl From<Withheld> for SkipReason {
         match withheld {
             Withheld::Unverified => SkipReason::Unverified,
             Withheld::OptedOut => SkipReason::OptedOut,
+            // Tallied with the opted-out: to a sending's figures, an agent
+            // account is an addressee that takes no mail. `send_history`
+            // records it as itself.
+            Withheld::Agent => SkipReason::OptedOut,
             Withheld::Invalid => SkipReason::Invalid,
             Withheld::Unsubscribed => SkipReason::Unsubscribed,
             Withheld::Bounced => SkipReason::Bounced,

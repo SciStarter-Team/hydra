@@ -126,15 +126,15 @@ pub async fn buckets(_req: &Request) -> Result<MooreBucketsResponse, Error> {
          GROUP BY substr("when", 1, 7)
         UNION ALL
         SELECT 'approved', substr("ambassador", 1, 7), count(*)
-          FROM "users" WHERE "ambassador" IS NOT NULL
+          FROM "users" WHERE "ambassador" IS NOT NULL AND NOT "is_agent"
          GROUP BY substr("ambassador", 1, 7)
         UNION ALL
         SELECT 'verified', substr("date_joined", 1, 7), count(*)
-          FROM "users" WHERE "verified" = 1
+          FROM "users" WHERE "verified" = 1 AND NOT "is_agent"
          GROUP BY substr("date_joined", 1, 7)
         UNION ALL
         SELECT 'accounts', substr("date_joined", 1, 7), count(*)
-          FROM "users"
+          FROM "users" WHERE NOT "is_agent"
          GROUP BY substr("date_joined", 1, 7)
         "#,
         foundations_badge,

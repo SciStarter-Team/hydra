@@ -145,6 +145,7 @@ pub async fn get(req: &Request) -> Result<UserSetGetResponse> {
 
         // Compute the final result set and store it in the results table
         // This is done ONCE, then all pagination queries use the results table
+        // Agent accounts belong to no person, and are in no set.
         let created_at = common::timestring::TimeString::now();
 
         if has_intersect {
@@ -155,6 +156,7 @@ pub async fn get(req: &Request) -> Result<UserSetGetResponse> {
                    FROM user_set_evaluations
                    WHERE evaluation_id = ?
                      AND operation = 'union'
+                     AND user_id NOT IN (SELECT user_id FROM users WHERE is_agent)
                      AND user_id IN (
                        SELECT user_id FROM user_set_evaluations
                        WHERE evaluation_id = ? AND operation = 'intersect'
@@ -172,7 +174,8 @@ pub async fn get(req: &Request) -> Result<UserSetGetResponse> {
                 r#"INSERT INTO user_set_results (evaluation_id, user_id, created_at)
                    SELECT DISTINCT ?, user_id, ?
                    FROM user_set_evaluations
-                   WHERE evaluation_id = ? AND operation = 'union'"#,
+                   WHERE evaluation_id = ? AND operation = 'union'
+                     AND user_id NOT IN (SELECT user_id FROM users WHERE is_agent)"#,
                 new_evaluation_id,
                 created_at,
                 new_evaluation_id

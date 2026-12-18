@@ -2,6 +2,7 @@
 // can use it. Aliasing the crate to itself lets this crate use it too.
 extern crate self as common;
 
+pub mod agent;
 pub mod badge;
 pub mod channel;
 pub mod contribution_time;

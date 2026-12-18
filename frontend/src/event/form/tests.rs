@@ -82,6 +82,7 @@ fn account(first_name: &str, last_name: &str) -> UserEmailInfo {
         verified: true,
         badge_allowed: false,
         accept_emails: true,
+        is_agent: false,
     }
 }
 

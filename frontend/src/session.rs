@@ -52,7 +52,8 @@ impl SessionStorage for UserServiceSessionStorage {
         entries: &'a BTreeMap<String, JsonValue>,
         expires: Option<Duration>,
     ) -> Result<()> {
-        let expires = expires.map(|d| (Timestamp::now() + d).to_string());
+        let expires = not_after::cap(expires.map(|d| Timestamp::now() + d), entries)
+            .map(|expires| expires.to_string());
 
         let session = Session::new(session_id, expires, entries)?;
 
@@ -78,6 +79,88 @@ impl SessionStorage for UserServiceSessionStorage {
         request_typed::<()>("user.session.delete", session_id.to_owned())
             .await
             .map_err(InternalServerError)
+    }
+}
+
+/// A moment after which a session is over, however recently it was used.
+///
+/// An ordinary session lives as long as it keeps being used: every store of it
+/// sets a fresh expiry a cookie's lifetime away. A session that carries this
+/// entry ends at it all the same, because every store of it is given an expiry
+/// no later, and a session past its expiry is never loaded. An agent browsing
+/// session ([crate::agent]) is opened with one.
+pub mod not_after {
+    use std::collections::BTreeMap;
+
+    use jiff::Timestamp;
+    use sqlx::types::JsonValue;
+
+    const KEY: &str = "not_after";
+
+    /// The entry that ends a session at `when`.
+    pub fn entry(when: Timestamp) -> (String, JsonValue) {
+        (KEY.to_string(), JsonValue::String(when.to_string()))
+    }
+
+    /// The expiry to store a session with `entries` under, given the one it
+    /// would otherwise have.
+    pub fn cap(
+        expires: Option<Timestamp>,
+        entries: &BTreeMap<String, JsonValue>,
+    ) -> Option<Timestamp> {
+        let bound = entries
+            .get(KEY)
+            .and_then(JsonValue::as_str)
+            .and_then(|when| when.parse::<Timestamp>().ok());
+
+        match (expires, bound) {
+            (Some(expires), Some(bound)) => Some(expires.min(bound)),
+            (expires, bound) => expires.or(bound),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use assert2::check;
+
+        use super::*;
+
+        fn at(when: &str) -> Timestamp {
+            when.parse().unwrap()
+        }
+
+        fn ending(when: &str) -> BTreeMap<String, JsonValue> {
+            BTreeMap::from([entry(at(when))])
+        }
+
+        #[test]
+        fn a_session_without_one_keeps_the_expiry_it_was_given() {
+            let expires = Some(at("2027-12-18T00:00:00Z"));
+
+            check!(cap(expires, &BTreeMap::new()) == expires);
+            check!(cap(None, &BTreeMap::new()) == None);
+        }
+
+        /// However often the session is used, and so stored again with a
+        /// year's expiry, it ends when it was opened to.
+        #[test]
+        fn using_the_session_never_carries_it_past_its_end() {
+            let entries = ending("2026-12-18T16:00:00Z");
+
+            check!(
+                cap(Some(at("2027-12-18T00:00:00Z")), &entries) == Some(at("2026-12-18T16:00:00Z"))
+            );
+            check!(cap(None, &entries) == Some(at("2026-12-18T16:00:00Z")));
+        }
+
+        #[test]
+        fn an_earlier_expiry_still_stands() {
+            let entries = ending("2026-12-18T16:00:00Z");
+
+            check!(
+                cap(Some(at("2026-12-18T12:00:00Z")), &entries) == Some(at("2026-12-18T12:00:00Z"))
+            );
+        }
     }
 }
 

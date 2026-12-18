@@ -1,10 +1,10 @@
 [package]
 name = "frontend"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
-common = { version = "0.1.0", path = "../common", features = ["panoptes"] }
+common = { version = "0.2.0", path = "../common", features = ["panoptes"] }
 async-nats = "0.42.0"
 aws-sdk-bedrockruntime = { version = "1", features = ["behavior-version-latest"] }
 aws-smithy-types = "1"

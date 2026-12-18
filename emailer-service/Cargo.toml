@@ -1,6 +1,6 @@
 [package]
 name = "emailer-service"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]
@@ -10,7 +10,7 @@ async-nats = { version = "0.42.0", features = ["service"] }
 async-trait = "0.1.89"
 aws-config = "1.8.8"
 aws-sdk-sesv2 = { version = "1.100.0", features = ["behavior-version-latest"] }
-common = { version = "0.1.0", path = "../common" }
+common = { version = "0.2.0", path = "../common" }
 flexbuffers = "25.9.23"
 futures-util = "0.3.31"
 governor = "0.10.1"

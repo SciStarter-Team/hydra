@@ -924,6 +924,8 @@ pub async fn pending(limit: i64) -> Result<Vec<Account>, Error> {
            where "constant_contact_dirty" = 1
              and "newsletter" = 1
              and "protected" = 0
+             -- An agent account belongs to no person, and is never a contact.
+             and "is_agent" = 0
            order by "user_id"
            limit ?"#,
         limit,
@@ -960,7 +962,7 @@ pub async fn account_for_email(email: &str) -> Result<Option<Account>, Error> {
              "users"."signup_tags" as "signup_tags!"
            from "emails"
            join "users" on "users"."user_id" = "emails"."user_id"
-           where "emails"."email" = ?
+           where "emails"."email" = ? and "users"."is_agent" = 0
            limit 1"#,
         email,
     )

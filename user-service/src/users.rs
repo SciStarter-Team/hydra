@@ -4,7 +4,7 @@ use common::{
     badge::Badge,
     message::user::{
         AccountEmail, AccountEmails, AdminPasswordResetRequest, AdminPasswordResetResponse,
-        BadgeHolderInfo, BadgeHoldersRequest, BadgeHoldersResponse, BasicInfo, EmailAdd,
+        AgentView, BadgeHolderInfo, BadgeHoldersRequest, BadgeHoldersResponse, BasicInfo, EmailAdd,
         EmailAdded, EmailDrop, EmailDropped, InterestedRequest, InterestedUser, MasqueradeRequest,
         PRIVATE_DISPLAY_NAME, PageManagerSyncRequest, PageManagerSyncResponse,
         PageManagerUpdateRequest, PageManagerUpdateResponse, ReviewAuthor, ReviewAuthorsRequest,
@@ -37,6 +37,7 @@ struct BasicInfoDb {
     public: bool,
     protected: bool,
     point: Option<String>,
+    is_agent: bool,
 }
 
 impl TryFrom<BasicInfoDb> for BasicInfo {
@@ -51,7 +52,52 @@ impl TryFrom<BasicInfoDb> for BasicInfo {
             public: db_info.public,
             protected: db_info.protected,
             needs_point: db_info.point.as_ref().map_or(true, |p| p.trim().is_empty()),
+            is_agent: db_info.is_agent,
         })
+    }
+}
+
+/// The account's [BasicInfo], or `None` if there is no such account.
+///
+/// Every lane that signs a session in, or tells the frontend who a session
+/// belongs to, reads the account through here, so that they all agree on
+/// what the account may do.
+pub(crate) async fn basic_info(user_id: &str) -> Result<Option<BasicInfo>, Error> {
+    sqlx::query_as!(
+        BasicInfoDb,
+        r#"select
+          "user_id",
+          "handle",
+          "is_staff" as "is_staff: bool",
+          "is_superuser" as "is_superuser: bool",
+          "public" as "public: bool",
+          "protected" as "protected: bool",
+          AsText("point") as "point: String",
+          "is_agent" as "is_agent: bool"
+        from "users"
+        where "user_id" = ?"#,
+        user_id,
+    )
+    .fetch_optional(db())
+    .await?
+    .map(BasicInfo::try_from)
+    .transpose()
+}
+
+/// The account that has this email address, if any.
+async fn user_id_by_email(email: &str) -> Result<Option<String>, Error> {
+    Ok(
+        sqlx::query_scalar!(r#"select "user_id" from "emails" where "email" = ?"#, email,)
+            .fetch_optional(db())
+            .await?,
+    )
+}
+
+/// The account that has this email address, as [basic_info] reads it.
+pub(crate) async fn basic_info_by_email(email: &str) -> Result<Option<BasicInfo>, Error> {
+    match user_id_by_email(email).await? {
+        Some(user_id) => basic_info(&user_id).await,
+        None => Ok(None),
     }
 }
 
@@ -93,31 +139,34 @@ async fn update_user_verified_status(user_id: Ulid) -> Result<(), Error> {
     update_user_verified_status_in(db(), user_id).await
 }
 
-pub async fn basic_info_by_username(req: &Request) -> Result<Option<BasicInfo>, Error> {
-    let email: String = flexbuffers::from_slice(&req.message.payload)?;
+/// The agent account for a view, for the frontend to open a browsing session
+/// as; `None` if orrery has not created one. The staff view's account is the
+/// one with staff privileges, the member view's the one without.
+pub async fn agent_account(req: &Request) -> Result<Option<BasicInfo>, Error> {
+    let view: AgentView = decode_structured_message(req.message.clone())?;
+    let staff = view.is_staff();
 
-    let result = sqlx::query_as!(
-        BasicInfoDb,
-        r#"select
-          u."user_id",
-          u."handle",
-          u."is_staff" as "is_staff: bool",
-          u."is_superuser" as "is_superuser: bool",
-          u."public" as "public: bool",
-          u."protected" as "protected: bool",
-          AsText(u."point") as "point: String"
-        from "users" u
-        join "emails" e on u."user_id" = e."user_id"
-        where e."email" = ?"#,
-        email,
+    let user_id = sqlx::query_scalar!(
+        r#"select "user_id" from "users"
+           where "is_agent" = 1 and "is_active" = 1
+             and ("is_staff" = 1 or "is_superuser" = 1) = ?
+           order by "user_id"
+           limit 1"#,
+        staff,
     )
     .fetch_optional(db())
     .await?;
 
-    match result {
-        Some(db_info) => Ok(Some(db_info.try_into()?)),
+    match user_id {
+        Some(user_id) => basic_info(&user_id).await,
         None => Ok(None),
     }
+}
+
+pub async fn basic_info_by_username(req: &Request) -> Result<Option<BasicInfo>, Error> {
+    let email: String = flexbuffers::from_slice(&req.message.payload)?;
+
+    basic_info_by_email(&email).await
 }
 
 pub async fn basic_info_by_user_id(req: &Request) -> Result<BasicInfo, Error> {
@@ -130,25 +179,9 @@ pub async fn basic_info_by_user_id(req: &Request) -> Result<BasicInfo, Error> {
     // BasicInfo" — a confusing error that propagates through wrapping
     // services as a 500. An explicit Err lets `.await?` callers fail
     // cleanly and `.await.ok()` callers degrade to None.
-    let result = sqlx::query_as!(
-        BasicInfoDb,
-        r#"select
-          "user_id",
-          "handle",
-          "is_staff" as "is_staff: bool",
-          "is_superuser" as "is_superuser: bool",
-          "public" as "public: bool",
-          "protected" as "protected: bool",
-          AsText("point") as "point: String"
-        from "users"
-        where "user_id" = ?"#,
-        user_id,
-    )
-    .fetch_optional(db())
-    .await?
-    .ok_or_else(|| anyhow::anyhow!("User not found"))?;
-
-    Ok(result.try_into()?)
+    basic_info(&user_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("User not found"))
 }
 
 pub async fn search_by_handle(req: &Request) -> Result<Vec<BasicInfo>, Error> {
@@ -165,11 +198,13 @@ pub async fn search_by_handle(req: &Request) -> Result<Vec<BasicInfo>, Error> {
           "is_superuser" as "is_superuser: bool",
           "public" as "public: bool",
           "protected" as "protected: bool",
-          AsText("point") as "point: String"
+          AsText("point") as "point: String",
+          "is_agent" as "is_agent: bool"
         from "users"
         where "handle" LIKE ? || '%'
           AND "public" = 1
           AND "protected" = 0
+          AND "is_agent" = 0
         order by "handle"
         limit 20"#,
         search_term,
@@ -265,7 +300,7 @@ pub async fn tag_cohort(req: &Request) -> Result<Vec<TagCohortMember>, Error> {
                     WHERE t2."user_id" = u."user_id") AS "tags?"
              FROM "user_tags" t
              JOIN "users" u ON u."user_id" = t."user_id"
-            WHERE t."tag" = ? AND u."is_test" = 0
+            WHERE t."tag" = ? AND u."is_test" = 0 AND u."is_agent" = 0
             ORDER BY u."date_joined""#,
         request.tag,
     )
@@ -309,29 +344,12 @@ pub async fn masquerade(req: &Request) -> Result<Option<BasicInfo>, Error> {
     let request: MasqueradeRequest =
         decode_structured_message(req.message.clone()).unwrap_or_default();
 
-    let result = sqlx::query_as!(
-        BasicInfoDb,
-        r#"select
-          u."user_id",
-          u."handle",
-          u."is_staff" as "is_staff: bool",
-          u."is_superuser" as "is_superuser: bool",
-          u."public" as "public: bool",
-          u."protected" as "protected: bool",
-          AsText(u."point") as "point: String"
-        from "users" u
-        join "emails" e on u."user_id" = e."user_id"
-        where e."email" = ?"#,
-        request.email,
-    )
-    .fetch_optional(db())
-    .await?;
-
-    let Some(db_info) = result else {
+    let Some(target) = basic_info_by_email(&request.email).await? else {
         return Ok(None);
     };
 
     let masquerade_id = Ulid::new().to_string();
+    let target_user_id = target.user_id.to_string();
     let now = TimeString::now();
 
     sqlx::query!(
@@ -340,17 +358,17 @@ pub async fn masquerade(req: &Request) -> Result<Option<BasicInfo>, Error> {
         masquerade_id,
         now,
         request.staff_user_id,
-        db_info.user_id,
+        target_user_id,
     )
     .execute(db())
     .await?;
 
     eprintln!(
         "Staff masquerade: {} is now acting as {}",
-        request.staff_user_id, db_info.user_id
+        request.staff_user_id, target.user_id
     );
 
-    Ok(Some(db_info.try_into()?))
+    Ok(Some(target))
 }
 
 /// Everyone who has shown interest in any of a set of projects
@@ -414,7 +432,7 @@ pub async fn interested_by_projects(req: &Request) -> Result<Vec<InterestedUser>
     qb.push(
         r#"), 0) AS "reviewed"
              FROM "users" u
-            WHERE "joined" OR "bookmarked" OR "reviewed"
+            WHERE ("joined" OR "bookmarked" OR "reviewed") AND NOT u."is_agent"
             ORDER BY u."user_id""#,
     );
 
@@ -451,7 +469,7 @@ pub async fn points_page(req: &Request) -> Result<UserPointsResponse, Error> {
     let points = sqlx::query_scalar!(
         r#"SELECT AsGeoJSON("point") AS "point!: String"
              FROM "users"
-            WHERE "point" IS NOT NULL AND "is_test" = 0
+            WHERE "point" IS NOT NULL AND "is_test" = 0 AND "is_agent" = 0
             ORDER BY "user_id"
             LIMIT ? OFFSET ?"#,
         request.limit,
@@ -1550,7 +1568,7 @@ pub async fn user_details_export(req: &Request) -> Result<UserDetailsExportRespo
             "date_joined",
             "orcid"
         FROM "users"
-        WHERE "date_joined" >= ? AND "date_joined" <= ?
+        WHERE "date_joined" >= ? AND "date_joined" <= ? AND NOT "is_agent"
         ORDER BY "date_joined" DESC
         LIMIT ? OFFSET ?
         "#,
@@ -1666,7 +1684,8 @@ pub async fn user_email_info(req: &Request) -> Result<UserEmailInfo, Error> {
             "primary_email",
             "verified",
             "badge_allowed",
-            "accept_emails"
+            "accept_emails",
+            "is_agent" as "is_agent: bool"
         FROM "users"
         WHERE "user_id" = ?
         "#,
@@ -1691,6 +1710,7 @@ pub async fn user_email_info(req: &Request) -> Result<UserEmailInfo, Error> {
                 verified: row.verified,
                 badge_allowed: row.badge_allowed,
                 accept_emails: row.accept_emails != 0,
+                is_agent: row.is_agent,
             })
         }
         None => Err(anyhow::anyhow!("User not found").into()),

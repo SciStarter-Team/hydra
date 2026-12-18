@@ -69,7 +69,9 @@ pub async fn monthly(req: &Request) -> Result<ReferralsResponse, Error> {
               )
               -- Canvas and Clever, by the origin they stamp.
               AND u."origin" NOT LIKE 'canvaslti%'
-              AND u."origin" NOT LIKE '%clever%'"#,
+              AND u."origin" NOT LIKE '%clever%'
+              -- No person signed up for an agent account.
+              AND NOT u."is_agent""#,
         start,
         end,
     )

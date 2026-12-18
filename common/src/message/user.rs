@@ -298,6 +298,11 @@ pub trait UserInfo {
     fn is_superuser(&self) -> bool;
     fn has_handle(&self) -> bool;
 
+    /// Whether this is an agent account: one an AI assistant browses the
+    /// site as, through a session the staff MCP tool `open_browser_session`
+    /// opens. Such a session is read-only and leaves no analytics behind.
+    fn is_agent(&self) -> bool;
+
     fn can_access_admin(&self) -> bool {
         self.is_staff() | self.is_superuser()
     }
@@ -314,6 +319,39 @@ pub struct BasicInfo {
     pub public: bool,
     pub protected: bool,
     pub needs_point: bool,
+    /// See [UserInfo::is_agent]. Absent from a session stored before agent
+    /// accounts existed, which can only belong to an ordinary account.
+    #[serde(default)]
+    pub is_agent: bool,
+}
+
+/// Which agent account an agent browsing session is opened as: the one with
+/// staff privileges, or the one that is an ordinary member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentView {
+    Staff,
+    Member,
+}
+
+impl AgentView {
+    pub const ALL: [AgentView; 2] = [AgentView::Staff, AgentView::Member];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AgentView::Staff => "staff",
+            AgentView::Member => "member",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<AgentView> {
+        AgentView::ALL.into_iter().find(|view| view.name() == name)
+    }
+
+    /// Whether the account for this view has staff privileges.
+    pub fn is_staff(self) -> bool {
+        matches!(self, AgentView::Staff)
+    }
 }
 
 impl UserInfo for Unauthenticated {
@@ -334,6 +372,10 @@ impl UserInfo for Unauthenticated {
     }
 
     fn has_handle(&self) -> bool {
+        false
+    }
+
+    fn is_agent(&self) -> bool {
         false
     }
 }
@@ -579,6 +621,10 @@ impl UserInfo for BasicInfo {
     fn has_handle(&self) -> bool {
         !self.handle.is_empty()
     }
+
+    fn is_agent(&self) -> bool {
+        self.is_agent
+    }
 }
 
 impl UserInfo for Option<BasicInfo> {
@@ -614,6 +660,13 @@ impl UserInfo for Option<BasicInfo> {
         match self {
             Some(info) => info.has_handle(),
             None => Unauthenticated.has_handle(),
+        }
+    }
+
+    fn is_agent(&self) -> bool {
+        match self {
+            Some(info) => info.is_agent(),
+            None => Unauthenticated.is_agent(),
         }
     }
 }
@@ -653,6 +706,13 @@ impl UserInfo for Option<&BasicInfo> {
             None => Unauthenticated.has_handle(),
         }
     }
+
+    fn is_agent(&self) -> bool {
+        match self {
+            Some(info) => info.is_agent(),
+            None => Unauthenticated.is_agent(),
+        }
+    }
 }
 
 impl UserInfo for Option<Arc<BasicInfo>> {
@@ -688,6 +748,13 @@ impl UserInfo for Option<Arc<BasicInfo>> {
         match self {
             Some(info) => info.has_handle(),
             None => Unauthenticated.has_handle(),
+        }
+    }
+
+    fn is_agent(&self) -> bool {
+        match self {
+            Some(info) => info.is_agent(),
+            None => Unauthenticated.is_agent(),
         }
     }
 }
@@ -1392,6 +1459,9 @@ pub struct UserEmailInfo {
     #[serde(default)]
     pub badge_allowed: bool,
     pub accept_emails: bool,
+    /// See [UserInfo::is_agent]. An agent account is sent no email.
+    #[serde(default)]
+    pub is_agent: bool,
 }
 
 // User lookup by email address
@@ -2536,6 +2606,7 @@ mod tests {
             public,
             protected,
             needs_point: false,
+            is_agent: false,
         }
     }
 

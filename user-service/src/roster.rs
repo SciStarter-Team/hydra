@@ -293,6 +293,7 @@ async fn interested_in(pool: &SqlitePool, request: InterestedRequest) -> Result<
            FROM "interested" i JOIN "users" u ON u."user_id" = i."user_id"
            WHERE u."public" = 1 AND u."protected" = 0 AND u."is_active" = 1
              AND u."is_staff" = 0 AND u."is_superuser" = 0 AND u."is_test" = 0
+             AND u."is_agent" = 0
              AND trim(coalesce(u."handle", '')) != ''"#,
     )
     .bind(&project_id)
@@ -424,7 +425,7 @@ mod tests {
                    "legacy_v3_id" INTEGER, "public" INTEGER NOT NULL DEFAULT 1,
                    "is_active" INTEGER NOT NULL DEFAULT 1, "is_staff" INTEGER NOT NULL DEFAULT 0,
                    "is_superuser" INTEGER NOT NULL DEFAULT 0, "is_test" INTEGER NOT NULL DEFAULT 0,
-                   "image" TEXT)"#,
+                   "is_agent" INTEGER NOT NULL DEFAULT 0, "image" TEXT)"#,
             r#"CREATE TABLE "project_joins" ("user_id" TEXT NOT NULL,
                    "project_id" TEXT NOT NULL, "when" TEXT NOT NULL,
                    "starred" BOOLEAN NOT NULL DEFAULT 1, "consented" TEXT,
@@ -663,22 +664,25 @@ mod tests {
         const STAFF: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1G";
         const SHY: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1H";
         const NOBODY: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1J";
+        const AGENT: &str = "01HQ3Z8Y6V2N4J5K7M8P9R0S1K";
 
         let pool = pool().await;
-        for (user, handle, staff, public) in [
-            (EVE, "eve", false, true),
-            (MAIL, "mail@example.org", false, true),
-            (STAFF, "staff", true, false),
-            (SHY, "shy", false, false),
+        for (user, handle, staff, public, agent) in [
+            (EVE, "eve", false, true, false),
+            (MAIL, "mail@example.org", false, true, false),
+            (STAFF, "staff", true, false, false),
+            (SHY, "shy", false, false, false),
+            (AGENT, "agent", false, true, true),
         ] {
             sqlx::query(
-                r#"INSERT INTO "users" ("user_id", "handle", "is_staff", "public", "image")
-                   VALUES (?, ?, ?, ?, 'portraits/x.jpg')"#,
+                r#"INSERT INTO "users" ("user_id", "handle", "is_staff", "public", "is_agent", "image")
+                   VALUES (?, ?, ?, ?, ?, 'portraits/x.jpg')"#,
             )
             .bind(user)
             .bind(handle)
             .bind(staff)
             .bind(public)
+            .bind(agent)
             .execute(&pool)
             .await
             .unwrap();
@@ -696,7 +700,7 @@ mod tests {
             project_id: PROJECT.parse().unwrap(),
             // Ada likes it as well as having joined it; Nobody has no
             // account here.
-            likers: [ADA, EVE, STAFF, SHY, NOBODY]
+            likers: [ADA, EVE, STAFF, SHY, NOBODY, AGENT]
                 .map(|id| id.parse().unwrap())
                 .to_vec(),
             sample,
@@ -704,7 +708,7 @@ mod tests {
 
         let all = interested_in(&pool, asking(10)).await.unwrap();
         // Ada, Bea, Dee, Eve, and the one whose handle is an address; not
-        // Cy, protected, staff, or the private.
+        // Cy, protected, staff, the private, or the agent account.
         check!(all.total == 5);
         let mut named: Vec<String> = all.sample.iter().map(|m| m.user_id.to_string()).collect();
         named.sort();

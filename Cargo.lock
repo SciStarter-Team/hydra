@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "assert2",
@@ -3106,7 +3106,7 @@ checksum = "e079f19b08ca6239f47f8ba8509c11cf3ea30095831f7fed61441475edd8c449"
 
 [[package]]
 name = "emailer-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3494,7 +3494,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aho-corasick",
  "ammonia",
@@ -4993,7 +4993,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "log-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "assert2",
@@ -9367,7 +9367,7 @@ checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
 
 [[package]]
 name = "user-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "assert2",

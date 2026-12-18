@@ -36,7 +36,7 @@ pub async fn search(req: &Request) -> Result<RecipientSearchResponse> {
         r#"
         SELECT user_id, handle, first_name, last_name, primary_email as email
         FROM users
-        WHERE handle LIKE ? OR primary_email LIKE ?
+        WHERE (handle LIKE ? OR primary_email LIKE ?) AND NOT is_agent
         LIMIT ?
         "#,
         search_pattern,

@@ -21,7 +21,7 @@ use common::{
             MarkMessageRead, PostInfo, PostListQuery, RECENT_DAYS, ReplyToMessage, SendOutcome,
             TopicInfo,
         },
-        user::BasicInfo,
+        user::{BasicInfo, UserInfo},
     },
     service::{request, send},
 };
@@ -462,15 +462,18 @@ async fn read(
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
 
-    // Reading it reads it for the box, whose editors share it.
-    send(
-        "forum.messaging.read",
-        MarkMessageRead {
-            user_id: owner.id,
-            topic_id,
-        },
-    )
-    .await?;
+    // Reading it reads it for the box, whose editors share it; an agent
+    // (crate::agent) only looks, leaving it unread for them.
+    if !user.is_agent() {
+        send(
+            "forum.messaging.read",
+            MarkMessageRead {
+                user_id: owner.id,
+                topic_id,
+            },
+        )
+        .await?;
+    }
 
     let correspondent = Correspondent::of(correspondent_id).await?;
     let heard_from = posts.iter().any(|post| post.author_id != owner.id);

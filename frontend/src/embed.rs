@@ -83,6 +83,7 @@ mod tests {
             public: true,
             protected: false,
             needs_point: false,
+            is_agent: false,
         }))
     }
 

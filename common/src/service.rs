@@ -370,6 +370,10 @@ pub const RETRY_DEADLINE: Duration = Duration::from_secs(20);
 
 /// A convenience wrapper around [`common::service::send`] for sending
 /// activity logging messages.
+///
+/// Like every sender of analytics here, it records nothing for an agent's
+/// request ([crate::agent]), deciding when it is called rather than when the
+/// future is first polled, which may be in another task.
 pub fn log_activity(
     when: impl Into<Option<TimeString>>,
     action: impl Into<String>,
@@ -388,12 +392,20 @@ pub fn log_activity(
         .and_then(|t| t.as_ulid().ok())
         .map(|t| t.to_string());
     let extra: Option<String> = extra.into().map(|e| e.into());
-    send("log.activity", (when, action, user_id, target_id, extra))
+    let recorded = !crate::agent::is_serving();
+
+    async move {
+        if !recorded {
+            return Ok(());
+        }
+
+        send("log.activity", (when, action, user_id, target_id, extra)).await
+    }
 }
 
 /// A convenience wrapper around [`common::service::send`] for sending
 /// page view logging messages. Automatically resolves geolocation from IP address if not provided.
-pub async fn log_pageview(
+pub fn log_pageview(
     when: impl Into<Option<TimeString>>,
     ip_address: impl Into<String>,
     device_id: impl Into<String>,
@@ -403,8 +415,10 @@ pub async fn log_pageview(
     referrer: impl Into<Option<String>>,
     query: impl Into<Option<String>>,
     geolocation: impl Into<Option<String>>,
-) -> Result<(), Error> {
+) -> impl Future<Output = Result<(), Error>> {
     use crate::message::location::LocationInfo;
+
+    let recorded = !crate::agent::is_serving();
 
     let when: String = when.into().unwrap_or_else(|| TimeString::now()).into();
     let ip_address: String = ip_address.into();
@@ -417,36 +431,43 @@ pub async fn log_pageview(
     let path: String = path.into();
     let referrer: Option<String> = referrer.into();
     let query: Option<String> = query.into();
+    let geolocation: Option<String> = geolocation.into();
 
-    // Use provided geolocation or resolve from IP address
-    let geolocation = match geolocation.into() {
-        Some(geo) => geo,
-        None => {
-            let location_info: LocationInfo = request("location.ip", &ip_address)
-                .await
-                .unwrap_or_default();
-            location_info
-                .as_point()
-                .map(|p| p.to_string())
-                .unwrap_or_else(|| r#"{"type":"Point","coordinates":[0.0,0.0]}"#.to_string())
+    async move {
+        if !recorded {
+            return Ok(());
         }
-    };
 
-    send(
-        "log.pageview",
-        (
-            when,
-            ip_address,
-            device_id,
-            interaction_id,
-            user_id,
-            path,
-            referrer,
-            query,
-            geolocation,
-        ),
-    )
-    .await
+        // Use provided geolocation or resolve from IP address
+        let geolocation = match geolocation {
+            Some(geo) => geo,
+            None => {
+                let location_info: LocationInfo = request("location.ip", &ip_address)
+                    .await
+                    .unwrap_or_default();
+                location_info
+                    .as_point()
+                    .map(|p| p.to_string())
+                    .unwrap_or_else(|| r#"{"type":"Point","coordinates":[0.0,0.0]}"#.to_string())
+            }
+        };
+
+        send(
+            "log.pageview",
+            (
+                when,
+                ip_address,
+                device_id,
+                interaction_id,
+                user_id,
+                path,
+                referrer,
+                query,
+                geolocation,
+            ),
+        )
+        .await
+    }
 }
 
 /// A convenience wrapper around [`common::service::send`] for sending
@@ -455,7 +476,7 @@ pub async fn log_pageview(
 /// `hit` is the request that reached the counted address, as it was
 /// found to be. Every hit is logged, whatever its kind; a reader counting
 /// clicks leaves out the ones that are not.
-pub async fn log_clickthrough(
+pub fn log_clickthrough(
     when: impl Into<Option<TimeString>>,
     ip_address: impl Into<String>,
     device_id: impl Into<String>,
@@ -467,7 +488,7 @@ pub async fn log_clickthrough(
     program_id: impl Into<Option<String>>,
     geolocation: impl Into<Option<String>>,
     hit: ClassifiedRequest,
-) -> Result<(), Error> {
+) -> impl Future<Output = Result<(), Error>> {
     use crate::message::location::LocationInfo;
     use crate::message::log::ClickthroughMessage;
 
@@ -483,38 +504,46 @@ pub async fn log_clickthrough(
     let to_url: String = to_url.into();
     let link_type: String = link_type.into();
     let program_id: Option<String> = program_id.into();
+    let geolocation: Option<String> = geolocation.into();
+    let recorded = !crate::agent::is_serving();
 
-    // Use provided geolocation or resolve from IP address
-    let geolocation = match geolocation.into() {
-        Some(geo) => geo,
-        None => {
-            let location_info: LocationInfo = request("location.ip", &ip_address)
-                .await
-                .unwrap_or_default();
-            location_info
-                .as_point()
-                .map(|p| p.to_string())
-                .unwrap_or_else(|| r#"{"type":"Point","coordinates":[0.0,0.0]}"#.to_string())
+    async move {
+        if !recorded {
+            return Ok(());
         }
-    };
 
-    send(
-        "log.clickthrough",
-        ClickthroughMessage {
-            when,
-            ip_address,
-            device_id,
-            interaction_id,
-            user_id,
-            from_path,
-            to_url,
-            link_type,
-            program_id,
-            geolocation,
-            request: hit,
-        },
-    )
-    .await
+        // Use provided geolocation or resolve from IP address
+        let geolocation = match geolocation {
+            Some(geo) => geo,
+            None => {
+                let location_info: LocationInfo = request("location.ip", &ip_address)
+                    .await
+                    .unwrap_or_default();
+                location_info
+                    .as_point()
+                    .map(|p| p.to_string())
+                    .unwrap_or_else(|| r#"{"type":"Point","coordinates":[0.0,0.0]}"#.to_string())
+            }
+        };
+
+        send(
+            "log.clickthrough",
+            ClickthroughMessage {
+                when,
+                ip_address,
+                device_id,
+                interaction_id,
+                user_id,
+                from_path,
+                to_url,
+                link_type,
+                program_id,
+                geolocation,
+                request: hit,
+            },
+        )
+        .await
+    }
 }
 
 /// A convenience wrapper around [`common::service::send`] for recording
@@ -541,18 +570,26 @@ pub fn log_share(
         .map(|u| u.to_string());
     let device_id: String = device_id.into();
     let interaction_id: String = interaction_id.into();
+    let recorded = !crate::agent::is_serving();
 
-    send(
-        "log.share",
-        (
-            when,
-            target_id,
-            platform,
-            user_id,
-            device_id,
-            interaction_id,
-        ),
-    )
+    async move {
+        if !recorded {
+            return Ok(());
+        }
+
+        send(
+            "log.share",
+            (
+                when,
+                target_id,
+                platform,
+                user_id,
+                device_id,
+                interaction_id,
+            ),
+        )
+        .await
+    }
 }
 
 /// A convenience wrapper around [`common::service::request`] for sending

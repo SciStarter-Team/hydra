@@ -8,6 +8,7 @@ use anyhow::{Error, anyhow};
 use common::message::dashboard::{
     LINK_TOKEN_LABEL_LENGTH, LinkToken, LinkTokenAdd, LinkTokenAdded, LinkTokenDelete,
 };
+use common::message::user::{BasicInfo, UserInfo};
 use poem::web::{Form, Html};
 use poem::{IntoResponse, Response, handler};
 use sailfish::TemplateOnce;
@@ -32,10 +33,18 @@ pub struct LinkTokensSection {
 }
 
 impl LinkTokensSection {
-    /// The section as the account's tokens stand.
-    pub async fn load(user_id: Ulid) -> Self {
+    /// The section as the account's tokens stand. Listing them makes the
+    /// account its first token if it has none, so an agent account
+    /// (crate::agent), which changes nothing, is shown none.
+    pub async fn load(user: &BasicInfo) -> Self {
+        let tokens = if user.is_agent() {
+            Vec::new()
+        } else {
+            list(user.user_id).await
+        };
+
         Self {
-            tokens: list(user_id).await,
+            tokens,
             label: String::new(),
             refusal: None,
         }
@@ -116,7 +125,7 @@ pub async fn delete(
     )
     .await?;
 
-    Ok(Html(LinkTokensSection::load(user_id).await.render_once()?).into_response())
+    Ok(Html(LinkTokensSection::load(&user_info).await.render_once()?).into_response())
 }
 
 #[cfg(test)]

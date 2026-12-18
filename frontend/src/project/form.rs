@@ -77,6 +77,12 @@ pub const AREA_HELP: &str = "Mark the area on the map, or find it by name.";
 /// Where the form adds a project.
 pub const ADD_PATH: &str = "/add/project";
 
+/// Where the add form asks what is wrong with it ([add_check]).
+pub const ADD_CHECK_PATH: &str = "/add/project/check";
+
+/// Where an edit form asks what is wrong with it ([edit_check]).
+pub const EDIT_CHECK_PATH: &str = "/projects/:slug/edit/check";
+
 /// Where the form for the project at `slug` is.
 pub fn edit_path(slug: &str) -> String {
     format!("{}/edit", super::detail::path(slug))

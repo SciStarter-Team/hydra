@@ -150,7 +150,7 @@ pub async fn page(
             },
             visited: VisitedSection { visited },
         },
-        link_tokens: LinkTokensSection::load(user_id).await,
+        link_tokens: LinkTokensSection::load(&user_info).await,
     };
 
     let layout = StandardLayout::new("/dashboard", content)

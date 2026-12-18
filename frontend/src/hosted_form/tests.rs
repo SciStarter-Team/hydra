@@ -108,6 +108,7 @@ pub(super) fn person(is_staff: bool) -> Arc<BasicInfo> {
         public: true,
         protected: false,
         needs_point: false,
+        is_agent: false,
     })
 }
 

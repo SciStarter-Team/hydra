@@ -65,6 +65,12 @@ use crate::{
 /// Where the form adds an event.
 pub const ADD_PATH: &str = "/add/event";
 
+/// Where the add form asks what is wrong with it ([add_check]).
+pub const ADD_CHECK_PATH: &str = "/add/event/check";
+
+/// Where an edit form asks what is wrong with it ([edit_check]).
+pub const EDIT_CHECK_PATH: &str = "/events/:slug/edit/check";
+
 /// Where the form for the event at `slug` is.
 pub fn edit_path(slug: &str) -> String {
     format!("{}/edit", super::detail::path(slug))
