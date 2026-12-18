@@ -11,7 +11,8 @@ use common::{
     ulid::AsUlid,
 };
 use futures::StreamExt;
-use tokio::{spawn, task::JoinSet, time::sleep};
+use supervise::supervise;
+use tokio::{task::JoinSet, time::sleep};
 use ulid::Ulid;
 
 pub mod acts_connected;
@@ -51,6 +52,7 @@ pub mod signup_tag_grants;
 pub mod solar_system_ambassadors;
 pub mod stats;
 pub mod suggestions;
+mod supervise;
 pub mod sync;
 pub mod user_matching;
 pub mod user_sets;
@@ -3556,46 +3558,61 @@ async fn main() {
         .await
         .expect("Unable to note when hydra became the primary server");
 
-    let cleanup_task = spawn(cleanup());
+    let cleanup_task = supervise("Session and signup cleanup", cleanup);
 
-    let analyze_task = spawn(analyze_tables());
+    let analyze_task = supervise("Weekly ANALYZE", analyze_tables);
 
-    let sessions_sync_task = spawn(sessions_synchronize());
+    let sessions_sync_task = supervise("Session sync", sessions_synchronize);
 
-    let users_sync_task = spawn(users_synchronize());
+    let users_sync_task = supervise("User sync", users_synchronize);
 
-    let userbadges_sync_task = spawn(userbadges_synchronize());
+    let userbadges_sync_task = supervise("User badge sync", userbadges_synchronize);
 
-    let _joins_sync_task = spawn(joins_synchronize());
+    let _joins_sync_task = supervise("Join sync", joins_synchronize);
 
-    let _bookmarks_sync_task = spawn(bookmarks_synchronize());
+    let _bookmarks_sync_task = supervise("Bookmark sync", bookmarks_synchronize);
 
-    let _bookmarks_reconcile_task = spawn(bookmarks::reconcile_with_orrery());
+    let _bookmarks_reconcile_task =
+        supervise("Bookmark reconciliation", bookmarks::reconcile_with_orrery);
 
-    let _certificates_sync_task = spawn(certificates_synchronize());
+    let _certificates_sync_task = supervise("Certificate sync", certificates_synchronize);
 
-    let _workflow_states_sync_task = spawn(workflow_states_synchronize());
+    let _workflow_states_sync_task = supervise("Workflow state sync", workflow_states_synchronize);
 
-    let _claim_codes_sync_task = spawn(claim_codes_synchronize());
+    let _claim_codes_sync_task = supervise("Claim code sync", claim_codes_synchronize);
 
-    let _applications_sync_task = spawn(applications_synchronize());
+    let _applications_sync_task = supervise("Application sync", applications_synchronize);
 
-    let _library_signups_sync_task = spawn(library_signups_synchronize());
-    let _deletions_sweep_task = spawn(deletion::sweep_orrery_deletions());
-    let _ambassador_connections_sync_task = spawn(ambassador_connections_synchronize());
-    let _link_tokens_sync_task = spawn(link_tokens_synchronize());
-    let _signup_tag_grants_sync_task = spawn(signup_tag_grants_synchronize());
-    let _solar_system_ambassadors_sync_task = spawn(solar_system_ambassadors_synchronize());
-    let _zoom_webinars_sync_task = spawn(zoom_webinars_synchronize());
-    let _forms_sync_task = spawn(forms::mirror::synchronize());
-    let _suggestions_sync_task = spawn(suggestions::mirror::synchronize());
+    let _library_signups_sync_task = supervise("Library signup sync", library_signups_synchronize);
+    let _deletions_sweep_task =
+        supervise("Orrery deletion sweep", deletion::sweep_orrery_deletions);
+    let _ambassador_connections_sync_task = supervise(
+        "Ambassador connection sync",
+        ambassador_connections_synchronize,
+    );
+    let _link_tokens_sync_task = supervise("Link token sync", link_tokens_synchronize);
+    let _signup_tag_grants_sync_task =
+        supervise("Signup tag grant sync", signup_tag_grants_synchronize);
+    let _solar_system_ambassadors_sync_task = supervise(
+        "Solar System Ambassador sync",
+        solar_system_ambassadors_synchronize,
+    );
+    let _zoom_webinars_sync_task = supervise("Zoom webinar sync", zoom_webinars_synchronize);
+    let _forms_sync_task = supervise("Form sync", forms::mirror::synchronize);
+    let _suggestions_sync_task = supervise("Suggestion sync", suggestions::mirror::synchronize);
 
-    let _constant_contact_task = spawn(constant_contact::sweep_periodically());
+    let _constant_contact_task = supervise(
+        "Constant Contact sweep",
+        constant_contact::sweep_periodically,
+    );
 
-    let _constant_contact_reconcile_task = spawn(constant_contact::reconcile_periodically());
+    let _constant_contact_reconcile_task = supervise(
+        "Constant Contact reconciliation",
+        constant_contact::reconcile_periodically,
+    );
 
     // WebAuthn session cleanup task
-    let webauthn_cleanup_task = spawn(async {
+    let webauthn_cleanup_task = supervise("WebAuthn session cleanup", || async {
         use tokio::time::{Duration, interval};
         let mut interval = interval(Duration::from_secs(3600)); // Every hour
         loop {

@@ -147,6 +147,8 @@ mod database {
 
         let conx = SqlitePoolOptions::new()
             .max_connections(100)
+            .after_connect(crate::connection_check::after_connect)
+            .after_release(crate::connection_check::after_release)
             .max_lifetime(Duration::from_secs(MAX_CONNECTION_LIFETIME))
             .idle_timeout(Duration::from_secs(MAX_CONNECTION_IDLE_TIME))
             .connect_with(
@@ -199,25 +201,28 @@ mod database {
         db_name: impl AsRef<str>,
         create: bool,
     ) -> Result<SqlitePool, sqlx::Error> {
-        Ok(SqlitePool::connect_with(
-            // SAFETY: mod_spatialite is a trusted extension shipped with the
-            // deployment; loading it is required for spatial query support.
-            unsafe {
-                SqliteConnectOptions::new()
-                    .filename(std::path::Path::join(
-                        STORAGE_PATH.as_ref(),
-                        format!("{}.sqlite", db_name.as_ref()),
-                    ))
-                    .create_if_missing(create)
-                    .busy_timeout(std::time::Duration::from_secs(300))
-                    .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
-                    .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
-                    .foreign_keys(true)
-                    .optimize_on_close(true, Some(1000))
-                    .extension("mod_spatialite")
-            },
-        )
-        .await?)
+        Ok(SqlitePoolOptions::new()
+            .after_connect(crate::connection_check::after_connect)
+            .after_release(crate::connection_check::after_release)
+            .connect_with(
+                // SAFETY: mod_spatialite is a trusted extension shipped with the
+                // deployment; loading it is required for spatial query support.
+                unsafe {
+                    SqliteConnectOptions::new()
+                        .filename(std::path::Path::join(
+                            STORAGE_PATH.as_ref(),
+                            format!("{}.sqlite", db_name.as_ref()),
+                        ))
+                        .create_if_missing(create)
+                        .busy_timeout(std::time::Duration::from_secs(300))
+                        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+                        .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
+                        .foreign_keys(true)
+                        .optimize_on_close(true, Some(1000))
+                        .extension("mod_spatialite")
+                },
+            )
+            .await?)
     }
 }
 

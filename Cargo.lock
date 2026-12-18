@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "common"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "assert2",
@@ -1679,6 +1679,7 @@ dependencies = [
  "hex",
  "jiff 0.2.43",
  "lettre",
+ "libsqlite3-sys",
  "num_enum 0.7.6",
  "pulldown-cmark 0.13.6",
  "reqwest",
@@ -9367,7 +9368,7 @@ checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
 
 [[package]]
 name = "user-service"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "assert2",

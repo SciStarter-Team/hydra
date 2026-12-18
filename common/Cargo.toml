@@ -1,11 +1,11 @@
 [package]
 name = "common"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 
 [features]
 default = ["database"]
-database = ["sqlx"]
+database = ["sqlx", "dep:libsqlite3-sys"]
 # Looking Zooniverse logins up on Panoptes, for the services that do.
 panoptes = ["dep:reqwest"]
 
@@ -20,6 +20,8 @@ serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.143"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "charset", "http2", "system-proxy"], optional = true }
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "sqlite-load-extension", "macros", "migrate", "regexp"], optional = true }
+# The same SQLite sqlx links, for connection_check's direct API calls.
+libsqlite3-sys = { version = "0.37", optional = true }
 tokio = { version = "1.47.1", features = ["full"] }
 hex = "0.4.3"
 sha2 = "0.10.9"

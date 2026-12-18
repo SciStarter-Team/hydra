@@ -5,6 +5,8 @@ extern crate self as common;
 pub mod agent;
 pub mod badge;
 pub mod channel;
+#[cfg(feature = "database")]
+mod connection_check;
 pub mod contribution_time;
 pub mod elect;
 pub mod email;
