@@ -15,7 +15,7 @@ use anyhow::Error;
 use common::{shared::db, transaction::Immediate};
 use serde::{Deserialize, Serialize};
 
-use super::synonyms::{comparable, words};
+use super::words::{comparable, spaced};
 use crate::peering::LoadStorePeered;
 
 /// How many featured pages the header lists at most.
@@ -53,12 +53,12 @@ impl FeaturedResult {
         if self.terms.iter().any(|term| comparable(term) == key) {
             return Some(Fit::Term);
         }
-        let typed = words(typed);
+        let typed = spaced(typed);
         if typed.chars().count() >= LEAST_START
             && self
                 .terms
                 .iter()
-                .any(|term| words(term).starts_with(&typed))
+                .any(|term| spaced(term).starts_with(&typed))
         {
             return Some(Fit::Start);
         }

@@ -9,11 +9,13 @@ use url::form_urlencoded;
 use crate::{
     audience::AgeBands,
     choice::{ChoiceList, ChoiceLists, ChoiceValue},
+    geocode::us_states,
 };
 
 use super::{
+    inferred::Inferred,
     link::choice_param,
-    query::{Filter, FinderQuery, Sort, coordinate},
+    query::{Filter, FinderQuery, Sort, Within, coordinate},
 };
 
 /// What a Project Finder address asks for.
@@ -76,6 +78,30 @@ impl FinderParams {
         self.text("back")
     }
 
+    /// The words of the search read before, which the Project Finder's form
+    /// carries with its reading ([`crate::search::inferred::to_read`]).
+    pub fn read_as(&self) -> String {
+        self.text("read_as")
+    }
+
+    /// The US states named (`state`), by code or name, as their codes, each
+    /// once; what isn't a state is left out.
+    fn states(&self) -> Vec<&'static str> {
+        let mut states: Vec<&'static str> = Vec::new();
+        for state in self.all("state").filter_map(us_states::state_code) {
+            if !states.contains(&state) {
+                states.push(state);
+            }
+        }
+        states
+    }
+
+    /// Whether the Project Finder's form sent the search, asking for its
+    /// words to be read for filters ([`crate::search::inferred`]).
+    pub fn infer(&self) -> bool {
+        self.last("infer").is_some_and(|infer| !infer.is_empty())
+    }
+
     /// The slugs of the values given of `list`. A value that names nothing
     /// is kept as given, and so matches nothing, as orrery's search finds
     /// nothing for a value it doesn't know. A retired audience ("Adults",
@@ -104,7 +130,9 @@ impl FinderParams {
     /// The search asked for, its choices read against `lists`. Empty and
     /// unknown filter numbers are ignored: the form's "Anywhere" gives an
     /// empty one, and old links may carry numbers since retired. A retired
-    /// value is read as it's meant ([`FinderQuery::as_meant`]).
+    /// value is read as it's meant ([`FinderQuery::as_meant`]). What the
+    /// address says was read from the words (`typed`, `inferred`) is what
+    /// the search still has of it ([`Inferred::kept`]).
     pub fn query(&self, lists: &ChoiceLists) -> FinderQuery {
         let mut filters: Vec<Filter> = Vec::new();
         for filter in self
@@ -117,7 +145,9 @@ impl FinderParams {
             }
         }
 
-        FinderQuery {
+        let mut query = FinderQuery {
+            states: self.states(),
+            within: Within::from_param(self.last("within").unwrap_or_default()),
             phrase: self.text("phrase"),
             location: self.text("location"),
             longitude: coordinate(self.last("longitude")),
@@ -134,17 +164,26 @@ impl FinderParams {
             active: self.flag("active"),
             ..FinderQuery::default()
         }
-        .as_meant(lists)
+        .as_meant(lists);
+        query.inferred = Inferred::from_params(&self.text("typed"), self.all("inferred"), lists)
+            .map(|inferred| inferred.kept(&query));
+        query
     }
 
-    /// The search, for the Project Finder's own page: in the order asked
-    /// for, or, when none is, the page's usual order
-    /// ([`FinderQuery::usual_sort`]). The `/p/finder` JSON keeps newest
-    /// first as its usual order, as orrery's does.
+    /// The search, for the Project Finder's own page, where nearness is an
+    /// order of its own ([`FinderQuery::place_is_a_sort`]): in the order
+    /// asked for, or, when none is, best match, which is the page's usual
+    /// order ([`FinderQuery::usual_sort`]) once the place is known: it's
+    /// nearest first for a search near a place with no words, and a place
+    /// named only by the location is found after this. The `/p/finder` JSON
+    /// keeps newest first as its usual order, as orrery's does.
     pub fn page_query(&self, lists: &ChoiceLists) -> FinderQuery {
-        let mut query = self.query(lists);
+        let mut query = FinderQuery {
+            place_is_a_sort: true,
+            ..self.query(lists)
+        };
         if self.last("ordering").is_none_or(str::is_empty) {
-            query.sort = query.usual_sort();
+            query.sort = Sort::Phrase;
         }
         query
     }
@@ -203,6 +242,7 @@ mod tests {
             topic: vec!["ocean".into()],
             filters: vec![Filter::Affiliate, Filter::Online],
             sort: Sort::Created,
+            within: Some(Within::Miles25),
             events: false,
             active: false,
             tag: "birds".into(),
@@ -234,7 +274,24 @@ mod tests {
         let unworded = FinderParams::parse("ordering=phrase").page_query(&lists());
         check!(unworded.sort_meant() == Sort::UpdatedDescending);
         check!(unworded.params().is_empty());
-        check!(FinderParams::parse("").page_query(&lists()).sort == Sort::UpdatedDescending);
+        check!(
+            FinderParams::parse("").page_query(&lists()).sort_meant() == Sort::UpdatedDescending
+        );
+
+        // Near a place, with no words, nearest first is usual; a place
+        // named only by the location is found later, and is meant all the
+        // same.
+        let near = FinderParams::parse("latitude=35.78&longitude=-78.64").page_query(&lists());
+        check!(near.sort_meant() == Sort::Nearest);
+        check!(!near.params().iter().any(|(name, _)| *name == "ordering"));
+        let mut named = FinderParams::parse("location=Raleigh").page_query(&lists());
+        named.latitude = Some(35.78);
+        named.longitude = Some(-78.64);
+        check!(named.sort_meant() == Sort::Nearest);
+        check!(!named.params().iter().any(|(name, _)| *name == "ordering"));
+        let nearest = FinderParams::parse("phrase=bird&location=Raleigh&ordering=nearest")
+            .page_query(&lists());
+        check!(nearest.sort == Sort::Nearest);
 
         // The JSON's usual order is the newest first, words or not.
         check!(FinderParams::parse("phrase=bird").query(&lists()).sort == Sort::UpdatedDescending);

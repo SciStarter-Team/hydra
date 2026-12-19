@@ -1,9 +1,12 @@
+use std::collections::HashMap;
+
 use assert2::check;
 use sqlx::SqlitePool;
 
 use super::*;
 use crate::{
-    search::fixtures::{add_event, add_project, point, square},
+    project::location::{AT_AN_ADDRESS, IN_A_RANGE},
+    search::fixtures::{add_event, add_project, falls_in, point, square},
     test_db::database,
 };
 
@@ -91,7 +94,7 @@ fn distance_outranks_whatever_order_was_asked_for() {
 }
 
 #[test]
-fn ranking_runs_popularity_location_phrase_then_the_requested_sort() {
+fn ranking_runs_tier_popularity_location_phrase_then_the_requested_sort() {
     let query = FinderQuery {
         phrase: "bird".into(),
         location: "New Jersey".into(),
@@ -102,6 +105,7 @@ fn ranking_runs_popularity_location_phrase_then_the_requested_sort() {
     check!(
         query.ranks()
             == vec![
+                Rank::Tier,
                 Rank::Popularity,
                 Rank::Area,
                 Rank::Phrase,
@@ -118,7 +122,17 @@ fn best_match_ranks_the_name_that_is_the_phrase_then_the_most_joined() {
         ..FinderQuery::default()
     };
     check!(bird.usual_sort() == Sort::Phrase);
-    check!(bird.ranks() == vec![Rank::ExactName, Rank::Phrase, Rank::Requested(Sort::Phrase)]);
+    check!(
+        bird.ranks()
+            == vec![
+                Rank::Tier,
+                Rank::ExactName,
+                Rank::Phrase,
+                Rank::TermsMatched,
+                Rank::Relevance,
+                Rank::Requested(Sort::Phrase)
+            ]
+    );
     check!(bird.params() == vec![("phrase", "bird".to_owned())]);
 
     // Newest first, asked for, says so.
@@ -154,14 +168,16 @@ fn a_state_wins_over_a_point() {
         ..FinderQuery::default()
     };
 
-    let Some(Place::State(state)) = query.place() else {
+    let Some(Place::States(states)) = query.place() else {
         panic!("{:?} is no state", query.place());
     };
-    check!(state.code == "NJ");
+    check!(states.iter().map(|state| state.code).collect::<Vec<_>>() == ["NJ"]);
 }
 
+/// A place narrows a search of events alone as it does any other: what the
+/// AI search filters read as events near a place is near it.
 #[test]
-fn a_search_of_events_alone_is_not_centred_anywhere() {
+fn a_search_of_events_alone_is_centred_too() {
     let query = FinderQuery {
         phrase: "bird".into(),
         location: "New Jersey".into(),
@@ -172,61 +188,97 @@ fn a_search_of_events_alone_is_not_centred_anywhere() {
         ..FinderQuery::default()
     };
 
-    check!(query.place() == None);
-    check!(query.ranks() == vec![Rank::Requested(Sort::UpdatedDescending)]);
-}
-
-#[test]
-fn a_phrase_matches_whole_words_with_either_number_of_its_last() {
-    check!(fts_phrase("bird", PhraseMatch::WholeWord) == r#"("bird" OR "birds")"#);
-    check!(fts_phrase("birds", PhraseMatch::WholeWord) == r#"("bird" OR "birds")"#);
+    let new_jersey = us_states::state("NJ").unwrap();
+    check!(query.place() == Some(Place::States(vec![new_jersey])));
     check!(
-        fts_phrase("rain gauges", PhraseMatch::WholeWord) == r#"("rain gauge" OR "rain gauges")"#
+        query.ranks()
+            == vec![
+                Rank::Tier,
+                Rank::Area,
+                Rank::Requested(Sort::UpdatedDescending)
+            ]
     );
 }
 
 #[test]
-fn a_prefix_matches_the_start_of_a_word() {
-    check!(fts_phrase("pollin", PhraseMatch::Prefix) == r#""pollin"*"#);
-    check!(fts_phrase("birds", PhraseMatch::Prefix) == r#""bird"*"#);
+fn the_states_chosen_and_the_one_located_are_searched_once_each() {
+    let query = FinderQuery {
+        location: "California".into(),
+        states: vec!["OR", "CA"],
+        ..FinderQuery::default()
+    };
+    let codes = |states: Vec<&UsState>| states.iter().map(|state| state.code).collect::<Vec<_>>();
+    check!(codes(query.states_in()) == ["OR", "CA"]);
+    let Some(Place::States(states)) = query.place() else {
+        panic!("{:?} is no state", query.place());
+    };
+    check!(codes(states) == ["OR", "CA"]);
+}
+
+#[test]
+fn a_point_is_searched_from_within_the_states_chosen() {
+    let query = FinderQuery {
+        location: "Portland, OR, USA".into(),
+        longitude: Some(-122.68),
+        latitude: Some(45.52),
+        states: vec!["OR", "WA"],
+        ..FinderQuery::default()
+    };
+    check!(
+        query.place()
+            == Some(Place::Point {
+                longitude: -122.68,
+                latitude: 45.52
+            })
+    );
+    check!(query.states_in().len() == 2);
+}
+
+#[test]
+fn a_name_holding_the_phrase_has_its_last_word_at_the_start_of_one() {
+    check!(phrase_prefix("pollin") == r#""pollin"*"#);
+    check!(phrase_prefix("birds") == r#""bird"*"#);
+    check!(phrase_prefix("rain gauges") == r#""rain gauge"*"#);
 }
 
 #[test]
 fn fts_operators_in_a_phrase_are_taken_literally() {
-    check!(fts_phrase(r#"say "hi" OR"#, PhraseMatch::Prefix) == r#""say ""hi"" OR"*"#);
-    check!(fts_phrase("s", PhraseMatch::Prefix) == r#""s"*"#);
+    check!(phrase_prefix(r#"say "hi" OR"#) == r#""say ""hi"" OR"*"#);
+    check!(phrase_prefix("s") == r#""s"*"#);
 }
 
 #[test]
-fn keywords_must_all_appear() {
-    let query = FinderQuery {
-        phrase: " bird  migration ".into(),
-        phrase_style: PhraseStyle::AllWords,
-        ..FinderQuery::default()
-    };
-
-    check!(query.fts_term(PhraseMatch::Prefix) == r#""bird"* AND "migration"*"#);
-}
-
-#[test]
-fn a_phrase_with_synonyms_matches_any_of_them() {
+fn a_name_holding_a_phrase_with_synonyms_holds_any_of_them() {
     let query = FinderQuery {
         phrase: "Osher".into(),
         ..FinderQuery::default()
     };
-    check!(
-        query.fts_term(PhraseMatch::WholeWord)
-            == r#"(("osher" OR "oshers") OR ("olli" OR "ollis") OR ("lifelong learning" OR "lifelong learnings"))"#
-    );
-    check!(
-        query.fts_term(PhraseMatch::Prefix) == r#"("osher"* OR "olli"* OR "lifelong learning"*)"#
-    );
+    check!(query.name_phrase() == r#"("osher"* OR "olli"* OR "lifelong learning"*)"#);
 
     let owls = FinderQuery {
         phrase: "owls".into(),
         ..FinderQuery::default()
     };
-    check!(owls.fts_term(PhraseMatch::Prefix) == r#""owl"*"#);
+    check!(owls.name_phrase() == r#""owl"*"#);
+}
+
+#[test]
+fn the_tiers_are_best_in_the_order_declared() {
+    check!(Tier::All < Tier::AllPrefix);
+    check!(Tier::AllPrefix < Tier::Most);
+    check!(Tier::Most < Tier::MostPrefix);
+    for tier in Tier::ORDER {
+        check!(Tier::of_number(tier.number()) == Some(tier));
+    }
+    check!(Tier::of_number(0) == None);
+}
+
+#[test]
+fn half_the_terms_rounded_up_reach_the_tiers_that_need_not_all() {
+    check!(Tier::most(1) == 1);
+    check!(Tier::most(2) == 1);
+    check!(Tier::most(3) == 2);
+    check!(Tier::most(4) == 2);
 }
 
 /// Where the searcher stands, in Manhattan.
@@ -399,6 +451,11 @@ async fn a_state_lists_what_is_in_it_the_most_local_first() {
     )
     .await;
 
+    falls_in(&pool, "trenton", "New Jersey").await;
+    falls_in(&pool, "jersey-shore", "New Jersey").await;
+    falls_in(&pool, "fresno", "California").await;
+    falls_in(&pool, "hybrid", "California").await;
+
     let query = FinderQuery {
         location: "New Jersey".into(),
         ..FinderQuery::default()
@@ -408,7 +465,72 @@ async fn a_state_lists_what_is_in_it_the_most_local_first() {
 }
 
 #[tokio::test]
-async fn whole_words_match_first_and_prefixes_only_when_nothing_does() {
+async fn states_keep_what_is_inside_any_of_them_or_online() {
+    let pool = database(None).await;
+
+    add_project(&pool, "trenton", "Trenton", &point(40.22, -74.76)).await;
+    add_project(&pool, "fresno", "Fresno", &point(36.74, -119.79)).await;
+    add_project(&pool, "denver", "Denver", &point(39.74, -104.99)).await;
+    add_project(&pool, "online", "Online", "entirely_online = 1").await;
+    falls_in(&pool, "trenton", "New Jersey").await;
+    falls_in(&pool, "fresno", "California").await;
+    falls_in(&pool, "denver", "Colorado").await;
+
+    let query = FinderQuery {
+        states: vec!["NJ", "CA"],
+        ..FinderQuery::default()
+    };
+
+    let mut listed = found(&pool, &query).await;
+    // Online, which is in every state, is the least local.
+    check!(listed.pop().as_deref() == Some("online"));
+    listed.sort();
+    check!(listed == ["fresno", "trenton"]);
+}
+
+#[tokio::test]
+async fn a_search_of_events_alone_keeps_to_its_place() {
+    let pool = database(None).await;
+
+    add_event(&pool, "fresno", "In Fresno", 2, &point(36.74, -119.79)).await;
+    add_event(&pool, "london", "In London", 2, &point(51.5, -0.12)).await;
+    falls_in(&pool, "fresno", "California").await;
+
+    let query = FinderQuery {
+        states: vec!["CA"],
+        projects: false,
+        ..FinderQuery::default()
+    };
+
+    check!(found(&pool, &query).await == ["fresno"]);
+}
+
+/// A state lists what falls in its region, as the region cache has it, not
+/// what's in its bounding box: Evansville, Indiana, is in Kentucky's.
+#[tokio::test]
+async fn a_state_lists_what_falls_in_it_not_what_is_in_its_box() {
+    let pool = database(None).await;
+
+    add_project(&pool, "evansville", "Evansville", &point(37.97, -87.57)).await;
+    falls_in(&pool, "evansville", "Indiana").await;
+
+    let kentucky = FinderQuery {
+        states: vec!["KY"],
+        ..FinderQuery::default()
+    };
+    check!(found(&pool, &kentucky).await.is_empty());
+
+    let indiana = FinderQuery {
+        location: "Indiana".into(),
+        ..FinderQuery::default()
+    };
+    check!(found(&pool, &indiana).await == ["evansville"]);
+}
+
+/// A search sent with a button has its words finished: "rocks" means rocks,
+/// not "rocket", and "pollin" finds nothing.
+#[tokio::test]
+async fn a_finished_search_matches_whole_words_only() {
     let pool = database(None).await;
 
     add_project(&pool, "ants", "Ant colonies", "").await;
@@ -431,7 +553,108 @@ async fn whole_words_match_first_and_prefixes_only_when_nothing_does() {
         phrase: "pollin".into(),
         ..FinderQuery::default()
     };
-    check!(found(&pool, &pollin).await == ["bees"]);
+    check!(found(&pool, &pollin).await.is_empty());
+
+    add_project(
+        &pool,
+        "erratics",
+        "Glacial Erratics",
+        "description = 'Big rocks left by glaciers.'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "space",
+        "Citizens in Space",
+        "description = 'Fly experiments on a rocket.'",
+    )
+    .await;
+    let rocks = FinderQuery {
+        phrase: "rocks".into(),
+        ..FinderQuery::default()
+    };
+    check!(found(&pool, &rocks).await == ["erratics"]);
+}
+
+/// What the projects and events matched for `search`, read as `typing`
+/// says, each with the best tier it reaches and how many terms it has
+/// there ([`push_matched_table`]), by slug.
+async fn matched_while(
+    pool: &SqlitePool,
+    search: &str,
+    typing: words::Typing,
+) -> Vec<(String, Tier, i64)> {
+    let mut qb = QueryBuilder::new("WITH ");
+    push_matched_table(&mut qb, &words::read(search, typing), None);
+    qb.push(" SELECT e.slug, m.tier, m.words FROM matched m JOIN entities e ON e.target = m.id ORDER BY e.slug");
+    qb.build()
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| {
+            let tier = Tier::of_number(row.get("tier")).unwrap();
+            (row.get("slug"), tier, row.get("words"))
+        })
+        .collect()
+}
+
+/// Only the last word of a search still being typed is found by its start
+/// as well as whole: "night rock" finds "Rocket" and "Rocky" as it's typed,
+/// "rock night" doesn't, and a finished "rocks" finds neither.
+#[tokio::test]
+async fn only_the_word_being_typed_is_found_by_its_start() {
+    let pool = database(None).await;
+    add_project(
+        &pool,
+        "rocket",
+        "Rocket Launch",
+        "description = 'Watch at night.'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "rocky",
+        "Rocky Shores",
+        "description = 'Tide pools by night.'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "erratics",
+        "Glacial Erratics",
+        "description = 'Big rocks left by glaciers.'",
+    )
+    .await;
+
+    use words::Typing::{Finished, Unfinished};
+    let row = |slug: &str, tier, words| (slug.to_owned(), tier, words);
+    check!(matched_while(&pool, "rocks", Finished).await == [row("erratics", Tier::All, 1)]);
+    check!(
+        matched_while(&pool, "rocks", Unfinished).await
+            == [
+                row("erratics", Tier::All, 1),
+                row("rocket", Tier::AllPrefix, 1),
+                row("rocky", Tier::AllPrefix, 1),
+            ]
+    );
+    check!(
+        matched_while(&pool, "night rock", Unfinished).await
+            == [
+                row("erratics", Tier::Most, 1),
+                row("rocket", Tier::AllPrefix, 2),
+                row("rocky", Tier::AllPrefix, 2)
+            ]
+    );
+    // "rock" finds "rocks" whole either way, a form of it.
+    check!(
+        matched_while(&pool, "rock night", Unfinished).await
+            == [
+                row("erratics", Tier::Most, 1),
+                row("rocket", Tier::Most, 1),
+                row("rocky", Tier::Most, 1)
+            ]
+    );
 }
 
 #[tokio::test]
@@ -445,22 +668,232 @@ async fn names_holding_the_phrase_come_first() {
         "description = 'birds and bees'",
     )
     .await;
-    add_project(&pool, "b-named", "Birdwatch", "").await;
-    add_project(&pool, "c-named", "Bird count", "").await;
+    add_project(&pool, "b-named", "Bird count", "").await;
+    add_project(&pool, "c-watch", "Birdwatch", "").await;
 
     let query = FinderQuery {
         phrase: "bird".into(),
         sort: Sort::Created,
         ..FinderQuery::default()
     };
-    check!(found(&pool, &query).await == ["c-named", "a-mention"]);
+    // "Birdwatch" has the word only by its start, which a finished search
+    // doesn't match.
+    check!(found(&pool, &query).await == ["b-named", "a-mention"]);
+}
 
-    // "Birdwatch" is only a prefix match, found when nothing matches whole.
+/// Darlene's search: no project has every word, so those with at least
+/// half of them are listed, and a rarer word in a name ranks first.
+#[tokio::test]
+async fn a_search_nothing_has_every_word_of_finds_what_has_most() {
+    let pool = database(None).await;
+
+    add_project(
+        &pool,
+        "a-two",
+        "Butterfly count",
+        "description = 'An outdoor survey'",
+    )
+    .await;
+    add_project(&pool, "b-one", "Outdoor bird walk", "").await;
+    add_project(
+        &pool,
+        "c-two",
+        "Family garden",
+        "description = 'Butterflies visit it'",
+    )
+    .await;
+
     let query = FinderQuery {
-        phrase: "birdw".into(),
+        phrase: "outdoor projects for families involving butterflies".into(),
+        sort: Sort::Phrase,
         ..FinderQuery::default()
     };
-    check!(found(&pool, &query).await == ["b-named"]);
+    let page = query.page_in(&pool, 1, 100).await.unwrap();
+    check!(page.tier == Some(Tier::Most));
+    check!(page.total == 2);
+    // "families" is in one project of three, "outdoor" and "butterflies"
+    // in two: the family garden's name holds the rarer word.
+    check!(found(&pool, &query).await == ["c-two", "a-two"]);
+
+    // What has every word comes first, then what has some of them.
+    let both = FinderQuery {
+        phrase: "outdoor butterflies".into(),
+        sort: Sort::Phrase,
+        ..FinderQuery::default()
+    };
+    let page = both.page_in(&pool, 1, 100).await.unwrap();
+    check!(page.tier == Some(Tier::All));
+    check!(page.total == 3);
+    let tiers: Vec<_> = page
+        .hits
+        .iter()
+        .map(|hit| (hit.slug.as_str(), hit.tier))
+        .collect();
+    check!(tiers[0] == ("a-two", Some(Tier::All)));
+    check!(tiers[1..].iter().all(|(_, tier)| *tier == Some(Tier::Most)));
+}
+
+/// Every tier is listed, each result by its best, before any order asked
+/// for: the newest with only some of the words come after the oldest with
+/// all of them, and what has every word by the start of one before what
+/// has only some of the words whole.
+#[tokio::test]
+async fn every_tier_is_listed_best_first_in_every_order() {
+    let pool = database(None).await;
+
+    add_project(
+        &pool,
+        "a-old-all",
+        "Pollinator walk",
+        "created = '2019-01-01T00:00:00Z'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "b-new-some",
+        "Walk",
+        "created = '2026-01-01T00:00:00Z'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "c-old-some",
+        "Pollinators walking",
+        "created = '2025-01-01T00:00:00Z'",
+    )
+    .await;
+
+    let newest = FinderQuery {
+        phrase: "pollinator walk".into(),
+        sort: Sort::CreatedDescending,
+        ..FinderQuery::default()
+    };
+    let page = newest.page_in(&pool, 1, 100).await.unwrap();
+    check!(page.total == 3);
+    check!(page.tier == Some(Tier::All));
+    let listed: Vec<_> = page
+        .hits
+        .iter()
+        .map(|hit| (hit.slug.as_str(), hit.tier))
+        .collect();
+    check!(
+        listed
+            == [
+                ("a-old-all", Some(Tier::All)),
+                ("b-new-some", Some(Tier::Most)),
+                ("c-old-some", Some(Tier::Most)),
+            ]
+    );
+
+    // A page further on goes on where the last left off.
+    let second = newest.page_in(&pool, 2, 2).await.unwrap();
+    check!(second.hits.len() == 1);
+    check!(second.hits[0].slug == "c-old-some");
+
+    // Without a phrase, nothing is matched by a tier.
+    let all = FinderQuery::default().page_in(&pool, 1, 100).await.unwrap();
+    check!(all.tier == None);
+    check!(all.hits.iter().all(|hit| hit.tier.is_none()));
+}
+
+/// Best match ranks a term in a name above one in the rest of the text, and
+/// a rare term above a common one; an order asked for ignores both.
+#[tokio::test]
+async fn best_match_ranks_rare_terms_and_names_first() {
+    let pool = database(None).await;
+
+    add_project(
+        &pool,
+        "a-survey-name",
+        "Survey day",
+        "description = 'bees', created = '2026-06-01T00:00:00Z'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "b-bee-name",
+        "Bee day",
+        "description = 'a survey', created = '2025-01-01T00:00:00Z'",
+    )
+    .await;
+    add_project(&pool, "c-survey", "Pond", "description = 'survey'").await;
+    add_project(&pool, "d-survey", "Lake", "description = 'surveys'").await;
+
+    // Every project says "survey", so it weighs nothing; "bee" is in half.
+    // What has only "survey" comes after what has both.
+    let best = FinderQuery {
+        phrase: "bee survey".into(),
+        sort: Sort::Phrase,
+        ..FinderQuery::default()
+    };
+    check!(best.sort_meant() == Sort::Phrase);
+    check!(found(&pool, &best).await[..2] == ["b-bee-name", "a-survey-name"]);
+
+    let newest = FinderQuery {
+        sort: Sort::UpdatedDescending,
+        ..best
+    };
+    check!(found(&pool, &newest).await[..2] == ["a-survey-name", "b-bee-name"]);
+}
+
+/// A name that is exactly the words typed comes first in best match,
+/// whatever its case, accents, apostrophes and punctuation; a name holding
+/// more than the words doesn't.
+#[tokio::test]
+async fn a_name_that_is_the_words_typed_comes_first() {
+    let pool = database(None).await;
+
+    add_project(&pool, "a-longer", "Globe at Night Tracker", "").await;
+    add_project(
+        &pool,
+        "b-exact",
+        "GLOBE at Night!",
+        "created = '2020-01-01T00:00:00Z'",
+    )
+    .await;
+    add_project(&pool, "c-accents", "Café’s Night Globe", "").await;
+
+    let typed = |phrase: &str| FinderQuery {
+        phrase: phrase.into(),
+        sort: Sort::Phrase,
+        ..FinderQuery::default()
+    };
+    check!(found(&pool, &typed("globe at  night")).await[0] == "b-exact");
+    check!(found(&pool, &typed("cafes night-globe")).await[0] == "c-accents");
+}
+
+/// A term's rarity counts what a finder could ever list: a hidden or test
+/// project isn't counted, an inactive one is.
+#[tokio::test]
+async fn a_term_is_as_rare_as_it_is_among_what_could_be_listed() {
+    let pool = database(None).await;
+
+    add_project(&pool, "bees", "Bees", "").await;
+    add_project(&pool, "complete", "Bees too", "status = 'Complete'").await;
+    add_project(&pool, "hidden", "Hidden bees", "status = 'Hidden'").await;
+    add_project(&pool, "test", "Test bees", "is_test = 1").await;
+    add_project(&pool, "ponds", "Ponds", "").await;
+
+    // Neither word is long enough for a start of its own, so each is as
+    // rare matched either way.
+    let reading = words::read("bees ponds", words::Typing::Finished);
+    let rarity = weights(&pool, &reading).await.unwrap();
+    check!(rarity.whole == vec![(3.0f64 / 2.0).ln(), 3.0f64.ln()]);
+    check!(rarity.by_start == rarity.whole);
+
+    // By its start, "birds" is had by what has "birding" too, while it's
+    // being typed; finished, it's as rare either way.
+    add_project(&pool, "birds", "Birds", "").await;
+    add_project(&pool, "birding", "Birding", "").await;
+    let rarity = weights(&pool, &words::read("birds", words::Typing::Unfinished))
+        .await
+        .unwrap();
+    check!(rarity.whole == vec![5.0f64.ln()]);
+    check!(rarity.by_start == vec![(5.0f64 / 2.0).ln()]);
+    let rarity = weights(&pool, &words::read("birds", words::Typing::Finished))
+        .await
+        .unwrap();
+    check!(rarity.by_start == rarity.whole);
 }
 
 /// Best match: the name that is the phrase, whatever its case and spacing;
@@ -911,4 +1344,549 @@ async fn in_person_keeps_what_is_taken_part_in_somewhere() {
     listed.sort();
     check!(listed == ["outside", "venue"]);
     check!(!query.params().iter().any(|(name, _)| *name == "in_person"));
+}
+
+/// The slugs and strength of what `search` matches, by slug
+/// ([`push_matched_table`]'s `strong`).
+async fn strength(pool: &SqlitePool, search: &str) -> Vec<(String, bool)> {
+    let mut qb = QueryBuilder::new("WITH ");
+    push_matched_table(&mut qb, &words::read(search, words::Typing::Finished), None);
+    qb.push(" SELECT e.slug, m.strong FROM matched m JOIN entities e ON e.target = m.id ORDER BY e.slug");
+    qb.build_query_as().fetch_all(pool).await.unwrap()
+}
+
+/// A match is strong when every term it has is in its name or in what it
+/// says of itself besides its description; a term only in its description
+/// makes it weak, a word perhaps in passing. As orrery's test of the same
+/// name.
+#[tokio::test]
+async fn a_match_only_its_description_makes_is_weak() {
+    let pool = database(None).await;
+    add_project(
+        &pool,
+        "runes",
+        "Rocks & Runes",
+        "description = 'Find runes.'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "erratics",
+        "Glacial Erratics",
+        "goal = 'Photograph erratic rocks.', description = 'Boulders the ice left.'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "macro",
+        "MacroBlitz",
+        "goal = 'Photograph water insects.', description = 'Turn over a few rocks.'",
+    )
+    .await;
+    add_project(
+        &pool,
+        "count",
+        "Bird Count",
+        "goal = 'Count birds.', description = 'Look under rocks for wrens.'",
+    )
+    .await;
+
+    let strong = |slug: &str, strong: bool| (slug.to_owned(), strong);
+    check!(
+        strength(&pool, "rocks").await
+            == [
+                strong("count", false),
+                strong("erratics", true),
+                strong("macro", false),
+                strong("runes", true),
+            ]
+    );
+    // The count's "birds" is in its name, but its "rocks" only in its
+    // description: one term in passing makes the match weak.
+    check!(
+        strength(&pool, "birds rocks").await
+            == [
+                strong("count", false),
+                strong("erratics", true),
+                strong("macro", false),
+                strong("runes", true),
+            ]
+    );
+    check!(strength(&pool, "birds").await == [strong("count", true)]);
+}
+
+/// What the judge is asked about: the weak matches among what the search
+/// shows, near its place and apart from it as done anywhere, anytime, the
+/// most relevant first.
+#[tokio::test]
+async fn the_weak_matches_are_those_shown_the_most_relevant_first() {
+    let pool = database(None).await;
+    let rocks = "description = 'Turn over a few rocks.'";
+    let pikas = "description = 'Pikas hide in rocks.'";
+    add_project(
+        &pool,
+        "trenton",
+        "Trenton",
+        &format!("{rocks}, {}", point(40.22, -74.76)),
+    )
+    .await;
+    add_project(
+        &pool,
+        "pikas",
+        "Pika Watch",
+        &format!("{pikas}, {}", point(40.3, -74.7)),
+    )
+    .await;
+    add_project(
+        &pool,
+        "denver",
+        "Denver",
+        &format!("{rocks}, {}", point(39.74, -104.99)),
+    )
+    .await;
+    add_project(
+        &pool,
+        "globe",
+        "Globe",
+        &format!("{rocks}, location_type = '{ANYWHERE}', take_part_at_a_place = 0"),
+    )
+    .await;
+    add_project(
+        &pool,
+        "erratics",
+        "Erratics",
+        &format!("goal = 'rocks', {rocks}, {}", point(40.2, -74.7)),
+    )
+    .await;
+    falls_in(&pool, "trenton", "New Jersey").await;
+    falls_in(&pool, "pikas", "New Jersey").await;
+    falls_in(&pool, "erratics", "New Jersey").await;
+    falls_in(&pool, "denver", "Colorado").await;
+
+    let query = FinderQuery {
+        phrase: "rocks pikas".into(),
+        states: vec!["NJ"],
+        ..FinderQuery::default()
+    };
+    check!(query.lists_anywhere_apart());
+    let now = TimeString::now();
+    let weak = weak_matches(&pool, &query.reading(), |qb| {
+        push_any_of(qb, &query.shown(), &now)
+    })
+    .await
+    .unwrap();
+    // Pika Watch has both words; the rest only "rocks"; Erratics has it in
+    // its goal, and Denver isn't shown.
+    check!(weak == ["pikas", "globe", "trenton"]);
+}
+
+/// What's judged off topic is left out before anything's counted, so the
+/// count and the pages agree.
+#[tokio::test]
+async fn what_is_judged_off_topic_is_left_out_of_the_count_and_the_pages() {
+    let pool = database(None).await;
+    for slug in ["a", "b", "c"] {
+        add_project(&pool, slug, slug, "description = 'Some rocks.'").await;
+    }
+    let query = FinderQuery {
+        phrase: "rocks".into(),
+        sort: Sort::Created,
+        kept: Kept::AllBut(vec!["b".into()]),
+        ..FinderQuery::default()
+    };
+    let page = query.page_in(&pool, 1, 1).await.unwrap();
+    check!(page.total == 2);
+    check!(page.hits[0].slug == "a");
+    let page = query.page_in(&pool, 2, 1).await.unwrap();
+    check!(page.hits[0].slug == "c");
+
+    // What's listed apart is left out of alike.
+    check!(query.anywhere_anytime().kept == Kept::AllBut(vec!["b".into()]));
+}
+
+/// The judge is asked once for everything the page shows: what it lists,
+/// what it lists apart as done anywhere, anytime, and each of those with
+/// no value chosen of a list a value is chosen of, which that list's
+/// counts are of.
+#[test]
+fn what_is_judged_is_everything_the_page_shows() {
+    let near = FinderQuery {
+        phrase: "rocks".into(),
+        longitude: Some(-74.0),
+        latitude: Some(40.7),
+        topic: vec!["geology".into()],
+        ..FinderQuery::default()
+    };
+    let shown = near.shown();
+    check!(shown.len() == 4);
+    check!(shown[0].leave_out_anywhere_anytime);
+    check!(shown[1].has(Filter::AnywhereAnytime));
+    check!(shown[2].topic.is_empty() && shown[2].leave_out_anywhere_anytime);
+    check!(shown[3].topic.is_empty() && shown[3].has(Filter::AnywhereAnytime));
+
+    let nowhere = FinderQuery {
+        phrase: "rocks".into(),
+        ..FinderQuery::default()
+    };
+    check!(nowhere.shown() == vec![nowhere.clone()]);
+}
+
+#[test]
+fn where_nearness_is_a_sort_it_ranks_first_only_when_asked_for() {
+    let near = FinderQuery {
+        phrase: "bird".into(),
+        longitude: Some(-122.3),
+        latitude: Some(47.6),
+        place_is_a_sort: true,
+        sort: Sort::Phrase,
+        ..FinderQuery::default()
+    };
+    // Best match: how well the words match, nearness breaking ties.
+    check!(near.usual_sort() == Sort::Phrase);
+    check!(
+        near.ranks()
+            == vec![
+                Rank::Tier,
+                Rank::ExactName,
+                Rank::Phrase,
+                Rank::TermsMatched,
+                Rank::Relevance,
+                Rank::Distance,
+                Rank::Requested(Sort::Phrase)
+            ]
+    );
+    check!(near.params().iter().all(|(name, _)| *name != "ordering"));
+
+    let nearest = FinderQuery {
+        sort: Sort::Nearest,
+        ..near.clone()
+    };
+    check!(
+        nearest.ranks()
+            == vec![
+                Rank::Tier,
+                Rank::Distance,
+                Rank::Phrase,
+                Rank::Requested(Sort::Nearest)
+            ]
+    );
+    check!(
+        nearest
+            .params()
+            .contains(&("ordering", "nearest".to_owned()))
+    );
+
+    // Newest is newest, wherever the search is.
+    let newest = FinderQuery {
+        sort: Sort::UpdatedDescending,
+        ..near.clone()
+    };
+    check!(
+        newest.ranks()
+            == vec![
+                Rank::Tier,
+                Rank::Phrase,
+                Rank::Requested(Sort::UpdatedDescending)
+            ]
+    );
+
+    // Without words, best match is nearest first, and that's usual.
+    let wordless = FinderQuery {
+        phrase: String::new(),
+        ..near.clone()
+    };
+    check!(wordless.sort_meant() == Sort::Nearest);
+    check!(wordless.usual_sort() == Sort::Nearest);
+    check!(wordless.ranks() == vec![Rank::Distance, Rank::Requested(Sort::Nearest)]);
+    check!(
+        wordless
+            .params()
+            .iter()
+            .all(|(name, _)| *name != "ordering")
+    );
+
+    // In states, nearest is the most local first.
+    let in_washington = FinderQuery {
+        longitude: None,
+        latitude: None,
+        states: vec!["WA"],
+        ..wordless.clone()
+    };
+    check!(in_washington.ranks() == vec![Rank::Area, Rank::Requested(Sort::Nearest)]);
+
+    // Without a place, nearest is best match.
+    let nowhere = FinderQuery {
+        longitude: None,
+        latitude: None,
+        sort: Sort::Nearest,
+        ..near.clone()
+    };
+    check!(nowhere.sort_meant() == Sort::Phrase);
+
+    // Where it isn't a sort, nearness outranks whatever's asked for.
+    let elsewhere = FinderQuery {
+        place_is_a_sort: false,
+        sort: Sort::UpdatedDescending,
+        ..near
+    };
+    check!(
+        elsewhere.ranks()
+            == vec![
+                Rank::Tier,
+                Rank::Distance,
+                Rank::Phrase,
+                Rank::Requested(Sort::UpdatedDescending)
+            ]
+    );
+}
+
+#[tokio::test]
+async fn a_distance_keeps_only_what_has_a_place_that_near_the_point() {
+    let pool = database(None).await;
+    // A tenth of a degree east, near the equator, is 11 km, 6.9 miles.
+    let located = |east: f64| {
+        format!(
+            "location_type = '{AT_AN_ADDRESS}', {}",
+            point(1.0, 10.0 + east)
+        )
+    };
+    let area = |west: f64, east: f64| {
+        format!(
+            "location_type = '{IN_A_RANGE}', regions = MultiPolygonFromText(\
+             'MULTIPOLYGON((({w} 0.5, {e} 0.5, {e} 1.5, {w} 1.5, {w} 0.5)))', 4326), {}",
+            // Its own point, far off, which its area outranks.
+            point(1.0, 20.0),
+            w = 10.0 + west,
+            e = 10.0 + east,
+        )
+    };
+    add_project(&pool, "near", "Near, 7 miles", &located(0.1)).await;
+    add_project(&pool, "middling", "Middling, 21 miles", &located(0.3)).await;
+    add_project(&pool, "far", "Far, 69 miles", &located(1.0)).await;
+    add_project(&pool, "farther", "Farther, 138 miles", &located(2.0)).await;
+    add_project(&pool, "covering", "Covering the point", &area(-0.5, 0.5)).await;
+    add_project(&pool, "area-east", "An area 28 miles east", &area(0.4, 0.6)).await;
+    add_project(&pool, "online", "Online", "entirely_online = 1").await;
+    add_project(
+        &pool,
+        "anywhere",
+        "Anywhere",
+        &format!("location_type = '{ANYWHERE}', {}", point(1.0, 10.0)),
+    )
+    .await;
+    add_event(&pool, "event-near", "Event, 3 miles", 2, &located(0.05)).await;
+    add_event(
+        &pool,
+        "event-also-online",
+        "Event, 3 miles and online",
+        2,
+        &format!("{}, also_online = 1", located(0.05)),
+    )
+    .await;
+    add_event(&pool, "event-far", "Event, 69 miles", 2, &located(1.0)).await;
+
+    let within = |within: Option<Within>| FinderQuery {
+        longitude: Some(10.0),
+        latitude: Some(1.0),
+        within,
+        ..FinderQuery::default()
+    };
+    let search = async |query: &FinderQuery| {
+        let mut found = found(&pool, query).await;
+        found.sort();
+        found
+    };
+    fn sorted(mut slugs: Vec<&str>) -> Vec<&str> {
+        slugs.sort();
+        slugs
+    }
+
+    check!(
+        search(&within(Some(Within::Miles10))).await
+            == sorted(vec!["near", "covering", "event-near", "event-also-online"])
+    );
+    check!(
+        search(&within(Some(Within::Miles25))).await
+            == sorted(vec![
+                "near",
+                "middling",
+                "covering",
+                "event-near",
+                "event-also-online"
+            ])
+    );
+    check!(
+        search(&within(Some(Within::Miles50))).await
+            == sorted(vec![
+                "near",
+                "middling",
+                "covering",
+                "area-east",
+                "event-near",
+                "event-also-online"
+            ])
+    );
+    check!(
+        search(&within(Some(Within::Miles100))).await
+            == sorted(vec![
+                "near",
+                "middling",
+                "far",
+                "covering",
+                "area-east",
+                "event-near",
+                "event-also-online",
+                "event-far"
+            ])
+    );
+    check!(
+        search(&within(None)).await
+            == sorted(vec![
+                "near",
+                "middling",
+                "far",
+                "farther",
+                "covering",
+                "area-east",
+                "online",
+                "anywhere",
+                "event-near",
+                "event-also-online",
+                "event-far"
+            ])
+    );
+
+    // Without a point, a distance limits nothing.
+    let nowhere = FinderQuery {
+        within: Some(Within::Miles10),
+        ..FinderQuery::default()
+    };
+    check!(nowhere.within_point() == None);
+    check!(search(&nowhere).await.len() == 11);
+
+    // What can be done anywhere, anytime is however far away.
+    check!(within(Some(Within::Miles10)).anywhere_anytime().within == None);
+}
+
+/// Assign `value` of `list` to the project or event `id`.
+async fn assign(pool: &SqlitePool, id: &str, list: ChoiceList, value: &str) {
+    sqlx::query("INSERT INTO choice_assignments (target, list, value) VALUES (?, ?, ?)")
+        .bind(id)
+        .bind(list)
+        .bind(value)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn each_topic_and_activity_counts_what_choosing_it_would_find() {
+    let pool = database(None).await;
+    let located = |east: f64| point(1.0, 10.0 + east);
+
+    add_project(&pool, "both", "Both Topics", &located(0.1)).await;
+    assign(&pool, "both", ChoiceList::Topic, "birds").await;
+    assign(&pool, "both", ChoiceList::Topic, "ocean").await;
+    assign(&pool, "both", ChoiceList::Activity, "hiking").await;
+
+    add_project(&pool, "first", "First Topic", &located(0.2)).await;
+    assign(&pool, "first", ChoiceList::Topic, "birds").await;
+
+    // Listed apart near a place, and counted all the same.
+    add_project(
+        &pool,
+        "anywhere",
+        "Anywhere Anytime",
+        &format!("location_type = '{ANYWHERE}', take_part_online = 1"),
+    )
+    .await;
+    assign(&pool, "anywhere", ChoiceList::Topic, "ocean").await;
+    assign(&pool, "anywhere", ChoiceList::Activity, "hiking").await;
+
+    add_event(&pool, "night", "Night Walk", 3, &located(0.05)).await;
+    assign(&pool, "night", ChoiceList::Topic, "birds").await;
+    // An event has no activities, whatever's recorded.
+    assign(&pool, "night", ChoiceList::Activity, "hiking").await;
+
+    // Unpublished, so counted nowhere.
+    add_project(&pool, "draft", "Draft", &located(0.1)).await;
+    sqlx::query("UPDATE entities SET publish = 0 WHERE target = 'draft'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assign(&pool, "draft", ChoiceList::Topic, "birds").await;
+
+    let counts =
+        async |query: &FinderQuery, facet: Facet| query.counts_in(&pool, facet).await.unwrap();
+    let counted = |pairs: &[(&str, u32)]| -> HashMap<String, u32> {
+        pairs
+            .iter()
+            .map(|(slug, count)| ((*slug).to_owned(), *count))
+            .collect()
+    };
+    let near = FinderQuery {
+        longitude: Some(10.0),
+        latitude: Some(1.0),
+        ..FinderQuery::default()
+    };
+    check!(near.lists_anywhere_apart());
+
+    check!(counts(&near, Facet::Topics).await == counted(&[("birds", 3), ("ocean", 2)]));
+    check!(counts(&near, Facet::Activities).await == counted(&[("hiking", 2)]));
+
+    // A topic chosen, the topics count as though none were, since choosing
+    // another adds what it finds; the activities count what the topic
+    // finds.
+    let ocean = FinderQuery {
+        topic: vec!["ocean".into()],
+        ..near.clone()
+    };
+    check!(counts(&ocean, Facet::Topics).await == counted(&[("birds", 3), ("ocean", 2)]));
+    check!(counts(&ocean, Facet::Activities).await == counted(&[("hiking", 2)]));
+
+    let birds = FinderQuery {
+        topic: vec!["birds".into()],
+        ..near
+    };
+    check!(counts(&birds, Facet::Activities).await == counted(&[("hiking", 1)]));
+}
+
+#[tokio::test]
+async fn only_strong_matches_are_enough_to_find_anything_without_asking() {
+    let pool = database(None).await;
+    add_project(
+        &pool,
+        "described",
+        "Pond Life",
+        "description = 'Some rocks.'",
+    )
+    .await;
+    let rocks = FinderQuery {
+        phrase: "rocks".into(),
+        ..FinderQuery::default()
+    };
+    // Found, but only through its description, which a judge might leave
+    // out.
+    check!(found(&pool, &rocks).await == ["described"]);
+    check!(!rocks.finds_anything(&pool).await.unwrap());
+
+    add_project(&pool, "named", "Rocks of Ages", "").await;
+    check!(rocks.finds_anything(&pool).await.unwrap());
+
+    // What's anywhere, anytime counts, though it's listed apart.
+    let near = FinderQuery {
+        phrase: "lichen".into(),
+        longitude: Some(10.0),
+        latitude: Some(1.0),
+        ..FinderQuery::default()
+    };
+    check!(!near.finds_anything(&pool).await.unwrap());
+    add_project(
+        &pool,
+        "lichen",
+        "Lichen Watch",
+        &format!("location_type = '{ANYWHERE}', take_part_online = 1"),
+    )
+    .await;
+    check!(near.finds_anything(&pool).await.unwrap());
 }

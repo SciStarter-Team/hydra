@@ -524,6 +524,13 @@ impl EventField {
         )
         .execute(db())
         .await?;
+        crate::search::document::store_text(
+            db(),
+            crate::rewrite::Described::Event,
+            &event_id_str,
+            description,
+        )
+        .await?;
 
         Ok(())
     }

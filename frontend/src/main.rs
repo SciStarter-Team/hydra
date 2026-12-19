@@ -50,6 +50,7 @@ pub mod invitation;
 pub mod keepalive;
 pub mod lazy_cache;
 pub mod library_signup;
+pub mod llm;
 pub mod llms;
 pub mod local_time;
 pub mod loopback;
@@ -872,7 +873,8 @@ async fn main() -> Result<(), Error> {
         }
     });
     concierge::spawn_background_tasks();
-    tokio::spawn(rewrite::Rewrites::peering_task());
+    tokio::spawn(llm::spending::Spending::peering_task());
+    tokio::spawn(search::relevance::Verdicts::peering_task());
     #[cfg(feature = "page-builder")]
     let _pagebuilder_component_updates =
         tokio::spawn(pagebuilder::PageBuilderComponent::peering_task());
@@ -925,6 +927,8 @@ async fn main() -> Result<(), Error> {
     let _synchronize_go_urls = tokio::spawn(sync::synchronize_go_urls());
     let _synchronize_regions = tokio::spawn(sync::synchronize_regions());
     let _admin_areas = tokio::spawn(admin_area::keep());
+    let _description_texts = tokio::spawn(search::document::keep());
+    let _finder_verdicts_let_go = tokio::spawn(search::relevance::let_go());
     let _synchronize_exchanges = tokio::spawn(sync::synchronize_exchanges());
     let _synchronize_featured_results = tokio::spawn(sync::synchronize_featured_results());
     let _synchronize_possible_duplicates =

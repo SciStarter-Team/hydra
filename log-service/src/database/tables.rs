@@ -373,6 +373,17 @@ pub struct SearchEventRow {
     pub page: i32,
     pub result_count: i32,
     pub search_type: String,
+    pub tier: Option<String>,
+
+    /// The words as typed, when the Project Finder read filters from them,
+    /// and whether what was read found nothing; null in files written
+    /// before either was logged.
+    pub typed: Option<String>,
+    pub fell_back: Option<bool>,
+
+    /// The US states it was narrowed to, as a JSON array of postal codes;
+    /// null in files written before they were logged.
+    pub states: Option<String>,
 }
 
 impl TableRow for SearchEventRow {
@@ -401,6 +412,10 @@ impl TableRow for SearchEventRow {
             Field::new("page", DataType::Int32, false),
             Field::new("result_count", DataType::Int32, false),
             Field::new("search_type", DataType::Utf8, false),
+            Field::new("tier", DataType::Utf8, true),
+            Field::new("typed", DataType::Utf8, true),
+            Field::new("fell_back", DataType::Boolean, true),
+            Field::new("states", DataType::Utf8, true),
         ])
     }
 }

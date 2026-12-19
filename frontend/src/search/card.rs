@@ -18,7 +18,7 @@ use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 
 use super::{
     description_excerpt,
-    query::{Hit, HitKind, Located, measurable_footprint, push_search_point},
+    query::{Hit, HitKind, Located, Tier, measurable_footprint, push_search_point},
 };
 use crate::{
     audience::{AgeBands, Audience},
@@ -66,6 +66,10 @@ pub struct Card {
     /// its point, or the nearest edge of its area (none from inside it).
     /// None when it wasn't loaded near one, or it's nowhere to measure.
     pub distance_km: Option<f64>,
+
+    /// The best tier it matched the search's phrase by, as its result says
+    /// ([`Hit::tier`]): None when it wasn't found by a phrase.
+    pub tier: Option<Tier>,
 
     pub kind: CardKind,
 }
@@ -201,8 +205,9 @@ impl Card {
     }
 }
 
-/// The cards for these results, in the same order. A result whose row has
-/// vanished since the search is left out.
+/// The cards for these results, in the same order, each with the tier its
+/// result matched by. A result whose row has vanished since the search is
+/// left out.
 pub async fn cards(hits: &[Hit]) -> Result<Vec<Card>, Error> {
     let ids_of = |kind: HitKind| -> Result<String, Error> {
         Ok(serde_json::to_string(
@@ -221,9 +226,13 @@ pub async fn cards(hits: &[Hit]) -> Result<Vec<Card>, Error> {
 
     Ok(hits
         .iter()
-        .filter_map(|hit| match hit.kind {
-            HitKind::Project => projects.remove(&hit.target),
-            HitKind::Event => events.remove(&hit.target),
+        .filter_map(|hit| {
+            let mut card = match hit.kind {
+                HitKind::Project => projects.remove(&hit.target),
+                HitKind::Event => events.remove(&hit.target),
+            }?;
+            card.tier = hit.tier;
+            Some(card)
         })
         .collect())
 }
@@ -355,6 +364,7 @@ async fn project_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
                     image_credit: row.image_credit,
                     summary: description_excerpt(&row.description, SUMMARY_LENGTH),
                     distance_km: None,
+                    tier: None,
                     kind: CardKind::Project(ProjectCard {
                         is_affiliate: row.is_affiliate,
                         goal: row.goal,
@@ -470,6 +480,7 @@ async fn event_cards(ids: String) -> Result<HashMap<String, Card>, Error> {
                     image_credit: row.image_credit,
                     summary: description_excerpt(&row.description, SUMMARY_LENGTH),
                     distance_km: None,
+                    tier: None,
                     kind: CardKind::Event(Box::new(EventCard {
                         who,
                         zone,
@@ -498,6 +509,7 @@ mod tests {
             target: slug.into(),
             slug: slug.into(),
             name: slug.into(),
+            tier: None,
         }
     }
 
@@ -509,6 +521,7 @@ mod tests {
             image_credit: String::new(),
             summary: String::new(),
             distance_km: None,
+            tier: None,
             kind: CardKind::Event(Box::new(EventCard {
                 who: who.into(),
                 zone: None,

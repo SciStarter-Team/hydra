@@ -1385,6 +1385,14 @@ impl ProjectAll {
                 .await?;
         }
 
+        crate::search::document::store_text(
+            &mut tx,
+            crate::rewrite::Described::Project,
+            &project_id,
+            &self.description,
+        )
+        .await?;
+
         tx.commit().await?;
 
         // Refreshed unconditionally rather than only when the footprint

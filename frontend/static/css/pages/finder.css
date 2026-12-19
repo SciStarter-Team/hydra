@@ -227,6 +227,14 @@
     border-top: 1px solid var(--detail-line);
 }
 
+/* What has only some of a search's words, when nothing on the page above
+   it has them all: it starts the results, so it needs no line apart. */
+#finder-page .finder__group--first {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+}
+
 #finder-page .finder__group-title {
     margin: 0 0 4px;
     font-size: 22px;
@@ -259,6 +267,14 @@
 
 #finder-page .finder__help {
     margin-left: 26px;
+}
+
+#finder-page .finder__help--field {
+    margin: 6px 0 0;
+}
+
+#finder-page .finder__option-count {
+    color: var(--detail-muted);
 }
 
 #finder-page .finder__note {
@@ -316,6 +332,20 @@
     margin: 0;
     padding: 12px 0;
     cursor: pointer;
+}
+
+/* How many filters inside are chosen, while the section is closed. */
+#finder-page .finder__chosen-count {
+    display: inline-block;
+    min-width: 24px;
+    margin-left: 6px;
+    padding: 1px 8px;
+    border-radius: 4px;
+    background: var(--detail-action-dark);
+    color: #fff;
+    font-size: 14px;
+    line-height: 20px;
+    text-align: center;
 }
 
 #finder-page .finder__more-body {
@@ -537,6 +567,23 @@ body:has(#finder-page) .aa-DetachedContainer .aa-Input::placeholder {
 }
 
 /* The results */
+
+/* What was read from the search's words, said over its chips, with the
+   way to the words as typed. */
+#finder-page .finder__read {
+    margin: 0 0 12px;
+    font-size: 16px;
+    color: var(--detail-text);
+}
+
+#finder-page .finder__read-filter {
+    white-space: nowrap;
+}
+
+#finder-page .finder__read a {
+    color: var(--detail-action-dark);
+    text-decoration: underline;
+}
 
 #finder-page .finder__chips {
     display: flex;

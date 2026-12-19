@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "common"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "assert2",
@@ -3495,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aho-corasick",
  "ammonia",
@@ -3559,6 +3559,7 @@ dependencies = [
  "ttf-parser",
  "tzf-rs",
  "ulid",
+ "unicode-normalization",
  "url",
  "urlencoding",
  "uuid",
@@ -4994,7 +4995,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "log-service"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "assert2",

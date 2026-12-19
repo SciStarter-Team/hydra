@@ -47,7 +47,7 @@ const fn us_state(
 /// The states, and the District of Columbia, as orrery's `STATES`. Alaska's
 /// and Hawaii's boxes are clipped to their main land, so that neither wraps
 /// across the antimeridian.
-const STATES: [UsState; 51] = [
+pub const STATES: [UsState; 51] = [
     us_state("AL", "Alabama", -88.473227, 30.223334, -84.88908, 35.008028),
     us_state(
         "AK",
@@ -352,6 +352,18 @@ pub fn state(text: &str) -> Option<&'static UsState> {
     })
 }
 
+/// Whether the point is in the United States, roughly: in one of the
+/// states' bounding boxes, which take in a little of Canada and Mexico
+/// along the borders. Enough to tell a place in the country from one far
+/// outside it. As orrery's `us_states::roughly_in_the_usa`.
+pub fn roughly_in_the_usa(longitude: f64, latitude: f64) -> bool {
+    STATES.iter().any(|state| {
+        let bbox = &state.bbox;
+        (bbox.min_lon..=bbox.max_lon).contains(&longitude)
+            && (bbox.min_lat..=bbox.max_lat).contains(&latitude)
+    })
+}
+
 /// The postal code of the state `text` is, as [`state`] reads it.
 pub fn state_code(text: &str) -> Option<&'static str> {
     state(text).map(|state| state.code)
@@ -410,6 +422,15 @@ mod tests {
     use assert2::check;
 
     use super::*;
+
+    #[test]
+    fn a_point_is_roughly_in_the_usa_or_not() {
+        check!(roughly_in_the_usa(-78.64, 35.78)); // Raleigh
+        check!(roughly_in_the_usa(-149.9, 61.2)); // Anchorage
+        check!(roughly_in_the_usa(-157.86, 21.31)); // Honolulu
+        check!(!roughly_in_the_usa(43.24, 25.84)); // Saudi Arabia
+        check!(!roughly_in_the_usa(-0.13, 51.51)); // London
+    }
 
     #[test]
     fn a_state_is_known_by_its_name_or_its_code() {

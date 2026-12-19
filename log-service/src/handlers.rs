@@ -518,6 +518,10 @@ pub async fn handle_search_event(req: &async_nats::service::Request) -> Result<(
         page: event.page,
         result_count: event.result_count,
         search_type: event.search_type,
+        tier: event.tier,
+        typed: event.typed,
+        fell_back: Some(event.fell_back),
+        states: event.states,
     };
 
     {

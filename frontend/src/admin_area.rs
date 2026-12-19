@@ -49,11 +49,12 @@ use sqlx::SqliteExecutor;
 const DATA: &[u8] = include_bytes!("../data/admin_areas.geojson.gz");
 
 /// What [`representative`] decides by, for [`built_under`]: a change to
-/// the rule's thresholds changes this, so that every event's answer is
-/// worked out again.
+/// the rule's thresholds, or to how areas are stored (lightened, migration
+/// 20261218174418), changes this, so that every event's answer is worked
+/// out again.
 const RULE: &str = "one covering 95% of land, else countries of 10% holding over 50%, each \
      narrowed to its states unless it is half in, else the top 5; by share; off land, the nearest \
-     state or country within 25 km";
+     state or country within 25 km; areas stored lightened";
 
 /// Where the data and rule the areas were last loaded and the events last
 /// matched under are recorded.

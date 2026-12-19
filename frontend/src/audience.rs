@@ -250,6 +250,25 @@ impl AgeBands {
             .collect()
     }
 
+    /// The slugs of the bands holding any age from `youngest` to `oldest`
+    /// (no limit when None), youngest first: a band runs from its own age
+    /// to the next band's.
+    pub fn overlapping(&self, youngest: i64, oldest: Option<i64>) -> Vec<String> {
+        self.bands
+            .iter()
+            .enumerate()
+            .filter(|(at, band)| {
+                let starts_in_time = oldest.is_none_or(|oldest| band.from <= oldest);
+                let ends_in_time = self
+                    .bands
+                    .get(at + 1)
+                    .is_none_or(|next| next.from > youngest);
+                starts_in_time && ends_in_time
+            })
+            .map(|(_, band)| band.slug.clone())
+            .collect()
+    }
+
     /// Every band's slug, youngest first: all ages.
     pub fn all(&self) -> Vec<String> {
         self.from(i64::MIN)
@@ -866,6 +885,21 @@ pub mod tests {
 
     /// An orrery that predates the question says it by naming anyone in
     /// `limited_to`; one that asks it says it outright.
+    /// A band runs from its own age to the next one's, so the ages from 6
+    /// to 12 are two bands, and 18 on is every band from 18.
+    #[test]
+    fn the_bands_overlapping_ages_hold_any_of_them() {
+        let bands = bands();
+        check!(bands.overlapping(6, Some(12)) == ["ages-6-9", "ages-10-12"]);
+        check!(bands.overlapping(11, Some(13)) == ["ages-10-12", "ages-13-17"]);
+        check!(
+            bands.overlapping(18, None) == ["ages-18-24", "ages-25-34", "ages-35-64", "ages-65"]
+        );
+        check!(bands.overlapping(70, None) == ["ages-65"]);
+        // Younger than any band is none of them.
+        check!(bands.overlapping(0, Some(3)).is_empty());
+    }
+
     #[test]
     fn whether_its_for_specific_audiences_is_synced_from_either_orrery() {
         check!(synced_specific(None, " Girl Scouts "));

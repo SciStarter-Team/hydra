@@ -4,7 +4,7 @@
   <legend<% if self.legend_hidden { %> class="sr-only"<% } %>><%= self.legend %></legend>
   <div class="finder__choice-list">
     <% for value in &self.offered { %>
-    <label class="finder__choice"><input type="checkbox" name="<%= self.name %>" value="<%= &value.slug %>"<% if self.chosen.contains(&value.slug) { %> checked<% } %>> <span><%= &value.name %></span></label>
+    <label class="finder__choice"><input type="checkbox" name="<%= self.name %>" value="<%= &value.slug %>"<% if self.chosen.contains(&value.slug) { %> checked<% } %>> <span><%= &value.name %><% if let Some(count) = self.count(value) { %> <span class="finder__option-count">(<%= count %>)</span><% } %></span></label>
     <% } %>
   </div>
 </fieldset>

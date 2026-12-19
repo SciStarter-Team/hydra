@@ -86,3 +86,39 @@ pub fn square(latitude: f64, longitude: f64, half: f64) -> String {
 pub fn point(latitude: f64, longitude: f64) -> String {
     format!("point = MakePoint({longitude}, {latitude}, 4326)")
 }
+
+/// Record in the region cache that the project or event `id` falls in the
+/// region `name`, as the region sync's matching would ([`crate::region`]),
+/// adding the region if the database hasn't it yet. The tests' footprints
+/// are never matched against real shapes, so the cache is told outright.
+pub async fn falls_in(pool: &SqlitePool, id: &str, name: &str) {
+    sqlx::query(
+        "INSERT INTO regions (region_id, name, digest) \
+         SELECT (SELECT COALESCE(MAX(region_id), 0) + 1 FROM regions), ?1, '' \
+         WHERE NOT EXISTS (SELECT 1 FROM regions WHERE name = ?1)",
+    )
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+    let kind: String = sqlx::query_scalar("SELECT kind FROM entities WHERE target = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let (table, owner) = match kind.as_str() {
+        "Project" => ("project_regions", "project_id"),
+        "Event" => ("event_regions", "event_id"),
+        other => panic!("{other} has no region cache"),
+    };
+    // The tests' own fixed SQL.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO {table} ({owner}, region_id) \
+         SELECT ?, region_id FROM regions WHERE name = ?"
+    )))
+    .bind(id)
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+}

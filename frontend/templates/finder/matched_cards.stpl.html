@@ -1,0 +1,19 @@
+<%# A finder's cards: those with every word of the search, then, apart, those
+    with only some (crate::search::view::MatchedCards), as orrery's finder
+    lists them. With none of the first, the second start the results, with no
+    line between. %>
+<% use crate::search::view::SOME_OF_YOUR_WORDS; %>
+<% let first = self.every_word.is_empty(); %>
+<% if !first { %>
+<div class="finder__grid">
+  <% for card in self.every_word { %><%+ card %><% } %>
+</div>
+<% } %>
+<% if !self.some_words.is_empty() { %>
+<section class="finder__group<% if first { %> finder__group--first<% } %>" aria-labelledby="<%= &self.heading_id %>">
+  <h3 class="finder__group-title" id="<%= &self.heading_id %>"><%= SOME_OF_YOUR_WORDS %></h3>
+  <div class="finder__grid">
+    <% for card in self.some_words { %><%+ card %><% } %>
+  </div>
+</section>
+<% } %>

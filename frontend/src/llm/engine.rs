@@ -1,9 +1,10 @@
-//! Bedrock Converse client for the concierge and the description rewrites
-//! ([`crate::rewrite`]), plus a zero-cost stub engine for development and
-//! testing.
+//! Bedrock Converse client for every [`Feature`](super::Feature): the
+//! concierge, the description rewrites ([`crate::rewrite`]), the finder's
+//! filters ([`crate::search::inferred`]) and its judge of what it found
+//! ([`crate::search::relevance`]); plus a zero-cost stub engine for
+//! development and testing.
 
 use std::sync::LazyLock;
-use std::time::Duration;
 
 use anyhow::{Error, anyhow};
 use aws_sdk_bedrockruntime::{
@@ -17,10 +18,10 @@ use aws_sdk_bedrockruntime::{
 };
 use aws_smithy_types::{Document, Number};
 
-use crate::concierge::convo::{TranscriptContent, TranscriptMsg, TranscriptRole};
-
-/// Wall-clock limit for a single Bedrock round trip.
-const CONVERSE_TIMEOUT: Duration = Duration::from_secs(25);
+use super::{
+    Feature, Thinking,
+    transcript::{TranscriptContent, TranscriptMsg, TranscriptRole},
+};
 
 /// Token usage for one Bedrock call.
 #[derive(Debug, Default, Clone, Copy)]
@@ -89,35 +90,41 @@ impl Engine {
         Engine::Bedrock(Client::from_conf(config))
     }
 
-    /// Run one model call over the transcript, returning the assistant's
-    /// next message, of at most `max_tokens`, whatever thinking the model
-    /// does first included.
+    /// Run one model call over the transcript for `feature`, with its
+    /// model and within its time limit, returning the assistant's next
+    /// message, of at most its output tokens, whatever thinking the model
+    /// does first included. The stub fills in no form, which a call that
+    /// names its tool choice asks for ([`super::form`]): it has no answer to
+    /// one.
     pub async fn converse(
         &self,
+        feature: &Feature,
         system: &str,
         tools: Option<&ToolConfiguration>,
         transcript: &[TranscriptMsg],
-        max_tokens: i32,
     ) -> Result<ConverseOutcome, Error> {
         match self {
             Engine::Stub if tools.is_none() => Ok(echo(transcript)),
+            Engine::Stub if tools.is_some_and(|tools| tools.tool_choice().is_some()) => {
+                Err(anyhow!("the stub engine fills in no forms"))
+            }
             Engine::Stub => Ok(converse_stub(transcript)),
             Engine::Bedrock(client) => tokio::time::timeout(
-                CONVERSE_TIMEOUT,
-                converse_bedrock(client, system, tools, transcript, max_tokens),
+                feature.timeout,
+                converse_bedrock(client, feature, system, tools, transcript),
             )
             .await
-            .map_err(|_| anyhow!("Bedrock converse call timed out"))?,
+            .map_err(|_| anyhow!("Bedrock converse call for {} timed out", feature.name))?,
         }
     }
 }
 
 async fn converse_bedrock(
     client: &Client,
+    feature: &Feature,
     system: &str,
     tools: Option<&ToolConfiguration>,
     transcript: &[TranscriptMsg],
-    max_tokens: i32,
 ) -> Result<ConverseOutcome, Error> {
     let messages = transcript
         .iter()
@@ -126,16 +133,22 @@ async fn converse_bedrock(
 
     let mut request = client
         .converse()
-        .model_id(env!("BEDROCK_MODEL_ID"))
+        .model_id(feature.model.id())
         .system(SystemContentBlock::Text(system.to_string()))
         .set_tool_config(tools.cloned())
         .inference_config(
             InferenceConfiguration::builder()
-                .max_tokens(max_tokens)
+                .max_tokens(feature.max_output_tokens)
                 .build(),
         );
     for message in messages {
         request = request.messages(message);
+    }
+    if feature.thinking == Thinking::Low {
+        request = request.additional_model_request_fields(json_to_document(&serde_json::json!({
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "low"}
+        })));
     }
 
     let output = request.send().await?;

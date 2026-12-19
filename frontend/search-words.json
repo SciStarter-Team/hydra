@@ -1,0 +1,66 @@
+{
+  "about": "How the finders on orrery (src/finder) and hydra (src/search) read the words of a search. This copy is the source; hydra keeps a copy. Typing: apostrophes (' and ’) are deleted, then the search is lowercased, accents are removed, and it's split into words: runs of letters and digits. Synonyms come first: a synonym entry matches the search where its words, in order, equal consecutive typed words or are among their forms; the longest entry matching at a spot wins, and the words it covered become that group. Stopwords come after that, so \"18 and older\" survives; if removing them would leave no synonym group and no word at all, the words are kept as typed. A word or group that comes up twice counts once. A synonym group matches whole in every tier: the prefix tiers never shorten its words. What's searched is read by the same typing steps, apostrophes deleted too, so \"childrens\" and \"O'Brien\" match however they're written. A description is its visible text: HTML tags and their attributes dropped, entities decoded, script and style left out; inline elements (a, b, em, span, strong and the like) run on into the words around them, and every other element, <br> included, breaks words. In what's searched, a synonym entry matches as a phrase whose last word takes its forms. A word matches any of its forms (forms_rule). `examples` and `synonym_examples` pin the rules so both sides test the same cases: each example's `word` or `search` goes through the typing steps above. In `synonym_examples`, `groups` are indexes into `synonyms` (from 0), in the order they were found, and `rest` is the words left once synonyms and stopwords are out.",
+
+  "stopwords": [
+    "a", "about", "activities", "activity", "all", "an", "and", "any", "are", "as",
+    "at", "be", "by", "can", "do", "dont", "event", "events", "find", "for",
+    "from", "get", "had", "has", "have", "how", "i", "im", "in", "into",
+    "involving", "is", "it", "its", "like", "looking", "me", "more", "my", "near",
+    "no", "not", "of", "on", "or", "our", "project", "projects", "so", "some",
+    "that", "the", "their", "them", "there", "these", "they", "this", "to", "us",
+    "want", "was", "we", "were", "what", "when", "where", "which", "who", "will",
+    "with", "would", "you", "your"
+  ],
+
+  "plural_exceptions": [
+    "atlas", "bias", "bus", "canvas", "chaos", "economics", "ethics", "gas",
+    "genetics", "lens", "mathematics", "news", "physics", "plus", "politics", "series",
+    "species", "yes"
+  ],
+
+  "synonyms": [
+    ["librarians", "library staff", "library training"],
+    ["teachers", "educators", "k-12 teachers", "k–12 teachers"],
+    ["teens", "teenagers", "youth"],
+    ["18+", "18 and older", "18 years and older", "18 years and up", "18 and up", "18 and over"],
+    ["13+", "13 and older", "13 years and older", "13 years and up", "13 and up", "13 and over"],
+    ["girl scouts", "girl scout members", "girl scout troops"],
+    ["osher", "olli", "lifelong learning"],
+    ["ambassadors", "scistarter ambassador training"],
+    ["birding", "birdwatching", "bird watching", "bird counts"]
+  ],
+
+  "forms_rule": "A word in plural_exceptions matches only itself. Otherwise its singulars are: for -ies, both -y and -ie; for (ch|sh|x|ss|z)+es, both without -es and without -s; for any other final s not in -ss, without the s; and failing all those, the word itself. Its forms are the word, plus each singular, that singular + s, and that singular's plural (consonant + y becomes -ies, (ch|sh|x|ss|z) takes -es, anything else takes -s). The prefix tiers use the longest prefix all of its forms share, but only if it's at least 4 letters; otherwise the word stays whole-word in those tiers (prefix null). Only the last typed word of a search read as it's typed (an autocomplete) is matched by its prefix, and only when it's a word of the search's own, not a stopword left out or part of a synonym group; a search sent with a button matches every word whole, so it never finds anything by the prefix tiers.",
+
+  "examples": [
+    {"word": "prairies", "forms": ["prairie", "prairies", "prairy", "prairys"], "prefix": "prair"},
+    {"word": "prairie", "forms": ["prairie", "prairies"], "prefix": "prairie"},
+    {"word": "families", "forms": ["familie", "families", "family", "familys"], "prefix": "famil"},
+    {"word": "family", "forms": ["families", "family", "familys"], "prefix": "famil"},
+    {"word": "beaches", "forms": ["beach", "beache", "beaches", "beachs"], "prefix": "beach"},
+    {"word": "beach", "forms": ["beach", "beaches", "beachs"], "prefix": "beach"},
+    {"word": "boxes", "forms": ["box", "boxe", "boxes", "boxs"], "prefix": null},
+    {"word": "glass", "forms": ["glass", "glasses", "glasss"], "prefix": "glass"},
+    {"word": "bees", "forms": ["bee", "bees"], "prefix": null},
+    {"word": "days", "forms": ["day", "days"], "prefix": null},
+    {"word": "ants", "forms": ["ant", "ants"], "prefix": null},
+    {"word": "news", "forms": ["news"], "prefix": "news"},
+    {"word": "species", "forms": ["species"], "prefix": "species"},
+    {"word": "bus", "forms": ["bus"], "prefix": null},
+    {"word": "children's", "forms": ["children", "childrens"], "prefix": "children"},
+    {"word": "Café", "forms": ["cafe", "cafes"], "prefix": "cafe"}
+  ],
+
+  "synonym_examples": [
+    {"search": "teacher resources", "groups": [1], "rest": ["resources"]},
+    {"search": "bird count kits", "groups": [8], "rest": ["kits"]},
+    {"search": "girl scout", "groups": [5], "rest": []},
+    {"search": "18 and older", "groups": [3], "rest": []},
+    {"search": "outdoor projects for families involving butterflies", "groups": [], "rest": ["outdoor", "families", "butterflies"]},
+    {"search": "projects", "groups": [], "rest": ["projects"]},
+    {"search": "don't you have children's projects", "groups": [], "rest": ["childrens"]},
+    {"search": "for girl scouts", "groups": [5], "rest": []},
+    {"search": "bird bird watching", "groups": [8], "rest": ["bird"]},
+    {"search": "Owls owls", "groups": [], "rest": ["owls"]}
+  ]
+}

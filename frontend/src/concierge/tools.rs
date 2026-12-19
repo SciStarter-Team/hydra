@@ -31,13 +31,13 @@ use common::shared::db;
 
 use crate::choice::{ChoiceList, ChoiceLists, ChoiceValue, names_in_use};
 use crate::concierge::TOOL_RESULTS_TO_MODEL;
-use crate::concierge::engine::json_to_document;
 use crate::geocode::geocode_address_to_point;
+use crate::llm::engine::json_to_document;
 use crate::search::{
     self,
     card::{Card, cards, cards_near},
     projects::finder_address,
-    query::{Filter, FinderQuery, Hit, HitKind, PhraseStyle},
+    query::{Filter, FinderQuery, Hit, HitKind, Sort},
 };
 
 /// The most-used project tags, minus any that duplicate a facet value.
@@ -640,9 +640,10 @@ pub async fn system_prompt() -> Result<String, Error> {
          details or URLs.\n\
          - Ask at most one short clarifying question before searching; \
          prefer to search with a best guess.\n\
-         - Keywords should be one to three short words (every word must \
-         match). If a search returns nothing, search again with different \
-         or fewer keywords, or fewer filters.\n\
+         - Keywords should be a few short words. Results with all of them \
+         come first, then results with at least half of them, which say \
+         all_keywords: false; prefer the first. If a search returns \
+         nothing, search again with different keywords, or fewer filters.\n\
          - Keep replies under 120 words — up to 180 when the reply includes \
          a program-area note — warm and encouraging.\n\
          - Keep formatting simple: plain sentences, at most occasional bold \
@@ -984,9 +985,10 @@ pub async fn dispatch_search(input: &serde_json::Value) -> Result<ToolCallResult
             .collect()
     };
 
+    // Best match, as the Project Finder lists a search with words.
     let query = FinderQuery {
         phrase: keywords,
-        phrase_style: PhraseStyle::AllWords,
+        sort: Sort::Phrase,
         location: location_name,
         longitude: lng,
         latitude: lat,
@@ -1057,6 +1059,7 @@ pub async fn dispatch_search(input: &serde_json::Value) -> Result<ToolCallResult
                 "location": result.place_label(),
                 "distance_mi": result.distance_mi().map(|mi| mi.round()),
                 "tags": tags,
+                "all_keywords": result.tier.map(|tier| tier.has_every_term()),
             })
         })
         .collect();

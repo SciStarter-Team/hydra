@@ -44,9 +44,14 @@
   <%# `autocomplete="off"`: the browser doesn't fill the form back in itself
       on a reload. It would do it without the input events the page's
       scripts go by, so the sections shown for an answer, the problems told
-      and the warning about leaving unsaved would all be the blank form's. %>
+      and the warning about leaving unsaved would all be the blank form's.
+
+      `hx-status`: an error in place of an answer (a dropped request's 5xx, a
+      bare 4xx) leaves the form as it was rather than replacing it, and
+      js/detail-form.js says beside the button that the submission couldn't be
+      confirmed. %>
   <form method="post" action="<%= &self.action %>" class="add-form" id="project-form" novalidate autocomplete="off"
-        hx-post="<%= &self.action %>" hx-target="#project-form-shell" hx-swap="outerHTML" hx-disable="find .add-form-submit"
+        hx-post="<%= &self.action %>" hx-target="#project-form-shell" hx-swap="outerHTML" hx-disable="find .add-form-submit" hx-status:4xx="swap:none" hx-status:5xx="swap:none"
         data-detail-form data-project-form data-check="<%= &check_path %>"<% if let Some(owner) = &self.draft_owner { %> data-draft-owner="<%= owner|disp %>"<% } %> data-next-key="<%= values.next_key() %>"<% if editing { %> data-editing<% } %>>
     <% if !editing { %>
     <input type="hidden" id="submission-exchange-field" name="exchange" value="<%= &values.exchange %>">
@@ -551,7 +556,7 @@
     <div class="add-area add-area-actions">
       <% if self.editing.is_none() { %><p id="review-note" class="field-help"><%= review_note(Described::Project) %></p><% } %>
       <%+ crate::component::floating_field::LeftToDo::default() %>
-      <%+ crate::component::floating_field::SubmitProblem::of(errors, editing) %>
+      <%+ crate::component::floating_field::SubmitProblem::of(errors, "project", editing) %>
       <% if let Some(editing) = &self.editing { %>
       <button type="submit" class="btn btn-primary add-form-submit"><span class="form-idle">Save changes</span><span class="form-busy">Saving…</span></button>
       <%# With changes unsaved, it reads "Discard changes", and leaves

@@ -3,15 +3,17 @@
 //! of what narrows a search, the checkboxes of a list to narrow by, each
 //! card's map opener, and the record of a search kept for analytics.
 
+use std::collections::HashMap;
+
 use common::{message::log::SearchEvent, timestring::TimeString};
 use sailfish::TemplateOnce;
 use ulid::Ulid;
 use urlencoding::encode;
 
 use super::{
-    card::Card,
+    card::{Card, FinderCard},
     link::choice_param,
-    query::{Filter, FinderQuery},
+    query::{Filter, FinderQuery, Tier},
 };
 use crate::{
     choice::{ChoiceList, ChoiceLists, ChoiceValue},
@@ -69,6 +71,10 @@ pub struct ChoiceChecks<'a> {
     pub name: &'static str,
     pub offered: Vec<&'a ChoiceValue>,
     pub chosen: &'a [String],
+
+    /// How many results choosing each value would add, by slug, when the
+    /// list is counted ([`ChoiceChecks::counted`]).
+    pub counts: Option<&'a HashMap<String, u32>>,
 }
 
 impl<'a> ChoiceChecks<'a> {
@@ -89,7 +95,31 @@ impl<'a> ChoiceChecks<'a> {
                 .filter(|value| value.deprecated.is_none() || chosen.contains(&value.slug))
                 .collect(),
             chosen,
+            counts: None,
         }
+    }
+
+    /// The same, each value with how many results choosing it would add,
+    /// by `counts`; a value that would add none isn't offered, unless it's
+    /// chosen.
+    pub fn counted(self, counts: &'a HashMap<String, u32>) -> ChoiceChecks<'a> {
+        let chosen = self.chosen;
+        ChoiceChecks {
+            offered: self
+                .offered
+                .into_iter()
+                .filter(|value| counts.contains_key(&value.slug) || chosen.contains(&value.slug))
+                .collect(),
+            counts: Some(counts),
+            ..self
+        }
+    }
+
+    /// How many results choosing `value` would add, when the list is
+    /// counted.
+    fn count(&self, value: &ChoiceValue) -> Option<u32> {
+        self.counts
+            .map(|counts| counts.get(&value.slug).copied().unwrap_or(0))
     }
 
     /// The same, its legend only for screen readers.
@@ -153,6 +183,49 @@ pub struct LocationBox<'a> {
     pub geosearch_key: &'a str,
 }
 
+/// What a finder heads the results that have only some of the search's
+/// words with, in orrery's words.
+pub const SOME_OF_YOUR_WORDS: &str = "Results with some of your words";
+
+/// A finder's list of cards, in the order found: those with every word of
+/// the search, then, under [`SOME_OF_YOUR_WORDS`], those with only some, as
+/// orrery's finder lists them. Without a phrase, every card is the first
+/// kind.
+#[derive(TemplateOnce)]
+#[template(path = "finder/matched_cards.stpl.html")]
+pub struct MatchedCards<'a> {
+    every_word: Vec<FinderCard<'a>>,
+    some_words: Vec<FinderCard<'a>>,
+
+    /// The id of the heading over those with only some.
+    heading_id: String,
+}
+
+impl<'a> MatchedCards<'a> {
+    /// `cards`, which a search lists best tier first, the heading over
+    /// those with only some of its words given the id `heading_id`.
+    pub fn of(cards: impl IntoIterator<Item = FinderCard<'a>>, heading_id: String) -> Self {
+        let (every_word, some_words) = cards
+            .into_iter()
+            .partition(|card| card.card.tier.is_none_or(|tier| tier.has_every_term()));
+        MatchedCards {
+            every_word,
+            some_words,
+            heading_id,
+        }
+    }
+}
+
+/// Whether `req` is a search to log: somebody's own, a click by the shared
+/// request rules (`common::request_kind`), as orrery logs its finders'
+/// searches. A search made with htmx is as much somebody's as a page load;
+/// a prefetch, a probe or an automated request isn't, and nor is a page
+/// brought back from history, which is no new search.
+pub fn is_logged_search(req: &poem::Request) -> bool {
+    crate::request_kind::evidence(req).kind() == common::request_kind::RequestKind::Click
+        && !req.headers().contains_key("HX-History-Restore-Request")
+}
+
 /// A finder search, as the log keeps it (`log.search_event`).
 pub struct SearchLog<'a> {
     pub query: &'a FinderQuery,
@@ -165,6 +238,16 @@ pub struct SearchLog<'a> {
     pub interaction: &'a Interaction,
     pub page: u32,
     pub total: u32,
+
+    /// The best tier the search found anything by, when it found something
+    /// by a phrase ([`FinderPage::tier`](super::query::FinderPage::tier)).
+    pub tier: Option<Tier>,
+
+    /// The words as typed, when filters were read from them
+    /// ([`crate::search::inferred`]), and whether what was read found
+    /// nothing, so that the words as typed were searched instead.
+    pub typed: Option<&'a str>,
+    pub fell_back: bool,
 
     /// Where the Event Finder looked (its `where`); the Project Finder's
     /// is "online" when it asked for what can be done online.
@@ -255,6 +338,16 @@ impl SearchLog<'_> {
             page: i32::try_from(self.page).unwrap_or(i32::MAX),
             result_count: i32::try_from(self.total).unwrap_or(i32::MAX),
             search_type: search_type.to_owned(),
+            // As orrery logs it: the best tier, or "none" when a search with
+            // words found nothing.
+            tier: query
+                .has_phrase()
+                .then(|| self.tier.map_or("none", Tier::name).to_owned()),
+            typed: self.typed.map(str::to_owned),
+            fell_back: self.fell_back,
+            states: (!query.states.is_empty())
+                .then(|| serde_json::to_string(&query.states).ok())
+                .flatten(),
         };
 
         tokio::spawn(async move {

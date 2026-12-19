@@ -381,6 +381,27 @@ pub struct SearchEvent {
     pub page: i32,
     pub result_count: i32,
     pub search_type: String,
+
+    /// How a search with a phrase matched it, as both finders name the
+    /// tiers: `all`, `all_prefix`, `most` or `most_prefix`, or `none` when
+    /// it found nothing.
+    #[serde(default)]
+    pub tier: Option<String>,
+
+    /// The words as typed, when the Project Finder read filters from them
+    /// and searched with those, and the words left (`query_text`).
+    #[serde(default)]
+    pub typed: Option<String>,
+
+    /// Whether what was read from the words found nothing, so that the
+    /// words as typed were searched instead (and are `query_text`).
+    #[serde(default)]
+    pub fell_back: bool,
+
+    /// The US states the search was narrowed to, as a JSON array of postal
+    /// codes, as `audiences` names its bands.
+    #[serde(default)]
+    pub states: Option<String>,
 }
 
 // External Links - Get or create ULIDs for URLs

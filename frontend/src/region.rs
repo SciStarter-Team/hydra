@@ -35,14 +35,17 @@ pub const MIN_OVERLAP: f64 = 0.005;
 
 /// What the caches were built under, as the region sync records it: the
 /// rule's threshold, which kinds of footprint they cover, and that the
-/// shapes are matched as stored, valid (migration 20261209183336).
+/// shapes are matched as stored, valid (migration 20261209183336) and
+/// lightened (migration 20261218174418).
 ///
 /// The sync rebuilds the caches whenever this differs from what it last
 /// recorded, so a change to any of them -- a new [`MIN_OVERLAP`], a kind of
 /// footprint the caches did not cover before, shapes repaired differently --
 /// fills them without anybody running anything.
 pub fn rule() -> String {
-    format!("{MIN_OVERLAP}; projects, events; global has no footprint; stored valid")
+    format!(
+        "{MIN_OVERLAP}; projects, events; global has no footprint; stored valid; stored lightened"
+    )
 }
 
 /// A project's or event's stored location: what it says about where it
@@ -708,5 +711,183 @@ mod tests {
                 .as_deref()
                 == Some(TWO_TRIANGLES)
         );
+    }
+
+    /// The migration that stores every project's and event's area lightened.
+    const LIGHTENED_AREAS: i64 = 20261218174418;
+
+    /// A circle about 220 km across, its outline 2,000 points long, as an
+    /// outline from a place search can be.
+    const HEAVY: &str = "ST_Multi(ST_Buffer(MakePoint(-71.5, 43.5, 4326), 1.0, 500))";
+
+    /// A circle about 200 m across, as finely drawn: a neighbourhood.
+    const SMALL: &str = "ST_Multi(ST_Buffer(MakePoint(-71.5, 43.5, 4326), 0.001, 500))";
+
+    /// What `column` of the row of `table` whose `key` is `id` holds, by the
+    /// SQL `measure` of it.
+    async fn measured<T>(
+        pool: &sqlx::SqlitePool,
+        measure: &str,
+        table: &str,
+        key: &str,
+        id: &str,
+    ) -> T
+    where
+        T: Send + Unpin + for<'r> sqlx::Decode<'r, sqlx::Sqlite> + sqlx::Type<sqlx::Sqlite>,
+    {
+        // The tests' own fixed SQL.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT {measure} FROM {table} WHERE {key} = ?"
+        )))
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn points(pool: &sqlx::SqlitePool, table: &str, key: &str, id: &str) -> i64 {
+        measured(pool, "ST_NPoints(regions)", table, key, id).await
+    }
+
+    #[tokio::test]
+    async fn an_area_is_stored_lightened_whoever_stores_it() {
+        use crate::search::fixtures::{add_event, add_project, update};
+
+        let pool = crate::test_db::database(None).await;
+
+        // Written whole, as the sync and the API do.
+        add_project(&pool, "heavy", "Heavy", &format!("regions = {HEAVY}")).await;
+        // Changed afterwards, as an edit does.
+        add_event(
+            &pool,
+            "heavy-event",
+            "Heavy",
+            1,
+            &format!("regions = {}", shape(SQUARE)),
+        )
+        .await;
+        update(
+            &pool,
+            "events",
+            "event_id",
+            "heavy-event",
+            &format!("regions = {HEAVY}"),
+        )
+        .await;
+        add_project(&pool, "small", "Small", &format!("regions = {SMALL}")).await;
+
+        check!(points(&pool, "projects", "project_id", "heavy").await < 100);
+        check!(points(&pool, "events", "event_id", "heavy-event").await < 100);
+
+        // The outline moved by no more than the tolerance, 0.05 degrees.
+        let moved: f64 = measured(
+            &pool,
+            &format!("HausdorffDistance(regions, {HEAVY})"),
+            "projects",
+            "project_id",
+            "heavy",
+        )
+        .await;
+        check!(moved <= 0.05 + 1e-9);
+
+        // A small area is simplified by 1% of its width instead, so it keeps
+        // the shape it was drawn with.
+        let small_points = points(&pool, "projects", "project_id", "small").await;
+        check!(small_points < 2001);
+        check!(small_points > 4);
+        let moved: f64 = measured(
+            &pool,
+            &format!("HausdorffDistance(regions, {SMALL})"),
+            "projects",
+            "project_id",
+            "small",
+        )
+        .await;
+        check!(moved <= 0.01 * 0.002 + 1e-9);
+
+        let valid: i64 = measured(
+            &pool,
+            "ST_IsValid(regions)",
+            "projects",
+            "project_id",
+            "heavy",
+        )
+        .await;
+        check!(valid == 1);
+        check!(
+            measured::<String>(
+                &pool,
+                "GeometryType(regions)",
+                "projects",
+                "project_id",
+                "heavy"
+            )
+            .await
+                == "MULTIPOLYGON"
+        );
+
+        // The regions themselves are orrery's vocabulary, stored as orrery
+        // sends them.
+        // The tests' own fixed SQL.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO regions (region_id, name, digest, value) VALUES (9, 'heavy', '', {HEAVY})"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let region_points: i64 =
+            measured(&pool, "ST_NPoints(value)", "regions", "region_id", "9").await;
+        check!(region_points == 2001);
+
+        check!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM area_lightening")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                == 0
+        );
+    }
+
+    #[tokio::test]
+    async fn lightening_a_lightened_area_changes_nothing() {
+        use crate::search::fixtures::{add_project, update};
+
+        let pool = crate::test_db::database(None).await;
+        add_project(&pool, "heavy", "Heavy", &format!("regions = {HEAVY}")).await;
+        let once: Vec<u8> = measured(&pool, "regions", "projects", "project_id", "heavy").await;
+
+        update(
+            &pool,
+            "projects",
+            "project_id",
+            "heavy",
+            "regions = regions",
+        )
+        .await;
+
+        let twice: Vec<u8> = measured(&pool, "regions", "projects", "project_id", "heavy").await;
+        check!(once == twice);
+    }
+
+    #[tokio::test]
+    async fn the_areas_already_stored_are_lightened() {
+        use crate::search::fixtures::{add_event, add_project};
+
+        let pool = crate::test_db::database(Some(LIGHTENED_AREAS)).await;
+        add_project(&pool, "heavy", "Heavy", &format!("regions = {HEAVY}")).await;
+        add_event(
+            &pool,
+            "heavy-event",
+            "Heavy",
+            1,
+            &format!("regions = {HEAVY}"),
+        )
+        .await;
+        check!(points(&pool, "projects", "project_id", "heavy").await == 2001);
+
+        crate::test_db::migrate(&pool, |version| version >= LIGHTENED_AREAS).await;
+
+        check!(points(&pool, "projects", "project_id", "heavy").await < 100);
+        check!(points(&pool, "events", "event_id", "heavy-event").await < 100);
     }
 }

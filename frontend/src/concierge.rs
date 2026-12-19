@@ -12,9 +12,7 @@
 //! links come only from the curated navigation whitelist, so the model
 //! cannot present a project, community, or page that does not exist.
 
-pub mod budget;
 pub mod convo;
-pub mod engine;
 pub mod tools;
 
 use std::collections::HashSet;
@@ -32,12 +30,15 @@ use serde::Deserialize;
 use ulid::Ulid;
 
 use crate::component::html_escape;
-use crate::concierge::convo::{
-    Conversation, ShownTurn, TranscriptContent, TranscriptMsg, TranscriptRole,
-};
-use crate::concierge::engine::{StopKind, TurnUsage, engine};
+use crate::concierge::convo::{Conversation, ShownTurn};
 use crate::concierge::tools::{ConciergeCard, ToolCallResult};
 use crate::home::{ConciergePresentation, HomeSettings};
+use crate::llm::{
+    CONCIERGE,
+    engine::{StopKind, TurnUsage, engine},
+    spending,
+    transcript::{TranscriptContent, TranscriptMsg, TranscriptRole},
+};
 use crate::middleware::authorization::Authenticated;
 use crate::middleware::rate_limit::{RateLimitConfig, RateLimitMiddleware};
 use crate::middleware::same_origin::SameOrigin;
@@ -49,8 +50,6 @@ pub const MAX_TURNS: u32 = 10;
 pub const MAX_TOOL_ITERATIONS: usize = 4;
 /// Maximum length of a visitor message, in characters.
 pub const MAX_USER_MSG_CHARS: usize = 500;
-/// Output token cap per Bedrock call.
-pub const MAX_OUTPUT_TOKENS: i32 = 600;
 /// Project cards rendered per turn.
 pub const CARDS_PER_TURN: usize = 6;
 /// Search results included in the digest sent to the model.
@@ -77,7 +76,7 @@ impl Availability {
         if !settings.show_concierge {
             return Availability::SwitchedOff;
         }
-        if !budget::available() {
+        if !spending::available(&CONCIERGE) {
             return Availability::BudgetExhausted;
         }
         Availability::Available
@@ -506,7 +505,7 @@ async fn handle_turn(
                 tracing::error!("Failed to store concierge conversation: {}", e);
             }
             session.set(SESSION_KEY, conversation.conversation_id);
-            budget::record(&outcome.usage).await;
+            spending::spend(&CONCIERGE, &outcome.usage).await;
 
             tracing::info!(
                 "Concierge turn {}/{}: {} in / {} out tokens, {} tool calls ({} empty), {} ms",
@@ -586,10 +585,10 @@ async fn run_turn(conversation: &mut Conversation) -> Result<TurnOutcome, Error>
     for _ in 0..MAX_TOOL_ITERATIONS {
         let outcome = engine()
             .converse(
+                &CONCIERGE,
                 &system,
                 Some(&tools::TOOL_CONFIG),
                 &conversation.transcript,
-                MAX_OUTPUT_TOKENS,
             )
             .await?;
         usage.add(&outcome.usage);
@@ -749,6 +748,5 @@ async fn visitor_context(client_ip: Option<std::net::IpAddr>, user: Option<&Basi
 /// conversation-expiry loop.
 pub fn spawn_background_tasks() {
     tokio::spawn(Conversation::peering_task());
-    tokio::spawn(budget::Budget::peering_task());
     tokio::spawn(convo::expire_conversations());
 }

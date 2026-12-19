@@ -598,6 +598,13 @@ impl LoadStorePeered for EventAll {
         }
 
         crate::event::write_instances(&mut tx, &event_id, &self.instances).await?;
+        crate::search::document::store_text(
+            &mut tx,
+            crate::rewrite::Described::Event,
+            &event_id,
+            &self.description,
+        )
+        .await?;
 
         tx.commit().await?;
 

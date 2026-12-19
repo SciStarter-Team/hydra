@@ -4,20 +4,13 @@
 //! The instructions, limits and checks are orrery's
 //! (src/detail/form/rewrite.rs there).
 //!
-//! What a day may cost is capped, in all ([`DAILY_BUDGET`]) and for each
-//! person ([`DAILY_ASKS`]), apart from the concierge's budget. As that
-//! budget is, these are soft limits against runaway spending, not accounts:
-//! they're kept in memory, from when an instance started, and the instances
-//! tell each other what they count ([`Rewrites`]).
+//! What a day may cost is capped, in all and for each person
+//! ([`REWRITE`]), apart from the other features' budgets
+//! ([`crate::llm::spending`]).
 
-use std::{
-    borrow::Cow,
-    collections::{BTreeSet, HashMap},
-    sync::{LazyLock, Mutex, MutexGuard},
-};
+use std::{borrow::Cow, collections::BTreeSet};
 
 use anyhow::Error;
-use async_nats::Message;
 use linkify::{LinkFinder, LinkKind};
 use poem::{
     IntoResponse, Response, handler,
@@ -25,17 +18,17 @@ use poem::{
     web::{Form, Json},
 };
 use sailfish::TemplateOnce;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use ulid::Ulid;
 
 use crate::{
-    concierge::{
-        budget::{today_key, weighted},
-        convo::{TranscriptContent, TranscriptMsg, TranscriptRole},
+    llm::{
+        REWRITE,
         engine::{ConverseOutcome, Engine, StopKind, engine},
+        spending::{self, Asker, Refused},
+        transcript::{TranscriptContent, TranscriptMsg, TranscriptRole},
     },
     middleware::{authorization::Authenticated, same_origin::SameOrigin},
-    peering::LoadStorePeered,
 };
 
 /// Where a description is rewritten.
@@ -43,17 +36,6 @@ pub const PATH: &str = "/-rewrite-description";
 
 /// The longest description that's rewritten, in characters.
 const LIMIT: usize = 8_000;
-
-/// The most a rewrite may come to, in tokens, whatever thinking the model
-/// does first included.
-const MAX_OUTPUT_TOKENS: i32 = 8_000;
-
-/// What a day's rewrites may come to, in weighted tokens, across all
-/// instances.
-const DAILY_BUDGET: i64 = 1_000_000;
-
-/// How many times a day one person may ask.
-const DAILY_ASKS: u32 = 30;
 
 /// What a description is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -230,7 +212,12 @@ async fn rewritten(
     if description.chars().count() > LIMIT {
         return Err(Problem::TooLong);
     }
-    Rewrites::ask(person).await?;
+    spending::ask(&REWRITE, &Asker::Person(person))
+        .await
+        .map_err(|refused| match refused {
+            Refused::AskedEnough => Problem::AskedEnough,
+            Refused::Spent => Problem::Unavailable,
+        })?;
     let outcome = ask_model(engine(), described, description)
         .await
         .map_err(|err| {
@@ -238,7 +225,7 @@ async fn rewritten(
             Problem::Unavailable
         })?;
     // An answer that stops early is paid for all the same.
-    Rewrites::spend(weighted(&outcome.usage)).await;
+    spending::spend(&REWRITE, &outcome.usage).await;
     let rewritten = answer(outcome).map_err(|stopped| {
         tracing::error!(?stopped, "Description not rewritten");
         Problem::Unavailable
@@ -259,12 +246,7 @@ async fn ask_model(
         content: vec![TranscriptContent::Text(description.to_string())],
     };
     engine
-        .converse(
-            &described.instructions(),
-            None,
-            &[question],
-            MAX_OUTPUT_TOKENS,
-        )
+        .converse(&REWRITE, &described.instructions(), None, &[question])
         .await
 }
 
@@ -299,114 +281,6 @@ fn links(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// What has been asked for on one day (UTC), on every instance.
-#[derive(Debug, Default)]
-struct Spending {
-    day: u32,
-    tokens: i64,
-    asks: HashMap<Ulid, u32>,
-}
-
-impl Spending {
-    /// Starts over on a new day.
-    fn on(&mut self, day: u32) -> &mut Self {
-        if self.day != day {
-            *self = Spending {
-                day,
-                ..Spending::default()
-            };
-        }
-        self
-    }
-
-    /// Counts an ask by `person`, if there's room for it.
-    fn ask(&mut self, person: Ulid) -> Result<(), Problem> {
-        if self.tokens >= DAILY_BUDGET {
-            return Err(Problem::Unavailable);
-        }
-        if self
-            .asks
-            .get(&person)
-            .is_some_and(|asks| *asks >= DAILY_ASKS)
-        {
-            return Err(Problem::AskedEnough);
-        }
-        self.count(Spent::Ask(person));
-        Ok(())
-    }
-
-    fn count(&mut self, spent: Spent) {
-        match spent {
-            Spent::Ask(person) => *self.asks.entry(person).or_default() += 1,
-            Spent::Tokens(tokens) => self.tokens += tokens,
-        }
-    }
-}
-
-/// Something counted against the day's limits.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-enum Spent {
-    Ask(Ulid),
-    /// What an answer came to, in weighted tokens.
-    Tokens(i64),
-}
-
-/// Today's spending, as this instance knows it.
-static SPENDING: LazyLock<Mutex<Spending>> = LazyLock::new(Mutex::default);
-
-fn spending() -> MutexGuard<'static, Spending> {
-    SPENDING
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Signal-only peered type carrying what each instance counts to the others.
-/// Nothing is persisted.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Rewrites;
-
-impl Rewrites {
-    async fn ask(person: Ulid) -> Result<(), Problem> {
-        spending().on(today_key()).ask(person)?;
-        Self::tell(Spent::Ask(person)).await;
-        Ok(())
-    }
-
-    async fn spend(tokens: i64) {
-        let spent = Spent::Tokens(tokens);
-        spending().on(today_key()).count(spent);
-        Self::tell(spent).await;
-    }
-
-    async fn tell(spent: Spent) {
-        if let Err(err) = Self::transmit("spent", spent).await {
-            tracing::warn!(?err, "Could not tell peers of a rewrite");
-        }
-    }
-}
-
-impl LoadStorePeered for Rewrites {
-    type DatabaseKey = ();
-
-    const GROUP: &str = "description_rewrites";
-
-    async fn save_to_database(&self) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn read_from_database(_key: ()) -> Result<Self, Error> {
-        Ok(Rewrites)
-    }
-
-    async fn receive(signal: String, _specific: Option<String>, msg: Message) -> Result<(), Error> {
-        if signal == "spent" {
-            let spent: Spent = flexbuffers::from_slice(&msg.payload)?;
-            spending().on(today_key()).count(spent);
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use assert2::check;
@@ -439,28 +313,6 @@ mod tests {
         check!(links(before) == links(after));
         check!(links(before) != links("Sign up at https://example.org/b"));
         check!(links("no links here").is_empty());
-    }
-
-    #[test]
-    fn a_person_may_ask_so_often_in_a_day() {
-        let mut spending = Spending::default();
-        let (ada, ben) = (Ulid::from(1), Ulid::from(2));
-        for _ in 0..DAILY_ASKS {
-            check!(spending.on(2).ask(ada) == Ok(()));
-        }
-        check!(spending.on(2).ask(ada) == Err(Problem::AskedEnough));
-        check!(spending.on(2).ask(ben) == Ok(()));
-        check!(spending.on(3).ask(ada) == Ok(()));
-    }
-
-    #[test]
-    fn a_day_may_cost_so_much() {
-        let mut spending = Spending::default();
-        spending.on(2).count(Spent::Tokens(DAILY_BUDGET - 1));
-        check!(spending.on(2).ask(Ulid::from(1)) == Ok(()));
-        spending.on(2).count(Spent::Tokens(1));
-        check!(spending.on(2).ask(Ulid::from(1)) == Err(Problem::Unavailable));
-        check!(spending.on(3).ask(Ulid::from(1)) == Ok(()));
     }
 
     #[tokio::test]

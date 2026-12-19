@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 
 use super::*;
 use crate::{
-    search::fixtures::{add_event, point, square},
+    search::fixtures::{add_event, falls_in, point, square},
     test_db::database,
 };
 
@@ -89,7 +89,6 @@ fn search(query: &str) -> EventSearch {
 fn the_words_are_kept_but_not_a_filter() {
     let given = search("phrase=++owls+&who=everyone&format=bioblitz");
     check!(given.phrase == "owls");
-    check!(given.phrase_match == PhraseMatch::WholeWord);
     check!(search_address(&given, 1).starts_with("/events?phrase=owls&"));
     check!(given.unfiltered_address() == "/events?phrase=owls");
     check!(
@@ -508,7 +507,7 @@ async fn in_section(pool: &SqlitePool, search: &EventSearch, section: Section) -
         .into_iter()
         .map(|hit| hit.slug)
         .collect();
-    let count = search.count_in(pool, section, span).await.unwrap();
+    let (count, _) = search.count_in(pool, section, span).await.unwrap();
     check!(count as usize == slugs.len());
     slugs
 }
@@ -538,10 +537,11 @@ async fn the_soonest_come_first_and_the_past_not_at_all() {
 }
 
 /// Words narrow the events as the Project Finder's narrow its events: as
-/// whole words, or, when no event in a list shown has them, at the start of
-/// one; soonest first all the same.
+/// whole words, the search's being finished, every word or at least half of them,
+/// each event listed by the best of those it reaches first, and then soonest
+/// first.
 #[tokio::test]
-async fn words_narrow_the_events_as_whole_words_else_as_a_words_start() {
+async fn words_narrow_the_events_listed_by_their_best_tier_first() {
     let pool = database(None).await;
     add_event(&pool, "prowl", "Owl Prowl", 5, "").await;
     add_event(&pool, "walk", "Owl Walk", 1, "").await;
@@ -557,8 +557,22 @@ async fn words_narrow_the_events_as_whole_words_else_as_a_words_start() {
             .collect()
     };
     check!(shown(found(&pool, &search("phrase=owls")).await) == ["walk", "prowl"]);
-    check!(shown(found(&pool, &search("phrase=pollin")).await) == ["count"]);
+    check!(found(&pool, &search("phrase=pollin")).await.total == 0);
     check!(found(&pool, &search("phrase=heron")).await.total == 0);
+
+    // What has every word first, sooner or not; then what has half.
+    let all = found(&pool, &search("phrase=owl+prowl")).await;
+    check!(all.tier == Some(Tier::All));
+    let tiers: Vec<_> = all
+        .listings
+        .iter()
+        .flat_map(|listing| &listing.events)
+        .map(|hit| (hit.slug.as_str(), hit.tier))
+        .collect();
+    check!(tiers == [("prowl", Some(Tier::All)), ("walk", Some(Tier::Most))]);
+    let some = found(&pool, &search("phrase=owl+bowling")).await;
+    check!(some.tier == Some(Tier::Most));
+    check!(shown(some) == ["walk", "bowling", "prowl"]);
 }
 
 #[tokio::test]
@@ -630,13 +644,25 @@ async fn near_means_within_fifty_miles_or_in_the_area() {
     check!(listed(&pool, &online).await == ["online"]);
 }
 
+/// A state holds what falls in its region, as the region cache has it, not
+/// what's in its bounding box: Evansville, Indiana, is in Kentucky's.
 #[tokio::test]
-async fn a_state_holds_what_is_in_its_box() {
+async fn a_state_holds_what_falls_in_it() {
     let pool = database(None).await;
     add_event(&pool, "columbus", "Columbus", 1, &point(39.96, -83.0)).await;
     add_event(&pool, "denver", "Denver", 1, &point(39.74, -104.99)).await;
+    add_event(&pool, "evansville", "Evansville", 1, &point(37.97, -87.57)).await;
+    falls_in(&pool, "columbus", "Ohio").await;
+    falls_in(&pool, "denver", "Colorado").await;
+    falls_in(&pool, "evansville", "Indiana").await;
 
     check!(listed(&pool, &search("where=place&location=Ohio")).await == ["columbus"]);
+    check!(
+        listed(&pool, &search("where=place&location=Kentucky"))
+            .await
+            .is_empty()
+    );
+    check!(listed(&pool, &search("where=place&location=Indiana")).await == ["evansville"]);
 }
 
 #[tokio::test]
@@ -710,6 +736,14 @@ async fn near_and_online(pool: &SqlitePool) {
     )
     .await;
     add_event(pool, "online", "Online", 5, &only_online).await;
+    for (id, state) in [
+        ("near", "North Carolina"),
+        ("near-online", "North Carolina"),
+        ("far", "California"),
+        ("far-online", "California"),
+    ] {
+        falls_in(pool, id, state).await;
+    }
 }
 
 /// Add an event that can be done anywhere, whose point is only where its
@@ -788,7 +822,7 @@ async fn every_event_is_in_one_list() {
         };
         let span = map.span(Timestamp::now());
         let section = map.mapped_section();
-        check!(map.count_in(&pool, section, span).await.unwrap() == count);
+        check!(map.count_in(&pool, section, span).await.unwrap().0 == count);
         check!(map.mapped_in(&pool, span).await.unwrap().len() == count as usize);
     }
 }
@@ -1124,4 +1158,33 @@ async fn an_event_for_specific_audiences_is_one_that_says_it_is() {
     check!(listed(&pool, &search("where=any")).await == ["open", "details", "scouts"]);
     check!(listed(&pool, &search("where=any&who=everyone")).await == ["open", "details"]);
     check!(listed(&pool, &search("where=any&who=group")).await == ["scouts"]);
+}
+
+/// What's judged off topic is left out of every list, and of the count.
+#[tokio::test]
+async fn what_is_judged_off_topic_is_left_out() {
+    let pool = database(None).await;
+    add_event(&pool, "prowl", "Owl Prowl", 5, "").await;
+    add_event(
+        &pool,
+        "walk",
+        "Creek Walk",
+        1,
+        "description = 'Owls may call.'",
+    )
+    .await;
+
+    let judged = EventSearch {
+        off_topic: vec!["walk".into()],
+        ..search("phrase=owls")
+    };
+    let found = found(&pool, &judged).await;
+    check!(found.total == 1);
+    let shown: Vec<String> = found
+        .listings
+        .into_iter()
+        .flat_map(|listing| listing.events)
+        .map(|hit| hit.slug)
+        .collect();
+    check!(shown == ["prowl"]);
 }

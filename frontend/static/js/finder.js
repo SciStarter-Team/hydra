@@ -6,7 +6,8 @@
    - the location box's autocomplete (OpenCage's, with postal codes from
      /-zipcode), and "Use my current location", which asks the device;
    - the visitor's time zone, which the Event Finder's days are days in;
-   - the note that changes wait for the button, and "Clear form";
+   - the note that changes wait for the button, and "Start over", which
+     searches with nothing chosen at once;
    - the goal and task on each card, clamped to a few lines until "more";
    - after htmx swaps in a search's results, the results brought into view
      and their count read out, and a search that fails loaded as a page;
@@ -239,7 +240,6 @@
         }
         const where = form.querySelector('[data-whereabouts]');
         if (where) { show_place(where); }
-        changed(form);
     }
 
     /* A goal or task longer than a few lines, clamped, with "more". */
@@ -352,7 +352,10 @@
             /* Asking to be located is asking to search there. */
             locate(form).then(function () { form.requestSubmit(); }, function () {});
         } else {
+            /* Clearing is a press of its own, like removing a chip: it
+               searches as it clears. */
             clear(form);
+            form.requestSubmit();
         }
     });
 

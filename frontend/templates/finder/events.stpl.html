@@ -11,7 +11,7 @@
   use crate::component::line_icon::LineIcon;
   use crate::number::thousands;
   use crate::search::events::{Display, PAGE_SIZE, PATH, Section, Whereabouts};
-  use crate::search::view::{LocationBox, showing};
+  use crate::search::view::{LocationBox, MatchedCards, showing};
   use crate::search::when::{DATES, When};
 
   let search = &self.search;
@@ -101,7 +101,7 @@
         </details>
 
         <%# What the search has that the form doesn't offer, kept as it is
-            (until Clear form clears them). %>
+            (until Start over clears them). %>
         <% if let Some(section) = search.only { %><input type="hidden" name="list" value="<%= section.param() %>" data-clearable><% } %>
         <% for (name, slug) in self.kept_picks() { %><input type="hidden" name="<%= name %>" value="<%= slug %>" data-clearable><% } %>
         <% if search.who == Who::Group { %><input type="hidden" name="who" value="<%= Who::Group.param() %>" data-clearable><% } %>
@@ -110,7 +110,7 @@
 
         <p class="finder__unapplied" role="status" data-unapplied hidden>Your changes apply when you press <strong>Find events</strong>.</p>
         <div class="finder__buttons finder__buttons--beside">
-          <button type="button" class="finder__secondary" data-clear>Clear form</button>
+          <button type="button" class="finder__secondary" data-clear>Start over</button>
           <button type="submit" class="detail__primary">Find events</button>
         </div>
       </form>
@@ -162,9 +162,7 @@
           <% if listing.total == 0 { %>
           <p class="finder__none">No upcoming <% if search.place_unknown() || !search.whereabouts.is_near_somewhere() { %>in-person events<% } else { %>events <%= search.location.nearness() %><% } %><% if self.chips.is_empty() { %> yet<% } else { %> match your search<% } %>.</p>
           <% } else { %>
-          <div class="finder__grid">
-            <% for card in cards { %><%+ card %><% } %>
-          </div>
+          <%+ MatchedCards::of(cards, format!("finder-some-words-{}", listing.section.param())) %>
           <% } %>
           <% if let Some(more) = &listing.more { %><p class="finder__all"><a href="<%= more %>" hx-get="<%= more %>"><%= listing.see_all() %></a></p><% } %>
         </section>

@@ -4,40 +4,11 @@ use serde::{Deserialize, Serialize};
 use ulid::Ulid;
 
 use crate::concierge::tools::ConciergeCard;
+use crate::llm::transcript::TranscriptMsg;
 use crate::peering::LoadStorePeered;
 
 /// How long a conversation is retained after its last turn.
 const RETENTION_HOURS: i64 = 48;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TranscriptRole {
-    User,
-    Assistant,
-}
-
-/// One content block within a transcript message. Modeled independently of
-/// the AWS SDK types so persisted conversations don't depend on SDK details.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TranscriptContent {
-    Text(String),
-    ToolUse {
-        id: String,
-        name: String,
-        input: serde_json::Value,
-    },
-    ToolResult {
-        id: String,
-        json: serde_json::Value,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TranscriptMsg {
-    pub role: TranscriptRole,
-    pub content: Vec<TranscriptContent>,
-}
 
 /// What the visitor saw of one completed turn, kept so the chat can be
 /// redrawn when they come back to it on another page. The reply is kept as

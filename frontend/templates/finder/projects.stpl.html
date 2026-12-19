@@ -8,9 +8,9 @@
 %>
 <%
   use crate::component::line_icon::LineIcon;
-  use crate::search::query::{Filter, Sort};
+  use crate::search::query::{Filter, Sort, Within};
   use crate::search::projects::{FilterGroup, PATH, offered_filters};
-  use crate::search::view::showing;
+  use crate::search::view::{MatchedCards, showing};
   use crate::search::projects::PAGE_SIZE;
   use crate::component::coverage_map::CoverageMapDialog;
 
@@ -35,8 +35,8 @@
     <div class="finder__columns">
       <form class="finder__form" id="finder-form" method="get" action="<%= PATH %>" hx-get="<%= PATH %>" data-finder-form>
         <div class="finder__field">
-          <label for="finder-phrase">Search by word or phrase</label>
-          <input type="search" id="finder-phrase" name="phrase" value="<%= &query.phrase %>" placeholder="plants, animals, weather, etc">
+          <label for="finder-phrase">What are you looking for?</label>
+          <input type="search" id="finder-phrase" name="phrase" value="<%= &query.phrase %>" placeholder="e.g. birds for kids near me">
         </div>
 
         <div class="finder__field">
@@ -58,18 +58,14 @@
           </div>
         </fieldset>
 
-        <details class="finder__more"<% if chosen > 0 { %> open<% } %>>
-          <summary>More filters<% if chosen > 0 { %> (<%= chosen %>)<% } %></summary>
+        <%# Closed until opened, whatever is chosen inside, so the results
+            stay near the top on a phone; the badge says how much is. %>
+        <details class="finder__more">
+          <summary>More filters<% if chosen > 0 { %> <span class="finder__chosen-count"><%= chosen %><span class="sr-only"> chosen</span></span><% } %></summary>
           <div class="finder__more-body">
             <p class="finder__note">These filters narrow the projects found. Topics, ages, &ldquo;can be done virtually&rdquo; and where they take place narrow the events found too; any other leaves events out.</p>
 
-            <div class="finder__check">
-              <label class="finder__choice">
-                <input type="checkbox" name="filters" value="<%= Filter::Affiliate.code() %>"<% if affiliate_only { %> checked<% } %> aria-describedby="finder-affiliate-help">
-                <span>Credit my participation on SciStarter</span>
-              </label>
-              <p class="finder__help" id="finder-affiliate-help">SciStarter Affiliates credit participation to your dashboard. Follow each project&rsquo;s connection instructions.</p>
-            </div>
+            <label class="finder__choice"><input type="checkbox" name="filters" value="<%= Filter::Affiliate.code() %>"<% if affiliate_only { %> checked<% } %>> <span>SciStarter Affiliates</span></label>
 
             <% for field in self.choice_fields() { %><%+ field %><% } %>
 
@@ -80,12 +76,30 @@
               <% } %>
             </fieldset>
 
+            <div class="finder__field">
+              <label for="finder-within">Distance from location</label>
+              <select id="finder-within" name="within" aria-describedby="finder-within-help">
+                <option value="">Any distance</option>
+                <% for within in Within::ALL { %><option value="<%= within.param() %>"<% if query.within == Some(within) { %> selected<% } %>><%= within.label() %></option><% } %>
+              </select>
+              <p class="finder__help finder__help--field" id="finder-within-help">Only applies when there&rsquo;s a location.</p>
+            </div>
+
             <fieldset class="finder__choices">
               <legend>Where they take place</legend>
               <label class="finder__choice"><input type="radio" name="filters" value=""<% if place_filter.is_none() { %> checked<% } %>> <span>Anywhere</span></label>
               <% for choice in offered_filters(FilterGroup::Where) { %>
               <label class="finder__choice"><input type="radio" name="filters" value="<%= choice.filter.code() %>"<% if place_filter == Some(choice.filter) { %> checked<% } %>> <span><%= choice.chip %></span></label>
               <% } %>
+            </fieldset>
+
+            <fieldset class="finder__choices finder__choices--long">
+              <legend>US states</legend>
+              <div class="finder__choice-list">
+                <% for state in crate::geocode::us_states::STATES.iter() { %>
+                <label class="finder__choice"><input type="checkbox" name="state" value="<%= state.code %>"<% if query.states.contains(&state.code) { %> checked<% } %>> <span><%= state.name %></span></label>
+                <% } %>
+              </div>
             </fieldset>
 
             <fieldset class="finder__choices">
@@ -102,23 +116,32 @@
         </details>
 
         <%# What the search has that the form doesn't offer, kept as it is
-            (until Clear form clears the filters among it). %>
+            (until Start over clears the filters among it). %>
         <% for filter in self.unlisted_filters() { %><input type="hidden" name="filters" value="<%= filter.code() %>" data-clearable><% } %>
         <% if !query.projects { %><input type="hidden" name="projects" value="false" data-clearable><% } %>
         <% if !query.tag.is_empty() { %><input type="hidden" name="tag" value="<%= &query.tag %>" data-clearable><% } %>
         <% if !query.sdg.is_empty() { %><input type="hidden" name="SDG" value="<%= &query.sdg %>" data-clearable><% } %>
         <% if query.sort_meant() != query.usual_sort() { %><input type="hidden" name="ordering" value="<%= query.sort_meant().param() %>"><% } %>
         <% if !self.back.is_empty() { %><input type="hidden" name="back" value="<%= &self.back %>"><% } %>
+        <% if let Some(inferred) = &query.inferred { %>
+        <%# What was read from the words, so searching them again keeps it, and new words have it go (search/inferred.rs). %>
+        <% for (name, value) in inferred.params(query) { %><input type="hidden" name="<%= name %>" value="<%= &value %>" data-clearable><% } %>
+        <input type="hidden" name="read_as" value="<%= query.phrase.trim() %>" data-clearable>
+        <% } %>
+        <input type="hidden" name="infer" value="1">
 
         <p class="finder__unapplied" role="status" data-unapplied hidden>Your changes apply when you press <strong>Find projects</strong>.</p>
         <div class="finder__buttons">
-          <button type="button" class="finder__secondary" data-clear>Clear form</button>
+          <button type="button" class="finder__secondary" data-clear>Start over</button>
           <button type="submit" class="detail__primary">Find projects</button>
         </div>
       </form>
 
       <section class="finder__results" id="finder-results" aria-labelledby="finder-results-heading">
         <h2 class="sr-only" id="finder-results-heading">Results</h2>
+        <% if let Some(read) = &self.read { %>
+        <p class="finder__read">We read your search as <% if read.keywords.is_empty() { %>everything<% } else { %><strong><%= &read.keywords %></strong><% } %><% if !read.nearness.is_empty() { %> <%= &read.nearness %><% } %><% if !read.added.is_empty() { %>, filtered to <% for (at, label) in read.added.iter().enumerate() { %><%= read.separator(at) %><span class="finder__read-filter"><%= label %></span><% } %><% } %><% if read.fell_back { %>, but nothing matched, so here are the results of a keyword search instead.<% } else { %>. <a href="<%= &read.exact_address %>" hx-get="<%= &read.exact_address %>">Search without these filters</a><% } %></p>
+        <% } %>
         <% if !self.chips.is_empty() { %>
         <div class="finder__chips" role="group" aria-label="Filters in use">
           <% for chip in &self.chips { %>
@@ -131,11 +154,15 @@
         <div class="finder__toolbar">
           <p class="finder__count" role="status" tabindex="-1" data-results-status>
             <% if self.total > 0 { %><%= showing(self.page, PAGE_SIZE, self.total) %><% } else if affiliate_only { %>No SciStarter Affiliate projects match your search.<% } else { %>No results<% } %>
-            <% if self.total > 0 && self.sortable() { %>
+            <% if self.total > 0 { %>
             <span class="finder__sort">
               <% if query.has_phrase() { %>
               <span aria-hidden="true">&middot;</span>
               <% if query.sort_meant() == Sort::Phrase { %><span aria-current="true" class="finder__sort-word">Best match</span><% } else { %><a class="finder__sort-word" href="<%= self.sorted_address(Sort::Phrase) %>" hx-get="<%= self.sorted_address(Sort::Phrase) %>">Best match</a><% } %>
+              <% } %>
+              <% if query.is_placed() { %>
+              <span aria-hidden="true">&middot;</span>
+              <% if query.sort_meant() == Sort::Nearest { %><span aria-current="true" class="finder__sort-word">Nearest</span><% } else { %><a class="finder__sort-word" href="<%= self.sorted_address(Sort::Nearest) %>" hx-get="<%= self.sorted_address(Sort::Nearest) %>">Nearest</a><% } %>
               <% } %>
               <span aria-hidden="true">&middot;</span> Newest
               <% if query.sort_meant() == Sort::UpdatedDescending { %><span aria-current="true" title="Newest first" aria-label="Newest first">&uarr;</span><% } else { %><a href="<%= self.sorted_address(Sort::UpdatedDescending) %>" hx-get="<%= self.sorted_address(Sort::UpdatedDescending) %>" title="Newest first" aria-label="Newest first">&uarr;</a><% } %>
@@ -149,12 +176,18 @@
         <% if self.total == 0 && affiliate_only { %>
         <p class="finder__empty"><a class="finder__secondary" href="<%= self.without_affiliate_address() %>" hx-get="<%= self.without_affiliate_address() %>">Remove Affiliate filter</a></p>
         <% } %>
-
-        <% if !self.cards.is_empty() { %>
-        <div class="finder__grid">
-          <% for card in self.finder_cards() { %><%+ card %><% } %>
+        <% if let Some(suggestions) = &self.suggestions { %>
+        <div class="finder__empty">
+          <% if let Some((phrase, address)) = &suggestions.respelled { %>
+          <p>Did you mean <a href="<%= address %>" hx-get="<%= address %>"><strong><%= phrase %></strong></a>?</p>
+          <% } %>
+          <% if let Some((label, address)) = &suggestions.wider { %>
+          <p><a class="finder__secondary" href="<%= address %>" hx-get="<%= address %>"><%= label %></a></p>
+          <% } %>
         </div>
         <% } %>
+
+        <%+ MatchedCards::of(self.finder_cards(), "finder-some-words-heading".to_owned()) %>
 
         <% if let Some(pager) = &self.pager { %><div class="finder__toolbar finder__toolbar--end"><%+ pager.clone() %></div><% } %>
 

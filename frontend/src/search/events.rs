@@ -35,13 +35,17 @@ use super::{
     pager::Pager,
     params::FinderParams,
     query::{
-        Hit, HitKind, Located, OnlineEvents, PhraseMatch, PhraseStyle, coordinate, done_anywhere,
-        held_somewhere, push_event_phrase, push_in_state, push_search_point, push_tag_condition,
+        Hit, HitKind, OnlineEvents, Tier, coordinate, done_anywhere, held_somewhere,
+        push_in_regions, push_matched_table, push_not_off_topic, push_search_point,
+        push_tag_condition,
     },
+    relevance::{self, Judge},
     view::{Chip, ChoiceChecks, SearchLog, address},
     when::When,
+    words,
 };
 use crate::{
+    catalogue::EVENTS,
     choice::{ChoiceList, ChoiceLists, ChoiceValue, OrreryValue, ValueKey, push_picks_any},
     component::{
         Head,
@@ -247,10 +251,6 @@ pub struct EventSearch {
     /// Words the events have to have, as the Project Finder's phrase.
     pub phrase: String,
 
-    /// How the phrase has to fall: as whole words, unless that finds
-    /// nothing ([`EventSearch::matched`]).
-    pub phrase_match: PhraseMatch,
-
     pub whereabouts: Whereabouts,
 
     /// The place searched near or at.
@@ -272,6 +272,11 @@ pub struct EventSearch {
     pub topics: Vec<String>,
     pub tag: String,
     pub display: Display,
+
+    /// The events left out, as found only through their descriptions and
+    /// judged not about the phrase ([`EventSearch::judged`]), by id. Its
+    /// addresses don't carry it.
+    pub off_topic: Vec<String>,
 }
 
 /// The time a search covers: from `from`, through the `days` wanted, or on
@@ -395,7 +400,6 @@ impl EventSearch {
 
         EventSearch {
             phrase: params.last("phrase").unwrap_or_default().trim().to_owned(),
-            phrase_match: PhraseMatch::WholeWord,
             whereabouts,
             only: Section::from_param(params.last("list").unwrap_or_default())
                 .filter(|_| whereabouts != Whereabouts::Online && display == Display::Cards),
@@ -420,6 +424,7 @@ impl EventSearch {
             topics: params.choices(ChoiceList::Topic, lists),
             tag: params.last("tag").unwrap_or_default().to_owned(),
             display,
+            off_topic: Vec::new(),
         }
     }
 
@@ -664,12 +669,70 @@ impl EventSearch {
         }
     }
 
+    /// Whether the search has a phrase to match: words, not all of which
+    /// are left out ([`EventSearch::reading`]).
+    fn has_terms(&self) -> bool {
+        !self.reading().terms.is_empty()
+    }
+
+    /// The search without what it finds only through descriptions and
+    /// `judge` judges isn't about its words ([`relevance`]), as the Project
+    /// Finder's ([`FinderQuery::judged`]): of every event that's on from
+    /// `from`, wherever it's held, since the finder shows the same search
+    /// elsewhere when it finds nothing where it was asked. What can't be
+    /// judged is kept.
+    pub async fn judged(self, judge: &Judge, from: Timestamp) -> EventSearch {
+        let off_topic = relevance::left_out(judge, &self.reading(), |qb| {
+            qb.push(
+                " FROM entities e JOIN events ev ON ev.event_id = e.target \
+                 JOIN matched m ON m.id = e.target \
+                 WHERE e.kind = 'Event' AND e.publish = 1 \
+                 AND ev.event_id IN (SELECT event_id FROM event_instances WHERE \"end\" >= ",
+            );
+            qb.push_bind(TimeString::from(from));
+            qb.push(")");
+        })
+        .await;
+        EventSearch { off_topic, ..self }
+    }
+
+    /// What the phrase asks for, its words finished: the Event Finder's
+    /// search is sent with a button ([`words::Typing`]).
+    fn reading(&self) -> words::Reading {
+        words::read(&self.phrase, words::Typing::Finished)
+    }
+
+    /// Everything before `SELECT …`: for a search with a phrase, how each
+    /// event matches it, as the Project Finder's events do
+    /// ([`push_matched_table`]).
+    fn push_with(&self, qb: &mut QueryBuilder<Sqlite>) {
+        let reading = self.reading();
+        if !reading.terms.is_empty() {
+            qb.push("WITH ");
+            push_matched_table(qb, &reading, None);
+            qb.push(" ");
+        }
+    }
+
+    /// What `SELECT …` reads of how an event matched the phrase: its best
+    /// tier, for a search with one.
+    fn tier_column(&self) -> &'static str {
+        match self.has_terms() {
+            true => "m.tier",
+            false => "NULL",
+        }
+    }
+
     /// Everything after `SELECT …`: the published events with a session in
-    /// `span` that match, and are in `section`.
+    /// `span` that match, and are in `section`. What matches the phrase,
+    /// for a search with one, is what reaches any tier, its best as `m`.
     fn push_from_where(&self, qb: &mut QueryBuilder<Sqlite>, section: Section, span: Span) {
+        qb.push(" FROM entities e JOIN events ev ON ev.event_id = e.target");
+        if self.has_terms() {
+            qb.push(" JOIN matched m ON m.id = e.target");
+        }
         qb.push(
-            " FROM entities e JOIN events ev ON ev.event_id = e.target \
-             WHERE e.kind = 'Event' AND e.publish = 1 \
+            " WHERE e.kind = 'Event' AND e.publish = 1 \
              AND ev.event_id IN (SELECT event_id FROM event_instances WHERE \"end\" >= ",
         );
         qb.push_bind(TimeString::from(span.from));
@@ -688,10 +751,6 @@ impl EventSearch {
 
         if !self.tag.is_empty() {
             push_tag_condition(qb, "event_tags", "event_id", "ev.event_id", &self.tag);
-        }
-
-        if !self.phrase.is_empty() {
-            push_event_phrase(qb, &self.phrase, PhraseStyle::Phrase, self.phrase_match);
         }
 
         self.push_section(qb, section);
@@ -728,6 +787,8 @@ impl EventSearch {
             ValueKey::Slug,
             &self.topics,
         );
+
+        push_not_off_topic(qb, "ev.event_id", &self.off_topic);
     }
 
     /// Narrow to the events in `section`. A search of only what's online
@@ -764,11 +825,16 @@ impl EventSearch {
         qb.push(")");
     }
 
-    /// Soonest first: by the first session to begin in `span`, then, for an
-    /// event only under way by then, by when it ends.
+    /// What has every word of the phrase first, for a search with one;
+    /// then soonest first: by the first session to begin in `span`, then,
+    /// for an event only under way by then, by when it ends.
     fn push_order(&self, qb: &mut QueryBuilder<Sqlite>, span: Span) {
+        qb.push(" ORDER BY ");
+        if self.has_terms() {
+            qb.push("m.tier, ");
+        }
         qb.push(
-            " ORDER BY (SELECT MIN(i.\"begin\") FROM event_instances i \
+            "(SELECT MIN(i.\"begin\") FROM event_instances i \
              WHERE i.event_id = ev.event_id AND i.\"begin\" >= ",
         );
         qb.push_bind(TimeString::from(span.from));
@@ -793,47 +859,27 @@ impl EventSearch {
         qb.push("), e.target");
     }
 
-    /// The search as it's matched: its phrase as whole words, or, when no
-    /// event in any list it looks among has those, at the start of a word,
-    /// as the Project Finder matches a phrase ("pollin" finds pollinator
-    /// events).
-    async fn matched(mut self, pool: &SqlitePool, span: Span) -> Result<EventSearch, Error> {
-        if self.phrase.is_empty() {
-            return Ok(self);
-        }
-        for section in self.searched_sections() {
-            if self.count_in(pool, section, span).await? > 0 {
-                return Ok(self);
-            }
-        }
-        self.phrase_match = PhraseMatch::Prefix;
-        Ok(self)
-    }
-
-    /// The lists whose events the search looks among: those shown, or, on
-    /// the map, the one it shows.
-    fn searched_sections(&self) -> Vec<Section> {
-        match self.display {
-            Display::Cards => self.sections(),
-            Display::Map => vec![self.mapped_section()],
-        }
-    }
-
     /// How many events in `span` are in `section`, or, on the map, how many
-    /// of them it shows.
+    /// of them it shows; and the best tier any matched the phrase by, for a
+    /// search with one that found something.
     async fn count_in(
         &self,
         pool: &SqlitePool,
         section: Section,
         span: Span,
-    ) -> Result<u32, Error> {
-        let mut qb = QueryBuilder::new("SELECT COUNT(*)");
+    ) -> Result<(u32, Option<Tier>), Error> {
+        let mut qb = QueryBuilder::new("");
+        self.push_with(&mut qb);
+        qb.push(format!("SELECT COUNT(*), MIN({})", self.tier_column()));
         self.push_from_where(&mut qb, section, span);
         if self.display == Display::Map {
             push_on_the_map(&mut qb);
         }
-        let count: i64 = qb.build_query_scalar().fetch_one(pool).await?;
-        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+        let (count, best): (i64, Option<i64>) = qb.build_query_as().fetch_one(pool).await?;
+        Ok((
+            u32::try_from(count).unwrap_or(u32::MAX),
+            best.and_then(Tier::of_number),
+        ))
     }
 
     /// Page `page` of the events in `span` that are in `section`, at `size`
@@ -846,7 +892,12 @@ impl EventSearch {
         size: u32,
         span: Span,
     ) -> Result<Vec<Hit>, Error> {
-        let mut qb = QueryBuilder::new("SELECT e.target, e.slug, ev.name");
+        let mut qb = QueryBuilder::new("");
+        self.push_with(&mut qb);
+        qb.push(format!(
+            "SELECT e.target, e.slug, ev.name, {} AS tier",
+            self.tier_column()
+        ));
         self.push_from_where(&mut qb, section, span);
         self.push_order(&mut qb, span);
         qb.push(" LIMIT ");
@@ -864,15 +915,16 @@ impl EventSearch {
                 target: row.get("target"),
                 slug: row.get("slug"),
                 name: row.get("name"),
+                tier: row.get::<Option<i64>, _>("tier").and_then(Tier::of_number),
             })
             .collect())
     }
 
     /// Every event found in `span` that's on the map, for the map to show.
     async fn mapped_in(&self, pool: &SqlitePool, span: Span) -> Result<Vec<MapEvent>, Error> {
-        let mut qb = QueryBuilder::new(
-            "SELECT e.slug, ev.name, ST_X(ev.point) AS longitude, ST_Y(ev.point) AS latitude",
-        );
+        let mut qb = QueryBuilder::new("");
+        self.push_with(&mut qb);
+        qb.push("SELECT e.slug, ev.name, ST_X(ev.point) AS longitude, ST_Y(ev.point) AS latitude");
         self.push_from_where(&mut qb, self.mapped_section(), span);
         push_on_the_map(&mut qb);
         self.push_order(&mut qb, span);
@@ -910,7 +962,7 @@ fn push_area(qb: &mut QueryBuilder<Sqlite>, area: Area) {
             push_search_point(qb, latitude, longitude);
             qb.push(") = 1))");
         }
-        Area::State(state) => push_in_state(qb, Located::Event, state),
+        Area::State(state) => push_in_regions(qb, &EVENTS, &[state.name]),
     }
 }
 
@@ -973,6 +1025,10 @@ struct Found {
     total: u32,
     page: u32,
 
+    /// The best tier any event shown matched the phrase by, for a search
+    /// with one that found something.
+    tier: Option<Tier>,
+
     /// Whether there's more than one list, each only the start of it.
     is_overview: bool,
 
@@ -999,9 +1055,7 @@ impl Found {
             search.everywhere()
         } else {
             search.clone()
-        }
-        .matched(pool, span)
-        .await?;
+        };
 
         let sections = shown.sections();
         let is_overview = shown.display == Display::Cards && sections.len() > 1;
@@ -1013,10 +1067,12 @@ impl Found {
 
         let mut listings = Vec::new();
         let mut mapped = Vec::new();
+        let mut best = None;
         match shown.display {
             Display::Cards => {
                 for section in sections {
-                    let total = shown.count_in(pool, section, span).await?;
+                    let (total, tier) = shown.count_in(pool, section, span).await?;
+                    best = best.into_iter().chain(tier).min();
                     listings.push(Listing {
                         section,
                         title: shown.title(section),
@@ -1035,7 +1091,10 @@ impl Found {
                     });
                 }
             }
-            Display::Map => mapped = shown.mapped_in(pool, span).await?,
+            Display::Map => {
+                best = shown.count_in(pool, shown.mapped_section(), span).await?.1;
+                mapped = shown.mapped_in(pool, span).await?;
+            }
         }
         let total = match shown.display {
             Display::Cards => listings.iter().map(|listing| listing.total).sum(),
@@ -1054,12 +1113,8 @@ impl Found {
             Whereabouts::AllLocations | Whereabouts::InPerson => false,
         };
         let offer = if widens {
-            // Its phrase matched as the shown lists' is.
-            let in_person = EventSearch {
-                phrase_match: shown.phrase_match,
-                ..search.in_person_everywhere()
-            };
-            let count = in_person.count_in(pool, Section::Held, span).await?;
+            let in_person = search.in_person_everywhere();
+            let (count, _) = in_person.count_in(pool, Section::Held, span).await?;
             (count > 0).then(|| Offer {
                 address: search_address(&in_person, 1),
                 count,
@@ -1074,6 +1129,7 @@ impl Found {
         Ok(Found {
             total,
             page,
+            tier: best,
             is_overview,
             nothing_held,
             listings,
@@ -1116,6 +1172,8 @@ pub async fn event_finder(
     let now = Timestamp::now();
     let today = search.today(now);
     let span = search.span(now);
+    let judge = Judge::of(req, user_info.as_ref().map(|user| user.user_id), client_ip);
+    let search = search.judged(&judge, span.from).await;
     let mut found = Found::of(db(), &search, params.page(), span)
         .await
         .map_err(internal)?;
@@ -1125,8 +1183,9 @@ pub async fn event_finder(
         listings.push(listing.with_events(cards));
     }
 
-    if !req.headers().contains_key("HX-Request") {
+    if super::view::is_logged_search(req) {
         let logged = FinderQuery {
+            phrase: search.phrase.clone(),
             location: search.location.name.clone(),
             longitude: search.location.longitude(),
             latitude: search.location.latitude(),
@@ -1150,6 +1209,9 @@ pub async fn event_finder(
             } else {
                 found.total
             },
+            tier: found.tier,
+            typed: None,
+            fell_back: false,
             location_type: Some(search.whereabouts.param().to_owned()),
             event_start: days.map(|(first, _)| first.to_string()),
             event_end: days.map(|(_, last)| last.to_string()),
@@ -1190,7 +1252,7 @@ pub async fn event_finder(
 
 /// Whether a request is htmx swapping a response into the page, not
 /// restoring a page from history, which wants the whole page.
-fn swapping(headers: &poem::http::HeaderMap) -> bool {
+pub(super) fn swapping(headers: &poem::http::HeaderMap) -> bool {
     headers.contains_key("HX-Request") && !headers.contains_key("HX-History-Restore-Request")
 }
 

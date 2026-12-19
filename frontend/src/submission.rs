@@ -4,7 +4,9 @@
 //! it -- SciStarter's reviewers, or the people of the exchange it came
 //! through -- and tells its submitter it was received. Whatever publishes it,
 //! then or later, goes through [`mark_published`], which records when it was
-//! first made public and tells the submitter that one time only.
+//! first made public and tells the submitter that one time only: of any
+//! number of publishes racing on any number of instances, one claims the
+//! first publication, and only that one sends.
 //!
 //! Every one of those notices carries the merge fields [`notice_fields`]
 //! gives, so a field one template uses can be used in any of them. This
@@ -12,8 +14,11 @@
 //! templates hydra's copies came from were written; the two sets of fields
 //! must stay alike, so that a template edited in one works in the other.
 
+use std::time::Duration;
+
 use anyhow::Error;
 use common::{
+    elect::elect_instance,
     message::user::{UserEmailInfo, UserEmailInfoRequest},
     service::{TriggerEvent, request, trigger_email, trigger_email_to_address},
     shared::db,
@@ -351,9 +356,26 @@ pub async fn announce(arrival: Arrival<'_>) -> Result<(), Error> {
     reviewers.and(submitter)
 }
 
+/// The election stream in which publishes claim the first publication.
+const PUBLISHED_CLAIMS: &str = "PUBLISHED_CLAIMS";
+
+/// How long a claim is kept: far longer than a stamped `published_at` takes
+/// to reach every peer, after which the stamp itself says the notice went.
+const PUBLISHED_CLAIM_TERM: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
 /// Record that the project or event `id` is public, and if it never was
 /// before, tell its submitter so, as orrery does when it stamps
 /// `published_at`. Unpublishing and publishing it again tells nobody.
+///
+/// Orrery claims the first publication with a conditional update of its one
+/// database, and only the save that wins sends. Each frontend instance holds
+/// its own copy of `published_at`, though, and a peer's stamp takes a moment
+/// to arrive, so neither reading it nor a conditional update of it can tell
+/// two publishes apart: a double click, an exchange approving while staff
+/// publish, or two instances at once. The claim is therefore an election,
+/// which one claimant wins whichever instance it runs on. Each call stands
+/// as a claimant of its own, so two on one instance don't both win. The
+/// winner stamps `published_at`, and sends once that is stored.
 pub async fn mark_published(kind: SubmissionKind, id: Ulid) -> Result<(), Error> {
     let id_str = id.to_string();
 
@@ -374,6 +396,11 @@ pub async fn mark_published(kind: SubmissionKind, id: Ulid) -> Result<(), Error>
     };
 
     if published_at.is_some() {
+        return Ok(());
+    }
+
+    let claimant = Ulid::new().to_string();
+    if !elect_instance(PUBLISHED_CLAIMS, &id_str, &claimant, PUBLISHED_CLAIM_TERM).await? {
         return Ok(());
     }
 

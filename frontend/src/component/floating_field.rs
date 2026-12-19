@@ -509,6 +509,12 @@ impl FieldProblems {
 /// failed save. Nothing when there's neither. A refused submission takes the
 /// person to its first problem; this is what they find when they come back to
 /// submit again.
+///
+/// Held unshown (`data-unheard`), what the page's script says in their place
+/// when a submission gets no answer at all: the connection dropped, or an
+/// error came back instead of the form. Something new may have been added
+/// all the same, so it isn't to be submitted again blindly. The words are
+/// orrery's (`unheard`, src/detail/form/fields.rs there).
 #[derive(TemplateOnce)]
 #[template(path = "site/submit_problem.stpl.html")]
 pub struct SubmitProblem {
@@ -516,13 +522,24 @@ pub struct SubmitProblem {
     general: Vec<String>,
     one: String,
     many: String,
+    unheard: String,
 }
 
 impl SubmitProblem {
-    /// What stopped the submission of a form `editing` something saved, or
-    /// adding something new, refused with `errors`.
-    pub fn of(errors: &FormErrors, editing: bool) -> Self {
+    /// What stopped the submission of a form for a `noun` ("event",
+    /// "project"), `editing` something saved or adding something new,
+    /// refused with `errors`.
+    pub fn of(errors: &FormErrors, noun: &str, editing: bool) -> Self {
         let again = if editing { "save" } else { "submit" };
+        let unheard = if editing {
+            String::from(
+                "We couldn’t confirm that your changes were saved. Try saving again in a moment.",
+            )
+        } else {
+            format!(
+                "We couldn’t confirm that your {noun} was submitted. Check for it on your dashboard before you submit it again."
+            )
+        };
         SubmitProblem {
             marked: errors.marked(),
             general: errors
@@ -531,6 +548,7 @@ impl SubmitProblem {
                 .collect(),
             one: format!("Fix the field marked in red above, then {again} again."),
             many: format!("Fix the {{n}} fields marked in red above, then {again} again."),
+            unheard,
         }
     }
 
@@ -788,10 +806,16 @@ mod tests {
     #[test]
     fn the_submit_button_is_told_how_many_fields_are_left_to_fix() {
         let line = |errors: &FormErrors, editing: bool| {
-            SubmitProblem::of(errors, editing).render_once().unwrap()
+            SubmitProblem::of(errors, "event", editing)
+                .render_once()
+                .unwrap()
         };
         let mut errors = FormErrors::new();
-        check!(line(&errors, false).trim().is_empty());
+        // Only what's held for an unanswered submission, unshown.
+        let none = line(&errors, false);
+        check!(none.trim().starts_with("<template data-unheard>"));
+        check!(none.trim().ends_with("</template>"));
+        check!(none.matches("data-submit-problem").count() == 1);
 
         errors.push(FormError::at("name", "Enter a name for your event."));
         let one = line(&errors, false);
@@ -816,6 +840,24 @@ mod tests {
         );
         check!(failed.contains(r#"<p id="form-problem" class="field-problem submit-problem" tabindex="-1" data-submit-problem>The save failed.</p>"#));
         check!(!failed.contains("data-many"));
+    }
+
+    #[test]
+    fn an_unanswered_submission_isnt_simply_sent_again() {
+        let errors = FormErrors::new();
+        let adding = SubmitProblem::of(&errors, "project", false)
+            .render_once()
+            .unwrap();
+        check!(adding.contains(
+            "We couldn’t confirm that your project was submitted. Check for it on your dashboard before you submit it again."
+        ));
+
+        let editing = SubmitProblem::of(&errors, "project", true)
+            .render_once()
+            .unwrap();
+        check!(editing.contains(
+            "We couldn’t confirm that your changes were saved. Try saving again in a moment."
+        ));
     }
 
     /// The answer tells every field's problem, and says how many required

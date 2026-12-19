@@ -1,6 +1,8 @@
 <%# What stopped the last submission (`SubmitProblem`,
     src/component/floating_field.rs), above the button that submits the
-    form. %>
+    form; and, unshown, what the page's script shows in its place when a
+    submission goes unanswered. %>
+<template data-unheard><p class="field-problem submit-problem" tabindex="-1" data-submit-problem><%= &self.unheard %></p></template>
 <% if !self.general.is_empty() { %>
 <p id="<%= self.general_id() %>" class="field-problem submit-problem" tabindex="-1" data-submit-problem><%= self.general.join(" ") %></p>
 <% } %>

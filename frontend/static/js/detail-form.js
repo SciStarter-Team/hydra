@@ -953,7 +953,25 @@
     var form = e.target && e.target.closest && e.target.closest(FORM);
     if (!form) return;
     delete form.dataset.submitting;
+    if (e.target === form) unheard(form);
     checkSoon(form);
+  }
+
+  // A submission answered with nothing (the connection dropped) or with an
+  // error in place of the form (which `hx-status` keeps from replacing it)
+  // may or may not have been saved. It says so beside the button, in place
+  // of what was said there before, in the words `SubmitProblem` holds for
+  // the purpose; the draft is kept, since what was sent may not have been
+  // saved.
+  function unheard(form) {
+    var shell = shellOf(form);
+    var held = shell && shell.querySelector("template[data-unheard]");
+    if (!held) return;
+    shell.querySelectorAll("[data-submit-problem]").forEach(function (said) { said.remove(); });
+    var problem = held.content.firstElementChild.cloneNode(true);
+    held.after(problem);
+    problem.focus({ preventScroll: true });
+    problem.scrollIntoView({ block: "center" });
   }
   document.addEventListener("htmx:error", unsubmitted);
   document.addEventListener("htmx:response:error", unsubmitted);

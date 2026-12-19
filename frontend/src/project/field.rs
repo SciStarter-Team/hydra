@@ -802,6 +802,13 @@ impl ProjectField {
         )
         .execute(db())
         .await?;
+        crate::search::document::store_text(
+            db(),
+            crate::rewrite::Described::Project,
+            &project_id_str,
+            description,
+        )
+        .await?;
 
         Ok(())
     }

@@ -11,8 +11,10 @@ use sailfish::TemplateOnce;
 use serde::Deserialize;
 
 pub mod card;
+pub mod document;
 pub mod events;
 pub mod featured;
+pub mod inferred;
 pub mod legacy_api;
 pub mod link;
 pub mod location;
@@ -20,9 +22,11 @@ pub mod pager;
 pub mod params;
 pub mod projects;
 pub mod query;
-mod synonyms;
+pub mod relevance;
+pub mod spelling;
 pub mod view;
 pub mod when;
+pub mod words;
 
 #[cfg(test)]
 pub(crate) mod fixtures;
@@ -120,10 +124,11 @@ pub fn fts5_prefix_query(input: &str) -> String {
 }
 
 /// What the site's search looks for when `input` is typed: it as a prefix
-/// ([`fts5_prefix_query`]), or any phrase taken as it ([`synonyms`]).
+/// ([`fts5_prefix_query`]), or any phrase taken as it
+/// ([`words::phrases_for`]).
 fn site_search_query(input: &str) -> String {
-    query::either(
-        synonyms::phrases_for(input.trim())
+    words::either(
+        words::phrases_for(words::without_apostrophes(input).trim())
             .iter()
             .map(|phrase| fts5_prefix_query(phrase)),
     )
@@ -132,11 +137,13 @@ fn site_search_query(input: &str) -> String {
 /// Whether an `entities_fts` match is in the entity's name: bm25 counting only
 /// the title column is negative exactly when the title matched. Name matches
 /// rank ahead of matches found only in the rest of the text, as on orrery.
-const FTS_TITLE_MATCH: &str = "(bm25(entities_fts, 0.0, 0.0, 0.0, 1.0, 0.0) < 0.0)";
+const FTS_TITLE_MATCH: &str = "(bm25(entities_fts, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0) < 0.0)";
 
 /// The relevance of an `entities_fts` match, lower being better: bm25 with the
-/// title weighted ten times the summary, which holds far more text.
-const FTS_RELEVANCE: &str = "bm25(entities_fts, 0.0, 0.0, 0.0, 10.0, 1.0)";
+/// title weighted ten times the rest of the text, which holds far more. The
+/// summary is that text without the description, there for the finders'
+/// judge ([`relevance`]), and counts for nothing here.
+const FTS_RELEVANCE: &str = "bm25(entities_fts, 0.0, 0.0, 0.0, 10.0, 1.0, 0.0)";
 
 /// What the site's search finds for the FTS5 query `search_term`: published
 /// entities, best first, but what's tagged
@@ -201,9 +208,30 @@ pub async fn search_entities(query: &str) -> Result<Vec<SearchResult>, Error> {
     Ok(results)
 }
 
-/// What the header's search suggests for `query`: [`featured_first`], over
+/// How many characters the header's search needs before it suggests
+/// anything, as orrery's needs (`SUGGESTION_MINIMUM_CHARACTERS`): fewer
+/// would start nearly every word.
+const SUGGESTION_MINIMUM_CHARACTERS: usize = 3;
+
+/// Whether `query` is long enough to suggest anything for: its words, their
+/// spacing aside, at least [`SUGGESTION_MINIMUM_CHARACTERS`] long.
+fn long_enough_to_suggest(query: &str) -> bool {
+    query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .count()
+        >= SUGGESTION_MINIMUM_CHARACTERS
+}
+
+/// What the header's search suggests for `query`: nothing until it's
+/// [`long_enough_to_suggest`], then [`featured_first`], over
 /// [`search_entities`].
 pub async fn suggestions(query: &str) -> Result<Vec<SearchResult>, Error> {
+    if !long_enough_to_suggest(query) {
+        return Ok(Vec::new());
+    }
     let found = search_entities(query).await?;
     let featured = featured::FeaturedResults::current().await;
     Ok(featured_first(featured.fitting(query), found))
@@ -254,9 +282,22 @@ pub(crate) fn description_excerpt(desc: &str, max_len: usize) -> String {
 #[cfg(test)]
 mod tests {
     use assert2::check;
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
+    use sqlx::sqlite::SqlitePool;
 
     use super::description_excerpt;
+
+    /// Nothing is suggested for fewer than three characters, as orrery's
+    /// header suggests nothing; spacing doesn't count.
+    #[test]
+    fn suggestions_wait_for_three_characters() {
+        use super::long_enough_to_suggest;
+
+        check!(!long_enough_to_suggest(""));
+        check!(!long_enough_to_suggest("a"));
+        check!(!long_enough_to_suggest("  ab  "));
+        check!(long_enough_to_suggest("a b"));
+        check!(long_enough_to_suggest("owl"));
+    }
 
     #[test]
     fn featured_pages_lead_the_suggestions_and_are_not_suggested_twice() {
@@ -321,77 +362,22 @@ mod tests {
         check!(description_excerpt("Just plain text", 200) == "Just plain text");
     }
 
-    /// A scratch database with the columns `entities_fts_documents` reads and
-    /// the index, view and triggers as the migrations that define them leave
-    /// them.
+    /// A database as the migrations leave it: the index, its views and its
+    /// triggers are the application's own.
     async fn fts_database() -> SqlitePool {
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(SqliteConnectOptions::new().filename(":memory:"))
-            .await
-            .unwrap();
-
-        sqlx::raw_sql(
-            "CREATE TABLE entities (slug TEXT, kind TEXT, target TEXT, publish BOOLEAN NOT NULL DEFAULT 1);
-             CREATE TABLE projects (project_id TEXT, name TEXT, presenter TEXT DEFAULT '',
-                 description TEXT DEFAULT '', goal TEXT DEFAULT '', task TEXT DEFAULT '',
-                 search_terms TEXT DEFAULT '', tags_text TEXT DEFAULT '', url TEXT DEFAULT '',
-                 origin TEXT NOT NULL DEFAULT '', limited_to TEXT NOT NULL DEFAULT '');
-             CREATE TABLE events (event_id TEXT, name TEXT, presenter TEXT DEFAULT '',
-                 entirely_online INTEGER DEFAULT 0, location_name TEXT DEFAULT '',
-                 description TEXT DEFAULT '', tags_text TEXT DEFAULT '',
-                 limited_to TEXT NOT NULL DEFAULT '');
-             CREATE TABLE choice_assignments (target TEXT, list TEXT, value TEXT);
-             CREATE TABLE choice_values (list TEXT, slug TEXT, name TEXT, position INTEGER);
-             CREATE VIEW choice_names (target, list, value, name, position) AS
-                 SELECT a.target, a.list, a.value, v.name, v.position
-                 FROM choice_assignments a
-                 JOIN choice_values v ON v.list = a.list AND v.slug = a.value;
-             CREATE VIEW event_type_lists (list, rank) AS
-                 VALUES ('EventFormat', 0), ('EventProgram', 1), ('EventVenue', 2);
-             CREATE TABLE pagecontent (pagecontent_id TEXT, content BLOB, name TEXT, kind TEXT);
-             CREATE TABLE project_tags (project_id TEXT, tag TEXT);
-             CREATE TABLE event_tags (event_id TEXT, tag TEXT);
-             CREATE VIRTUAL TABLE entities_fts USING fts5(
-                 slug UNINDEXED, entity_type UNINDEXED, entity_id UNINDEXED, title, summary);",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        for migration in [
-            include_str!("../migrations/20261029192813_entities_fts_documents.sql"),
-            include_str!(
-                "../migrations/20261209112705_entities_fts_event_audience_and_choices.sql"
-            ),
-            include_str!(
-                "../migrations/20261210152934_entities_fts_project_origin_event_place.sql"
-            ),
-            include_str!("../migrations/20261211180724_entities_fts_project_audience.sql"),
-        ] {
-            sqlx::raw_sql(migration).execute(&pool).await.unwrap();
-        }
-
-        pool
+        crate::test_db::database(None).await
     }
 
+    /// Add a published project, with its description and URL.
     async fn add_project(pool: &SqlitePool, id: &str, name: &str, description: &str, url: &str) {
-        sqlx::query("INSERT INTO entities (slug, kind, target) VALUES (?, 'Project', ?)")
-            .bind(id)
+        crate::search::fixtures::add_project(pool, id, name, "").await;
+        sqlx::query("UPDATE projects SET description = ?, url = ? WHERE project_id = ?")
+            .bind(description)
+            .bind(url)
             .bind(id)
             .execute(pool)
             .await
             .unwrap();
-        sqlx::query(
-            "INSERT INTO projects (project_id, name, description, url) VALUES (?, ?, ?, ?)",
-        )
-        .bind(id)
-        .bind(name)
-        .bind(description)
-        .bind(url)
-        .execute(pool)
-        .await
-        .unwrap();
     }
 
     /// The slugs `entities_fts` matches for `term`, a bare FTS5 query.
@@ -454,36 +440,44 @@ mod tests {
     #[tokio::test]
     async fn an_event_is_found_by_its_audience_types_and_topics() {
         let pool = fts_database().await;
+        crate::search::fixtures::add_event(
+            &pool,
+            "owl-prowl",
+            "Owl Prowl",
+            5,
+            "limited_to = 'Girl Scout troops'",
+        )
+        .await;
         sqlx::raw_sql(
-            "INSERT INTO choice_values VALUES ('EventFormat', 'hands-on', 'Hands-on Citizen Science', 1),
-                                              ('Topic', 'birds', 'Birds', 1),
-                                              ('Activity', 'hiking', 'Hiking', 1);
-             INSERT INTO events (event_id, name, limited_to) VALUES ('owl', 'Owl Prowl', 'Girl Scout troops');
-             INSERT INTO entities (slug, kind, target) VALUES ('owl-prowl', 'Event', 'owl');
-             INSERT INTO choice_assignments VALUES ('owl', 'EventFormat', 'hands-on'),
-                                                   ('owl', 'Topic', 'birds'),
-                                                   ('owl', 'Activity', 'hiking');",
+            "INSERT INTO choice_values (list, slug, name, position) VALUES
+                 ('EventFormat', 'zorbic', 'Zorbic Science', 1000),
+                 ('Topic', 'owlery', 'Owlery', 1000),
+                 ('Activity', 'trekking', 'Trekking', 1000);
+             INSERT INTO choice_assignments (target, list, value) VALUES
+                 ('owl-prowl', 'EventFormat', 'zorbic'),
+                 ('owl-prowl', 'Topic', 'owlery'),
+                 ('owl-prowl', 'Activity', 'trekking');",
         )
         .execute(&pool)
         .await
         .unwrap();
 
-        for term in ["troops", "birds", "\"citizen science\""] {
+        for term in ["troops", "owlery", "\"zorbic science\""] {
             assert_eq!(fts_matches(&pool, term).await, ["owl-prowl"], "{term}");
         }
         // Only an event's types and topics are its words.
-        assert!(fts_matches(&pool, "hiking").await.is_empty());
+        assert!(fts_matches(&pool, "trekking").await.is_empty());
 
         sqlx::raw_sql(
-            "UPDATE choice_values SET name = 'Hands-on activities' WHERE slug = 'hands-on';
-             DELETE FROM choice_assignments WHERE list = 'Topic';",
+            "UPDATE choice_values SET name = 'Quorble Science' WHERE slug = 'zorbic';
+             DELETE FROM choice_assignments WHERE list = 'Topic' AND target = 'owl-prowl';",
         )
         .execute(&pool)
         .await
         .unwrap();
-        assert_eq!(fts_matches(&pool, "activities").await, ["owl-prowl"]);
-        assert!(fts_matches(&pool, "\"citizen science\"").await.is_empty());
-        assert!(fts_matches(&pool, "birds").await.is_empty());
+        assert_eq!(fts_matches(&pool, "quorble").await, ["owl-prowl"]);
+        assert!(fts_matches(&pool, "zorbic").await.is_empty());
+        assert!(fts_matches(&pool, "owlery").await.is_empty());
     }
 
     /// A project is found by more about who it's for, as an event is, and
